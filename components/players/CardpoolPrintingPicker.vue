@@ -74,6 +74,8 @@ const emit = defineEmits<{
   close: []
 }>()
 
+useScrollLock(() => Boolean(props.cardName))
+
 const printings = ref<PrintingCard[]>([])
 const loading = ref(false)
 // The catalog fetches printings it has not seen yet in the background; keep asking

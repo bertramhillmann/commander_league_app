@@ -1,0 +1,837 @@
+<template>
+  <div class="player-roster">
+    <!-- ── Podium: top three ──────────────────────────────── -->
+    <section v-if="podium.length" class="podium" aria-label="Top three players">
+      <NuxtLink
+        v-for="entry in podium"
+        :key="entry.player.name"
+        class="podium__card"
+        :class="`podium__card--rank-${entry.player.rank}`"
+        :to="playerRoute(entry.player.name)"
+      >
+        <div class="podium__portrait">
+          <img
+            v-if="getPortrait(entry.player.name)"
+            :src="getPortrait(entry.player.name)!"
+            :alt="entry.player.name"
+            class="podium__portrait-img"
+          />
+          <span v-else class="podium__portrait-fallback">{{ initials(entry.player.name) }}</span>
+        </div>
+        <span class="podium__seal">{{ entry.player.rank }}</span>
+        <div class="podium__body">
+          <span class="podium__name">{{ entry.player.name }}</span>
+          <span class="podium__rating">
+            <IconsPlayerRatingIcon :size="22" />{{ Math.round(entry.player.totalScore) }}
+          </span>
+          <dl class="podium__stats">
+            <div><dt>Games</dt><dd>{{ entry.player.gamesPlayed }}</dd></div>
+            <div><dt>Win %</dt><dd>{{ winRate(entry.player) }}</dd></div>
+            <div><dt>Cmdr MMR</dt><dd>{{ Math.round(entry.averageMmr.value) }}</dd></div>
+          </dl>
+          <span v-if="entry.topCommander" class="podium__signature">{{ entry.topCommander.commander }}</span>
+        </div>
+      </NuxtLink>
+    </section>
+
+    <!-- ── Roster ─────────────────────────────────────────── -->
+    <section class="roster" aria-label="All players">
+      <div class="roster__toolbar">
+        <div class="roster__sort" role="group" aria-label="Sort players">
+          <span class="roster__sort-label">Sort</span>
+          <div class="roster__sort-options">
+            <button
+              v-for="option in sortOptions"
+              :key="option.key"
+              type="button"
+              class="roster__sort-option"
+              :class="{ 'roster__sort-option--active': sortKey === option.key }"
+              :aria-pressed="sortKey === option.key"
+              @click="sortKey = option.key"
+            >
+              {{ option.label }}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="roster__table" role="table" aria-label="Player roster" :style="{ '--roster-columns': gridColumns }">
+        <div class="roster__row roster__row--head" role="row">
+          <span role="columnheader">#</span>
+          <span role="columnheader">Player</span>
+          <span role="columnheader">Rating</span>
+          <span role="columnheader" class="roster__col--num">Games</span>
+          <span role="columnheader" class="roster__col--num">Win %</span>
+          <span role="columnheader" class="roster__col--num roster__col--wide">Avg Cmdr MMR</span>
+          <template v-if="seasons.length">
+            <span
+              v-for="season in seasons"
+              :key="season.index"
+              role="columnheader"
+              class="roster__col--num roster__col--wide"
+              :title="`${season.label}: average points per game`"
+            >{{ seasonShortLabel(season.label) }} Avg</span>
+          </template>
+          <span v-else role="columnheader" class="roster__col--num roster__col--wide">Avg / game</span>
+          <span role="columnheader" class="roster__col--wide">Top Commander</span>
+        </div>
+
+        <div
+          v-for="row in rows"
+          :key="row.player.name"
+          class="roster__row"
+          :class="{ 'roster__row--podium': row.player.rank <= 3, 'roster__row--self': row.player.name === loggedInPlayerName }"
+          role="row"
+          @click="navigateTo(playerRoute(row.player.name))"
+        >
+          <span class="roster__rank" :class="`roster__rank--${row.player.rank}`" role="cell">{{ row.player.rank }}</span>
+
+          <span class="roster__player" role="cell">
+            <PlayersPlayerPortrait
+              :name="row.player.name"
+              :src="getPortrait(row.player.name)"
+              :size="40"
+              :tone="rankTone(row.player.rank)"
+            />
+            <span class="roster__identity">
+              <NuxtLink class="roster__name" :to="playerRoute(row.player.name)" @click.stop>{{ row.player.name }}</NuxtLink>
+              <span v-if="row.signal" class="roster__signal" :title="row.signal.summary">{{ row.signal.title }}</span>
+              <span v-else-if="row.player.provisional" class="roster__signal roster__signal--muted">Provisional</span>
+            </span>
+          </span>
+
+          <span class="roster__rating" role="cell">
+            <span class="roster__rating-value"><IconsPlayerRatingIcon :size="18" />{{ Math.round(row.player.totalScore) }}</span>
+            <span class="roster__rating-bar" aria-hidden="true">
+              <span :style="{ width: `${row.ratingShare}%` }" />
+            </span>
+          </span>
+
+          <span class="roster__col--num" role="cell">{{ row.player.gamesPlayed }}</span>
+          <span class="roster__col--num" role="cell">{{ winRate(row.player) }}%</span>
+
+          <span
+            class="roster__col--num roster__col--wide roster__mmr"
+            role="cell"
+            :title="`Avg Commander MMR: ${Math.round(row.averageMmr.value)}${row.averageMmr.estimated ? ' (projected with fallback slots)' : ''}`"
+          >
+            <span v-if="row.averageMmr.estimated" class="roster__mmr-warning" aria-label="Projected value">⚠</span>
+            <IconsMmrIcon v-else :size="11" />{{ Math.round(row.averageMmr.value) }}
+          </span>
+
+          <template v-if="seasons.length">
+            <span
+              v-for="season in seasons"
+              :key="season.index"
+              class="roster__col--num roster__col--wide roster__muted"
+              role="cell"
+              :title="season.startMs > now ? `${season.label} starts ${season.startDate}` : undefined"
+            >{{ seasonCell(row.player.seasonScores?.[season.index] ?? null, season) }}</span>
+          </template>
+          <span v-else class="roster__col--num roster__col--wide roster__muted" role="cell">{{ fmt(row.player.avgPerGame) }}</span>
+
+          <span class="roster__commander roster__col--wide" role="cell">
+            <NuxtLink
+              v-if="row.topCommander"
+              class="roster__commander-link"
+              :to="`/commanders/${encodeURIComponent(row.topCommander.commander)}`"
+              @click.stop
+              @mouseenter="onCommanderEnter(row.player.name, row.topCommander.commander, $event)"
+              @mousemove="onCommanderMove"
+              @mouseleave="hover.visible = false"
+            >
+              <IconsTierIcon :tier="row.topCommander.tier" :size="20" :title="tierLabel(row.topCommander.tier)" />
+              <span class="roster__commander-name">{{ row.topCommander.commander }}</span>
+              <span class="roster__commander-mmr"><IconsMmrIcon :size="11" />{{ Math.round(row.topCommander.mmr) }}</span>
+            </NuxtLink>
+            <span v-else class="roster__muted">—</span>
+          </span>
+        </div>
+
+        <p v-if="rows.length === 0" class="roster__empty">No players on the ledger yet.</p>
+      </div>
+    </section>
+
+    <Teleport to="body">
+      <div
+        v-if="hover.visible"
+        class="roster-floating-panel"
+        :style="{ top: `${hover.y}px`, left: `${hover.x}px` }"
+      >
+        <GamesCommanderMetaInformation :player-name="hover.playerName" :commander-name="hover.commanderName" />
+      </div>
+    </Teleport>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { getFeaturedPlayers, type FeaturedPlayerCandidate } from '~/utils/featuredPlayer'
+import { compareGamesChronological, type LeagueStanding } from '~/composables/useLeagueState'
+import { calculateAverageCommanderMMRScore, calculateCommanderSlotReduction } from '~/composables/usePlayerRating'
+import { getCommanderTierFromMMR, type CommanderMMRTier } from '~/composables/useCommanderMMR'
+import { buildLeagueSeasonRanges, hasActiveSeasons, type LeagueSeasonRange } from '~/utils/leagueSettings'
+import { formatPlayerName } from '~/utils/playerNames'
+
+const { standings, gameRecords, games } = useLeagueState()
+const { settings } = useLeagueSettings()
+const { user } = useAuth()
+
+const loggedInPlayerName = computed(() => (user.value ? formatPlayerName(user.value) : ''))
+const now = Date.now()
+
+// ── Portrait images ────────────────────────────────────────────────────────────
+
+const portraitModules = import.meta.glob('../../assets/img/*.png', { eager: true, import: 'default' }) as Record<string, string>
+
+const portraits = Object.fromEntries(
+  Object.entries(portraitModules).map(([path, url]) => {
+    const name = path.split('/').pop()?.replace(/\.png$/i, '').toLowerCase() ?? ''
+    return [name, url]
+  }),
+)
+
+function getPortrait(playerName: string): string | null {
+  return portraits[playerName.toLowerCase()] ?? null
+}
+
+function rankTone(rank: number): 'gold' | 'silver' | 'bronze' | 'default' {
+  return rank === 1 ? 'gold' : rank === 2 ? 'silver' : rank === 3 ? 'bronze' : 'default'
+}
+
+function initials(playerName: string) {
+  return playerName.slice(0, 2).toUpperCase()
+}
+
+function playerRoute(playerName: string) {
+  return `/players/${encodeURIComponent(playerName)}`
+}
+
+// ── Featured signals (one per player where data is sufficient) ─────────────────
+
+const chronologicalGames = computed(() => [...games.value].sort(compareGamesChronological))
+const gameOrderMap = computed(() =>
+  new Map(chronologicalGames.value.map((game, index) => [game.gameId, index])),
+)
+
+const featuredMap = computed((): Map<string, FeaturedPlayerCandidate> => {
+  const candidates = getFeaturedPlayers(gameRecords.value, gameOrderMap.value)
+  return new Map(candidates.map((candidate) => [candidate.name, candidate]))
+})
+
+// ── Seasons: points are shown as an average per season ─────────────────────────
+
+const seasons = computed<LeagueSeasonRange[]>(() =>
+  hasActiveSeasons(settings.value.seasons) ? buildLeagueSeasonRanges(settings.value.seasons) : [],
+)
+
+function seasonShortLabel(label: string) {
+  return label.replace(/^Season\s+/i, 'S')
+}
+
+function seasonCell(score: number | null, season: LeagueSeasonRange) {
+  if (season.startMs > now) return '—'
+  return score === null ? '—' : fmt(score)
+}
+
+// ── Commanders: top commander by MMR and the average commander MMR ─────────────
+
+type TopCommander = { commander: string, mmr: number, tier: CommanderMMRTier }
+
+function topCommanderByMmr(playerName: string): TopCommander | null {
+  const latest = new Map<string, number>()
+  for (const record of Object.values(gameRecords.value[playerName] ?? {})) {
+    latest.set(record.commander, record.commanderMMRAfter)
+  }
+  const [best] = [...latest.entries()]
+    .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
+  return best ? { commander: best[0], mmr: best[1], tier: getCommanderTierFromMMR(best[1]) } : null
+}
+
+function averageCommanderMmr(playerName: string) {
+  const records = Object.values(gameRecords.value[playerName] ?? {})
+  const rating = settings.value.playerRating
+  const result = calculateAverageCommanderMMRScore(
+    records,
+    rating.topCommandersForAverageMmr,
+    rating.minimumGamesForAverageCommanderMmr,
+    rating.missingCommanderMmr,
+    rating.usePeakCommanderMmrForAverage,
+    calculateCommanderSlotReduction(records, chronologicalGames.value, settings.value),
+  )
+  return { value: result.averageCommanderMMR, estimated: result.fallbackSlots > 0 }
+}
+
+function tierLabel(tier: CommanderMMRTier) {
+  return tier.charAt(0).toUpperCase() + tier.slice(1)
+}
+
+const commanderStats = computed(() => new Map(standings.value.map((player) => [player.name, {
+  topCommander: topCommanderByMmr(player.name),
+  averageMmr: averageCommanderMmr(player.name),
+}])))
+
+// ── Podium & roster ────────────────────────────────────────────────────────────
+
+const currentSeason = computed(() =>
+  seasons.value.find((season) => season.startMs <= now && now <= season.endMs)
+  ?? [...seasons.value].reverse().find((season) => season.startMs <= now)
+  ?? null,
+)
+
+const podium = computed(() => {
+  const top = [...standings.value]
+    .filter((player) => player.rank <= 3)
+    .sort((left, right) => left.rank - right.rank)
+    .slice(0, 3)
+  // Visual order 2 · 1 · 3 so the leader stands in the middle.
+  const ordered = top.length === 3 ? [top[1], top[0], top[2]] : top
+  return ordered.map((player) => ({
+    player,
+    topCommander: commanderStats.value.get(player.name)?.topCommander ?? null,
+    averageMmr: commanderStats.value.get(player.name)?.averageMmr ?? { value: 0, estimated: false },
+  }))
+})
+
+type SortKey = 'rank' | 'games' | 'winRate' | 'mmr' | 'season' | 'name'
+
+const sortOptions = computed(() => [
+  { key: 'rank' as SortKey, label: 'Rank' },
+  { key: 'games' as SortKey, label: 'Games' },
+  { key: 'winRate' as SortKey, label: 'Win %' },
+  { key: 'mmr' as SortKey, label: 'Cmdr MMR' },
+  { key: 'season' as SortKey, label: currentSeason.value ? `${seasonShortLabel(currentSeason.value.label)} Avg` : 'Avg' },
+  { key: 'name' as SortKey, label: 'Name' },
+])
+
+const sortKey = ref<SortKey>('rank')
+
+const maxRating = computed(() => Math.max(1, ...standings.value.map((player) => player.totalScore)))
+
+function winRate(player: Pick<LeagueStanding, 'gamesPlayed' | 'baseWins'>): number {
+  return player.gamesPlayed > 0 ? Math.round((player.baseWins / player.gamesPlayed) * 100) : 0
+}
+
+function seasonAverage(player: LeagueStanding) {
+  const season = currentSeason.value
+  return season ? (player.seasonScores?.[season.index] ?? -Infinity) : player.avgPerGame
+}
+
+const rows = computed(() => {
+  const entries = standings.value.map((player) => ({
+    player,
+    signal: featuredMap.value.get(player.name) ?? null,
+    topCommander: commanderStats.value.get(player.name)?.topCommander ?? null,
+    averageMmr: commanderStats.value.get(player.name)?.averageMmr ?? { value: 0, estimated: false },
+    ratingShare: Math.max(2, Math.round((player.totalScore / maxRating.value) * 100)),
+  }))
+
+  const byRank = (left: typeof entries[number], right: typeof entries[number]) => left.player.rank - right.player.rank
+  return entries.sort((left, right) => {
+    switch (sortKey.value) {
+      case 'games': return right.player.gamesPlayed - left.player.gamesPlayed || byRank(left, right)
+      case 'winRate': return winRate(right.player) - winRate(left.player) || byRank(left, right)
+      case 'mmr': return right.averageMmr.value - left.averageMmr.value || byRank(left, right)
+      case 'season': return seasonAverage(right.player) - seasonAverage(left.player) || byRank(left, right)
+      case 'name': return left.player.name.localeCompare(right.player.name)
+      default: return byRank(left, right)
+    }
+  })
+})
+
+// One column per season (or a single Avg / game column without seasons).
+const gridColumns = computed(() => {
+  const averages = Math.max(1, seasons.value.length)
+  return `3rem minmax(13rem, 1.5fr) minmax(8rem, 1fr) 4.5rem 4.5rem 6.5rem repeat(${averages}, 4.5rem) minmax(15rem, 1.6fr)`
+})
+
+function fmt(n: number): string {
+  if (!Number.isFinite(n) || n === 0) return '0'
+  return n % 1 === 0 ? String(n) : n.toFixed(2).replace(/\.?0+$/, '')
+}
+
+// ── Commander hover card (as in the standings table) ───────────────────────────
+
+const hover = reactive({ visible: false, playerName: '', commanderName: '', x: 0, y: 0 })
+const HOVER_OFFSET = 16
+
+function placeHover(event: MouseEvent) {
+  let x = event.clientX + HOVER_OFFSET
+  let y = event.clientY + HOVER_OFFSET
+  if (x + 240 > window.innerWidth) x = event.clientX - 240 - HOVER_OFFSET
+  if (y + 380 > window.innerHeight) y = event.clientY - 380 - HOVER_OFFSET
+  hover.x = x + window.scrollX
+  hover.y = y + window.scrollY
+}
+
+function onCommanderEnter(playerName: string, commanderName: string, event: MouseEvent) {
+  hover.playerName = playerName
+  hover.commanderName = commanderName
+  hover.visible = true
+  placeHover(event)
+}
+
+function onCommanderMove(event: MouseEvent) {
+  if (hover.visible) placeHover(event)
+}
+</script>
+
+<style lang="scss" scoped>
+// ── Podium ────────────────────────────────────────────────────────────────────
+
+.podium {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+  gap: $spacing-4;
+  max-width: 980px;
+  margin: 0 auto $spacing-12;
+
+  &__card {
+    --metal: #{$color-accent};
+    --metal-dark: #{$color-accent-dark};
+
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    background: #050404;
+    color: $color-text;
+    text-decoration: none;
+    box-shadow: 0 20px 40px -18px rgba(0, 0, 0, 0.95);
+    transition: transform $transition-base, border-color $transition-base;
+
+    &:hover {
+      transform: translateY(-4px);
+      border-color: var(--metal);
+    }
+
+    &::before {
+      content: '';
+      position: absolute;
+      top: -1px;
+      left: -1px;
+      right: -1px;
+      height: 3px;
+      z-index: 2;
+      background: linear-gradient(90deg, var(--metal-dark), var(--metal) 50%, var(--metal-dark));
+    }
+
+    &--rank-1 {
+      --metal: #f3cd8a;
+      --metal-dark: #8a6a28;
+
+      .podium__portrait {
+        aspect-ratio: 4 / 4.4;
+      }
+    }
+
+    &--rank-2 {
+      --metal: #e6e8ec;
+      --metal-dark: #6d7076;
+    }
+
+    &--rank-3 {
+      --metal: #e9a774;
+      --metal-dark: #6b3c1d;
+    }
+  }
+
+  &__portrait {
+    position: relative;
+    aspect-ratio: 4 / 3.6;
+    overflow: hidden;
+
+    &::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(180deg, transparent 45%, rgba(5, 4, 4, 0.95) 100%);
+    }
+  }
+
+  &__portrait-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center top;
+    filter: saturate(0.9) contrast(1.05);
+  }
+
+  &__portrait-fallback {
+    display: grid;
+    place-items: center;
+    height: 100%;
+    background: linear-gradient(160deg, #1a1714, #080707);
+    font-family: $font-family-display;
+    font-size: 3rem;
+    color: var(--metal);
+  }
+
+  &__seal {
+    position: absolute;
+    top: $spacing-3;
+    left: $spacing-3;
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    background: linear-gradient(135deg, var(--metal), var(--metal-dark));
+    color: #0b0907;
+    font-family: $font-family-display;
+    font-weight: $font-weight-bold;
+    clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+  }
+
+  &__body {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    margin-top: -2.2rem;
+    padding: 0 $spacing-3 $spacing-4;
+    text-align: center;
+  }
+
+  &__name {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: $font-family-display;
+    font-size: 1.3rem;
+    font-weight: $font-weight-semibold;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #f6eddc;
+  }
+
+  &__rating {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: $font-family-display;
+    font-size: 1.9rem;
+    font-weight: $font-weight-semibold;
+    line-height: 1;
+    color: var(--metal);
+  }
+
+  &__stats {
+    display: flex;
+    gap: 1px;
+    margin-top: $spacing-2;
+    background: $border-color;
+
+    > div {
+      min-width: 4.2rem;
+      padding: 4px 8px;
+      background: #070606;
+    }
+
+    dt {
+      @include ui-label(0.58rem);
+      color: $color-text-muted;
+    }
+
+    dd {
+      font-family: $font-family-ui;
+      font-size: $font-size-sm;
+      font-weight: $font-weight-semibold;
+    }
+  }
+
+  &__signature {
+    max-width: 100%;
+    margin-top: $spacing-1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: $font-size-xs;
+    color: $color-text-muted;
+  }
+}
+
+// ── Roster ────────────────────────────────────────────────────────────────────
+
+.roster {
+  &__toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: $spacing-3;
+    margin-bottom: $spacing-3;
+  }
+
+  &__sort {
+    display: inline-flex;
+    align-items: center;
+    gap: $spacing-2;
+  }
+
+  &__sort-label {
+    @include ui-label(0.66rem);
+    color: $color-text-muted;
+  }
+
+  &__sort-options {
+    @include sort-toggle-group;
+  }
+
+  &__sort-option {
+    @include sort-toggle;
+
+    &--active {
+      @include sort-toggle-active;
+    }
+  }
+
+  // Same table treatment as the standings.
+  &__table {
+    overflow-x: auto;
+    background: $color-bg-card;
+    box-shadow: $shadow-lg;
+  }
+
+  &__row {
+    display: grid;
+    grid-template-columns: var(--roster-columns);
+    align-items: center;
+    gap: $spacing-3;
+    min-height: 56px;
+    padding: 6px $spacing-4;
+    border-bottom: 1px solid rgba($border-color, 0.7);
+    color: $color-text;
+    cursor: pointer;
+    transition: background $transition-fast;
+
+    &:last-child {
+      border-bottom: 0;
+    }
+
+    &:hover:not(&--head) {
+      background: linear-gradient(90deg, rgba($color-accent, 0.08), rgba($color-accent, 0.01));
+
+      .roster__name {
+        color: $color-accent-light;
+      }
+    }
+
+    // Your own row: a gilt bar on the left, as in the standings.
+    &--self {
+      background: linear-gradient(90deg, rgba($color-accent, 0.12), rgba($color-accent, 0.02));
+      box-shadow: inset 3px 0 0 $color-accent;
+    }
+
+    &--head {
+      min-height: 0;
+      padding-block: $spacing-2;
+      background: rgba(3, 3, 3, 0.7);
+      cursor: default;
+      @include ui-label(0.66rem);
+      color: $color-text-muted;
+
+      > :first-child {
+        text-align: center;
+      }
+    }
+  }
+
+  &__col--num {
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__rank {
+    font-family: $font-family-display;
+    font-size: 1.05rem;
+    font-weight: $font-weight-semibold;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    color: $color-text-muted;
+
+    &--1 { color: #f3cd8a; }
+    &--2 { color: #e6e8ec; }
+    &--3 { color: #e9a774; }
+  }
+
+  &__player {
+    display: flex;
+    align-items: center;
+    gap: $spacing-3;
+    min-width: 0;
+  }
+
+  &__identity {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  &__name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: $color-text;
+    text-decoration: none;
+    font-family: $font-family-display;
+    font-size: 1rem;
+    font-weight: $font-weight-semibold;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    transition: color $transition-fast;
+  }
+
+  &__signal {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: $font-size-xs;
+    color: $color-primary-light;
+
+    &--muted {
+      color: $color-warning;
+    }
+  }
+
+  &__rating {
+    display: flex;
+    align-items: center;
+    gap: $spacing-2;
+  }
+
+  &__rating-value {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 4.4rem;
+    font-family: $font-family-display;
+    font-size: 1.1rem;
+    font-weight: $font-weight-semibold;
+    color: $color-accent;
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__rating-bar {
+    flex: 1;
+    height: 4px;
+    background: rgba($color-accent, 0.1);
+
+    span {
+      display: block;
+      height: 100%;
+      background: linear-gradient(90deg, $color-accent-dark, $color-accent);
+    }
+  }
+
+  &__mmr {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    color: $color-mmr;
+    font-size: $font-size-sm;
+    font-weight: $font-weight-semibold;
+    white-space: nowrap;
+  }
+
+  &__mmr-warning {
+    color: $color-warning;
+  }
+
+  // Top commander: tier, name and MMR, as in the standings table.
+  &__commander {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+  }
+
+  &__commander-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    color: $color-text;
+    text-decoration: none;
+    font-size: $font-size-sm;
+    transition: color $transition-fast;
+
+    &:hover {
+      color: $color-accent-light;
+      text-decoration: underline dotted;
+    }
+  }
+
+  &__commander-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__commander-mmr {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 3px;
+    color: $color-mmr;
+    font-size: 10px;
+    font-weight: $font-weight-semibold;
+    letter-spacing: 0.04em;
+  }
+
+  &__muted {
+    color: $color-text-muted;
+  }
+
+  &__empty {
+    padding: $spacing-6;
+    text-align: center;
+    color: $color-text-muted;
+  }
+}
+
+@media (max-width: 1100px) {
+  .roster__row {
+    grid-template-columns: 2.5rem minmax(12rem, 1.6fr) minmax(8rem, 1fr) 4rem 4rem;
+  }
+
+  .roster__col--wide {
+    display: none;
+  }
+}
+
+@media (max-width: $breakpoint-md) {
+  .podium {
+    grid-template-columns: 1fr;
+    max-width: 360px;
+
+    &__card--rank-1 {
+      order: -1;
+    }
+  }
+
+  .roster__row {
+    grid-template-columns: 2rem minmax(0, 1fr) 5.5rem 3.5rem;
+    gap: $spacing-2;
+    padding-inline: $spacing-3;
+
+    > :nth-child(5) {
+      display: none;
+    }
+  }
+
+  .roster__rating-bar {
+    display: none;
+  }
+}
+</style>
+
+<style lang="scss">
+.roster-floating-panel {
+  position: absolute;
+  z-index: 9999;
+  pointer-events: none;
+}
+</style>

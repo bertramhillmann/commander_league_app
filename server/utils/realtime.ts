@@ -43,12 +43,21 @@ export function sendRealtime(peer: Peer, event: RealtimeEvent) {
   peer.send(JSON.stringify(event))
 }
 
-export function publishToPlayer(playerKey: string, event: RealtimeEvent) {
-  for (const peer of connections.get(playerKey) ?? []) {
+function publishToPeers(peers: Iterable<Peer>, event: RealtimeEvent) {
+  for (const peer of peers) {
     try {
       sendRealtime(peer, event)
     } catch {
       peer.close()
     }
   }
+}
+
+export function publishToPlayer(playerKey: string, event: RealtimeEvent) {
+  publishToPeers([...(connections.get(playerKey) ?? [])], event)
+}
+
+/** Every signed-in player connected to this instance. */
+export function publishToAll(event: RealtimeEvent) {
+  publishToPeers([...connections.values()].flatMap((peers) => [...peers]), event)
 }

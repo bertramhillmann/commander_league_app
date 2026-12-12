@@ -23,7 +23,8 @@
         <thead>
           <tr>
             <th class="standings__th standings__th--rank">#</th>
-            <th class="standings__th standings__th--name">Player × Commander</th>
+            <th class="standings__th standings__th--name standings__th--player">Player</th>
+            <th class="standings__th standings__th--name">Commander</th>
             <th class="standings__th standings__th--num">
               <button type="button" class="standings__sort-button standings__sort-button--num" @click="toggleSort('commanderMMR')">
                 <span>MMR</span>
@@ -95,8 +96,13 @@
               <div class="standings__pairing-name">
                 <PlayersPlayerPortrait :name="row.playerName" :size="34" :tone="rankTone(row.rank)" />
                 <NuxtLink class="standings__player-link" :to="`/players/${encodeURIComponent(row.playerName)}`">{{ row.playerName }}</NuxtLink>
-                <span class="standings__pairing-separator">×</span>
-                <IconsTierIcon v-if="row.commanderTier" :tier="row.commanderTier" :size="18" />
+              </div>
+            </td>
+            <td class="standings__td standings__td--name">
+              <div class="standings__pairing-name">
+                <span class="standings__tier-slot">
+                  <IconsTierIcon v-if="row.commanderTier" :tier="row.commanderTier" :size="18" />
+                </span>
                 <img
                   loading="lazy"
                   decoding="async"
@@ -477,6 +483,7 @@ function onMouseMove(e: MouseEvent) {
     &--num  { text-align: center; }
     &--rank { width: 2.5rem; text-align: center; }
     &--name { text-align: left; }
+    &--player { width: 1%; } // as narrow as the longest name allows
   }
 
   &__sort-button {
@@ -578,8 +585,12 @@ function onMouseMove(e: MouseEvent) {
     }
   }
 
-  &__pairing-separator {
-    color: $color-accent-dark;
+  // Reserves the tier icon's width even when there is none, so art and names line up.
+  &__tier-slot {
+    display: inline-flex;
+    flex-shrink: 0;
+    justify-content: center;
+    width: 18px;
   }
 
   &__commander-art {

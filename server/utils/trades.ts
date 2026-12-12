@@ -8,7 +8,7 @@ import { normalizeStoredCards } from './cardpoolCards'
 import { formatCardpoolDeck } from './decklists'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import type { CardpoolCardRecord, TradeCard, TradeRecord } from '~/utils/cardpool'
-import { planTradeTransfer, TradeTransferError, type TradeSideState } from './tradeTransfer'
+import { deckRemovalImpact, planTradeTransfer, TradeTransferError, type TradeSideState } from './tradeTransfer'
 
 type StoredTrade = Partial<ITrade> & {
   _id: { toString(): string }
@@ -88,7 +88,7 @@ export function requireOpenTrade(trade: { status?: string }) {
 
 // ── Settling: moving the cards ───────────────────────────────────────────────
 
-async function loadSide(name: string, nameKey: string, session: ClientSession) {
+async function loadSide(name: string, nameKey: string, session: ClientSession | null) {
   const [pool, decks] = await Promise.all([
     Cardpool.findOne({ playerNameKey: nameKey }).select('cards revision').session(session).lean(),
     Decklist.find({ playerNameKey: nameKey })
@@ -110,6 +110,22 @@ async function loadSide(name: string, nameKey: string, session: ClientSession) {
     }),
   }
   return { pool, state }
+}
+
+/**
+ * The cards `role` gives away in this trade that would leave their decks
+ * (see deckRemovalImpact). Only ever shown to that player: it names their decks.
+ */
+export async function tradeDeckImpact(
+  trade: { requester: string, requesterKey: string, owner: string, ownerKey: string, requestedCards?: TradeCard[], offeredCards?: TradeCard[] },
+  role: TradeRole,
+) {
+  const giver = role === 'requester'
+    ? { name: trade.requester, nameKey: trade.requesterKey, cards: trade.offeredCards ?? [] }
+    : { name: trade.owner, nameKey: trade.ownerKey, cards: trade.requestedCards ?? [] }
+  if (!giver.cards.length) return []
+  const { state } = await loadSide(giver.name, giver.nameKey, null)
+  return deckRemovalImpact(state, giver.cards)
 }
 
 async function savePool(

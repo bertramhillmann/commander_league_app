@@ -12,25 +12,39 @@
             {{ section.title }}
             <span class="trades__section-count">{{ section.trades.length }}</span>
           </h2>
+
+          <!-- Everyone's finished trades are public: pick whose to look at. -->
+          <label v-if="section.key === 'past'" class="trades__filter">
+            <span class="trades__filter-label">Player</span>
+            <select v-model="selectedPlayer" class="trades__filter-select">
+              <option value="">You</option>
+              <option v-for="name in otherPlayers" :key="name" :value="name">{{ name }}</option>
+            </select>
+          </label>
         </header>
 
-        <p v-if="section.trades.length === 0" class="trades__empty">{{ section.empty }}</p>
+        <p v-if="section.loading" class="trades__empty">Unrolling {{ selectedPlayer }}'s trades…</p>
+        <p v-else-if="section.failed" class="trades__empty trades__note--error">Could not load {{ selectedPlayer }}'s trades.</p>
+        <p v-else-if="section.trades.length === 0" class="trades__empty">{{ section.empty }}</p>
 
         <ol v-else class="trades__list">
           <li v-for="trade in section.trades" :key="trade.id">
-            <article class="trade" :class="[`trade--${trade.status}`, { 'trade--incoming': !isOutgoing(trade) }]">
-              <NuxtLink :to="playerRoute(counterpart(trade))" class="trade__player">
-                <PlayersPlayerPortrait :name="counterpart(trade)" :src="portrait(counterpart(trade))" :size="72" class="trade__portrait" />
+            <article class="trade" :class="[`trade--${trade.status}`, { 'trade--incoming': !isOutgoing(trade, section.viewer) }]">
+              <NuxtLink :to="playerRoute(counterpart(trade, section.viewer))" class="trade__player">
+                <PlayersPlayerPortrait :name="counterpart(trade, section.viewer)" :src="portrait(counterpart(trade, section.viewer))" :size="72" class="trade__portrait" />
               </NuxtLink>
 
               <div class="trade__main">
                 <header class="trade__head">
                   <p class="trade__title">
-                    <span class="trade__direction" :title="isOutgoing(trade) ? 'You asked for cards' : 'They asked you for cards'">
-                      {{ isOutgoing(trade) ? '→' : '←' }}
+                    <span class="trade__direction" :title="isOutgoing(trade, section.viewer) ? `${who(section.viewer)} asked for cards` : `${who(section.viewer)} got asked for cards`">
+                      {{ isOutgoing(trade, section.viewer) ? '→' : '←' }}
                     </span>
-                    <template v-if="isOutgoing(trade)">You asked <NuxtLink :to="playerRoute(trade.owner)">{{ trade.owner }}</NuxtLink></template>
-                    <template v-else><NuxtLink :to="playerRoute(trade.requester)">{{ trade.requester }}</NuxtLink> asked you</template>
+                    <template v-if="isMe(trade.requester)">You</template>
+                    <NuxtLink v-else :to="playerRoute(trade.requester)">{{ trade.requester }}</NuxtLink>
+                    asked
+                    <template v-if="isMe(trade.owner)">you</template>
+                    <NuxtLink v-else :to="playerRoute(trade.owner)">{{ trade.owner }}</NuxtLink>
                   </p>
                   <span class="trade__status" :class="`trade__status--${statusOf(trade).tone}`">{{ statusOf(trade).label }}</span>
                   <span v-if="trade.demo" class="trade__demo" title="Seeded test data">Demo</span>
@@ -42,7 +56,7 @@
                 </header>
 
                 <div class="trade__sides">
-                  <div v-for="side in tradeSides(trade)" :key="side.key" class="trade__side">
+                  <div v-for="side in tradeSides(trade, section.viewer)" :key="side.key" class="trade__side">
                     <p class="trade__side-label">{{ side.label }}</p>
                     <p v-if="side.cards.length === 0" class="trade__side-empty">{{ side.empty }}</p>
                     <ul v-else class="trade__cards">
@@ -75,10 +89,11 @@
                     </span>
                     <span v-if="trade.status === 'open'" class="trade__confirms">
                       <span :class="{ 'trade__confirm--on': confirmedBy(trade).me }">You {{ confirmedBy(trade).me ? '✓' : '·' }}</span>
-                      <span :class="{ 'trade__confirm--on': confirmedBy(trade).them }">{{ counterpart(trade) }} {{ confirmedBy(trade).them ? '✓' : '·' }}</span>
+                      <span :class="{ 'trade__confirm--on': confirmedBy(trade).them }">{{ counterpart(trade, myName) }} {{ confirmedBy(trade).them ? '✓' : '·' }}</span>
                     </span>
                   </span>
-                  <button type="button" class="trade__open" @click="openTrade(trade.id)">
+                  <!-- Only the two players can open a trade (and read its conversation). -->
+                  <button v-if="isParticipant(trade)" type="button" class="trade__open" @click="openTrade(trade.id)">
                     <UITradeCardsIcon />
                     {{ trade.status === 'open' ? 'Open trade' : 'View trade' }}
                   </button>
@@ -142,57 +157,140 @@ onMounted(() => {
   if (typeof route.query.trade === 'string' && route.query.trade) openTrade(route.query.trade)
 })
 
+// ── Another player's past trades (finished trades are public) ────────────────
+
+const myName = computed(() => user.value ?? '')
+const sameName = (left: string, right: string) => normalizeDeckIdentityKey(left) === normalizeDeckIdentityKey(right)
+
+const { data: allPlayers } = await useFetch<string[]>('/api/players')
+const otherPlayers = computed(() =>
+  [...(allPlayers.value ?? [])]
+    .filter((name) => !sameName(name, myName.value))
+    .sort((left, right) => left.localeCompare(right)),
+)
+
+// '' = you.
+const selectedPlayer = ref('')
+const viewingSelf = computed(() => !selectedPlayer.value || sameName(selectedPlayer.value, myName.value))
+const otherTrades = ref<TradeRecord[]>([])
+const otherLoading = ref(false)
+const otherFailed = ref(false)
+let otherRequest = 0
+
+async function loadOtherTrades() {
+  const request = ++otherRequest
+  if (viewingSelf.value) {
+    otherTrades.value = []
+    otherLoading.value = false
+    otherFailed.value = false
+    return
+  }
+  otherLoading.value = true
+  otherFailed.value = false
+  try {
+    const result = await $fetch<{ trades: TradeRecord[] }>('/api/trades', { query: { status: 'closed', player: selectedPlayer.value } })
+    if (request === otherRequest) otherTrades.value = result.trades
+  } catch {
+    if (request === otherRequest) {
+      otherTrades.value = []
+      otherFailed.value = true
+    }
+  } finally {
+    if (request === otherRequest) otherLoading.value = false
+  }
+}
+
+watch(selectedPlayer, () => void loadOtherTrades())
+
 // A trade notification means something changed: reload the list and the menu count.
 watch(tradeRevision, () => {
   void refresh()
   void refreshOpenCount()
+  if (!viewingSelf.value) void loadOtherTrades()
 })
 
 const byRecent = (left: TradeRecord, right: TradeRecord) => (right.updatedAt ?? '').localeCompare(left.updatedAt ?? '')
 const openTrades = computed(() => trades.value.filter((trade) => trade.status === 'open').sort(byRecent))
-const pastTrades = computed(() => trades.value.filter((trade) => trade.status === 'closed').sort(byRecent))
+const myPastTrades = computed(() => trades.value.filter((trade) => trade.status === 'closed').sort(byRecent))
+const pastTrades = computed(() => (viewingSelf.value ? myPastTrades.value : [...otherTrades.value].sort(byRecent)))
+const pastViewer = computed(() => (viewingSelf.value ? myName.value : selectedPlayer.value))
 
 const sections = computed(() => [
-  { key: 'open', title: 'Open trades', trades: openTrades.value, empty: 'No open trades. Right-click a card in another player\'s cardpool to ask for it.' },
-  { key: 'past', title: 'Past trades', trades: pastTrades.value, empty: 'No finished trades yet.' },
+  {
+    key: 'open',
+    title: 'Open trades',
+    viewer: myName.value,
+    trades: openTrades.value,
+    loading: false,
+    failed: false,
+    empty: 'No open trades. Right-click a card in another player\'s cardpool to ask for it.',
+  },
+  {
+    key: 'past',
+    title: 'Past trades',
+    viewer: pastViewer.value,
+    trades: pastTrades.value,
+    loading: !viewingSelf.value && otherLoading.value,
+    failed: !viewingSelf.value && otherFailed.value,
+    empty: viewingSelf.value ? 'No finished trades yet.' : `${selectedPlayer.value} has no finished trades yet.`,
+  },
 ])
 
 const subtitle = computed(() => {
   const open = openTrades.value.length
-  return `${open} open trade${open === 1 ? '' : 's'} · ${pastTrades.value.length} in the past.`
+  return `${open} open trade${open === 1 ? '' : 's'} · ${myPastTrades.value.length} in the past.`
 })
 
 // ── Who is who ───────────────────────────────────────────────────────────────
+// Trades read from one player's side: yours, or the player picked for past trades.
 
-function isOutgoing(trade: TradeRecord) {
-  return normalizeDeckIdentityKey(trade.requester) === normalizeDeckIdentityKey(user.value ?? '')
+function isMe(name: string) {
+  return sameName(name, myName.value)
 }
 
-function counterpart(trade: TradeRecord) {
-  return isOutgoing(trade) ? trade.owner : trade.requester
+/** "You" for yourself, else the player's name. */
+function who(name: string) {
+  return isMe(name) ? 'You' : name
+}
+
+function isParticipant(trade: TradeRecord) {
+  return isMe(trade.requester) || isMe(trade.owner)
+}
+
+function isOutgoing(trade: TradeRecord, viewer: string) {
+  return sameName(trade.requester, viewer)
+}
+
+function counterpart(trade: TradeRecord, viewer: string) {
+  return isOutgoing(trade, viewer) ? trade.owner : trade.requester
+}
+
+function gets(name: string) {
+  return isMe(name) ? 'You get' : `${name} gets`
 }
 
 /** requestedCards go from owner to requester, offeredCards the other way. */
-function tradeSides(trade: TradeRecord) {
-  const outgoing = isOutgoing(trade)
+function tradeSides(trade: TradeRecord, viewer: string) {
+  const outgoing = isOutgoing(trade, viewer)
   return [
     {
       key: 'get',
-      label: 'You get',
+      label: gets(viewer),
       cards: outgoing ? trade.requestedCards : trade.offeredCards,
       empty: 'Nothing picked yet',
     },
     {
       key: 'give',
-      label: `${counterpart(trade)} gets`,
+      label: gets(counterpart(trade, viewer)),
       cards: outgoing ? trade.offeredCards : trade.requestedCards,
       empty: 'Nothing picked yet',
     },
   ]
 }
 
+/** Confirmations of an open trade, which is always one of yours. */
 function confirmedBy(trade: TradeRecord) {
-  const outgoing = isOutgoing(trade)
+  const outgoing = isOutgoing(trade, myName.value)
   return {
     me: outgoing ? trade.requesterConfirmed : trade.ownerConfirmed,
     them: outgoing ? trade.ownerConfirmed : trade.requesterConfirmed,
@@ -236,7 +334,9 @@ function identifier(card: TradeCard): ScryfallCardIdentifier {
   return { name: card.name }
 }
 
-watch(trades, async (list) => {
+const shownTrades = computed(() => [...trades.value, ...otherTrades.value])
+
+watch(shownTrades, async (list) => {
   if (!import.meta.client || !list.length) return
   const identifiers = list.flatMap((trade) => [...trade.requestedCards, ...trade.offeredCards]).map(identifier)
   cardData.value = await fetchCardsByIdentifiers(identifiers)
@@ -282,6 +382,11 @@ $faulty-color: #e0605a;
 }
 
 .trades__section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: $spacing-3;
   margin-bottom: $spacing-4;
   padding-bottom: $spacing-2;
   border-bottom: 1px solid rgba($color-accent, 0.18);
@@ -292,6 +397,33 @@ $faulty-color: #e0605a;
   align-items: center;
   gap: $spacing-3;
   font-size: $font-size-xl;
+}
+
+.trades__filter {
+  display: inline-flex;
+  align-items: center;
+  gap: $spacing-2;
+}
+
+.trades__filter-label {
+  @include ui-label(0.62rem);
+  color: $color-text-muted;
+}
+
+.trades__filter-select {
+  min-width: 12rem;
+  padding: 6px 10px;
+  border: 1px solid $border-color-strong;
+  border-radius: 0;
+  background: rgba(3, 3, 3, 0.85);
+  color: $color-text;
+  font: inherit;
+  font-size: $font-size-sm;
+
+  &:focus {
+    outline: none;
+    border-color: $color-accent;
+  }
 }
 
 .trades__section-count {

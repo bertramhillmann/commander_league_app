@@ -2,12 +2,13 @@ import { connectToDatabase } from '../../../utils/mongoose'
 import { Player } from '../../../models/Player'
 import { buildPlayerLookup } from '../../../utils/playerData'
 import { getPlayerSession } from '../../../utils/playerAuth'
+import { pinCardpoolPrintings } from '../../../utils/cardpoolCards'
 import { loadCardpoolWithDecks, publicCardpoolCards } from '../../../utils/decklists'
 import type { CardpoolResponse } from '~/utils/cardpool'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 
 // A player's cardpool. The owner sees every copy and their decks; everyone else
-// only sees copies no deck plays, with Maybeboard cards marked as reserved.
+// sees every card too, flagged when a deck plays it, but never the decks.
 export default defineEventHandler(async (event): Promise<CardpoolResponse> => {
   const session = getPlayerSession(event)
   if (!session) {
@@ -26,6 +27,13 @@ export default defineEventHandler(async (event): Promise<CardpoolResponse> => {
   const playerName = player?.name ?? formattedName
   const playerNameKey = player?.nameKey ?? nameKey
   const isOwner = normalizeDeckIdentityKey(session.user) === playerNameKey
+
+  // Every copy shows a real set's printing: copies without one (older pools,
+  // Archidekt cards) get the default printing as soon as the catalog knows it.
+  if (player?.nameKey) {
+    await pinCardpoolPrintings({ name: player.name, nameKey: player.nameKey })
+      .catch((error) => console.warn('[Cardpool] Could not pin printings', error?.message))
+  }
 
   const { copies, decks } = await loadCardpoolWithDecks(playerNameKey)
   if (isOwner) {

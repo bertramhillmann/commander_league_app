@@ -43,9 +43,14 @@
               </div>
             </div>
 
-            <div class="player-hero__rating">
+            <div class="player-hero__rating" :class="{ 'player-hero__rating--static': heroDetailsCollapsed }">
               <span class="player-hero__rating-label">Player Rating</span>
+              <span v-if="heroDetailsCollapsed" class="player-hero__rating-value">
+                <IconsPlayerRatingIcon :size="34" />
+                {{ Math.round(totalScore) }}
+              </span>
               <button
+                v-else
                 type="button"
                 class="player-hero__rating-value"
                 title="Open the full rating breakdown"
@@ -54,9 +59,9 @@
                 <IconsPlayerRatingIcon :size="34" />
                 {{ Math.round(totalScore) }}
               </button>
-              <span class="player-hero__rating-hint">Hover for factors · click for breakdown</span>
+              <span v-if="!heroDetailsCollapsed" class="player-hero__rating-hint">Hover for factors · click for breakdown</span>
 
-              <div v-if="profileRatingPieRows.length" class="player-hero__rating-popover">
+              <div v-if="profileRatingPieRows.length && !heroDetailsCollapsed" class="player-hero__rating-popover">
                 <div class="player-hero__rating-pie" :style="{ background: profileRatingPieBackground }">
                   <span>+{{ Math.round(profileRatingPieTotal) }}</span>
                 </div>
@@ -73,7 +78,7 @@
             </div>
           </div>
 
-          <!-- Stats + Form fold away on panels that need the room (cardpool). -->
+          <!-- Stats + Form fold away on panels that need the room (cardpool, shop history). -->
           <div
             class="player-hero__details"
             :class="{ 'player-hero__details--collapsed': heroDetailsCollapsed }"
@@ -580,6 +585,7 @@
         :data="playerCardpoolData"
         :commander-names="isOwnProfile ? cardpoolCommanderNames : []"
         :loading="playerCardpoolPending"
+        @refresh="refreshPlayerCardpool"
       />
 
       <PlayersShopHistoryPanel
@@ -949,8 +955,9 @@ const activeTab = computed<PlayerTabKey>(() => {
   const tab = route.query.tab
   return PLAYER_TAB_KEYS.includes(tab as PlayerTabKey) ? tab as PlayerTabKey : 'commanders'
 })
-// The cardpool panel needs the vertical room: fold the hero's stats + Form chart away.
-const heroDetailsCollapsed = computed(() => activeTab.value === 'cardpool')
+// The cardpool and shop history need the vertical room: fold the hero's stats +
+// Form chart away. The rating then is a plain number (no factor popover).
+const heroDetailsCollapsed = computed(() => activeTab.value === 'cardpool' || activeTab.value === 'shop')
 function setActiveTab(tab: PlayerTabKey) {
   if (tab === activeTab.value) return
   navigateTo({ query: { ...route.query, tab: tab === 'commanders' ? undefined : tab }, hash: '' }, { replace: true })
@@ -1697,13 +1704,25 @@ await useAsyncData(
 const {
   data: playerCardpoolData,
   pending: playerCardpoolPending,
+  refresh: refreshPlayerCardpool,
 } = await useAsyncData(
   () => `player-cardpool:${displayPlayerName.value}`,
   () => purchaseFetch<CardpoolResponse>(`/api/players/${encodeURIComponent(displayPlayerName.value)}/cardpool`)
     .catch(() => null),
   { watch: [displayPlayerName] },
 )
-const playerCardpoolCount = computed(() => playerCardpoolData.value?.cards.length ?? 0)
+const playerCardpoolCount = computed(() => playerCardpoolData.value?.cards.filter((card) => card.quantity > 0).length ?? 0)
+
+// Cards change hands live: a completed trade (or an import, a looster …) pushes
+// a cardpool change over the realtime socket, and an open cardpool reloads.
+const { cardpoolChange } = useRealtimeNotifications()
+let cardpoolReloadTimer: ReturnType<typeof setTimeout> | undefined
+watch(() => cardpoolChange.value.seq, () => {
+  if (cardpoolChange.value.playerKey !== normalizeDeckIdentityKey(displayPlayerName.value)) return
+  clearTimeout(cardpoolReloadTimer)
+  cardpoolReloadTimer = setTimeout(() => void refreshPlayerCardpool(), 250)
+})
+onBeforeUnmount(() => clearTimeout(cardpoolReloadTimer))
 const cardpoolCommanderNames = computed(() => commanderRows.value.map((row) => row.name))
 const deckCardPreview = reactive<{
   visible: boolean
@@ -1838,13 +1857,7 @@ watch(
   { immediate: true },
 )
 
-watch(
-  () => deckPanel.open,
-  (open) => {
-    if (!import.meta.client) return
-    document.body.style.overflow = open ? 'hidden' : ''
-  },
-)
+useScrollLock(() => deckPanel.open)
 
 if (import.meta.client) {
   const onKeydown = (event: KeyboardEvent) => {
@@ -1856,7 +1869,6 @@ if (import.meta.client) {
   })
   onBeforeUnmount(() => {
     window.removeEventListener('keydown', onKeydown)
-    document.body.style.overflow = ''
   })
 }
 
@@ -2613,6 +2625,15 @@ function getEdgeTooltipText(cmd: CommanderRow) {
 
     &:hover {
       color: $color-accent-light;
+    }
+  }
+
+  // Cardpool and shop history: the number only, nothing to hover or click.
+  &__rating--static &__rating-value {
+    cursor: default;
+
+    &:hover {
+      color: $color-accent;
     }
   }
 

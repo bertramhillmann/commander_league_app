@@ -3,7 +3,7 @@
   <section
     class="cardpool"
     :class="{ 'cardpool--with-decks': isOwner }"
-    :style="stickyTop ? { '--cardpool-sticky-top': `${stickyTop}px` } : undefined"
+    :style="sectionStyle"
     aria-labelledby="cardpool-title"
     @mouseover="onPreviewOver"
     @mousemove="onPreviewMove"
@@ -31,15 +31,65 @@
         </dl>
       </header>
 
+      <!-- Filters, view switch and the mode bars stay pinned under the top menu. -->
+      <div ref="toolbarEl" class="cardpool__toolbar" :class="{ 'cardpool__toolbar--stuck': toolbarStuck }">
       <PlayersCardpoolFilters
         v-model:query="query"
         v-model:colors="activeColors"
         v-model:mana-values="activeManaValues"
         v-model:rarity="rarity"
         v-model:sort-key="sortKey"
+        v-model:lands-only="landsOnly"
         :show-sort="!selectedDeck || Boolean(building)"
         :disabled="isEmpty"
-      />
+        :compact="toolbarStuck"
+      >
+        <template #actions>
+          <span v-if="viewMode === 'cards' && !toolbarStuck" class="cardpool__hint">Hold <kbd>Alt</kbd> over a card to enlarge it</span>
+          <div class="cardpool-view-toggle" role="group" aria-label="Show cards as">
+            <button
+              type="button"
+              class="cardpool-view-toggle__button"
+              :class="{ 'cardpool-view-toggle__button--active': viewMode === 'cards' }"
+              :aria-pressed="viewMode === 'cards'"
+              title="Card images"
+              @click="viewMode = 'cards'"
+            >
+              <svg viewBox="0 0 20 20" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="3" width="6" height="8" /><rect x="11.5" y="3" width="6" height="8" /><rect x="2.5" y="13" width="6" height="4" /><rect x="11.5" y="13" width="6" height="4" /></g></svg>
+              Cards
+            </button>
+            <button
+              type="button"
+              class="cardpool-view-toggle__button"
+              :class="{ 'cardpool-view-toggle__button--active': viewMode === 'list' }"
+              :aria-pressed="viewMode === 'list'"
+              title="Text list"
+              @click="viewMode = 'list'"
+            >
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5 H17 M3 10 H17 M3 15 H17" fill="none" stroke="currentColor" stroke-width="1.5" /></svg>
+              List
+            </button>
+          </div>
+          <button
+            v-if="isOwner"
+            type="button"
+            class="cardpool-action"
+            :title="buildingDeck ? `Import cards into your cardpool and ${buildingDeck.commanderName}` : 'Import cards from Archidekt, Moxfield or a list'"
+            @click="openImport"
+          >
+            Import
+          </button>
+          <button
+            v-if="isOwner && !isEmpty"
+            type="button"
+            class="cardpool-action"
+            :title="exportDeck ? `Download ${exportDeck.commanderName} as a comma separated list` : 'Download your whole cardpool as a comma separated list'"
+            @click="exportCurrent"
+          >
+            Export CSV
+          </button>
+        </template>
+      </PlayersCardpoolFilters>
 
       <div v-if="showTradeBar && tradeWithPlayer" class="cardpool-trade-bar" role="status">
         <span class="cardpool-trade-bar__sigil" aria-hidden="true">⇄</span>
@@ -52,6 +102,39 @@
         </div>
         <button type="button" class="cardpool-trade-bar__button" @click="backToTrade">Back to trade →</button>
         <button type="button" class="cardpool-trade-bar__close" aria-label="Hide" @click="pickingFor = null">×</button>
+      </div>
+
+      <!-- Deck building, step 1: the commander (and a partner, if it has one). -->
+      <div v-if="!isEmpty && building?.step === 'commander'" class="cardpool-build-bar" role="status">
+        <div class="cardpool-build-bar__text">
+          <strong>{{ commanderStepTitle }}</strong>
+          <span>{{ commanderStepHint }}</span>
+        </div>
+        <ul v-if="commanderPicks.length" class="cardpool-build-bar__picks">
+          <li v-for="entry in commanderPicks" :key="entry.id" class="cardpool-build-bar__pick">
+            {{ entry.name }}
+            <button type="button" class="cardpool-build-bar__unpick" :aria-label="`Remove ${entry.name}`" @click="toggleCommanderPick(entry.id)">×</button>
+          </li>
+        </ul>
+        <button
+          type="button"
+          class="cardpool-build-bar__button"
+          :disabled="commanderPicks.length === 0"
+          @click="confirmCommanders"
+        >
+          Confirm commander{{ commanderPicks.length > 1 ? 's' : '' }}
+        </button>
+      </div>
+
+      <!-- Deck building, step 2: a click on a card adds it to the deck. -->
+      <div v-else-if="!isEmpty && building && buildingDeck" class="cardpool-build-bar" role="status">
+        <div class="cardpool-build-bar__text">
+          <strong>Click a card to add it to {{ buildingDeck.commanderName }}.</strong>
+          <span>{{ buildIdentityNote }} Right-click for the Maybeboard.</span>
+        </div>
+        <button type="button" class="cardpool-build-bar__import" @click="openImport">Import into deck</button>
+        <button type="button" class="cardpool-build-bar__button" @click="endBuilding">End deck building</button>
+      </div>
       </div>
 
       <p v-if="cardDataProgress" class="cardpool__loading" aria-live="polite">
@@ -75,34 +158,13 @@
         </p>
       </div>
 
-      <!-- Deck building, step 1: the commander (and a partner, if it has one). -->
       <template v-else-if="building?.step === 'commander'">
-        <div class="cardpool-build-bar" role="status">
-          <div class="cardpool-build-bar__text">
-            <strong>{{ commanderStepTitle }}</strong>
-            <span>{{ commanderStepHint }}</span>
-          </div>
-          <ul v-if="commanderPicks.length" class="cardpool-build-bar__picks">
-            <li v-for="entry in commanderPicks" :key="entry.id" class="cardpool-build-bar__pick">
-              {{ entry.name }}
-              <button type="button" class="cardpool-build-bar__unpick" :aria-label="`Remove ${entry.name}`" @click="toggleCommanderPick(entry.id)">×</button>
-            </li>
-          </ul>
-          <button
-            type="button"
-            class="cardpool-build-bar__button"
-            :disabled="commanderPicks.length === 0"
-            @click="confirmCommanders"
-          >
-            Confirm commander{{ commanderPicks.length > 1 ? 's' : '' }}
-          </button>
-        </div>
         <p v-if="commanderChoices.length === 0" class="cardpool__no-match">
           <template v-if="cardDataProgress">Loading card data…</template>
           <template v-else-if="allCommanderEntries.length === 0">There are no legendary creatures in your cardpool yet.</template>
           <template v-else>No commanders match these filters.</template>
         </p>
-        <ul v-else class="cardpool__grid cardpool__grid--pickable" @click="onCommanderGridClick">
+        <ul v-else-if="viewMode === 'cards'" class="cardpool__grid cardpool__grid--pickable" @click="onCommanderGridClick">
           <PlayersCardpoolCardTile
             v-for="card in commanderChoices"
             :key="card.id"
@@ -110,21 +172,16 @@
             v-bind="decorateCommanderChoice(card)"
           />
         </ul>
+        <div v-else class="cardpool__list cardpool__list--pickable" @click="onCommanderGridClick">
+          <PlayersCardpoolListView :groups="groupEntriesByType(commanderChoices, decorateCommanderChoice)" :preview-entry="listPreviewEntry" />
+        </div>
       </template>
 
-      <!-- Deck building, step 2: a click on a card adds it to the deck. -->
       <template v-else-if="building && buildingDeck">
-        <div class="cardpool-build-bar" role="status">
-          <div class="cardpool-build-bar__text">
-            <strong>Click a card to add it to {{ buildingDeck.commanderName }}.</strong>
-            <span>{{ buildIdentityNote }} Right-click for the Maybeboard.</span>
-          </div>
-          <button type="button" class="cardpool-build-bar__button" @click="endBuilding">End deck building</button>
-        </div>
         <p v-if="buildPoolCards.length === 0" class="cardpool__no-match">
           No cards in your cardpool match these filters and the commander's colours.
         </p>
-        <ul v-else class="cardpool__grid cardpool__grid--pickable" @click="onBuildGridClick" @contextmenu="onCardContextMenu">
+        <ul v-else-if="viewMode === 'cards'" class="cardpool__grid cardpool__grid--pickable" @click="onBuildGridClick" @contextmenu="onCardContextMenu">
           <PlayersCardpoolCardTile
             v-for="card in buildPoolCards"
             :key="card.id"
@@ -132,6 +189,9 @@
             v-bind="decorateBuildCard(card)"
           />
         </ul>
+        <div v-else class="cardpool__list cardpool__list--pickable" @click="onBuildGridClick" @contextmenu="onCardContextMenu">
+          <PlayersCardpoolListView :groups="groupEntriesByType(buildPoolCards, decorateBuildCard)" :preview-entry="listPreviewEntry" />
+        </div>
       </template>
 
       <template v-else-if="selectedDeck">
@@ -148,7 +208,10 @@
           :validation="selectedValidation!"
           :save-state="saveState[selectedDeck.commanderNameKey]"
           :importing="importingKey === selectedDeck.commanderNameKey"
+          :view="viewMode"
+          :preview-entry="listPreviewEntry"
           @update="updateDeck"
+          @export="exportDeckCsv(selectedDeck)"
           @import="importDeck(selectedDeck.commanderNameKey)"
           @menu="onDeckMenu"
           @edit="startEditing(selectedDeck.commanderNameKey)"
@@ -160,7 +223,7 @@
       </p>
 
       <!-- Right click a card for its actions (not in deck building, where the deck view has its own). -->
-      <ul v-else class="cardpool__grid" @contextmenu="onCardContextMenu">
+      <ul v-else-if="viewMode === 'cards'" class="cardpool__grid" @contextmenu="onCardContextMenu">
         <PlayersCardpoolCardTile
           v-for="card in visibleCards"
           :key="card.id"
@@ -168,6 +231,9 @@
           v-bind="decorateCard(card)"
         />
       </ul>
+      <div v-else class="cardpool__list" @contextmenu="onCardContextMenu">
+        <PlayersCardpoolListView :groups="groupEntriesByType(visibleCards, decorateCard)" :preview-entry="listPreviewEntry" />
+      </div>
 
       <p v-if="importError" class="cardpool__error" role="alert">{{ importError }}</p>
     </div>
@@ -238,7 +304,7 @@
     <Teleport to="body">
       <p v-if="toast" class="cardpool-toast" role="status">{{ toast }}</p>
       <img
-        v-if="previewEntry?.imageUrl"
+        v-if="previewEntry?.imageUrl && viewMode === 'cards' && altHeld"
         :src="previewEntry.imageUrl"
         :alt="previewEntry.name"
         class="cardpool-preview"
@@ -299,6 +365,73 @@
           </div>
         </div>
       </Transition>
+
+      <!-- Import: a deck link or a pasted list, into the cardpool (and the deck being built). -->
+      <div v-if="importDialog.open" class="cardpool-modal" role="dialog" aria-modal="true" aria-labelledby="cardpool-import-title" @mousedown.self="closeImport">
+        <form class="cardpool-modal__panel" @submit.prevent="runImport">
+          <p class="cardpool-modal__eyebrow">{{ importDialog.commanderName ? `Deck · ${importDialog.commanderName}` : 'Cardpool' }}</p>
+          <h2 id="cardpool-import-title" class="cardpool-modal__title">Import cards</h2>
+          <p class="cardpool-modal__text">
+            Paste an <strong>Archidekt</strong> or <strong>Moxfield</strong> deck link, or a card list
+            (“1 Sol Ring (CMR) 472”, one card per line, or comma separated rows with a Name column).
+            Cards you own fewer copies of than the list names are added to your cardpool<template v-if="importDialog.commanderName">, and every card goes into {{ importDialog.commanderName }}</template>.
+            Maybeboard cards are not added to your cardpool.
+          </p>
+          <textarea
+            ref="importInput"
+            v-model="importDialog.source"
+            class="cardpool-modal__input cardpool-modal__input--area"
+            rows="9"
+            placeholder="https://archidekt.com/decks/…  ·  https://moxfield.com/decks/…  ·  1 Sol Ring"
+            :disabled="importDialog.busy"
+          />
+          <p v-if="importDialog.error" class="cardpool-modal__error" role="alert">{{ importDialog.error }}</p>
+          <div class="cardpool-modal__actions">
+            <button type="button" class="commander-dialog__button" :disabled="importDialog.busy" @click="closeImport">Cancel</button>
+            <button type="submit" class="commander-dialog__button commander-dialog__button--primary" :disabled="importDialog.busy || !importDialog.source.trim()">
+              {{ importDialog.busy ? 'Importing…' : importDialog.commanderName ? 'Import into cardpool and deck' : 'Import into cardpool' }}
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Fixing a card name Scryfall does not know (a typo). -->
+      <div v-if="renameDialog.key" class="cardpool-modal" role="dialog" aria-modal="true" aria-labelledby="cardpool-rename-title" @mousedown.self="closeRename">
+        <form class="cardpool-modal__panel cardpool-modal__panel--narrow" @submit.prevent="runRename">
+          <p class="cardpool-modal__eyebrow">Fix card name</p>
+          <h2 id="cardpool-rename-title" class="cardpool-modal__title">{{ renameDialog.from }}</h2>
+          <p class="cardpool-modal__text">
+            Type the card's correct name. Every copy, your decks and the looster it came from take the new name,
+            and its card data is fetched again.
+          </p>
+          <input
+            ref="renameInput"
+            v-model="renameDialog.to"
+            type="text"
+            maxlength="200"
+            class="cardpool-modal__input"
+            list="cardpool-rename-suggestions"
+            autocomplete="off"
+            aria-label="Correct card name"
+            :disabled="renameDialog.busy"
+          />
+          <datalist id="cardpool-rename-suggestions">
+            <option v-for="name in renameDialog.suggestions" :key="name" :value="name" />
+          </datalist>
+          <ul v-if="renameDialog.suggestions.length" class="cardpool-modal__suggestions">
+            <li v-for="name in renameDialog.suggestions" :key="name">
+              <button type="button" class="cardpool-modal__suggestion" @click="renameDialog.to = name">{{ name }}</button>
+            </li>
+          </ul>
+          <p v-if="renameDialog.error" class="cardpool-modal__error" role="alert">{{ renameDialog.error }}</p>
+          <div class="cardpool-modal__actions">
+            <button type="button" class="commander-dialog__button" :disabled="renameDialog.busy" @click="closeRename">Cancel</button>
+            <button type="submit" class="commander-dialog__button commander-dialog__button--primary" :disabled="renameDialog.busy || !renameDialog.to.trim()">
+              {{ renameDialog.busy ? 'Looking it up…' : 'Rename card' }}
+            </button>
+          </div>
+        </form>
+      </div>
     </Teleport>
   </section>
 </template>
@@ -325,14 +458,19 @@ import {
   deckCommanderName,
   DEFAULT_CARDPOOL_SORT,
   DEFAULT_DECK_GROUPS,
+  fileSlug,
   filterCardpool,
+  groupEntriesByType,
   isBasicLand,
+  isFreeBasicLand,
   MAYBEBOARD_GROUP,
   resolveDeckColors,
   splitCommanderNames,
   validateDeck,
   sortCardpool,
   summarizeCardpool,
+  toCsv,
+  resolveDeckCardGroup,
   type CardpoolColor,
   type CardpoolColorFilter,
   type CardpoolDeck,
@@ -360,6 +498,11 @@ const props = withDefaults(defineProps<{
   loading: false,
 })
 
+const emit = defineEmits<{
+  /** The cardpool changed on the server (import, renamed card): load it again. */
+  refresh: []
+}>()
+
 const RARITIES: CardpoolRarity[] = ['common', 'uncommon', 'rare', 'mythic', 'special']
 const COLORS: CardpoolColor[] = ['W', 'U', 'B', 'R', 'G']
 
@@ -368,6 +511,25 @@ const rarity = ref<CardpoolRarity | 'all'>('all')
 const sortKey = ref<CardpoolSortKey>(DEFAULT_CARDPOOL_SORT)
 const activeColors = ref(new Set<CardpoolColorFilter>())
 const activeManaValues = ref(new Set<number>())
+const landsOnly = ref(false)
+
+// Card images or the text list: a view preference, kept in this browser.
+const VIEW_STORAGE_KEY = 'cardpool:view:v1'
+const viewMode = ref<'cards' | 'list'>('cards')
+onMounted(() => {
+  try {
+    if (localStorage.getItem(VIEW_STORAGE_KEY) === 'list') viewMode.value = 'list'
+  } catch {
+    // Blocked storage only costs the remembered view.
+  }
+})
+watch(viewMode, (mode) => {
+  try {
+    localStorage.setItem(VIEW_STORAGE_KEY, mode)
+  } catch {
+    // See above.
+  }
+})
 
 const isOwner = computed(() => Boolean(props.data?.isOwner))
 
@@ -427,6 +589,10 @@ function toEntry(card: CardpoolResponse['cards'][number]): CardpoolEntry {
     name: card.name,
     quantity: card.quantity,
     reserved: card.reserved,
+    inDeck: card.inDeck,
+    unlimited: card.unlimited,
+    // Looked up and not found (only known once the card data has loaded).
+    missing: scryfallCards.value.has(key) && scryfall === null,
     printing: printingOverrides.value.get(key) ?? card.printing,
     scryfallUri: scryfall?.scryfall_uri,
     typeLine: scryfall?.type_line,
@@ -455,6 +621,7 @@ const filteredEntries = computed(() =>
     colors: activeColors.value,
     rarity: rarity.value,
     manaValues: activeManaValues.value,
+    landsOnly: landsOnly.value,
   }),
 )
 const visibleKeys = computed(() => new Set(filteredEntries.value.map((entry) => entry.id)))
@@ -464,6 +631,10 @@ const visibleCards = computed(() => sortCardpool(filteredEntries.value, sortKey.
 
 const decks = ref<CardpoolDeck[]>([])
 const selectedKey = ref<string | null>(null)
+/** Deck saves waiting for the typing to stop, by deck key. */
+const saveTimers = new Map<string, ReturnType<typeof setTimeout>>()
+/** Saves on their way to the server, so a delete (or an import) can wait for them. */
+const savesInFlight = new Map<string, Promise<void>>()
 
 /**
  * Deck building mode. "commander": a new deck's commander (and partner) is
@@ -487,7 +658,14 @@ function withCommanderDecks(source: CardpoolDeck[]) {
 }
 
 watch(() => props.data, (data) => {
-  decks.value = data?.isOwner ? withCommanderDecks(data.decks ?? []) : []
+  // A reload (live update, import) must not drop deck edits still on their way to the server.
+  const pending = new Map(decks.value
+    .filter((deck) => saveTimers.has(deck.commanderNameKey) || savesInFlight.has(deck.commanderNameKey))
+    .map((deck) => [deck.commanderNameKey, deck]))
+  decks.value = data?.isOwner
+    ? withCommanderDecks((data.decks ?? []).map((deck) => pending.get(deck.commanderNameKey) ?? deck)
+      .concat([...pending.values()].filter((deck) => !(data.decks ?? []).some((saved) => saved.commanderNameKey === deck.commanderNameKey))))
+    : []
   if (selectedKey.value && !decks.value.some((deck) => deck.commanderNameKey === selectedKey.value)) {
     selectedKey.value = null
   }
@@ -535,21 +713,52 @@ const summaryItems = computed(() => {
   ]
 })
 
-/** Highlight, label, tooltip and deck dots of a card tile. Others only learn about reservations. */
+/**
+ * Highlight, label, tooltip and deck dots of a card tile. Others learn that a
+ * deck plays a card, never which one.
+ */
 function decorateCard(card: CardpoolEntry): CardTileDecor {
   if (!isOwner.value) {
+    const requested = requestedKeys.value.has(card.id)
+    const trade = requested ? 'Requested' : undefined
+    const tradeLine = requested ? `\nIn your open trade with ${props.playerName}` : ''
+    if (card.unlimited) return { highlight: null, label: '', title: `${card.name}\nBasic land: every player has as many as they need`, dots: [] }
+    if (card.inDeck) {
+      return {
+        highlight: 'in-deck',
+        label: 'In deck',
+        title: `${card.name}\nIn one of ${props.playerName}'s decks. You can still ask for it: if they agree, it leaves their deck.${tradeLine}`,
+        dots: [],
+        trade,
+      }
+    }
     return card.reserved
       ? {
           highlight: 'reserved',
           label: 'Reserved',
-          title: `${card.name}\nReserved: on the Maybeboard of one of ${props.playerName}'s decks`,
+          title: `${card.name}\nReserved: on the Maybeboard of one of ${props.playerName}'s decks${tradeLine}`,
           dots: [],
+          trade,
         }
-      : { highlight: null, label: '', title: card.name, dots: [] }
+      : { highlight: null, label: '', title: card.name + tradeLine, dots: [], trade }
+  }
+
+  // Own cards other players asked for in open trades.
+  const askedBy = myTradeCards.value.get(card.id)
+  const trade = askedBy ? 'In trade' : undefined
+  const tradeLine = askedBy ? `\nIn your open trade with ${askedBy.join(', ')}` : ''
+  if (card.missing) {
+    return {
+      highlight: 'faulty',
+      label: 'Not found',
+      title: `${card.name}\nScryfall knows no card by this name. Right-click → Fix card name.`,
+      dots: [],
+      trade,
+    }
   }
 
   const cardUsage = usage.value.get(card.id)
-  if (!cardUsage) return { highlight: null, label: '', title: card.name, dots: [] }
+  if (!cardUsage) return { highlight: null, label: '', title: card.name + tradeLine, dots: [], trade }
 
   const dots: CardTileDot[] = [
     ...cardUsage.decks.map((name) => ({ color: deckColorByName.value.get(name) ?? DECK_COLOR_PALETTE[0]!, label: name })),
@@ -558,20 +767,22 @@ function decorateCard(card: CardpoolEntry): CardTileDecor {
   const lines = [card.name]
   if (cardUsage.decks.length) lines.push(`In: ${cardUsage.decks.join(', ')}`)
   if (cardUsage.maybeboards.length) lines.push(`Maybeboard: ${cardUsage.maybeboards.join(', ')}`)
-  const free = availableCopies(card.quantity, cardUsage)
-  lines.push(`${free} of ${card.quantity} free`)
+  const free = card.unlimited ? Infinity : availableCopies(card.quantity, cardUsage)
+  if (!card.unlimited) lines.push(`${free} of ${card.quantity} free`)
+  if (askedBy) lines.push(tradeLine.trim())
 
   if (cardUsage.decks.length) {
     return {
       highlight: 'in-deck',
-      label: free > 0 ? `In deck · ${free} free` : 'In deck',
+      label: free > 0 && !card.unlimited ? `In deck · ${free} free` : 'In deck',
       title: lines.join('\n'),
       // One deck: its colour. Several: the neutral gilt edge, the dots tell which.
       accentColor: cardUsage.decks.length === 1 ? deckColorByName.value.get(cardUsage.decks[0]!) : undefined,
       dots,
+      trade,
     }
   }
-  return { highlight: 'maybe', label: 'Maybe', title: lines.join('\n'), dots }
+  return { highlight: 'maybe', label: 'Maybe', title: lines.join('\n'), dots, trade }
 }
 
 // ── Hover preview: the card, bigger, beside the cursor ───────────────────────
@@ -582,6 +793,38 @@ const PREVIEW_GAP = 20
 const previewKey = ref<string | null>(null)
 const preview = reactive({ x: 0, y: 0 })
 const previewEntry = computed(() => (previewKey.value ? entriesByKey.value.get(previewKey.value) ?? null : null))
+
+/** List view: the card shown beside the list stays until another one is hovered. */
+const listPreviewKey = ref<string | null>(null)
+watch(previewKey, (key) => {
+  if (key) listPreviewKey.value = key
+})
+const listPreviewEntry = computed(() =>
+  (listPreviewKey.value ? entriesByKey.value.get(listPreviewKey.value) : undefined) ?? visibleCards.value[0] ?? null,
+)
+
+// Card view: the enlarged card only shows while Alt is held, so it never covers the grid by surprise.
+const altHeld = ref(false)
+function onAltKey(event: KeyboardEvent) {
+  if (event.key !== 'Alt') return
+  altHeld.value = event.type === 'keydown'
+  // Alt on its own would focus the browser's menu (bar) while previewing.
+  if (previewKey.value) event.preventDefault()
+}
+function onWindowBlur() {
+  altHeld.value = false
+}
+onMounted(() => {
+  window.addEventListener('keydown', onAltKey)
+  window.addEventListener('keyup', onAltKey)
+  window.addEventListener('blur', onWindowBlur)
+})
+onBeforeUnmount(() => {
+  if (!import.meta.client) return
+  window.removeEventListener('keydown', onAltKey)
+  window.removeEventListener('keyup', onAltKey)
+  window.removeEventListener('blur', onWindowBlur)
+})
 
 /** The decks holding the hovered card light up in the deck list: in the deck itself, or only on its Maybeboard. */
 const hoveredDecks = computed(() => {
@@ -609,10 +852,12 @@ function onPreviewOver(event: MouseEvent) {
   if (cardMenu.key !== null || deckMenuOpen.value) return
   const tile = (event.target as Element | null)?.closest?.('[data-card-key]')
   previewKey.value = tile?.getAttribute('data-card-key') ?? null
+  altHeld.value = event.altKey
   if (previewKey.value) placePreview(event)
 }
 
 function onPreviewMove(event: MouseEvent) {
+  altHeld.value = event.altKey
   if (previewKey.value) placePreview(event)
 }
 
@@ -655,8 +900,14 @@ const cardMenuItems = computed<CardMenuItem[]>(() => {
   if (!entry) return []
   const scryfall: CardMenuItem = { key: 'scryfall', label: 'View on Scryfall', icon: '↗', disabled: !entry.scryfallUri }
   if (isOwner.value) {
-    const printing: CardMenuItem = { key: 'printing', label: 'Switch card printing…', icon: '⟲', hint: printingLabel(entry) }
-    if (!buildingDeck.value) return [printing, scryfall]
+    const printing: CardMenuItem = { key: 'printing', label: 'Switch card printing…', icon: '⟲', hint: printingLabel(entry),
+      // Free basic lands without owned copies have no copy to switch.
+      disabled: entry.missing || (entry.unlimited && entry.quantity === 0) }
+    const rename: CardMenuItem | null = entry.unlimited
+      ? null
+      : { key: 'rename', label: 'Fix card name…', icon: '✎', hint: entry.missing ? 'Not found on Scryfall' : undefined }
+    const own = [printing, ...(rename ? [rename] : []), scryfall]
+    if (!buildingDeck.value) return own
     const inDeck = buildingDeckCards.value.get(entry.id)
     const basic = isBasicLand(entry.name)
     return [
@@ -666,15 +917,23 @@ const cardMenuItems = computed<CardMenuItem[]>(() => {
       inDeck
         ? { key: 'remove-deck', label: 'Remove from deck', icon: '×' }
         : { key: 'add-maybe', label: 'Add to Maybeboard', icon: '◇' },
-      printing,
-      scryfall,
+      ...own,
     ]
   }
   const requested = requestedKeys.value.has(entry.id)
+  if (entry.unlimited) {
+    return [{ key: 'trade', label: 'Basic lands are free', icon: '⇄', hint: 'Every player has as many as they need', disabled: true }, scryfall]
+  }
   return [
     requested
       ? { key: 'trade', label: 'Requested for trade', icon: '✓', hint: `In your open trade with ${props.playerName}`, done: true, disabled: true }
-      : { key: 'trade', label: 'Request for trade', icon: '⇄', hint: `Ask ${props.playerName} for this card`, disabled: requestingKey.value !== null },
+      : {
+          key: 'trade',
+          label: 'Request for trade',
+          icon: '⇄',
+          hint: entry.inDeck ? `In one of ${props.playerName}'s decks; it would leave it` : `Ask ${props.playerName} for this card`,
+          disabled: requestingKey.value !== null,
+        },
     scryfall,
   ]
 })
@@ -691,6 +950,8 @@ function onCardMenuSelect(action: string) {
     addToBuildingDeck(entry.id, MAYBEBOARD_GROUP)
   } else if (action === 'remove-deck') {
     removeFromBuildingDeck(entry.id)
+  } else if (action === 'rename') {
+    openRename(entry)
   } else if (action === 'trade') {
     void requestTrade(entry)
   } else if (action === 'scryfall' && entry.scryfallUri) {
@@ -777,6 +1038,26 @@ function backToTrade() {
   if (tradeWithPlayer.value) openTrade(tradeWithPlayer.value.id)
 }
 
+/** Own cards in open trades: card key → the players they would go to. */
+const { openTrades } = useOpenTrades()
+const myTradeCards = computed(() => {
+  const result = new Map<string, string[]>()
+  if (!isOwner.value) return result
+  const me = normalizeDeckIdentityKey(props.playerName)
+  for (const trade of openTrades.value) {
+    const iAmOwner = normalizeDeckIdentityKey(trade.owner) === me
+    const iAmRequester = normalizeDeckIdentityKey(trade.requester) === me
+    if (!iAmOwner && !iAmRequester) continue
+    const counterpart = iAmOwner ? trade.requester : trade.owner
+    for (const card of iAmOwner ? trade.requestedCards : trade.offeredCards) {
+      const names = result.get(cardNameKey(card.name)) ?? []
+      if (!names.includes(counterpart)) names.push(counterpart)
+      result.set(cardNameKey(card.name), names)
+    }
+  }
+  return result
+})
+
 const { tradeRevision } = useRealtimeNotifications()
 watch(() => [props.data?.isOwner, props.playerName, tradeRevision.value] as const, async ([owner]) => {
   requestedKeys.value = new Set()
@@ -839,6 +1120,7 @@ function endBuilding() {
 }
 
 function clearFilters() {
+  landsOnly.value = false
   query.value = ''
   rarity.value = 'all'
   activeColors.value = new Set()
@@ -953,21 +1235,58 @@ onBeforeUnmount(() => {
   if (import.meta.client) window.removeEventListener('keydown', onCommanderDialogKey)
 })
 
-// Sticky bars sit below the top menu and the "My Cardpool / My open trades"
-// buttons hanging under it. The menu wraps on narrower screens, so its height
-// is measured instead of assumed.
+// Sticky bars sit below the top menu. The menu wraps on narrower screens, so
+// its height is measured instead of assumed.
 const stickyTop = ref<number | null>(null)
 let stickyObserver: ResizeObserver | null = null
+
+// The toolbar (filters, view switch, mode bars) is pinned too; once it sticks it
+// tightens up, and its height tells the list view's card preview where to sit.
+const toolbarEl = ref<HTMLElement | null>(null)
+const toolbarStuck = ref(false)
+const toolbarHeight = ref(0)
+let toolbarFrame = 0
+let toolbarObserver: ResizeObserver | null = null
+
+function checkToolbar() {
+  toolbarFrame = 0
+  const element = toolbarEl.value
+  if (!element) return
+  const top = element.getBoundingClientRect().top
+  const pinnedAt = (stickyTop.value ?? 66) + 12
+  toolbarStuck.value = top <= pinnedAt + 1 && window.scrollY > 0
+}
+
+function scheduleToolbarCheck() {
+  if (!toolbarFrame) toolbarFrame = requestAnimationFrame(checkToolbar)
+}
+
+onMounted(() => {
+  window.addEventListener('scroll', scheduleToolbarCheck, { passive: true })
+  checkToolbar()
+  if (typeof ResizeObserver === 'undefined' || !toolbarEl.value) return
+  toolbarObserver = new ResizeObserver(([entry]) => {
+    toolbarHeight.value = Math.ceil(entry?.contentRect.height ?? 0)
+  })
+  toolbarObserver.observe(toolbarEl.value)
+})
+
+onBeforeUnmount(() => {
+  if (!import.meta.client) return
+  window.removeEventListener('scroll', scheduleToolbarCheck)
+  cancelAnimationFrame(toolbarFrame)
+  toolbarObserver?.disconnect()
+})
+
+const sectionStyle = computed(() => ({
+  ...(stickyTop.value ? { '--cardpool-sticky-top': `${stickyTop.value}px` } : {}),
+  '--cardpool-toolbar-height': `${toolbarHeight.value}px`,
+}))
 
 function measureStickyTop() {
   const menu = document.querySelector<HTMLElement>('.top-menu')
   if (!menu) return
-  const menuTop = menu.getBoundingClientRect().top
-  let bottom = menu.getBoundingClientRect().bottom - menuTop
-  const shortcuts = menu.querySelector<HTMLElement>('.top-menu__shortcuts')
-  const shortcutsRect = shortcuts?.getBoundingClientRect()
-  if (shortcutsRect && shortcutsRect.height > 0) bottom = Math.max(bottom, shortcutsRect.bottom - menuTop)
-  stickyTop.value = Math.ceil(bottom)
+  stickyTop.value = Math.ceil(menu.getBoundingClientRect().height)
 }
 
 onMounted(() => {
@@ -977,8 +1296,6 @@ onMounted(() => {
   stickyObserver = new ResizeObserver(measureStickyTop)
   const menu = document.querySelector('.top-menu')
   if (menu) stickyObserver.observe(menu)
-  const shortcuts = menu?.querySelector('.top-menu__shortcuts')
-  if (shortcuts) stickyObserver.observe(shortcuts)
 })
 
 onBeforeUnmount(() => {
@@ -1156,7 +1473,6 @@ function setBuildingQuantity(key: string, quantity: number) {
 
 const SAVE_DELAY_MS = 600
 const saveState = reactive<Record<string, 'saving' | 'saved' | 'error' | undefined>>({})
-const saveTimers = new Map<string, ReturnType<typeof setTimeout>>()
 const importingKey = ref<string | null>(null)
 const importError = ref('')
 
@@ -1201,8 +1517,6 @@ async function saveDeck(key: string) {
   }
 }
 
-/** Saves on their way to the server, so a delete can wait for them. */
-const savesInFlight = new Map<string, Promise<void>>()
 
 async function importDeck(key: string) {
   const deck = decks.value.find((entry) => entry.commanderNameKey === key)
@@ -1297,6 +1611,7 @@ const deckListMenuDeck = computed(() => decks.value.find((deck) => deck.commande
 const deckListMenuItems: CardMenuItem[] = [
   { key: 'edit', label: 'Edit commander deck', icon: '✎' },
   { key: 'copy', label: 'Copy deck', icon: '⧉' },
+  { key: 'export', label: 'Export deck (CSV)', icon: '⇩' },
   { key: 'delete', label: 'Delete deck', icon: '×' },
 ]
 
@@ -1310,6 +1625,10 @@ function onDeckListMenuSelect(action: string) {
   if (!key) return
   if (action === 'edit') startEditing(key)
   else if (action === 'copy') copyDeck(key)
+  else if (action === 'export') {
+    const deck = decks.value.find((entry) => entry.commanderNameKey === key)
+    if (deck) exportDeckCsv(deck)
+  }
   else if (action === 'delete') void deleteDeck(key)
 }
 
@@ -1317,13 +1636,172 @@ function onDeckListMenuSelect(action: string) {
 onBeforeUnmount(() => {
   for (const key of [...saveTimers.keys()]) void saveDeck(key)
 })
+
+/** Sends every queued deck change and waits for all saves underway. */
+async function flushDeckSaves() {
+  await Promise.all([...saveTimers.keys()].map((key) => saveDeck(key)))
+  await Promise.all([...savesInFlight.values()])
+}
+
+// ── Export (comma separated) ─────────────────────────────────────────────────
+
+function downloadCsv(fileName: string, csv: string) {
+  // A byte order mark, so spreadsheet apps read the card names as UTF-8.
+  const url = URL.createObjectURL(new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = fileName
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+const printingSet = (entry: CardpoolEntry | undefined) => (entry?.setCode ?? entry?.printing?.set ?? '').toUpperCase()
+
+/** The deck open on screen (being built or selected), else the whole cardpool. */
+const exportDeck = computed(() => buildingDeck.value ?? selectedDeck.value)
+
+function exportCurrent() {
+  if (exportDeck.value) exportDeckCsv(exportDeck.value)
+  else exportCardpoolCsv()
+}
+
+function exportCardpoolCsv() {
+  const rows = sortCardpool(allEntries.value, 'name')
+    // Free basic lands only count when the player owns real copies.
+    .filter((entry) => entry.quantity > 0)
+    .map((entry) => [entry.quantity, entry.name, printingSet(entry), entry.printing?.collectorNumber ?? ''])
+  downloadCsv(`${fileSlug(props.playerName)}-cardpool.csv`, toCsv(['Count', 'Name', 'Edition', 'Collector Number'], rows))
+  showToast(`Exported ${rows.length} cards.`)
+}
+
+function exportDeckCsv(deck: CardpoolDeck) {
+  const rows = deck.cards
+    .map((card) => {
+      const entry = entriesByKey.value.get(cardNameKey(card.name))
+      const group = resolveDeckCardGroup(card, deck, entry?.typeLine)
+      return { card, entry, group }
+    })
+    // The commander first, the Maybeboard last, the rest by group order.
+    .sort((left, right) => deck.groups.indexOf(left.group) - deck.groups.indexOf(right.group) || left.card.name.localeCompare(right.card.name))
+    .map(({ card, entry, group }) => [deckCardQuantity(card), entry?.name ?? card.name, printingSet(entry), entry?.printing?.collectorNumber ?? '', group])
+  downloadCsv(`${fileSlug(deck.commanderName)}.csv`, toCsv(['Count', 'Name', 'Edition', 'Collector Number', 'Group'], rows))
+  showToast(`Exported ${deck.commanderName}.`)
+}
+
+// ── Import (Archidekt, Moxfield, pasted list) ────────────────────────────────
+
+const importDialog = reactive({ open: false, source: '', busy: false, error: '', commanderName: '' })
+const importInput = ref<HTMLTextAreaElement | null>(null)
+
+function openImport() {
+  hidePreview()
+  Object.assign(importDialog, { open: true, busy: false, error: '', commanderName: buildingDeck.value?.commanderName ?? '' })
+  nextTick(() => importInput.value?.focus())
+}
+
+function closeImport() {
+  if (!importDialog.busy) importDialog.open = false
+}
+
+async function runImport() {
+  const source = importDialog.source.trim()
+  if (!source || importDialog.busy) return
+  importDialog.busy = true
+  importDialog.error = ''
+  const commanderName = importDialog.commanderName
+  try {
+    // The server adds to the saved deck: everything changed here has to be there first.
+    if (commanderName) await flushDeckSaves()
+    const result = await $fetch<{ cards: number, added: number, skippedMaybe: number, deck: CardpoolDeck | null, name?: string }>(
+      `/api/players/${encodeURIComponent(props.playerName)}/cardpool/import`,
+      { method: 'POST', body: { source, ...(commanderName ? { commanderName } : {}) } },
+    )
+    if (result.deck) {
+      const key = result.deck.commanderNameKey
+      decks.value = decks.value.map((deck) => (deck.commanderNameKey === key ? { ...deck, ...result.deck! } : deck))
+      saveState[key] = 'saved'
+    }
+    importDialog.open = false
+    importDialog.source = ''
+    const what = result.added ? `Added ${result.added} new cop${result.added === 1 ? 'y' : 'ies'} to your cardpool` : 'Your cardpool already held every card'
+    showToast(`${what}${commanderName ? ` and updated ${commanderName}` : ''}.${result.skippedMaybe ? ` ${result.skippedMaybe} Maybeboard card${result.skippedMaybe === 1 ? ' was' : 's were'} skipped.` : ''}`)
+    emit('refresh')
+  } catch (error: any) {
+    importDialog.error = error?.data?.statusMessage ?? error?.statusMessage ?? 'Could not import these cards.'
+  } finally {
+    importDialog.busy = false
+  }
+}
+
+// ── Fixing a card name (typos Scryfall cannot find) ──────────────────────────
+
+const renameDialog = reactive({ key: null as string | null, from: '', to: '', busy: false, error: '', suggestions: [] as string[] })
+const renameInput = ref<HTMLInputElement | null>(null)
+useScrollLock(() => (commanderDialogOpen.value && commanderPicks.value.length > 0) || importDialog.open || Boolean(renameDialog.key))
+let suggestTimer: ReturnType<typeof setTimeout> | undefined
+let suggestRequest = 0
+
+function openRename(entry: CardpoolEntry) {
+  hidePreview()
+  Object.assign(renameDialog, { key: entry.id, from: entry.name, to: entry.name, busy: false, error: '', suggestions: [] })
+  nextTick(() => renameInput.value?.select())
+}
+
+function closeRename() {
+  if (!renameDialog.busy) renameDialog.key = null
+}
+
+watch(() => renameDialog.to, (value) => {
+  clearTimeout(suggestTimer)
+  const query = value.trim()
+  if (!renameDialog.key || query.length < 2 || query === renameDialog.from) {
+    renameDialog.suggestions = []
+    return
+  }
+  suggestTimer = setTimeout(async () => {
+    const request = ++suggestRequest
+    const result = await $fetch<{ names: string[] }>('/api/card-catalog/autocomplete', { query: { q: query } }).catch(() => ({ names: [] }))
+    if (request === suggestRequest && renameDialog.key) {
+      renameDialog.suggestions = result.names.filter((name) => cardNameKey(name) !== cardNameKey(query)).slice(0, 8)
+    }
+  }, 250)
+})
+
+async function runRename() {
+  const to = renameDialog.to.trim()
+  if (!renameDialog.key || !to || renameDialog.busy) return
+  if (cardNameKey(to) === cardNameKey(renameDialog.from)) {
+    renameDialog.error = 'That is the name it has already.'
+    return
+  }
+  renameDialog.busy = true
+  renameDialog.error = ''
+  try {
+    // Decks holding the card are renamed on the server: send local changes first.
+    await flushDeckSaves()
+    const result = await $fetch<{ name: string }>(`/api/players/${encodeURIComponent(props.playerName)}/cardpool/rename`, {
+      method: 'PUT',
+      body: { from: renameDialog.from, to },
+    })
+    showToast(`Renamed ${renameDialog.from} to ${result.name}.`)
+    renameDialog.key = null
+    emit('refresh')
+  } catch (error: any) {
+    renameDialog.error = error?.data?.statusMessage ?? 'Could not rename this card.'
+  } finally {
+    renameDialog.busy = false
+  }
+}
+
+onBeforeUnmount(() => clearTimeout(suggestTimer))
 </script>
 
 <style lang="scss" scoped>
-// The top menu is sticky, and on desktop its "My Cardpool / My open trades"
-// buttons hang below it. --cardpool-sticky-top is measured at runtime (see
-// measureStickyTop); the fallback is the usual desktop height of both.
-$menu-bottom: var(--cardpool-sticky-top, 110px);
+// The top menu is sticky. --cardpool-sticky-top is measured at runtime (see
+// measureStickyTop); the fallback is its usual desktop height.
+$menu-bottom: var(--cardpool-sticky-top, 66px);
 $cardpool-sticky-top: calc(#{$menu-bottom} + #{$spacing-3});
 
 // The card manager breaks out of the page column: it takes most of the
@@ -1349,6 +1827,36 @@ $cardpool-half-max: 1040px;
     flex-direction: column;
     gap: $spacing-4;
     min-width: 0;
+  }
+
+  // Filters, view switch and the mode bars: pinned under the top menu.
+  &__toolbar {
+    position: sticky;
+    top: $cardpool-sticky-top;
+    z-index: 6;
+    display: flex;
+    flex-direction: column;
+    gap: $spacing-2;
+  }
+
+  &__hint {
+    font-size: $font-size-xs;
+    color: $color-text-muted;
+    white-space: nowrap;
+
+    kbd {
+      padding: 0 5px;
+      border: 1px solid $border-color-strong;
+      border-bottom-width: 2px;
+      background: rgba(255, 255, 255, 0.04);
+      font-family: $font-family-ui;
+      font-size: 0.7rem;
+      color: $color-text;
+    }
+  }
+
+  &__list--pickable :deep(.card-list__row) {
+    cursor: pointer;
   }
 
   &__aside {
@@ -1488,9 +1996,6 @@ $cardpool-half-max: 1040px;
 
 // Deck building instructions, above the cards.
 .cardpool-build-bar {
-  position: sticky;
-  top: $cardpool-sticky-top;
-  z-index: 5;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1548,6 +2053,22 @@ $cardpool-half-max: 1040px;
     }
   }
 
+  &__import {
+    padding: 6px 14px;
+    border: 1px solid rgba($color-accent, 0.6);
+    background: transparent;
+    color: $color-accent;
+    font-family: $font-family-ui;
+    font-size: $font-size-sm;
+    font-weight: $font-weight-semibold;
+    cursor: pointer;
+
+    &:hover,
+    &:focus-visible {
+      background: rgba($color-accent, 0.12);
+    }
+  }
+
   &__button {
     padding: 6px 14px;
     border: 1px solid $color-accent;
@@ -1586,14 +2107,10 @@ $cardpool-half-max: 1040px;
 // Trade picking: a gilt banner pinned under the top menu, so the way back to
 // the trade is always in view.
 .cardpool-trade-bar {
-  position: sticky;
-  top: $cardpool-sticky-top;
-  z-index: 5;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: $spacing-3 $spacing-4;
-  margin-bottom: $spacing-4;
   padding: $spacing-3 $spacing-4 $spacing-3 $spacing-3;
   border: 1px solid rgba($color-accent-light, 0.75);
   border-left: 4px solid $color-accent-light;
@@ -1695,6 +2212,167 @@ $cardpool-half-max: 1040px;
 
   &:hover {
     color: $color-text;
+  }
+}
+
+// Cards / List switch and the Import / Export buttons, at the end of the filter row.
+.cardpool-view-toggle {
+  display: inline-flex;
+  border: 1px solid rgba($color-accent, 0.3);
+
+  &__button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 12px;
+    border: 0;
+    background: rgba(3, 3, 3, 0.85);
+    color: $color-text-muted;
+    @include ui-label(0.62rem);
+    letter-spacing: 0.14em;
+    cursor: pointer;
+
+    & + & {
+      border-left: 1px solid rgba($color-accent, 0.3);
+    }
+
+    svg {
+      width: 15px;
+      height: 15px;
+    }
+
+    &:hover {
+      color: $color-text;
+    }
+
+    &--active {
+      background: rgba($color-accent, 0.16);
+      color: $color-accent;
+    }
+  }
+}
+
+.cardpool-action {
+  padding: 7px 12px;
+  border: 1px solid rgba($color-accent, 0.3);
+  background: rgba(3, 3, 3, 0.85);
+  color: $color-text-muted;
+  @include ui-label(0.62rem);
+  letter-spacing: 0.14em;
+  cursor: pointer;
+
+  &:hover,
+  &:focus-visible {
+    border-color: $color-accent;
+    color: $color-accent;
+  }
+}
+
+// Import and rename dialogs: teleported, centered over the dimmed page.
+.cardpool-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 10001;
+  display: grid;
+  place-items: center;
+  padding: $spacing-6;
+  overflow-y: auto;
+  background: rgba(3, 3, 3, 0.78);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+
+  &__panel {
+    display: flex;
+    flex-direction: column;
+    gap: $spacing-3;
+    width: min(640px, 100%);
+    padding: $spacing-6;
+    border: 1px solid rgba($color-accent, 0.35);
+    background:
+      radial-gradient(120% 60% at 50% 0%, rgba($color-accent, 0.07), transparent 60%),
+      linear-gradient(180deg, #14110e, #0a0908 50%);
+    box-shadow: 0 2rem 5rem rgba(0, 0, 0, 0.7), inset 0 0 0 4px rgba(10, 9, 8, 0.9), inset 0 0 0 5px rgba($color-accent, 0.12);
+
+    &--narrow {
+      width: min(460px, 100%);
+    }
+  }
+
+  &__eyebrow {
+    @include ui-label(0.66rem);
+    letter-spacing: 0.26em;
+    color: $color-accent;
+  }
+
+  &__title {
+    margin-top: -$spacing-2;
+    font-size: $font-size-2xl;
+  }
+
+  &__text {
+    font-size: $font-size-sm;
+    color: $color-text-muted;
+
+    strong {
+      color: $color-text;
+    }
+  }
+
+  &__input {
+    width: 100%;
+    padding: 9px 12px;
+    border: 1px solid rgba($color-accent, 0.3);
+    background: rgba(3, 3, 3, 0.85);
+    color: $color-text;
+    font: inherit;
+    font-size: $font-size-sm;
+
+    &:focus {
+      outline: none;
+      border-color: $color-accent;
+      box-shadow: 0 0 0 3px rgba($color-accent, 0.12);
+    }
+
+    &--area {
+      min-height: 180px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: $font-size-xs;
+      resize: vertical;
+    }
+  }
+
+  &__suggestions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    list-style: none;
+  }
+
+  &__suggestion {
+    padding: 3px 10px;
+    border: 1px solid rgba($color-accent, 0.35);
+    background: rgba($color-accent, 0.06);
+    color: $color-text;
+    font-size: $font-size-xs;
+    cursor: pointer;
+
+    &:hover,
+    &:focus-visible {
+      border-color: $color-accent;
+      color: $color-accent;
+    }
+  }
+
+  &__error {
+    color: $color-danger;
+    font-size: $font-size-sm;
+  }
+
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: $spacing-3;
   }
 }
 
@@ -1879,6 +2557,11 @@ $cardpool-half-max: 1040px;
 @media (max-width: $breakpoint-md) {
   .cardpool {
     --cardpool-gutter: #{$spacing-3};
+  }
+
+  // Phones: the filters would cover most of the screen; they scroll with the page.
+  .cardpool__toolbar {
+    position: static;
   }
 }
 

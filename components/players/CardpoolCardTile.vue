@@ -33,12 +33,14 @@
         draggable="false"
         class="card-tile__img"
       />
-      <div v-else class="card-tile__plate">
+      <div v-else class="card-tile__plate" :class="{ 'card-tile__plate--missing': entry.missing }">
         <span class="card-tile__name">{{ entry.name }}</span>
         <span v-if="entry.typeLine" class="card-tile__type">{{ entry.typeLine }}</span>
+        <span v-else-if="entry.missing" class="card-tile__type">Not found on Scryfall</span>
       </div>
 
       <span v-if="label" class="card-tile__label">{{ label }}</span>
+      <span v-if="trade" class="card-tile__trade" :title="title">⇄ {{ trade }}</span>
       <span v-if="entry.setCode && !$slots.actions" class="card-tile__set">{{ entry.setCode.toUpperCase() }}</span>
 
       <span v-if="dots.length" class="card-tile__dots">
@@ -57,7 +59,8 @@
       </div>
     </div>
 
-    <span v-if="showQuantity && entry.quantity > 1" class="card-tile__qty">{{ entry.quantity }}x</span>
+    <span v-if="showQuantity && entry.unlimited" class="card-tile__qty" title="Basic land: as many as you need">∞</span>
+    <span v-else-if="showQuantity && entry.quantity > 1" class="card-tile__qty">{{ entry.quantity }}x</span>
   </li>
 </template>
 
@@ -73,6 +76,8 @@ const props = withDefaults(defineProps<{
   label?: string
   title?: string
   showQuantity?: boolean
+  /** Chip for a card in an open trade. */
+  trade?: string
 }>(), {
   highlight: null,
   accentColor: undefined,
@@ -80,10 +85,15 @@ const props = withDefaults(defineProps<{
   label: '',
   title: undefined,
   showQuantity: true,
+  trade: '',
 })
 
 // Two layers at most: enough to read as a stack, the badge carries the number.
-const stackDepth = computed(() => (props.showQuantity ? Math.min(Math.max(props.entry.quantity - 1, 0), 2) : 0))
+const stackDepth = computed(() => {
+  if (!props.showQuantity) return 0
+  if (props.entry.unlimited) return 2
+  return Math.min(Math.max(props.entry.quantity - 1, 0), 2)
+})
 // Farthest layer first, so the nearer one paints over it.
 const stackLayers = computed(() => Array.from({ length: stackDepth.value }, (_, index) => stackDepth.value - index))
 </script>
@@ -186,6 +196,36 @@ $card-radius: 4.5% / 3.2%;
   gap: 4px;
   height: 100%;
   padding: $spacing-3;
+}
+
+.card-tile__plate--missing {
+  border: 1px dashed rgba($faulty-color, 0.7);
+  border-radius: inherit;
+
+  .card-tile__type {
+    color: $faulty-color;
+  }
+}
+
+// Under the deck label (top left), clear of the copies badge (top right).
+.card-tile__trade {
+  position: absolute;
+  top: 28px;
+  left: 6px;
+  max-width: calc(100% - 20px);
+  padding: 1px 6px;
+  border: 1px solid rgba($color-accent-light, 0.7);
+  background: rgba(20, 15, 8, 0.92);
+  color: $color-accent-light;
+  font-family: $font-family-ui;
+  font-size: 0.66rem;
+  font-weight: $font-weight-bold;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 0 10px -2px rgba($color-accent, 0.5);
 }
 
 .card-tile__name {

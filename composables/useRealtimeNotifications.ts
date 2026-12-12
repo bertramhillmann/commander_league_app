@@ -3,18 +3,20 @@ import type { AppNotification, RealtimeEvent } from '~/utils/realtime'
 export function useRealtimeNotifications() {
   const notifications = useState<AppNotification[]>('realtime:notifications', () => [])
   const tradeRevision = useState<number>('realtime:trade-revision', () => 0)
+  /** Latest cardpool change pushed by the server; seq goes up with every one. */
+  const cardpoolChange = useState<{ playerKey: string, seq: number }>('realtime:cardpool-change', () => ({ playerKey: '', seq: 0 }))
 
   async function dismiss(id: string) {
     await $fetch('/api/notifications/' + id, { method: 'PATCH' })
     notifications.value = notifications.value.filter(item => item.id !== id)
   }
 
-  return { notifications, tradeRevision, dismiss }
+  return { notifications, tradeRevision, cardpoolChange, dismiss }
 }
 
 export function startRealtimeNotifications() {
   const { user } = useAuth()
-  const { notifications, tradeRevision } = useRealtimeNotifications()
+  const { notifications, tradeRevision, cardpoolChange } = useRealtimeNotifications()
 
   watch(user, (username, _, onCleanup) => {
     notifications.value = []
@@ -58,6 +60,9 @@ export function startRealtimeNotifications() {
           const message = JSON.parse(data) as RealtimeEvent
           alive = true
           if (message.version === 1 && message.type === 'notification.created') receive([message.data])
+          if (message.version === 1 && message.type === 'cardpool.changed' && !stopped) {
+            cardpoolChange.value = { playerKey: message.data.playerKey, seq: cardpoolChange.value.seq + 1 }
+          }
         } catch {
           // A malformed frame has no effect on notification state.
         }

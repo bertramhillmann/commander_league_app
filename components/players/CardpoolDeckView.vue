@@ -85,6 +85,10 @@
         {{ importing ? 'Importing…' : 'Import from Archidekt' }}
       </button>
 
+      <button type="button" class="deck-view__button" title="Download this deck as a comma separated list" @click="emit('export')">
+        Export CSV
+      </button>
+
       <span class="deck-view__status" :class="`deck-view__status--${saveState ?? 'idle'}`" aria-live="polite">
         {{ saveStateLabel }}
       </span>
@@ -111,6 +115,15 @@
       No cards in this deck yet. Use “Add cards” to pick them from your cardpool<template v-if="deck.archidektDeckId">, or import its Archidekt list</template>.
     </p>
 
+    <PlayersCardpoolListView
+      v-if="view === 'list'"
+      :groups="listGroups"
+      :preview-entry="previewEntry"
+      removable
+      @remove="removeCard"
+    />
+
+    <template v-else>
     <section
       v-for="(group, groupIndex) in groupedCards"
       v-show="group.cards.length > 0 || dragKey !== null || isCustomGroup(group.name)"
@@ -159,10 +172,14 @@
         <div class="deck-view__group-actions">
           <button type="button" class="deck-view__icon" title="Move group up" :disabled="groupIndex === 0" @click="moveGroup(group.name, -1)">↑</button>
           <button type="button" class="deck-view__icon" title="Move group down" :disabled="groupIndex === groupedCards.length - 1" @click="moveGroup(group.name, 1)">↓</button>
-          <template v-if="isCustomGroup(group.name)">
-            <button type="button" class="deck-view__icon" title="Rename group" @click="startRename(group.name)">✎</button>
-            <button type="button" class="deck-view__icon" title="Delete group (its cards go back to their type group)" @click="deleteGroup(group.name)">×</button>
-          </template>
+          <button v-if="isCustomGroup(group.name)" type="button" class="deck-view__icon" title="Rename group" @click="startRename(group.name)">✎</button>
+          <button
+            v-if="!isRequiredDeckGroup(group.name)"
+            type="button"
+            class="deck-view__icon"
+            :title="isCustomGroup(group.name) ? 'Delete group (its cards go back to their type group)' : 'Delete group (its cards move to Other)'"
+            @click="deleteGroup(group.name)"
+          >×</button>
         </div>
       </header>
 
@@ -210,6 +227,7 @@
         </PlayersCardpoolCardTile>
       </ul>
     </section>
+    </template>
 
     <section v-if="addMode" class="deck-view__group deck-view__group--pool">
       <header class="deck-view__group-head">
@@ -264,11 +282,13 @@ import {
   DEFAULT_DECK_GROUPS,
   isCommanderCard,
   isDefaultDeckGroup,
+  isRequiredDeckGroup,
+  deckTypeGroup,
   MAYBEBOARD_GROUP,
   resolveDeckCardGroup,
-  typeGroupForCard,
   type CardpoolDeck,
   type CardpoolEntry,
+  type CardListGroup,
   type CardMenuItem,
   type CardTileDecor,
   type DeckCard,
@@ -288,6 +308,10 @@ const props = defineProps<{
   validation: DeckValidation
   saveState?: 'saving' | 'saved' | 'error'
   importing?: boolean
+  /** Card tiles, or the text list in columns. */
+  view?: 'cards' | 'list'
+  /** List view: the card shown large beside the list. */
+  previewEntry?: CardpoolEntry | null
 }>()
 
 const emit = defineEmits<{
@@ -297,6 +321,8 @@ const emit = defineEmits<{
   menu: [open: boolean]
   /** Enter deck building mode for this deck. */
   edit: []
+  /** Download the deck as a comma separated list. */
+  export: []
 }>()
 
 const addMode = ref(false)
@@ -342,7 +368,8 @@ const groupedCards = computed(() => {
     byGroup.get(group)?.push({
       key,
       index,
-      entry: { ...poolEntry, quantity: deckCardQuantity(card) },
+      // The deck's copies, not the cardpool's (basic lands are unlimited there).
+      entry: { ...poolEntry, quantity: deckCardQuantity(card), unlimited: false },
       basic: isBasicLand(card.name),
       fault: props.validation.faultyCards.get(key),
     })
@@ -353,6 +380,25 @@ const groupedCards = computed(() => {
     return { name, cards, count: cards.reduce((sum, item) => sum + item.entry.quantity, 0) }
   })
 })
+
+/** The groups as rows for the list view; faults and the Maybeboard are marked like on the tiles. */
+const listGroups = computed<CardListGroup[]>(() => groupedCards.value.map((group) => ({
+  name: group.name,
+  rows: group.cards.map((item) => {
+    const base = props.decorate(item.entry)
+    return {
+      entry: item.entry,
+      quantity: item.entry.quantity,
+      decor: {
+        ...base,
+        highlight: item.fault ? 'faulty' : group.name === MAYBEBOARD_GROUP ? 'maybe' : null,
+        label: item.fault ?? '',
+        title: item.fault ? `${base.title}\n${item.fault}` : base.title,
+        accentColor: undefined,
+      },
+    }
+  }),
+})))
 
 function sortGroupCards(cards: DeckViewCard[]) {
   const sorted = [...cards]
@@ -452,7 +498,7 @@ function setColor(color: string) {
 /** Dropping a card into its own type group stores "automatic" again. */
 function storedGroupFor(key: string, group: string) {
   const entry = props.entries.get(key)
-  const autoGroup = typeGroupForCard(entry?.typeLine, isCommanderCard(entry?.name ?? key, deckCommanderName(props.deck)))
+  const autoGroup = deckTypeGroup(props.deck, entry?.typeLine, isCommanderCard(entry?.name ?? key, deckCommanderName(props.deck)))
   return group === autoGroup ? '' : group
 }
 
@@ -574,7 +620,7 @@ onBeforeUnmount(() => {
 /** The group a card falls into on its own: its type group, or Commander for the commander. */
 function autoGroupFor(key: string) {
   const entry = props.entries.get(key)
-  return typeGroupForCard(entry?.typeLine, isCommanderCard(entry?.name ?? key, deckCommanderName(props.deck)))
+  return deckTypeGroup(props.deck, entry?.typeLine, isCommanderCard(entry?.name ?? key, deckCommanderName(props.deck)))
 }
 
 function onCardMenuSelect(action: string) {
@@ -631,7 +677,12 @@ function commitRename() {
   })
 }
 
+/**
+ * Deletes a group. Cards put into a custom group go back to their own group;
+ * the cards of a deleted type group (Creature, Land …) move to Other.
+ */
 function deleteGroup(group: string) {
+  if (isRequiredDeckGroup(group)) return
   update({
     groups: props.deck.groups.filter((name) => name !== group),
     cards: props.deck.cards.map((card) => (card.group === group ? { ...card, group: '' } : card)),

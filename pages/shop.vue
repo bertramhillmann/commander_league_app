@@ -517,6 +517,7 @@ await Promise.all([initLeagueState(), initSettings()])
 const { data: allPlayers } = await useFetch<string[]>('/api/players')
 
 const showModal = ref(false)
+useScrollLock(showModal)
 const viewMode = ref<'shop' | 'history'>('shop')
 const purchases = ref<LoosterPurchaseRecord[]>([])
 const selectedHistoryPlayer = ref('')

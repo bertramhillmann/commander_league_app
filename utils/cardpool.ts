@@ -46,6 +46,12 @@ export interface CardpoolEntry {
   acquiredAt?: string
   /** Shown to other players: the card sits on one of the owner's Maybeboards. */
   reserved?: boolean
+  /** Shown to other players: a deck plays the card (which one stays private). */
+  inDeck?: boolean
+  /** Basic lands: every player has as many as they need. */
+  unlimited?: boolean
+  /** The card data could not be found on Scryfall (usually a typo in the name). */
+  missing?: boolean
   /** Commander colour identity; undefined until the card data has loaded. */
   colorIdentity?: CardpoolColor[]
   /** Legendary creature, or a card that says it can be your commander. */
@@ -168,6 +174,12 @@ export function matchesManaValueFilters(entry: CardpoolEntry, filters: Set<numbe
   return filters.has(Math.min(Math.floor(entry.manaValue), MANA_VALUE_FILTER_MAX))
 }
 
+/** Lands by their type line; basic lands by name, so they count before their data has loaded. */
+export function isLandEntry(entry: Pick<CardpoolEntry, 'name' | 'typeLine'>) {
+  const front = (entry.typeLine ?? '').split('//')[0] ?? ''
+  return /\bland\b/i.test(front) || isBasicLand(entry.name)
+}
+
 export function filterCardpool(
   entries: CardpoolEntry[],
   options: {
@@ -175,10 +187,12 @@ export function filterCardpool(
     colors: Set<CardpoolColorFilter>
     rarity: CardpoolRarity | 'all'
     manaValues?: Set<number>
+    landsOnly?: boolean
   },
 ) {
   const query = options.query.trim().toLowerCase()
   return entries.filter((entry) => {
+    if (options.landsOnly && !isLandEntry(entry)) return false
     if (query) {
       const haystack = `${entry.name} ${entry.typeLine ?? ''} ${entry.setName ?? ''} ${entry.setCode ?? ''}`.toLowerCase()
       if (!haystack.includes(query)) return false
@@ -220,7 +234,9 @@ export function sortCardpool(entries: CardpoolEntry[], sortKey: CardpoolSortKey)
   return sorted
 }
 
-export function summarizeCardpool(entries: CardpoolEntry[]) {
+export function summarizeCardpool(allEntries: CardpoolEntry[]) {
+  // The basic lands every player gets for free only count with copies actually owned.
+  const entries = allEntries.filter((entry) => entry.quantity > 0)
   return {
     unique: entries.length,
     copies: entries.reduce((sum, entry) => sum + entry.quantity, 0),
@@ -269,6 +285,13 @@ const BASIC_LAND_NAMES = new Set(
   ['plains', 'island', 'swamp', 'mountain', 'forest', 'wastes']
     .flatMap((name) => [name, `snow-covered ${name}`]),
 )
+
+/** Every cardpool holds these, as many as a deck needs. They cannot be traded. */
+export const FREE_BASIC_LANDS = ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest'] as const
+
+export function isFreeBasicLand(name: string) {
+  return FREE_BASIC_LANDS.some((land) => cardNameKey(land) === cardNameKey(name))
+}
 
 /** Basic lands are told apart by name, so the server can check them without card data. */
 export function isBasicLand(name: string) {
@@ -343,11 +366,21 @@ export function resolveDeckColors(decks: Array<Pick<CardpoolDeck, 'commanderName
   return colors
 }
 
-/** What the cardpool route returns: the owner gets decks and full counts, others only what is free. */
+/**
+ * What the cardpool route returns. The owner also gets their decks; others see
+ * every card too, flagged when a deck plays it, but never which deck.
+ */
 export interface CardpoolResponse {
   playerName: string
   isOwner: boolean
-  cards: Array<{ name: string, quantity: number, reserved?: boolean, printing?: CardPrinting }>
+  cards: Array<{
+    name: string
+    quantity: number
+    reserved?: boolean
+    inDeck?: boolean
+    unlimited?: boolean
+    printing?: CardPrinting
+  }>
   decks?: CardpoolDeck[]
 }
 
@@ -360,8 +393,20 @@ export function isDefaultDeckGroup(group: string) {
 }
 
 /**
+ * Groups a deck always has: the commander, the catch-all for cards whose type
+ * group was deleted, and the Maybeboard. Every other group can be deleted.
+ */
+export const REQUIRED_DECK_GROUPS: string[] = ['Commander', 'Other', MAYBEBOARD_GROUP]
+
+export function isRequiredDeckGroup(group: string) {
+  return REQUIRED_DECK_GROUPS.includes(group)
+}
+
+/**
  * Brings a stored group order up to date: unknown or duplicate names are
- * dropped, missing defaults are added, and the Maybeboard is always there.
+ * dropped and the required groups are always there. A deck without stored
+ * groups gets all default groups; once groups are stored, a missing type group
+ * means the player deleted it.
  */
 export function normalizeDeckGroups(groups: string[] | undefined) {
   const seen = new Set<string>()
@@ -372,8 +417,9 @@ export function normalizeDeckGroups(groups: string[] | undefined) {
     seen.add(group.toLowerCase())
     result.push(group)
   }
+  const wanted = result.length ? REQUIRED_DECK_GROUPS : DEFAULT_DECK_GROUPS
   for (const group of DEFAULT_DECK_GROUPS) {
-    if (seen.has(group.toLowerCase())) continue
+    if (!wanted.includes(group) || seen.has(group.toLowerCase())) continue
     // Missing type groups go in front of the Maybeboard, a missing Maybeboard goes last.
     const maybeIndex = result.indexOf(MAYBEBOARD_GROUP)
     if (group !== MAYBEBOARD_GROUP && maybeIndex !== -1) result.splice(maybeIndex, 0, group)
@@ -413,13 +459,23 @@ export function typeGroupForCard(typeLine: string | undefined, isCommander: bool
   return 'Other'
 }
 
+/** The type group a card falls into in this deck; "Other" when the deck deleted that group. */
+export function deckTypeGroup(
+  deck: Pick<CardpoolDeck, 'groups'>,
+  typeLine: string | undefined,
+  isCommander: boolean,
+) {
+  const group = typeGroupForCard(typeLine, isCommander)
+  return deck.groups.includes(group) ? group : 'Other'
+}
+
 export function resolveDeckCardGroup(
   card: DeckCard,
   deck: Pick<CardpoolDeck, 'commanderName' | 'commander' | 'groups'>,
   typeLine?: string,
 ) {
   if (card.group && deck.groups.includes(card.group)) return card.group
-  return typeGroupForCard(typeLine, isCommanderCard(card.name, deckCommanderName(deck)))
+  return deckTypeGroup(deck, typeLine, isCommanderCard(card.name, deckCommanderName(deck)))
 }
 
 export interface CardDeckUsage {
@@ -473,6 +529,8 @@ export interface CardTileDecor {
   /** Border colour for an in-deck card: the deck's colour when it is in exactly one deck. */
   accentColor?: string
   dots: CardTileDot[]
+  /** Short chip for a card in an open trade, e.g. "Requested". */
+  trade?: string
 }
 
 // ── Commander rules ──────────────────────────────────────────────────────────
@@ -656,4 +714,47 @@ export interface CardMenuItem {
   disabled?: boolean
   /** Shown with a check: the action already happened (e.g. "Requested"). */
   done?: boolean
+}
+
+// ── Export ───────────────────────────────────────────────────────────────────
+
+function csvField(value: string | number | undefined) {
+  const text = String(value ?? '')
+  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+}
+
+/** Comma separated rows under a header line, as Moxfield and Archidekt import them. */
+export function toCsv(header: string[], rows: Array<Array<string | number | undefined>>) {
+  return [header, ...rows].map((row) => row.map(csvField).join(',')).join('\r\n') + '\r\n'
+}
+
+/** "Kess, Dissident Mage" → "kess-dissident-mage", for file names. */
+export function fileSlug(value: string) {
+  return value.normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_]+/g, '-').toLowerCase() || 'export'
+}
+
+// ── List view ────────────────────────────────────────────────────────────────
+
+export interface CardListRow {
+  entry: CardpoolEntry
+  /** Copies shown; defaults to the entry's quantity. */
+  quantity?: number
+  decor?: CardTileDecor
+}
+
+export interface CardListGroup {
+  name: string
+  rows: CardListRow[]
+}
+
+/** Type groups for a list of cardpool cards (no Commander group: that is a deck's). */
+export function groupEntriesByType(entries: CardpoolEntry[], decorate?: (entry: CardpoolEntry) => CardTileDecor): CardListGroup[] {
+  const byGroup = new Map<string, CardListRow[]>()
+  for (const entry of entries) {
+    const group = typeGroupForCard(entry.typeLine, false)
+    const rows = byGroup.get(group) ?? []
+    rows.push({ entry, ...(decorate ? { decor: decorate(entry) } : {}) })
+    byGroup.set(group, rows)
+  }
+  return CARD_TYPE_GROUPS.filter((name) => name !== 'Commander').map((name) => ({ name, rows: byGroup.get(name) ?? [] }))
 }

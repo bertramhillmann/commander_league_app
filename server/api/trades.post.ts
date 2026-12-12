@@ -3,9 +3,9 @@ import { Player } from '../models/Player'
 import { Trade } from '../models/Trade'
 import { getPlayerSession } from '../utils/playerAuth'
 import { buildPlayerLookup, ensurePlayerExists } from '../utils/playerData'
-import { loadCardpoolWithDecks, publicCardpoolCards } from '../utils/decklists'
+import { loadCardpoolWithDecks } from '../utils/decklists'
 import { formatTrade, tradeEvent } from '../utils/trades'
-import { cardNameKey } from '~/utils/cardpool'
+import { cardNameKey, isFreeBasicLand } from '~/utils/cardpool'
 
 // Asks another player for a card from their cardpool. Two players share one
 // open trade: whoever opened it, either of them can add the other's cards.
@@ -35,11 +35,15 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: 'You cannot trade with yourself' })
   }
 
-  // Only cards the holder shows to others can be asked for.
-  const { copies, decks } = await loadCardpoolWithDecks(holder.nameKey)
-  const card = publicCardpoolCards(copies, decks).find((entry) => cardNameKey(entry.name) === cardNameKey(cardName))
+  // Any card the holder owns can be asked for, also one a deck plays: if they
+  // agree, the trade takes it out of their decks. Basic lands are free for everyone.
+  if (isFreeBasicLand(cardName)) {
+    throw createError({ statusCode: 400, statusMessage: 'Basic lands are free for every player and cannot be traded' })
+  }
+  const { copies } = await loadCardpoolWithDecks(holder.nameKey)
+  const card = copies.find((entry) => !entry.unlimited && cardNameKey(entry.name) === cardNameKey(cardName))
   if (!card) {
-    throw createError({ statusCode: 404, statusMessage: `${holder.name} has no free copy of this card` })
+    throw createError({ statusCode: 404, statusMessage: `${holder.name} does not own this card` })
   }
   const tradeCard = { name: card.name, ...(card.printing ? { printing: card.printing } : {}) }
   const actor = { name: me.name, nameKey: me.nameKey }

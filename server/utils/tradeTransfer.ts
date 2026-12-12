@@ -1,5 +1,4 @@
 import {
-  availableCopies,
   buildCardDeckUsage,
   cardNameKey,
   type CardpoolCardRecord,
@@ -27,21 +26,42 @@ const samePrinting = (card: CardpoolCardRecord, wanted?: TradeCard['printing']) 
   Boolean(wanted) && (wanted!.id ? card.printing?.id === wanted!.id : card.printing?.set === wanted!.set)
 
 /**
- * Takes one copy of each card from `giver` and gives it to `receiver`. A copy a
- * deck plays cannot go (decks share one copy each); Maybeboard copies can, and
- * a card the giver no longer owns at all leaves their Maybeboards. Prefers the
- * printing the trade names, and copies not tied to a looster (a looster edit
- * would bring its copies back).
+ * The giver's cards that leave their decks with this trade: cards whose last
+ * copy goes, and the decks (or Maybeboards) holding them. Decks share one copy,
+ * so a card the giver keeps a copy of stays in its decks.
+ */
+export function deckRemovalImpact(giver: Pick<TradeSideState, 'cards' | 'decks'>, cards: TradeCard[]) {
+  const usage = buildCardDeckUsage(giver.decks.map((deck) => ({ commanderName: deck.commanderName, cards: deck.cards })))
+  const given = new Map<string, number>()
+  for (const card of cards) given.set(cardNameKey(card.name), (given.get(cardNameKey(card.name)) ?? 0) + 1)
+
+  const impact: Array<{ name: string, decks: string[] }> = []
+  for (const card of cards) {
+    const key = cardNameKey(card.name)
+    if (impact.some((entry) => cardNameKey(entry.name) === key)) continue
+    const owned = giver.cards.filter((entry) => cardNameKey(entry.name) === key).length
+    const cardUsage = usage.get(key)
+    const commanderOf = giver.decks.filter((deck) => cardNameKey(deck.commander) === key).map((deck) => deck.commanderName)
+    const decks = [...new Set([...(cardUsage?.decks ?? []), ...(cardUsage?.maybeboards ?? []), ...commanderOf])]
+    if (owned - (given.get(key) ?? 0) <= 0 && decks.length) impact.push({ name: card.name, decks })
+  }
+  return impact
+}
+
+/**
+ * Takes one copy of each card from `giver` and gives it to `receiver`. When the
+ * last copy goes, the card leaves every deck and Maybeboard of the giver (the
+ * player agreed to that when confirming). Prefers the printing the trade names,
+ * and copies not tied to a looster (a looster edit would bring its copies back).
  */
 function moveCards(giver: TradeSideState, receiver: TradeSideState, cards: TradeCard[]) {
-  const usage = buildCardDeckUsage(giver.decks)
   const changedDecks = new Set<DeckState>()
 
   for (const card of cards) {
     const key = cardNameKey(card.name)
     const copies = giver.cards.filter((entry) => cardNameKey(entry.name) === key)
-    if (availableCopies(copies.length, usage.get(key)) < 1) {
-      throw new TradeTransferError(`${giver.name} has no free copy of ${card.name} any more`)
+    if (copies.length < 1) {
+      throw new TradeTransferError(`${giver.name} does not own ${card.name} any more`)
     }
     const pick = copies.find((entry) => samePrinting(entry, card.printing) && !entry.purchaseId)
       ?? copies.find((entry) => samePrinting(entry, card.printing))

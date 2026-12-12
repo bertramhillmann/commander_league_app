@@ -5,6 +5,7 @@ import {
   loadTradeForParticipant,
   requireOpenTrade,
   settleTrade,
+  tradeDeckImpact,
   tradeEvent,
 } from '../../../utils/trades'
 import { TradeTransferError } from '../../../utils/tradeTransfer'
@@ -12,7 +13,7 @@ import { TradeTransferError } from '../../../utils/tradeTransfer'
 // Confirms (or withdraws the confirmation of) a trade, for the cards as of
 // `revision`. Once both players confirmed, the cards change hands.
 export default defineEventHandler(async (event) => {
-  const body = await readBody<{ confirmed?: unknown, revision?: unknown }>(event)
+  const body = await readBody<{ confirmed?: unknown, revision?: unknown, acceptDeckRemoval?: unknown }>(event)
   const confirmed = body?.confirmed !== false
   const revision = Number(body?.revision)
 
@@ -36,6 +37,18 @@ export default defineEventHandler(async (event) => {
   }
   if (!Number.isFinite(revision) || revision !== (trade.revision ?? 0)) {
     throw createError({ statusCode: 409, statusMessage: 'The cards in this trade changed. Have another look, then confirm.' })
+  }
+  // Giving away the last copy of a card a deck plays takes it out of that deck:
+  // the player has to agree to that first (the dialog asks).
+  if (body?.acceptDeckRemoval !== true) {
+    const impact = await tradeDeckImpact(trade, role)
+    if (impact.length) {
+      throw createError({
+        statusCode: 409,
+        statusMessage: 'Some of your cards in this trade are in your decks. Confirm that they may be removed.',
+        data: { deckImpact: impact },
+      })
+    }
   }
 
   const updated = await Trade.findOneAndUpdate(

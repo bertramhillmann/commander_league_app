@@ -32,16 +32,8 @@
 
     <!-- Desktop auth -->
     <div class="top-menu__auth">
-      <NuxtLink v-if="user" :to="profileRoute" class="top-menu__user" :aria-label="`View ${user}'s profile`">
-        <PlayersPlayerPortrait
-          v-if="userImageUrl"
-          :name="user"
-          :src="userImageUrl"
-          :size="38"
-          class="top-menu__user-avatar"
-        />
-        <span class="top-menu__user-name">{{ user }}</span>
-      </NuxtLink>
+      <!-- Player menu: My Commanders / Cardpool / Shop History / Open Trades -->
+      <UIUserMenu v-if="user" />
       <NuxtLink
         v-if="isAdmin"
         to="/admin/createGame"
@@ -62,9 +54,6 @@
         ⚙
       </NuxtLink>
     </div>
-
-    <!-- Desktop: My Cardpool / My open trades, hanging under the player's name -->
-    <UITopMenuShortcuts v-if="user" class="top-menu__shortcuts" />
 
     <!-- Mobile: compact header row (avatar + name + hamburger) -->
     <div class="top-menu__mobile-bar">
@@ -111,15 +100,17 @@
       <template v-if="user">
         <div class="top-menu__drawer-divider" />
         <NuxtLink
-          :to="{ path: profileRoute, query: { tab: 'cardpool' } }"
+          v-for="link in profileLinks"
+          :key="link.tab"
+          :to="link.tab === 'commanders' ? profileRoute : { path: profileRoute, query: { tab: link.tab } }"
           class="top-menu__drawer-link"
-          :class="{ 'top-menu__drawer-link--active': route.path === profileRoute && route.query.tab === 'cardpool' }"
+          :class="{ 'top-menu__drawer-link--active': route.path === profileRoute && (route.query.tab ?? 'commanders') === link.tab }"
           @click="menuOpen = false"
         >
-          My Cardpool
+          {{ link.label }}
         </NuxtLink>
         <p class="top-menu__drawer-label">
-          My open trades
+          My Open Trades
           <span v-if="openTradeCount > 0" class="top-menu__badge">{{ openTradeCount }}</span>
         </p>
         <p v-if="openTradeCount === 0" class="top-menu__drawer-empty">No open trades.</p>
@@ -190,8 +181,15 @@ const items = [
   { label: 'Games', to: '/gameList', match: ['/games', '/gameList'] },
   { label: 'Players', to: '/players', match: ['/players'] },
   { label: 'Commanders', to: '/commanders/pairings', match: ['/commanders', '/commanders/pairings'] },
+  { label: 'Statistics', to: '/statistics', match: ['/statistics'] },
   { label: 'Shop', to: '/shop', match: ['/shop'] },
   { label: 'Trades', to: '/trades', match: ['/trades'] },
+] as const
+
+const profileLinks = [
+  { tab: 'commanders', label: 'My Commanders' },
+  { tab: 'cardpool', label: 'My Cardpool' },
+  { tab: 'shop', label: 'My Shop History' },
 ] as const
 
 // Open trades the player takes part in, as a small count next to "Trades".
@@ -615,11 +613,6 @@ async function signOut() {
 
   .top-menu__links,
   .top-menu__auth {
-    display: none;
-  }
-
-  // Doubled class: outranks the component's own display rule.
-  .top-menu .top-menu__shortcuts {
     display: none;
   }
 

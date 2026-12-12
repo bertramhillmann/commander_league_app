@@ -1,5 +1,5 @@
 <template>
-  <div class="filters" :class="{ 'filters--disabled': disabled }">
+  <div class="filters" :class="{ 'filters--disabled': disabled, 'filters--compact': compact }">
     <!-- Same astrolabe as the ornate page headings, faint behind the frame -->
     <svg class="filters__sigil" viewBox="0 0 400 160" aria-hidden="true" focusable="false">
       <g fill="none" stroke="currentColor" stroke-width="1">
@@ -65,6 +65,10 @@
       >
         Clear filters<template v-if="activeCount"> ({{ activeCount }})</template>
       </button>
+
+      <div v-if="$slots.actions" class="filters__actions">
+        <slot name="actions" />
+      </div>
     </div>
 
     <div class="filters__groups">
@@ -110,6 +114,26 @@
         </div>
       </fieldset>
 
+      <fieldset class="filters__group">
+        <legend class="filters__legend">Type</legend>
+        <div class="filters__symbols">
+          <button
+            type="button"
+            class="filters__pill"
+            :class="{ 'filters__pill--active': landsOnly }"
+            title="Show only lands"
+            :aria-pressed="landsOnly"
+            :disabled="disabled"
+            @click="emit('update:landsOnly', !landsOnly)"
+          >
+            <svg viewBox="0 0 20 20" aria-hidden="true" class="filters__pill-icon">
+              <path d="M2 16 L7.5 7 L10.5 11.5 L13 8 L18 16 Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+            </svg>
+            Lands
+          </button>
+        </div>
+      </fieldset>
+
       <fieldset class="filters__group" :class="{ 'filters__group--narrowed': rarity !== 'all' }">
         <legend class="filters__legend">
           Rarity<span v-if="rarity !== 'all'" class="filters__legend-value"> · {{ rarityLabel(rarity) }}</span>
@@ -150,11 +174,16 @@ const props = withDefaults(defineProps<{
   manaValues: Set<number>
   rarity: CardpoolRarity | 'all'
   sortKey: CardpoolSortKey
+  landsOnly?: boolean
   showSort?: boolean
   disabled?: boolean
+  /** Pinned under the top menu: tighter spacing. */
+  compact?: boolean
 }>(), {
+  landsOnly: false,
   showSort: true,
   disabled: false,
+  compact: false,
 })
 
 const emit = defineEmits<{
@@ -163,6 +192,7 @@ const emit = defineEmits<{
   'update:manaValues': [value: Set<number>]
   'update:rarity': [value: CardpoolRarity | 'all']
   'update:sortKey': [value: CardpoolSortKey]
+  'update:landsOnly': [value: boolean]
 }>()
 
 const colorOptions: Array<{ key: CardpoolColorFilter, label: string }> = [
@@ -184,7 +214,8 @@ const rarityOptions: Array<{ key: CardpoolRarity, label: string }> = [
 ]
 
 const activeCount = computed(() =>
-  props.colors.size + props.manaValues.size + (props.rarity === 'all' ? 0 : 1) + (props.query.trim() ? 1 : 0),
+  props.colors.size + props.manaValues.size + (props.rarity === 'all' ? 0 : 1) + (props.query.trim() ? 1 : 0)
+    + (props.landsOnly ? 1 : 0),
 )
 
 /** Scryfall's mana symbol artwork (W, U, B, R, G, C, 0–6 …). */
@@ -215,6 +246,7 @@ function clearAll() {
   emit('update:colors', new Set())
   emit('update:manaValues', new Set())
   emit('update:rarity', 'all')
+  emit('update:landsOnly', false)
 }
 </script>
 
@@ -237,9 +269,32 @@ $frame-bg: #0b0908;
     inset 0 0 0 4px rgba($gilt, 0.1),
     0 12px 28px -18px rgba(0, 0, 0, 0.9);
   isolation: isolate;
+  transition: padding $transition-fast, gap $transition-fast;
 
   &--disabled {
     opacity: 0.55;
+  }
+
+  &--compact {
+    gap: $spacing-2;
+    padding: $spacing-2 $spacing-4;
+    background: linear-gradient(180deg, rgba(15, 13, 11, 0.98), rgba(11, 9, 8, 0.98));
+    box-shadow:
+      inset 0 0 0 3px $frame-bg,
+      inset 0 0 0 4px rgba($gilt, 0.1),
+      0 14px 28px -12px rgba(0, 0, 0, 0.95);
+
+    .filters__sigil {
+      display: none;
+    }
+
+    .filters__groups {
+      padding-top: $spacing-2;
+    }
+
+    .filters__group {
+      gap: 4px;
+    }
   }
 
   &__sigil {
@@ -355,6 +410,14 @@ $frame-bg: #0b0908;
       border-color: rgba($gilt, 0.4);
       color: $gilt;
     }
+  }
+
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: $spacing-2;
+    margin-left: auto;
   }
 
   // ── Filter groups ──────────────────────────────────────────────────────────
@@ -516,6 +579,43 @@ $frame-bg: #0b0908;
       0 0 0 2px $frame-bg,
       0 0 0 3.5px $gilt,
       0 0 16px 2px rgba($gilt, 0.45);
+  }
+
+  // ── Text toggles (Lands) ───────────────────────────────────────────────────
+
+  &__pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 12px;
+    border: 1px solid rgba($gilt, 0.3);
+    background: rgba(3, 3, 3, 0.85);
+    color: $color-text-muted;
+    @include ui-label(0.64rem);
+    letter-spacing: 0.14em;
+    cursor: pointer;
+    transition: border-color $transition-fast, color $transition-fast, box-shadow $transition-fast;
+
+    &:hover:not(:disabled) {
+      border-color: $gilt;
+      color: $color-text;
+    }
+
+    &--active {
+      border-color: $gilt;
+      color: $gilt;
+      box-shadow: 0 0 0 1px $gilt, 0 0 14px rgba($gilt, 0.35);
+    }
+
+    &:disabled {
+      cursor: not-allowed;
+    }
+  }
+
+  &__pill-icon {
+    width: 16px;
+    height: 16px;
   }
 
   // ── Rarity gems ────────────────────────────────────────────────────────────

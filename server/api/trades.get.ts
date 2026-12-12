@@ -4,21 +4,30 @@ import { getPlayerSession } from '../utils/playerAuth'
 import { formatTrade } from '../utils/trades'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 
-// The signed-in player's trades, both ways. ?status=open|closed|all (default open).
+// A player's trades, both ways. ?status=open|closed|all (default open).
+// ?player=<name> looks at someone else's trades: only their finished ones are
+// public, so for another player the status is always "closed".
 export default defineEventHandler(async (event) => {
   const session = getPlayerSession(event)
   if (!session) {
     throw createError({ statusCode: 401, statusMessage: 'Authentication required' })
   }
 
-  const { status } = getQuery(event)
-  const statusFilter = status === 'all' ? {} : { status: status === 'closed' ? 'closed' : 'open' }
-  const key = normalizeDeckIdentityKey(session.user)
+  const { status, player } = getQuery(event)
+  const ownKey = normalizeDeckIdentityKey(session.user)
+  const requestedKey = typeof player === 'string' && player.trim() ? normalizeDeckIdentityKey(player) : ownKey
+  const isSelf = requestedKey === ownKey
+
+  const statusFilter = !isSelf
+    ? { status: 'closed' }
+    : status === 'all' ? {} : { status: status === 'closed' ? 'closed' : 'open' }
 
   await connectToDatabase()
-  const trades = await Trade.find({ $or: [{ requesterKey: key }, { ownerKey: key }], ...statusFilter })
+  const trades = await Trade.find({ $or: [{ requesterKey: requestedKey }, { ownerKey: requestedKey }], ...statusFilter })
     .sort({ updatedAt: -1 })
     .lean()
 
-  return { trades: trades.map(formatTrade) }
+  // The conversation stays between the two players.
+  const formatted = trades.map(formatTrade)
+  return { trades: isSelf ? formatted : formatted.map((trade) => ({ ...trade, comments: [] })) }
 })

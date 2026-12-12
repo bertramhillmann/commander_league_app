@@ -5,7 +5,7 @@ import type { ChangeStream, Db, Document, ResumeToken, Timestamp } from 'mongodb
 import { Notification, type INotification } from '../models/Notification'
 import { connectToDatabase } from '../utils/mongoose'
 import { formatNotification } from '../utils/notifications'
-import { publishToPlayer } from '../utils/realtime'
+import { publishToAll, publishToPlayer } from '../utils/realtime'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 
 type Checkpoint = { _id: string, startAt: Timestamp, token?: ResumeToken }
@@ -133,6 +133,28 @@ export default defineNitroPlugin(nitro => {
     }
   }
 
+  // Every instance tells its own connections when a cardpool changes, whatever
+  // changed it (a completed trade, an import, a looster), so open views reload.
+  async function watchCardpools(db: Db) {
+    const startAtOperationTime = await clusterTime(db)
+    const stream = db.collection('cardpools').watch([
+      { $match: { operationType: { $in: ['insert', 'update', 'replace'] } } },
+      { $project: { 'fullDocument.playerNameKey': 1 } },
+    ], { fullDocument: 'updateLookup', startAtOperationTime })
+    streams.add(stream)
+    try {
+      for await (const change of stream) {
+        if (controller.signal.aborted) break
+        const playerKey = (change as { fullDocument?: { playerNameKey?: unknown } }).fullDocument?.playerNameKey
+        if (typeof playerKey !== 'string' || !playerKey) continue
+        publishToAll({ version: 1, type: 'cardpool.changed', data: { playerKey } })
+      }
+    } finally {
+      streams.delete(stream)
+      await stream.close()
+    }
+  }
+
   async function run(watch: (db: Db) => Promise<void>) {
     while (!controller.signal.aborted) {
       try {
@@ -148,10 +170,11 @@ export default defineNitroPlugin(nitro => {
 
   const notificationLoop = run(watchNotifications)
   const tradeLoop = run(watchTrades)
+  const cardpoolLoop = run(watchCardpools)
   nitro.hooks.hook('close', async () => {
     controller.abort()
     await Promise.allSettled([...streams].map(stream => stream.close()))
-    await Promise.allSettled([notificationLoop, tradeLoop])
+    await Promise.allSettled([notificationLoop, tradeLoop, cardpoolLoop])
   })
 })
 

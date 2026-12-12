@@ -21,10 +21,10 @@ export function tokenParts(card) {
 }
 
 function compactCard(card) {
-  const { id, name, cmc, mana_cost, image_uris, type_line, oracle_text, colors, color_identity, set, set_name, rarity, scryfall_uri, collector_number } = card
+  const { id, name, cmc, mana_cost, image_uris, type_line, oracle_text, colors, color_identity, set, set_name, rarity, scryfall_uri, collector_number, layout } = card
   const card_faces = card.card_faces?.map(({ name, image_uris }) => ({ name, image_uris }))
   const all_parts = tokenParts(card)
-  return Object.fromEntries(Object.entries({ id, name, cmc, mana_cost, image_uris, type_line, oracle_text, colors, color_identity, set, set_name, rarity, scryfall_uri, collector_number, card_faces, all_parts }).filter(([, value]) => value !== undefined))
+  return Object.fromEntries(Object.entries({ id, name, cmc, mana_cost, image_uris, type_line, oracle_text, colors, color_identity, set, set_name, rarity, scryfall_uri, collector_number, layout, card_faces, all_parts }).filter(([, value]) => value !== undefined))
 }
 
 // The tokens a card makes. Catalog entries saved before tokens were kept are asked of
@@ -40,8 +40,23 @@ export async function findCardTokens(db, name) {
   return tokens
 }
 
+// Art Series cards, tokens, oversized and digital-only cards are printings no
+// cardpool card should default to: a card always resolves to a real set's print.
+const NON_GAME_LAYOUTS = new Set(['art_series', 'token', 'double_faced_token', 'emblem', 'planar', 'scheme', 'vanguard'])
+const NON_GAME_SET_TYPES = new Set(['memorabilia', 'token', 'minigame'])
+
+export function isPlayablePrinting(card) {
+  return !NON_GAME_LAYOUTS.has(card.layout) && !NON_GAME_SET_TYPES.has(card.set_type) && !card.oversized && !card.digital
+    && !/\bart series\b/i.test(card.set_name ?? '')
+}
+
 export async function initializeCatalog(db) {
   await db.collection('scryfallcards').createIndex({ names: 1, released: -1 })
+  // Entries saved before Art Series cards were told apart: never the default printing.
+  await db.collection('scryfallcards').updateMany(
+    { preferred: 1, $or: [{ 'card.set_name': /\bart series\b/i }, { 'card.layout': 'art_series' }] },
+    { $set: { preferred: 0, playable: false } },
+  )
   await db.collection('scryfalljobs').createIndex({ nextAt: 1 })
   await db.collection('scryfallprintings').createIndex({ nextAt: 1 })
 }
@@ -95,7 +110,9 @@ export async function requestCards(db, identifiers) {
 
 export async function findPrintings(db, name) {
   const key = normalize(name)
-  const results = await db.collection('scryfallcards').find({ names: key }).sort({ released: -1, _id: 1 }).toArray()
+  // Art Series cards and other non-game printings are not offered as a card's printing.
+  const results = (await db.collection('scryfallcards').find({ names: key, playable: { $ne: false } }).sort({ released: -1, _id: 1 }).toArray())
+    .filter(result => !/\bart series\b/i.test(result.card.set_name ?? ''))
   const coverage = db.collection('scryfallprintings')
   await coverage.updateOne({ _id: key }, { $setOnInsert: { name, nextAt: new Date() } }, { upsert: true })
   await coverage.updateOne({ _id: key, checkedUntil: { $lte: new Date() } },
@@ -104,12 +121,24 @@ export async function findPrintings(db, name) {
   return results.map(result => result.card)
 }
 
+// Card names starting like the query (Scryfall's autocomplete), for fixing a misspelt card.
+export async function autocompleteCardNames(db, query) {
+  const result = await upstream(db, '/cards/autocomplete?' + new URLSearchParams({ q: query }), undefined, true)
+  return Array.isArray(result?.data) ? result.data.slice(0, 12) : []
+}
+
 async function saveCards(db, records) {
   if (!records.length) return
   await db.collection('scryfallcards').bulkWrite(records.map(card => ({
     updateOne: {
       filter: { _id: card.id },
-      update: { $set: { card: compactCard(card), names: cardNames(card), released: card.released_at ?? '', preferred: card.lang === 'en' && card.games?.includes('paper') && !card.promo ? 1 : 0 } },
+      update: { $set: {
+        card: compactCard(card),
+        names: cardNames(card),
+        released: card.released_at ?? '',
+        playable: isPlayablePrinting(card),
+        preferred: card.lang === 'en' && card.games?.includes('paper') && !card.promo && isPlayablePrinting(card) ? 1 : 0,
+      } },
       upsert: true,
     },
   })), { ordered: false })

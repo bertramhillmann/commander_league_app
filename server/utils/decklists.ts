@@ -2,13 +2,13 @@ import { Cardpool } from '../models/Cardpool'
 import { Decklist } from '../models/Decklist'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import {
-  availableCopies,
   buildCardDeckUsage,
   cardNameKey,
   COMMANDER_NAME_JOINER,
   DEFAULT_DECK_GROUPS,
   MAYBEBOARD_GROUP,
   deckCardQuantity,
+  FREE_BASIC_LANDS,
   isBasicLand,
   isValidDeckColor,
   normalizeDeckGroups,
@@ -104,14 +104,25 @@ export function formatCardpoolDeck(deck: StoredCardpoolDeck): CardpoolDeck {
   }
 }
 
-/** Copies per card name, with the printing of the first copy (stored cards may still be plain names). */
+export type CardpoolCopies = { name: string, quantity: number, printing?: CardPrinting, unlimited?: boolean }
+
+/**
+ * Copies per card name, with the printing of the first copy (stored cards may
+ * still be plain names). The five basic lands are always there, as many as
+ * needed (unlimited; quantity counts the copies actually owned).
+ */
 export function countCardpoolCopies(cards: unknown) {
-  const copies = new Map<string, { name: string, quantity: number, printing?: CardPrinting }>()
+  const copies = new Map<string, CardpoolCopies>()
   for (const card of normalizeStoredCards(cards)) {
     const key = cardNameKey(card.name)
     const entry = copies.get(key)
     if (entry) entry.quantity += 1
     else copies.set(key, { name: card.name, quantity: 1, ...(card.printing ? { printing: card.printing } : {}) })
+  }
+  for (const land of FREE_BASIC_LANDS) {
+    const entry = copies.get(cardNameKey(land))
+    if (entry) entry.unlimited = true
+    else copies.set(cardNameKey(land), { name: land, quantity: 0, unlimited: true })
   }
   return copies
 }
@@ -196,18 +207,22 @@ export async function loadCardpoolWithDecks(playerNameKey: string) {
 }
 
 /**
- * What other players see: copies no deck plays (decks share one copy), with
- * Maybeboard cards marked as reserved. Deck contents themselves stay private.
+ * What other players see: every card, flagged when a deck plays it (inDeck) or
+ * only a Maybeboard holds it (reserved). Which deck stays private, and so do
+ * the decks themselves.
  */
-export function publicCardpoolCards(
-  copies: Array<{ name: string, quantity: number, printing?: CardPrinting }>,
-  decks: CardpoolDeck[],
-) {
+export function publicCardpoolCards(copies: CardpoolCopies[], decks: CardpoolDeck[]) {
   const usage = buildCardDeckUsage(decks)
-  return copies.flatMap((card) => {
+  return copies.map((card) => {
     const cardUsage = usage.get(cardNameKey(card.name))
-    const quantity = availableCopies(card.quantity, cardUsage)
-    if (quantity === 0) return []
-    return [{ name: card.name, quantity, reserved: Boolean(cardUsage?.maybeboards.length), printing: card.printing }]
+    const inDeck = Boolean(cardUsage?.decks.length) && !card.unlimited
+    return {
+      name: card.name,
+      quantity: card.quantity,
+      ...(inDeck ? { inDeck: true } : {}),
+      ...(!inDeck && cardUsage?.maybeboards.length && !card.unlimited ? { reserved: true } : {}),
+      ...(card.unlimited ? { unlimited: true } : {}),
+      ...(card.printing ? { printing: card.printing } : {}),
+    }
   })
 }

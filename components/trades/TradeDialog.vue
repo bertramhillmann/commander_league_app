@@ -22,6 +22,8 @@
 
           <button type="button" class="trade-dialog__close" aria-label="Close trade" @click="closeTrade">×</button>
 
+          <!-- The frame stays put (its corner brackets with it); only the content scrolls. -->
+          <div class="trade-dialog__scroll">
           <p v-if="!trade && loading" class="trade-dialog__note">Unrolling the trade…</p>
           <p v-else-if="!trade" class="trade-dialog__note trade-dialog__note--error">{{ loadError || 'This trade could not be found.' }}</p>
 
@@ -206,6 +208,31 @@
               </form>
             </section>
           </template>
+          </div>
+
+          <!-- Giving away the last copy of a card a deck plays: ask first. -->
+          <div v-if="deckWarning" class="trade-warning" role="alertdialog" aria-modal="true" aria-labelledby="trade-warning-title">
+            <div class="trade-warning__panel">
+              <p class="trade-warning__eyebrow">Before you confirm</p>
+              <h3 id="trade-warning-title" class="trade-warning__title">Cards will leave your decks</h3>
+              <p class="trade-warning__text">
+                Once this trade completes, these cards are removed automatically from all your deck lists.
+                The decks will be faulty until you replace them.
+              </p>
+              <ul class="trade-warning__list">
+                <li v-for="card in deckWarning" :key="card.name">
+                  <strong>{{ card.name }}</strong>
+                  <span>{{ card.decks.join(', ') }}</span>
+                </li>
+              </ul>
+              <div class="trade-warning__actions">
+                <button type="button" class="trade-dialog__button" :disabled="busy" @click="deckWarning = null">Keep my cards</button>
+                <button type="button" class="trade-dialog__button trade-dialog__button--primary" :disabled="busy" @click="confirmWithDeckRemoval">
+                  Remove from decks &amp; confirm
+                </button>
+              </div>
+            </div>
+          </div>
         </section>
       </div>
     </Transition>
@@ -239,6 +266,7 @@ import {
 
 const { user } = useAuth()
 const { openTradeId, pickingFor, lastChanged, closeTrade } = useTradeDialog()
+useScrollLock(() => Boolean(openTradeId.value))
 const { notifications, tradeRevision, dismiss } = useRealtimeNotifications()
 const { refreshOpenCount } = useOpenTrades()
 
@@ -251,6 +279,8 @@ const actionMessage = ref('')
 const cancelArmed = ref(false)
 const draft = ref('')
 const panel = ref<HTMLElement | null>(null)
+/** Own cards that would leave decks; set while the warning is open. */
+const deckWarning = ref<Array<{ name: string, decks: string[] }> | null>(null)
 const commentList = ref<HTMLElement | null>(null)
 
 // ── Loading ──────────────────────────────────────────────────────────────────
@@ -277,6 +307,7 @@ watch(openTradeId, (id) => {
   actionMessage.value = ''
   cancelArmed.value = false
   draft.value = ''
+  deckWarning.value = null
   hidePreview()
   if (!id) return
   void load(id)
@@ -390,10 +421,14 @@ const formatDateTime = (value?: string) => (value ? dateTimeFormat.format(new Da
 
 // ── Changing the trade ───────────────────────────────────────────────────────
 
+/** Deck impact the server sent back with a refused confirmation. */
+let lastDeckImpact: Array<{ name: string, decks: string[] }> | null = null
+
 async function act(request: () => Promise<{ trade: TradeRecord }>, success = '') {
   busy.value = true
   actionError.value = ''
   actionMessage.value = ''
+  lastDeckImpact = null
   try {
     const response = await request()
     trade.value = response.trade
@@ -403,6 +438,7 @@ async function act(request: () => Promise<{ trade: TradeRecord }>, success = '')
     return true
   } catch (error: any) {
     actionError.value = error?.data?.statusMessage ?? 'That did not work. Please try again.'
+    lastDeckImpact = error?.data?.data?.deckImpact ?? null
     // The trade may have moved on: show what it is now.
     if (openTradeId.value) void load(openTradeId.value, true)
     return false
@@ -417,12 +453,32 @@ function removeCard(side: 'requested' | 'offered', card: TradeCard) {
   void act(() => $fetch(tradeUrl('/cards'), { method: 'DELETE', query: { side, name: card.name } }))
 }
 
-async function setConfirmed(confirmed: boolean) {
+async function setConfirmed(confirmed: boolean, acceptDeckRemoval = false) {
   const revision = trade.value!.revision
-  await act(() => $fetch(tradeUrl('/confirm'), { method: 'POST', body: { confirmed, revision } }))
+  if (confirmed && !acceptDeckRemoval) {
+    // Cards a deck plays may go: the player sees which first.
+    busy.value = true
+    const impact = await $fetch<{ cards: Array<{ name: string, decks: string[] }> }>(tradeUrl('/impact')).catch(() => ({ cards: [] }))
+    busy.value = false
+    if (impact.cards.length) {
+      deckWarning.value = impact.cards
+      return
+    }
+  }
+  const done = await act(() => $fetch(tradeUrl('/confirm'), { method: 'POST', body: { confirmed, revision, acceptDeckRemoval } }))
+  if (!done && lastDeckImpact) {
+    // The decks changed meanwhile: ask again with what is true now.
+    deckWarning.value = lastDeckImpact
+    actionError.value = ''
+  }
   if (trade.value?.status === 'closed' && trade.value.outcome === 'completed') {
     actionMessage.value = 'Done! The cards are in their new cardpools.'
   }
+}
+
+function confirmWithDeckRemoval() {
+  deckWarning.value = null
+  void setConfirmed(true, true)
 }
 
 function cancelTrade() {
@@ -536,12 +592,13 @@ $faulty-color: #e0605a;
     rgba(3, 3, 3, 0.82);
 }
 
+// The frame: fixed height, its corners pinned to it. Content scrolls inside.
 .trade-dialog__panel {
   position: relative;
+  display: flex;
+  flex-direction: column;
   width: min(100%, 980px);
   max-height: calc(100vh - #{$spacing-6 * 2});
-  overflow-y: auto;
-  padding: $spacing-8 $spacing-8 $spacing-6;
   border: 1px solid rgba($color-accent, 0.28);
   background:
     radial-gradient(120% 50% at 50% 0%, rgba($color-accent, 0.07), transparent 60%),
@@ -551,6 +608,12 @@ $faulty-color: #e0605a;
     inset 0 0 0 4px rgba(10, 9, 8, 0.9),
     inset 0 0 0 5px rgba($color-accent, 0.12);
   outline: none;
+}
+
+.trade-dialog__scroll {
+  min-height: 0;
+  overflow-y: auto;
+  padding: $spacing-8 $spacing-8 $spacing-6;
   scrollbar-color: rgba($color-accent, 0.3) transparent;
 }
 
@@ -562,6 +625,7 @@ $faulty-color: #e0605a;
   border-style: solid;
   border-width: 0;
   pointer-events: none;
+  z-index: 2;
 
   &--tl { top: 8px; left: 8px; border-top-width: 1px; border-left-width: 1px; }
   &--tr { top: 8px; right: 8px; border-top-width: 1px; border-right-width: 1px; }
@@ -1259,6 +1323,83 @@ $comment-avatar-reach: 8px; // how far the turned square pokes out of its box
   pointer-events: none;
 }
 
+// ── Deck removal warning ─────────────────────────────────────────────────────
+
+.trade-warning {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  padding: $spacing-6;
+  background: rgba(3, 3, 3, 0.82);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+
+.trade-warning__panel {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-3;
+  width: min(520px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: $spacing-6;
+  border: 1px solid rgba($faulty-color, 0.55);
+  border-top: 3px solid $faulty-color;
+  background: linear-gradient(180deg, #1a1210, #0b0908);
+  box-shadow: 0 1.5rem 3rem rgba(0, 0, 0, 0.8);
+}
+
+.trade-warning__eyebrow {
+  @include ui-label(0.66rem);
+  letter-spacing: 0.24em;
+  color: $faulty-color;
+}
+
+.trade-warning__title {
+  margin-top: -$spacing-2;
+  font-size: $font-size-xl;
+  color: $color-text;
+}
+
+.trade-warning__text {
+  font-size: $font-size-sm;
+  color: $color-text-muted;
+}
+
+.trade-warning__list {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-2;
+  list-style: none;
+
+  li {
+    display: flex;
+    flex-direction: column;
+    padding: $spacing-2 $spacing-3;
+    border-left: 2px solid $faulty-color;
+    background: rgba(255, 255, 255, 0.03);
+  }
+
+  strong {
+    color: $color-text;
+    font-family: $font-family-ui;
+  }
+
+  span {
+    font-size: $font-size-xs;
+    color: $color-text-muted;
+  }
+}
+
+.trade-warning__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: $spacing-2;
+}
+
 // ── Motion ───────────────────────────────────────────────────────────────────
 
 .trade-dialog-enter-active,
@@ -1296,8 +1437,11 @@ $comment-avatar-reach: 8px; // how far the turned square pokes out of its box
 
   .trade-dialog__panel {
     width: 100%;
-    max-height: none;
+    max-height: 100vh;
     min-height: 100vh;
+  }
+
+  .trade-dialog__scroll {
     padding: $spacing-8 $spacing-4 $spacing-6;
   }
 

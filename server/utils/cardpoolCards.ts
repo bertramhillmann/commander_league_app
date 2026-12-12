@@ -1,5 +1,6 @@
 import { Cardpool } from '../models/Cardpool'
-import { enqueueCardNames } from './cardCatalog'
+import { cardCatalogDatabase, enqueueCardNames } from './cardCatalog'
+import { requestCards } from './scryfallCatalog.mjs'
 import { ensurePlayerExists, formatCardName } from './playerData'
 import { cardNameKey, type CardPrinting, type CardpoolCardRecord } from '~/utils/cardpool'
 import type { LoosterCardPrinting } from '~/utils/loosterPurchases'
@@ -44,7 +45,7 @@ export async function loadCardpoolCards(playerNameKey: string) {
  * Read, change, write: the revision check makes a concurrent write retry with
  * fresh data instead of being overwritten. `change` returns null for "no change".
  */
-async function mutateCardpool(
+export async function mutateCardpool(
   player: { name: string, nameKey: string },
   change: (cards: CardpoolCardRecord[]) => CardpoolCardRecord[] | null,
 ) {
@@ -91,6 +92,51 @@ export async function ensureCardsInPool(playerName: string, names: string[]) {
     return missing.length ? [...cards, ...missing.map((name) => ({ name }))] : null
   })
   await queueCardData(wanted)
+}
+
+/**
+ * Imported cards (Archidekt, Moxfield, a pasted list): the pool ends up with at
+ * least as many copies of each card as the list names, so importing the same
+ * list again adds nothing. New copies keep the printing the list names.
+ * Returns how many copies were added.
+ */
+export async function addImportedCards(
+  playerName: string,
+  cards: Array<{ name: string, quantity: number, printing?: CardPrinting }>,
+) {
+  const player = await ensurePlayerExists(playerName)
+  const wanted = new Map<string, { name: string, quantity: number, printing?: CardPrinting }>()
+  for (const card of cards) {
+    const name = formatCardName(card.name)
+    if (!name) continue
+    const key = cardNameKey(name)
+    const entry = wanted.get(key)
+    if (entry) {
+      entry.quantity += card.quantity
+      entry.printing ??= card.printing
+    } else {
+      wanted.set(key, { name, quantity: card.quantity, printing: card.printing })
+    }
+  }
+  if (!wanted.size) return 0
+
+  let added = 0
+  await mutateCardpool(player, (current) => {
+    added = 0
+    const owned = new Map<string, number>()
+    for (const card of current) owned.set(cardNameKey(card.name), (owned.get(cardNameKey(card.name)) ?? 0) + 1)
+    const next = [...current]
+    for (const [key, card] of wanted) {
+      const missing = Math.min(card.quantity, 250) - (owned.get(key) ?? 0)
+      for (let copy = 0; copy < missing; copy++) {
+        next.push({ name: card.name, ...(card.printing ? { printing: card.printing } : {}) })
+        added++
+      }
+    }
+    return added ? next : null
+  })
+  await queueCardData([...wanted.values()].map((card) => card.name))
+  return added
 }
 
 /** Printing of a looster card: its chosen printing, else the looster's set. */
@@ -179,6 +225,78 @@ export async function setCardpoolPrinting(playerName: string, cardName: string, 
     changed = 0
     const next = cards.map((card) => {
       if (cardNameKey(card.name) !== key) return card
+      changed++
+      return { ...card, printing }
+    })
+    return changed ? next : null
+  })
+  return changed
+}
+
+// ── Printings: every copy belongs to a real set ──────────────────────────────
+
+type CatalogCard = { id: string, name: string, set: string, set_name?: string, layout?: string, collector_number?: string }
+
+const ART_SERIES_SET = /^a[a-z0-9]{3,4}$/
+
+/** Art Series cards (and the like) are no printing a cardpool card should show. */
+function isPlayableCatalogCard(card: CatalogCard | null | undefined): card is CatalogCard {
+  return Boolean(card) && card!.layout !== 'art_series' && !/\bart series\b/i.test(card!.set_name ?? '')
+}
+
+export function catalogPrinting(card: CatalogCard): CardPrinting {
+  return {
+    id: card.id.toLowerCase(),
+    set: card.set.toLowerCase(),
+    ...(card.collector_number ? { collectorNumber: card.collector_number } : {}),
+  }
+}
+
+/**
+ * Gives every copy in the pool a printing of a real set: copies without one get
+ * the card's default printing, copies on an Art Series print get moved off it.
+ * Cards the catalog does not know yet are queued and pinned on a later call.
+ * Writes only when something changes. Returns how many copies changed.
+ */
+export async function pinCardpoolPrintings(player: { name: string, nameKey: string }) {
+  const cards = await loadCardpoolCards(player.nameKey)
+  const unpinned = [...new Set(cards.filter((card) => !card.printing).map((card) => card.name))]
+  const suspicious = [...new Map(cards
+    .filter((card) => card.printing && ART_SERIES_SET.test(card.printing.set))
+    .map((card) => [cardNameKey(card.name) + '|' + (card.printing!.id ?? card.printing!.set), card])).values()]
+  if (!unpinned.length && !suspicious.length) return 0
+
+  const db = await cardCatalogDatabase()
+  const checked = suspicious.length
+    ? (await requestCards(db, suspicious.map((card) => card.printing!.id
+        ? { name: card.name, id: card.printing!.id }
+        : { name: card.name, setCode: card.printing!.set }))).cards as Array<CatalogCard | null>
+    : []
+  // Copies on a non-game printing: by name and printing.
+  const replace = new Set(suspicious.flatMap((card, index) => {
+    const found = checked[index]
+    return found && !isPlayableCatalogCard(found) ? [cardNameKey(card.name) + '|' + (card.printing!.id ?? card.printing!.set)] : []
+  }))
+  const names = [...new Set([...unpinned, ...suspicious.filter((card) => replace.has(cardNameKey(card.name) + '|' + (card.printing!.id ?? card.printing!.set))).map((card) => card.name)])]
+  if (!names.length) return 0
+
+  const defaults = (await requestCards(db, names.map((name) => ({ name })))).cards as Array<CatalogCard | null>
+  const printingByName = new Map<string, CardPrinting>()
+  names.forEach((name, index) => {
+    const found = defaults[index]
+    if (isPlayableCatalogCard(found)) printingByName.set(cardNameKey(name), catalogPrinting(found))
+  })
+  if (!printingByName.size) return 0
+
+  let changed = 0
+  await mutateCardpool(player, (current) => {
+    changed = 0
+    const next = current.map((card) => {
+      const key = cardNameKey(card.name)
+      const printing = printingByName.get(key)
+      if (!printing) return card
+      const needs = !card.printing || replace.has(key + '|' + (card.printing.id ?? card.printing.set))
+      if (!needs) return card
       changed++
       return { ...card, printing }
     })

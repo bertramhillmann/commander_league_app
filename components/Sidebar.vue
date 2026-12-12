@@ -775,18 +775,7 @@ const factorPanels = computed(() =>
     .sort((left, right) => right.ratingContribution - left.ratingContribution),
 )
 
-watch(
-  () => props.modelValue,
-  (open) => {
-    if (!import.meta.client) return
-    document.body.style.overflow = open ? 'hidden' : ''
-  },
-)
-
-onBeforeUnmount(() => {
-  if (!import.meta.client) return
-  document.body.style.overflow = ''
-})
+useScrollLock(() => props.modelValue)
 
 onMounted(() => {
   if (!import.meta.client) return
