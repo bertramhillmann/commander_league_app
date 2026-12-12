@@ -1,9 +1,13 @@
 <script setup lang="ts">
-import { CARD_BACK_IMAGE, formatCounter, type TableCard } from '~/utils/play'
+import { CARD_BACK_IMAGE, formatCounter, type CardToken, type TableCard } from '~/utils/play'
 
 // tapLeft: the controller taps a quarter turn left (-90°) instead of right.
-const props = defineProps<{ card: TableCard, movable: boolean, tapLeft?: boolean }>()
+// tokens: what this card can make; each gets a small button on the card's right edge while hovered.
+const props = defineProps<{ card: TableCard, movable: boolean, tapLeft?: boolean, tokens?: CardToken[] }>()
+const emit = defineEmits<{ token: [token: CardToken] }>()
 const face = computed(() => props.card.transformed ? props.card.backImage : props.card.image)
+// The same token can be listed more than once (one per printing); one button per name.
+const tokenButtons = computed(() => props.card.faceDown ? [] : [...new Map((props.tokens ?? []).map(token => [token.name, token])).values()].slice(0, 4))
 </script>
 
 <template>
@@ -34,6 +38,14 @@ const face = computed(() => props.card.transformed ? props.card.backImage : prop
         v-for="counter in card.counters" :key="counter.name"
         :class="{ 'table-card__pt--up': counter.name === '+1/+1', 'table-card__pt--down': counter.name === '-1/-1' }"
       >{{ formatCounter(counter) }}</span>
+    </span>
+    <span v-if="tokenButtons.length" class="table-card__tokens">
+      <span
+        v-for="token in tokenButtons" :key="token.id" role="button" tabindex="0" class="table-card__token"
+        :title="`Create a ${token.name} token`" :aria-label="`Create a ${token.name} token`"
+        @click.stop="emit('token', token)" @keydown.enter.stop.prevent="emit('token', token)"
+        @contextmenu.stop.prevent @pointerdown.stop
+      >+<small>{{ token.name.charAt(0) }}</small></span>
     </span>
   </button>
 </template>
@@ -181,6 +193,53 @@ const face = computed(() => props.card.transformed ? props.card.backImage : prop
 .table-card__counters .table-card__pt--down {
   background: rgba(#3a1414, 0.95);
   border-color: rgba($color-primary-light, 0.8);
+}
+
+// Token buttons hug the right edge, shown while the card is hovered or focused.
+.table-card__tokens {
+  position: absolute;
+  top: 50%;
+  right: 2px;
+  display: grid;
+  gap: 3px;
+  transform: translateY(-50%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity $transition-fast;
+
+  .table-card:is(:hover, :focus-within) & {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+.table-card__token {
+  display: grid;
+  grid-auto-flow: column;
+  place-items: center;
+  gap: 1px;
+  min-width: max(16px, calc(var(--w) * 0.22));
+  height: max(16px, calc(var(--w) * 0.2));
+  padding: 0 3px;
+  border: 1px solid rgba($color-accent, 0.8);
+  border-radius: 999px;
+  background: rgba(10, 9, 8, 0.92);
+  color: $color-accent-light;
+  font-family: $font-family-ui;
+  font-size: max(10px, calc(var(--w) * 0.14));
+  font-weight: $font-weight-bold;
+  line-height: 1;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.8), 0 0 8px -2px rgba($color-accent, 0.6);
+  cursor: pointer;
+
+  small { font-size: 0.7em; opacity: 0.8; }
+
+  &:hover,
+  &:focus-visible {
+    outline: none;
+    background: $color-accent;
+    color: #120f0b;
+  }
 }
 
 .table-card__counters {

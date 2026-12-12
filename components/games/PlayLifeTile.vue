@@ -1,0 +1,344 @@
+<script setup lang="ts">
+import type { TablePlayer } from '~/utils/play'
+
+type Threat = { id: string, name: string, image?: string, owner: string, ownerKey: string }
+
+const props = defineProps<{
+  player: TablePlayer
+  // Every commander that can deal this player damage, the player's own last.
+  threats: Threat[]
+  current: boolean
+  canPlay: boolean
+  you: string
+  // Your own tile beside the hand: larger, with the lock only you can see.
+  big?: boolean
+}>()
+const emit = defineEmits<{ life: [delta: number], damage: [commander: string, delta: number], lock: [locked: boolean] }>()
+
+const own = computed(() => props.player.key === props.you)
+const locked = computed(() => Boolean(props.player.lifeLocked))
+// Others cannot touch a locked life total; its player always can.
+const disabled = computed(() => !props.canPlay || props.player.conceded || (locked.value && !own.value))
+const lockedNote = computed(() => locked.value && !own.value ? ` · ${props.player.name} locked their life total` : '')
+
+// 0 at full health, 1 at death: the nearer of 0 life or 21 damage from one commander.
+// Squared, so the tile warms slowly at first and turns red fast near the end.
+const danger = computed(() => {
+  const life = Math.min(1, Math.max(0, 1 - props.player.life / 40))
+  const damage = Math.max(0, ...props.threats.map(commander => Math.min(1, (props.player.damage[commander.id] ?? 0) / 21)))
+  const worst = Math.max(life, damage)
+  return Number((worst * worst).toFixed(3))
+})
+
+function artStyle(image?: string) {
+  return image ? { backgroundImage: `url(${JSON.stringify(image)})` } : undefined
+}
+
+// Shift-click changes life by 5.
+function lifeStep(sign: 1 | -1, event: MouseEvent) {
+  emit('life', sign * (event.shiftKey ? 5 : 1))
+}
+
+// Click a commander chip for one more damage, right-click (or Shift-click) for one less.
+function damageStep(commander: string, sign: 1 | -1) {
+  if (sign < 0 && !(props.player.damage[commander] ?? 0)) return
+  emit('damage', commander, sign)
+}
+</script>
+
+<template>
+  <article
+    :aria-label="`Life and commander damage: ${player.name}`"
+    class="life-tile"
+    :class="{
+      'life-tile--current': current,
+      'life-tile--out': player.conceded,
+      'life-tile--dead': danger >= 1,
+      'life-tile--big': big,
+      'life-tile--locked': locked && !own,
+    }"
+    :style="{ '--danger': danger }"
+  >
+    <div class="life-tile__life">
+      <button type="button" :aria-label="`Remove life from ${player.name} (Shift: 5)`" :title="`−1 · Shift −5${lockedNote}`" :disabled="disabled" @click="lifeStep(-1, $event)">−</button>
+      <strong>{{ player.life }}</strong>
+      <button type="button" :aria-label="`Add life to ${player.name} (Shift: 5)`" :title="`+1 · Shift +5${lockedNote}`" :disabled="disabled" @click="lifeStep(1, $event)">+</button>
+      <button
+        v-if="own && big" type="button" class="life-tile__lock" :class="{ 'life-tile__lock--on': locked }"
+        :aria-pressed="locked" :disabled="!canPlay"
+        :aria-label="locked ? 'Unlock your life total' : 'Lock your life total'"
+        :title="locked ? 'Locked: only you can change your life and commander damage. Click to unlock.' : 'Lock your life and commander damage so only you can change them'"
+        @click="emit('lock', !locked)"
+      >
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5">
+          <rect x="3" y="7" width="10" height="7" rx="1" />
+          <path :d="locked ? 'M5 7V5a3 3 0 0 1 6 0v2' : 'M5 7V5a3 3 0 0 1 5.8-1'" />
+        </svg>
+      </button>
+    </div>
+    <!-- Every commander at once, the player's own last: its art, and the damage it has dealt this player. -->
+    <ul v-if="threats.length" class="life-tile__cmd" :aria-label="`Commander damage taken by ${player.name}`">
+      <li v-for="commander in threats" :key="commander.id">
+        <button
+          type="button" class="cmd-chip"
+          :class="{
+            'cmd-chip--own': commander.ownerKey === player.key,
+            'cmd-chip--hit': (player.damage[commander.id] ?? 0) > 0,
+            'cmd-chip--hot': (player.damage[commander.id] ?? 0) >= 15,
+            'cmd-chip--lethal': (player.damage[commander.id] ?? 0) >= 21,
+          }"
+          :style="artStyle(commander.image)"
+          :title="`${commander.name} (${commander.owner}) dealt ${player.name} ${player.damage[commander.id] ?? 0} commander damage. Click +1, right-click −1.${lockedNote}`"
+          :aria-label="`${commander.name} commander damage to ${player.name}: ${player.damage[commander.id] ?? 0}. Click to add one, right-click to remove one.`"
+          :disabled="disabled"
+          @click="damageStep(commander.id, $event.shiftKey ? -1 : 1)"
+          @contextmenu.prevent="damageStep(commander.id, -1)"
+        >
+          <span v-if="!commander.image" class="cmd-chip__initial" aria-hidden="true">{{ commander.name.charAt(0) }}</span>
+          <span class="cmd-chip__value">{{ player.damage[commander.id] ?? 0 }}</span>
+        </button>
+      </li>
+    </ul>
+  </article>
+</template>
+
+<style lang="scss" scoped>
+.life-tile {
+  // --danger (0–1, set inline) blends every gold and smoke tone of the tile towards blood red.
+  --danger: 0;
+  --heat: calc(var(--danger) * 100%);
+  --cool: calc(100% - var(--heat));
+  --glow: #{rgba($color-accent, 0)};
+  --edge: #{$color-accent};
+  --rim: color-mix(in srgb, var(--edge) var(--cool), #ff4a32);
+  --chip: 24px;
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  cursor: default;
+  // A thin edge, brighter at the corners, over dark smoked glass; both run red with --danger.
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, rgba(22, 19, 16, 0.84) var(--cool), rgba(118, 16, 11, 0.9)),
+      color-mix(in srgb, rgba(8, 7, 6, 0.9) var(--cool), rgba(46, 5, 4, 0.94))
+    ) padding-box,
+    linear-gradient(
+      140deg,
+      var(--rim),
+      color-mix(in srgb, var(--rim) 14%, transparent) 38%,
+      color-mix(in srgb, var(--rim) 14%, transparent) 62%,
+      var(--rim)
+    ) border-box;
+  box-shadow:
+    0 4px 12px -6px rgba(0, 0, 0, 0.95),
+    0 0 calc(10px + var(--danger) * 16px) -4px color-mix(in srgb, var(--glow) var(--cool), rgba(255, 64, 40, 0.8));
+  transition: box-shadow $transition-base, opacity $transition-base, filter $transition-base;
+
+  &--current {
+    --glow: #{rgba($color-accent, 0.55)};
+    --edge: #{$color-accent-light};
+  }
+
+  // At 0 life or 21 commander damage the whole tile throbs.
+  &--dead { animation: life-throb 1.4s ease-in-out infinite; }
+
+  // Ghost steppers either side of the total.
+  .life-tile__life button {
+    display: inline-grid;
+    place-items: center;
+    min-height: 0;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 50%;
+    background: transparent;
+    color: $color-text-muted;
+    font-size: 1rem;
+    letter-spacing: 0;
+    cursor: pointer;
+
+    &:hover:not(:disabled) {
+      border-color: rgba($color-accent, 0.45);
+      background: rgba($color-accent, 0.08);
+      color: $color-accent-light;
+    }
+
+    &:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+  }
+
+  // Your own tile beside the hand: the total large, the commander chips in a row beneath it.
+  &--big {
+    --chip: 30px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    padding: 6px 10px 8px;
+
+    .life-tile__life {
+      justify-content: center;
+
+      strong { font-size: clamp(2rem, 4.2vh, 3rem); min-width: 2.6ch; }
+
+      button { width: 28px; height: 28px; font-size: 1.3rem; }
+    }
+
+    .life-tile__cmd {
+      justify-content: center;
+      flex-wrap: wrap;
+      padding: 6px 0 0;
+      border-left: 0;
+      border-top: 1px solid rgba($color-accent, 0.14);
+    }
+  }
+}
+
+.life-tile__life {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+
+  strong {
+    min-width: 2.4ch;
+    font-family: $font-family-ui;
+    font-size: 1.35rem;
+    font-weight: $font-weight-bold;
+    line-height: 1;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    background: linear-gradient(
+      180deg,
+      color-mix(in srgb, #fff1cf var(--cool), #ffc9b8),
+      color-mix(in srgb, $color-accent var(--cool), #f0472f) 70%,
+      color-mix(in srgb, $color-accent-dark var(--cool), $color-primary-dark)
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    filter: drop-shadow(0 0 10px color-mix(in srgb, rgba($color-accent, 0.25) var(--cool), rgba(255, 70, 40, 0.5)));
+  }
+}
+
+.life-tile .life-tile__life .life-tile__lock {
+  margin-left: 4px;
+  border-radius: $border-radius-md;
+
+  &--on {
+    border-color: rgba($color-accent, 0.6);
+    background: rgba($color-accent, 0.14);
+    color: $color-accent-light;
+  }
+}
+
+// One round chip per opposing commander, its art behind the damage it has dealt.
+.life-tile__cmd {
+  display: flex;
+  gap: 3px;
+  margin: 0;
+  padding: 0 0 0 6px;
+  border-left: 1px solid rgba($color-accent, 0.14);
+  list-style: none;
+}
+
+.cmd-chip {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--chip);
+  min-height: 0;
+  height: var(--chip);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid rgba($color-accent, 0.3);
+  border-radius: 50%;
+  background: #15120f 50% 22% / 185% no-repeat;
+  color: $color-text;
+  letter-spacing: 0;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.6);
+  filter: grayscale(0.85) brightness(0.65);
+  cursor: pointer;
+  transition: filter $transition-fast, border-color $transition-fast, box-shadow $transition-fast, transform $transition-fast;
+
+  // Darkens the art so the number stays legible.
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(circle, rgba(0, 0, 0, 0.75) 30%, rgba(0, 0, 0, 0.25) 75%);
+  }
+
+  &:hover:not(:disabled) {
+    z-index: 1;
+    transform: scale(1.18);
+    filter: none;
+    border-color: $color-accent;
+  }
+
+  &:disabled { cursor: not-allowed; }
+
+  &--hit {
+    filter: none;
+    border-color: rgba($color-accent, 0.7);
+  }
+
+  &--hot {
+    border-color: $color-primary-light;
+    box-shadow: 0 0 10px -1px rgba($color-primary-light, 0.7);
+  }
+
+  &--lethal {
+    border-color: #ff6a4d;
+    box-shadow: 0 0 0 1px rgba($color-primary, 0.8), 0 0 14px rgba(#ff6a4d, 0.85);
+    animation: life-pulse 1.2s ease-in-out infinite;
+
+    .cmd-chip__value { color: #ffb8a6; }
+  }
+
+  // The player's own commander: rarely hits them, so it stays faded until it does.
+  &--own:not(.cmd-chip--hit) {
+    opacity: 0.45;
+    border-style: dashed;
+
+    &:is(:hover, :focus-visible) { opacity: 1; }
+  }
+}
+
+.cmd-chip__initial {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: rgba($color-accent, 0.28);
+  font-family: $font-family-ornament;
+  font-size: 1.2rem;
+}
+
+.cmd-chip__value {
+  position: relative;
+  font-family: $font-family-ui;
+  font-size: calc(var(--chip) * 0.33);
+  font-weight: $font-weight-bold;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 2px #000, 0 0 6px #000;
+
+  .cmd-chip:not(.cmd-chip--hit) & { color: $color-text-muted; }
+}
+
+@keyframes life-throb {
+  0%, 100% { box-shadow: 0 4px 12px -6px rgba(0, 0, 0, 0.95), 0 0 18px -4px rgba(255, 64, 40, 0.75); }
+  50% { box-shadow: 0 4px 12px -6px rgba(0, 0, 0, 0.95), 0 0 28px 0 rgba(255, 64, 40, 0.95); }
+}
+
+@keyframes life-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+</style>

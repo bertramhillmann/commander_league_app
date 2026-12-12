@@ -14,10 +14,30 @@ function cardNames(card) {
   return [...new Set([card.name, ...card.name.split(' // '), ...(card.card_faces ?? []).map(face => face.name)].map(normalize))]
 }
 
+// Of a card's related parts only the tokens it makes are kept; an empty list means it makes none.
+export function tokenParts(card) {
+  return (card.all_parts ?? []).filter(part => part.component === 'token' && part.id && part.name)
+    .map(({ id, name }) => ({ id, name }))
+}
+
 function compactCard(card) {
   const { id, name, cmc, mana_cost, image_uris, type_line, oracle_text, colors, color_identity, set, set_name, rarity, scryfall_uri, collector_number } = card
   const card_faces = card.card_faces?.map(({ name, image_uris }) => ({ name, image_uris }))
-  return Object.fromEntries(Object.entries({ id, name, cmc, mana_cost, image_uris, type_line, oracle_text, colors, color_identity, set, set_name, rarity, scryfall_uri, collector_number, card_faces }).filter(([, value]) => value !== undefined))
+  const all_parts = tokenParts(card)
+  return Object.fromEntries(Object.entries({ id, name, cmc, mana_cost, image_uris, type_line, oracle_text, colors, color_identity, set, set_name, rarity, scryfall_uri, collector_number, card_faces, all_parts }).filter(([, value]) => value !== undefined))
+}
+
+// The tokens a card makes. Catalog entries saved before tokens were kept are asked of
+// Scryfall once, and every printing of the card remembers the answer.
+export async function findCardTokens(db, name) {
+  const key = normalize(name)
+  const catalog = db.collection('scryfallcards')
+  const known = await catalog.findOne({ names: key, 'card.all_parts': { $exists: true } }, { projection: { 'card.all_parts': 1 } })
+  if (known) return known.card.all_parts
+  const card = await upstream(db, '/cards/named?' + new URLSearchParams({ exact: name }), undefined, true)
+  const tokens = card ? tokenParts(card) : []
+  if (card) await catalog.updateMany({ names: key }, { $set: { 'card.all_parts': tokens } })
+  return tokens
 }
 
 export async function initializeCatalog(db) {

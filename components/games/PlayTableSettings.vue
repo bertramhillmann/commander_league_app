@@ -26,9 +26,9 @@ const matPreview = computed(() => matValid.value ? normalizePlaymat(matInput.val
 const previewFailed = ref(false)
 watch(matPreview, () => { previewFailed.value = false })
 
-// Wipes the game for everyone, so it asks first.
+// Wipes the game for everyone: it asks first, then every connected player has to confirm too.
 function restart() {
-  if (window.confirm('Restart the game for everyone? All cards go back, life resets to 40 and everyone draws a new opening hand.')) {
+  if (window.confirm('Ask to restart the game? Every player at the table has to confirm. Then all cards go back, life resets to 40 and everyone draws a new opening hand.')) {
     emit('act', { type: 'restart' })
   }
 }
@@ -48,7 +48,7 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
           :title="turnNumber === 1 ? 'Pick a random player to take the first turn' : 'Only during the first round'"
           @click="emit('act', { type: 'rollStart' })"
         >Roll starting player</button>
-        <button type="button" class="tbtn--danger" :disabled="!canPlay" title="Reset everything and start again from the opening hands, for everyone" @click="restart">Restart game</button>
+        <button type="button" class="tbtn--danger" :disabled="!canPlay" title="Ask everyone to reset and start again from the opening hands" @click="restart">Restart game</button>
       </div>
       <form class="settings__row settings__die" @submit.prevent="emit('act', { type: 'roll', sides: dieSides })">
         <label>

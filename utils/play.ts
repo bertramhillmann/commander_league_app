@@ -38,15 +38,29 @@ export type ReadyPod = {
   starting: boolean
 }
 
+// A token a card can make, as Scryfall lists it among the card's related parts.
+export type CardToken = { id: string, name: string }
+
+// Scryfall serves every printing's front image at a path built from its id.
+export function scryfallImage(id: string) {
+  return /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(id)
+    ? `https://cards.scryfall.io/normal/front/${id[0]}/${id[1]}/${id}.jpg`
+    : undefined
+}
+
 export type TableCard = {
   id: string
   owner: string
+  // On the battlefield: whose battlefield the card sits on. Elsewhere: who handles it.
+  // Its owner can always handle it too.
   controller: string
   zone: PlayZone
   name?: string
   image?: string
   backImage?: string
   text?: string
+  typeLine?: string
+  tokens?: CardToken[]
   commander?: boolean
   token?: boolean
   // Times this commander was cast from the command zone; its tax is 2 per cast.
@@ -78,11 +92,33 @@ export type TablePlayer = {
   playmat?: string
   // The player taps their cards a quarter turn left (-90°) instead of right (90°).
   tapLeft?: boolean
+  // Only this player can change their own life and commander damage while it is set.
+  lifeLocked?: boolean
+  // Counts up each time the library is shuffled, so every viewer can animate it.
+  shuffles?: number
+}
+
+// Whether a player may handle a card: their own cards wherever they are, and any card on their battlefield.
+export function canHandle(card: Pick<TableCard, 'owner' | 'controller'>, player: string) {
+  return Boolean(player) && (card.owner === player || card.controller === player)
 }
 
 // Something everyone at the table should see happen: a die roll, the starting
 // player being rolled, the seats being shuffled.
 export type TableEvent = { id: string, at: number, by: string, text: string }
+
+// One line of the game log. Card parts carry the art, so hovering the name can show the card.
+export type LogPart = string | { card: string, image?: string, backImage?: string }
+export type TableLogEntry = { id: string, at: number, by: string, parts: LogPart[] }
+
+// A labelled rectangle a player draws on their own battlefield, such as "+1/+1 here".
+// Position and size are percentages of the battlefield's play area.
+export type TableArea = { id: string, owner: string, x: number, y: number, w: number, h: number, text: string }
+export const AREA_TEXT_MAX = 200
+export const MAX_AREAS = 20
+
+// Asked for by one player; the game restarts once every connected player agreed.
+export type RestartVote = { by: string, required: string[], accepted: string[] }
 
 // Each viewer picks the cloth under every battlefield for themselves.
 export type TableFelt = 'green' | 'ember'
@@ -134,18 +170,30 @@ export type TableView = {
   events?: TableEvent[]
   // The stack popup is shared: anyone seated opens or closes it for the whole table.
   stackOpen?: boolean
+  // The game log, oldest first.
+  log?: TableLogEntry[]
+  areas?: TableArea[]
+  restartVote?: RestartVote
 }
 
 export type TableAction =
-  | { type: 'draw' | 'shuffle' | 'mulligan' | 'keep' | 'search' | 'closeSearch' | 'untap' | 'pass' | 'concede' }
-  | { type: 'look' | 'mill', count: number }
+  | { type: 'draw' | 'shuffle' | 'mulligan' | 'keep' | 'search' | 'closeSearch' | 'untap' | 'pass' | 'concede' | 'unconcede' }
+  | { type: 'look', count: number, mode?: 'scry' | 'surveil' }
+  | { type: 'mill', count: number }
   | { type: 'delete', id: string }
   | { type: 'move', id: string, zone: PlayZone, controller?: string, bottom?: boolean, faceDown?: boolean, x?: number, y?: number }
   | { type: 'tap' | 'flip' | 'transform', id: string }
   | { type: 'counter', id: string, name: string, delta: number }
   | { type: 'tax', id: string, delta: number }
   | { type: 'note', id: string, note: string }
-  | { type: 'token', name: string, note: string }
+  | { type: 'token', name: string, note: string, scryfallId?: string, x?: number, y?: number }
+  | { type: 'clone', id: string, x?: number, y?: number }
+  | { type: 'lockLife', locked: boolean }
+  | { type: 'restartVote', accept: boolean }
+  | { type: 'area', x: number, y: number, w: number, h: number, text: string }
+  | { type: 'areaText', id: string, text: string }
+  | { type: 'areaMove', id: string, x: number, y: number }
+  | { type: 'areaDelete', id: string }
   | { type: 'life', player: string, delta: number }
   | { type: 'damage', player: string, commander: string, delta: number }
   | { type: 'moveMany', cards: Array<{ id: string, x?: number, y?: number }>, zone: PlayZone, controller?: string, bottom?: boolean }

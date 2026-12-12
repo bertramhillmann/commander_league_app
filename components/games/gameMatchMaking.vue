@@ -170,7 +170,10 @@ const ownCommander = computed(() => {
   return self ? selectedCommanderByPlayer.value[self] ?? '' : ''
 })
 
-// Selecting another player sends them an invitation at once; deselecting withdraws it.
+// Players picked but not invited yet: nothing is sent until Send invitations is clicked.
+const pendingInvites = computed(() => selectedPlayers.value.filter(name => !isMine(name) && !podMember(name)))
+
+// Selecting a player only marks them; deselecting someone already invited withdraws the invitation.
 function togglePlayer(playerName: string) {
   if ((pod.value && !isHost.value) || isMine(playerName)) return
   if (isSelected(playerName)) {
@@ -178,13 +181,18 @@ function togglePlayer(playerName: string) {
     const nextSelections = { ...selectedCommanderByPlayer.value }
     delete nextSelections[playerName]
     selectedCommanderByPlayer.value = nextSelections
-    uninvite(playerName)
+    if (podMember(playerName)) uninvite(playerName)
     return
   }
 
   if (!canAddMorePlayers.value || !connected.value || !isPresent(playerName)) return
   selectedPlayers.value = [...selectedPlayers.value, playerName]
-  invite(playerName, ownCommander.value)
+}
+
+function sendInvitations() {
+  const names = pendingInvites.value.filter(isPresent)
+  if (!names.length || !connected.value) return
+  invite(names, ownCommander.value)
 }
 
 function isSelected(playerName: string) {
@@ -216,8 +224,13 @@ watch(pod, (current, previous) => {
     return
   }
   if (current.host !== you.value) return
+  // Players who left or declined drop out; picks you have not sent yet stay selected.
   const keys = new Set(current.members.map(member => member.key))
-  const kept = selectedPlayers.value.filter(name => keys.has(normalizeDeckIdentityKey(name)))
+  const previousKeys = new Set(previous?.members.map(member => member.key) ?? [])
+  const kept = selectedPlayers.value.filter((name) => {
+    const key = normalizeDeckIdentityKey(name)
+    return keys.has(key) || (!previousKeys.has(key) && !isMine(name))
+  })
   if (kept.length !== selectedPlayers.value.length) selectedPlayers.value = kept
   const chosen = { ...selectedCommanderByPlayer.value }
   let changed = false
@@ -353,8 +366,8 @@ watch(
           </li>
         </ul>
         <div class="mm__create-actions">
-          <button type="button" class="mm__create-btn" :disabled="!connected || pod.starting" @click="toggleReady">
-            {{ locallyReady ? 'Unready' : 'Ready' }}
+          <button type="button" class="mm__create-btn" :disabled="!connected || pod.starting" @click="toggleReady(ownCommander)">
+            {{ locallyReady ? 'Unready' : isHost || pod.members.find(member => member.key === you)?.accepted ? 'Ready' : 'Accept and ready' }}
           </button>
           <button type="button" class="mm__create-btn" :disabled="!canLaunch" @click="act('launch')">
             {{ pod.starting ? 'Loading decks…' : 'Create Game' }}
@@ -475,7 +488,7 @@ watch(
           }"
           :disabled="isDisabled(opt.name) || isMine(opt.name)"
           :aria-pressed="isSelected(opt.name)"
-          :title="isMine(opt.name) ? 'You are always in your own pod' : isSelected(opt.name) ? 'Click to withdraw the invitation' : isPresent(opt.name) ? 'Click to invite' : `${opt.name} is offline`"
+          :title="isMine(opt.name) ? 'You are always in your own pod' : podMember(opt.name) ? 'Click to withdraw the invitation' : isSelected(opt.name) ? 'Click to deselect' : isPresent(opt.name) ? 'Click to select, then send the invitations' : `${opt.name} is offline`"
           @click="togglePlayer(opt.name)"
         >
           <span class="mm__pcard-portrait">
@@ -498,8 +511,17 @@ watch(
 
       <div v-if="allowCreate && (selectedPlayers.length || deckError)" class="mm__create">
         <p class="mm__create-msg" aria-live="polite">
-          {{ !connected ? 'Connecting to Play…' : selectedPlayers.length < 2 ? 'Select online players to invite them. Each one accepts and picks their own commander.' : 'Invitations sent. Ready up once everyone has accepted.' }}
+          {{ !connected ? 'Connecting to Play…'
+            : pendingInvites.length ? `${pendingInvites.join(', ')} selected. Send the invitations when your pod is complete.`
+            : selectedPlayers.length < 2 ? 'Select online players, then send the invitations. Each one accepts and picks their own commander.'
+            : 'Invitations sent. Ready up once everyone has accepted.' }}
         </p>
+        <button
+          v-if="pendingInvites.length" type="button" class="mm__create-btn mm__invite-btn"
+          :disabled="!connected || Boolean(pod?.starting)" @click="sendInvitations"
+        >
+          Send {{ pendingInvites.length === 1 ? 'invitation' : `${pendingInvites.length} invitations` }}
+        </button>
         <template v-if="missingDecks.length && !deckError">
           <p class="mm__create-msg">
             <strong>{{ missingDecks.join(', ') }}</strong>
@@ -1416,6 +1438,8 @@ watch(
     padding: 10px 20px;
     @include button-major(0.72rem, 0.16em);
   }
+
+  &__invite-btn { align-self: flex-start; }
 
   &__create-msg {
     color: $color-text-muted;

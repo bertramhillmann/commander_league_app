@@ -68,6 +68,9 @@ export async function importPlayDecks(picks: PodPick[]) {
         image: card?.image_uris?.normal ?? card?.card_faces?.[0]?.image_uris?.normal,
         backImage: card?.card_faces?.[1]?.image_uris?.normal,
         text: card?.oracle_text,
+        typeLine: card?.type_line,
+        // Older catalog entries have no token list; the table looks those up when a card is hovered.
+        ...(card?.all_parts ? { tokens: card.all_parts.slice(0, 12) } : {}),
       }))
     })
     return { key: deck.key, name: deck.name, commanderName: deck.commanderName, cards }

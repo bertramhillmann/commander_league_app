@@ -1,6 +1,11 @@
 <script setup lang="ts">
-import { LIBRARY_TOP, PLAY_ZONES, PT_COUNTERS, formatCounter, type PlayPlacement, type PlayZone, type TableAction, type TableCard, type TableEvent, type TableFelt, type TablePlayer, type TableView } from '~/utils/play'
+import {
+  AREA_TEXT_MAX, CARD_BACK_IMAGE, LIBRARY_TOP, PLAY_ZONES, PT_COUNTERS, canHandle, formatCounter,
+  type CardToken, type LogPart, type PlayPlacement, type PlayZone, type TableAction, type TableArea, type TableCard,
+  type TableEvent, type TableFelt, type TablePlayer, type TableView,
+} from '~/utils/play'
 import { fetchCardByName, getCardImageUrl } from '~/services/scryfallService'
+import { vDraggablePanel } from '~/composables/useDraggablePanel'
 
 useHead({ title: 'Commander Table · LCL' })
 
@@ -13,6 +18,7 @@ const finishOpen = ref(false)
 const recording = ref(false)
 const { isAdmin } = useAuth()
 const route = useRoute()
+const { tokensOf, lookUp } = useCardTokens()
 const { connected, send } = usePlaySocket({
   table: String(route.params.id),
   receive(event) {
@@ -48,6 +54,8 @@ const players = computed(() => state.value?.players ?? [])
 const you = computed(() => state.value?.you ?? '')
 const self = computed(() => players.value.find(player => player.key === you.value))
 const canPlay = computed(() => connected.value && !savingTurn.value && !finishOpen.value && Boolean(self.value && !self.value.conceded))
+// Your own cards wherever they are, and anything on your battlefield.
+const mine = (card: TableCard) => canHandle(card, you.value)
 const savedTime = computed(() => state.value?.savedAt
   ? new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(state.value.savedAt)
   : '')
@@ -64,7 +72,6 @@ const upper = computed(() => opponents.value.slice(0, self.value && players.valu
   ? opponents.value.length
   : Math.ceil(opponents.value.length / 2)))
 const lower = computed(() => [...opponents.value.slice(upper.value.length), ...(self.value ? [self.value] : [])])
-const hand = computed(() => cards.value.filter(card => card.zone === 'hand'))
 // Cards you took off the top of your library to scry or surveil, top card first.
 const looking = computed(() => cards.value.filter(card => card.zone === 'look'))
 // Until you keep, and while a mulligan still owes cards to the bottom, your hand is
@@ -86,6 +93,16 @@ function zoneSide(row: unknown[], index: number) {
 // Oldest first: each spell cascades over the one below it, the top of the stack last and fully visible.
 const stack = computed(() => cards.value.filter(card => card.zone === 'stack'))
 const turnPlayer = computed(() => players.value.find(player => player.key === state.value?.turn))
+const yourTurn = computed(() => Boolean(state.value && state.value.turn === you.value))
+// Who plays after the current player, skipping anyone who conceded.
+const nextPlayer = computed(() => {
+  const index = players.value.findIndex(player => player.key === state.value?.turn)
+  for (let offset = 1; offset <= players.value.length; offset++) {
+    const player = players.value[(index + offset) % players.value.length]
+    if (player && !player.conceded) return player
+  }
+  return undefined
+})
 // Every commander at the table, with art from the seat or, for older games, a visible copy of the card.
 const commanders = computed(() => players.value.flatMap(player => player.commanders.map(commander => ({
   ...commander,
@@ -101,25 +118,16 @@ function threats(player: TablePlayer) {
     ...commanders.value.filter(commander => commander.ownerKey === player.key),
   ]
 }
-// 0 at full health, 1 at death: the nearer of 0 life or 21 damage from one commander.
-// Squared, so the tile warms slowly at first and turns red fast near the end.
-function danger(player: TablePlayer) {
-  const life = Math.min(1, Math.max(0, 1 - player.life / 40))
-  const damage = Math.max(0, ...threats(player).map(commander => Math.min(1, (player.damage[commander.id] ?? 0) / 21)))
-  const worst = Math.max(life, damage)
-  return Number((worst * worst).toFixed(3))
+const selfCommanderLine = computed(() => (self.value?.commanders ?? []).map((commander) => {
+  const card = cards.value.find(entry => entry.commander && entry.owner === you.value && entry.name === commander.name)
+  return card?.casts ? `${commander.name} (tax +${card.casts * 2})` : commander.name
+}).join(' / '))
+
+function changeLife(player: TablePlayer, delta: number) {
+  act({ type: 'life', player: player.key, delta })
 }
-function artStyle(image?: string) {
-  return image ? { backgroundImage: `url(${JSON.stringify(image)})` } : undefined
-}
-// Shift-click changes life by 5.
-function lifeStep(player: TablePlayer, sign: 1 | -1, event: MouseEvent) {
-  act({ type: 'life', player: player.key, delta: sign * (event.shiftKey ? 5 : 1) })
-}
-// Click a commander chip for one more damage, right-click (or Shift-click) for one less.
-function damageStep(player: TablePlayer, commander: string, sign: 1 | -1) {
-  if (sign < 0 && !(player.damage[commander] ?? 0)) return
-  act({ type: 'damage', player: player.key, commander, delta: sign })
+function changeDamage(player: TablePlayer, commander: string, delta: number) {
+  act({ type: 'damage', player: player.key, commander, delta })
 }
 
 function act(action: TableAction) {
@@ -143,13 +151,48 @@ function finishGame(placements: PlayPlacement[]) {
   recording.value = send({ type: 'finish', placements })
 }
 
+// Ends the game for everyone and records nothing (admins only; the server checks).
+function discardGame() {
+  if (!connected.value || recording.value) return
+  message.value = ''
+  send({ type: 'discard' })
+}
+
+// ── Conceding and coming back ───────────────────────────────────────────────
+
+function concede() {
+  if (window.confirm('Concede this game?')) act({ type: 'concede' })
+}
+
+// A conceded player cannot act, so rejoining bypasses act().
+function rejoin() {
+  if (!connected.value || !self.value?.conceded) return
+  if (!window.confirm('Rejoin the game? You return with your cards where you left them.')) return
+  message.value = ''
+  send({ type: 'action', action: { type: 'unconcede' } })
+}
+
+// ── Restart vote: every connected player confirms before the game resets ────
+
+const restartVote = computed(() => state.value?.restartVote)
+const restartAsker = computed(() => players.value.find(player => player.key === restartVote.value?.by)?.name ?? 'A player')
+const restartVoting = computed(() => Boolean(restartVote.value?.required.includes(you.value) && !restartVote.value.accepted.includes(you.value)))
+const restartWaitingOn = computed(() => (restartVote.value?.required ?? [])
+  .filter(key => !restartVote.value?.accepted.includes(key))
+  .map(key => players.value.find(player => player.key === key)?.name ?? key))
+function voteRestart(accept: boolean) {
+  if (!connected.value || !self.value || self.value.conceded) return
+  message.value = ''
+  send({ type: 'action', action: { type: 'restartVote', accept } })
+}
+
 // ── Table settings ──────────────────────────────────────────────────────────
 
 const settingsOpen = ref(false)
 // Personal view settings live in this browser only; other players keep their own.
 const felt = ref<TableFelt>('green')
 const showMats = ref(true)
-// Seats whose zones you collapsed into a row under their battlefield, by player key.
+// Seats whose zones you folded into a narrow column, by player key.
 const compactSeats = ref<string[]>([])
 const VIEW_KEY = 'lcl-table-view'
 onMounted(() => {
@@ -185,15 +228,38 @@ function saveTapLeft(left: boolean) {
 // Rolls and seat changes pop up for everyone at the table, then fade.
 const toasts = ref<TableEvent[]>([])
 let seenEvents: Set<string> | undefined
+function showToast(event: TableEvent) {
+  toasts.value = [...toasts.value.slice(-2), event]
+  setTimeout(() => { toasts.value = toasts.value.filter(entry => entry.id !== event.id) }, 7000)
+}
 watch(() => state.value?.events, (events) => {
   if (!events) return
   const fresh = seenEvents ? events.filter(event => !seenEvents!.has(event.id)) : []
   seenEvents = new Set(events.map(event => event.id))
-  for (const event of fresh) {
-    toasts.value = [...toasts.value.slice(-2), event]
-    setTimeout(() => { toasts.value = toasts.value.filter(entry => entry.id !== event.id) }, 7000)
-  }
+  for (const event of fresh) showToast(event)
 })
+// A short note only you see, such as "Copied".
+let noteId = 0
+function notify(text: string) {
+  showToast({ id: `local-${++noteId}`, at: Date.now(), by: '', text })
+}
+
+// ── Game log ────────────────────────────────────────────────────────────────
+
+const logOpen = ref(false)
+const log = computed(() => state.value?.log ?? [])
+const logList = ref<HTMLElement>()
+// The card under the pointer in the log, shown beside it.
+const logCard = ref<Exclude<LogPart, string>>()
+const logTime = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' })
+// Opened, or still at the bottom: follow the newest line.
+watch([logOpen, () => log.value.at(-1)?.id, () => log.value.at(-1)?.parts], async ([open], [wasOpen]) => {
+  const list = logList.value
+  const atBottom = !list || list.scrollHeight - list.scrollTop - list.clientHeight < 40
+  await nextTick()
+  if (open && (!wasOpen || atBottom) && logList.value) logList.value.scrollTop = logList.value.scrollHeight
+})
+watch(logOpen, (open) => { if (!open) logCard.value = undefined })
 
 function toBottom(card: TableCard) {
   act({ type: 'move', id: card.id, zone: 'library', bottom: true })
@@ -206,7 +272,7 @@ const cardCount = (value: unknown) => Math.min(100, Math.max(1, Math.floor(Numbe
 
 function look(mode: 'scry' | 'surveil') {
   lookMode.value = mode
-  act({ type: 'look', count: cardCount(peekCount.value) })
+  act({ type: 'look', count: cardCount(peekCount.value), mode })
 }
 
 function mill() {
@@ -222,6 +288,63 @@ function placeLooked(card: TableCard, where: 'top' | 'bottom' | 'graveyard') {
 watch(() => looking.value.length, (count) => {
   if (!count) lookMode.value = ''
 })
+
+// ── Your hand: your own order, and double-faced cards turned over to read the back ──
+
+const HAND_KEY = `lcl-hand-order:${String(route.params.id)}`
+const handOrder = ref<string[]>([])
+onMounted(() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(HAND_KEY) ?? '[]')
+    if (Array.isArray(saved)) handOrder.value = saved.filter((id: unknown) => typeof id === 'string').slice(0, 250)
+  } catch {
+    // An unreadable order falls back to the order cards were drawn in.
+  }
+})
+watch(handOrder, (order) => {
+  try {
+    localStorage.setItem(HAND_KEY, JSON.stringify(order))
+  } catch {
+    // Storage full or blocked: the order still holds until the page reloads.
+  }
+})
+// Cards you arranged keep their place; new ones join on the right, in the order they arrived.
+const hand = computed(() => {
+  const rank = new Map(handOrder.value.map((id, index) => [id, index]))
+  return cards.value
+    .filter(card => card.zone === 'hand')
+    .map((card, index) => ({ card, rank: rank.get(card.id) ?? 100_000 + index }))
+    .sort((a, b) => a.rank - b.rank)
+    .map(entry => entry.card)
+})
+function placeInHand(id: string, index: number) {
+  const ids = hand.value.map(card => card.id).filter(entry => entry !== id)
+  ids.splice(Math.max(0, Math.min(index, ids.length)), 0, id)
+  handOrder.value = ids
+}
+// Where in the fan the pointer is: the number of cards whose middle lies left of it.
+function handIndexAt(clientX: number, skip?: string) {
+  let index = 0
+  for (const slot of document.querySelectorAll<HTMLElement>('.hand-fan__slot[data-card-id]')) {
+    if (slot.dataset.cardId === skip) continue
+    const rect = slot.getBoundingClientRect()
+    if (clientX > rect.left + rect.width / 2) index++
+  }
+  return index
+}
+// Turned over only on your screen: your hand is yours alone.
+const handBack = shallowRef<ReadonlySet<string>>(new Set())
+function toggleBack(card: TableCard) {
+  if (!card.backImage) return
+  const next = new Set(handBack.value)
+  if (!next.delete(card.id)) next.add(card.id)
+  handBack.value = next
+}
+function shown(card: TableCard): TableCard {
+  return card.zone === 'hand' && handBack.value.has(card.id) ? { ...card, transformed: true } : card
+}
+
+// ── Camera ──────────────────────────────────────────────────────────────────
 
 // The seats fill the board at 100%; the wheel zooms in towards the pointer and,
 // once zoomed, left- or middle-dragging the table pans. The camera never shows past the edges.
@@ -260,6 +383,11 @@ function zoom(event: WheelEvent) {
 
 function startPan(event: PointerEvent) {
   const target = event.target as Element
+  // Drawing an area: left-drag on your own empty battlefield.
+  if (event.button === 0 && nodeMode.value) {
+    if (canPlay.value && target.closest('.seat--self .seat__field') && !target.closest('.table-card, button, input, select, textarea, a')) startNode(event)
+    return
+  }
   // Right-dragging empty battlefield draws a selection rectangle, zoomed or not.
   if (event.button === 2) {
     if (canPlay.value && target.closest('.seat__field') && !target.closest('.table-card, button, input, select, textarea, a')) startMarquee(event)
@@ -267,7 +395,7 @@ function startPan(event: PointerEvent) {
   }
   // Left- or middle-dragging anything but a card or a control moves the board.
   if (event.button !== 0 && event.button !== 1) return
-  if (event.button === 0 && target.closest('.table-card, button, input, select, textarea, a, .zone, .life-tile')) return
+  if (event.button === 0 && target.closest('.table-card, button, input, select, textarea, a, .zone, .life-tile, .node-area__label')) return
   event.preventDefault()
   closeMenu()
   viewport.value?.setPointerCapture(event.pointerId)
@@ -277,6 +405,7 @@ function startPan(event: PointerEvent) {
 
 function movePan(event: PointerEvent) {
   moveMarquee(event)
+  moveNode(event)
   if (pan?.pointer !== event.pointerId) return
   camera.x = event.clientX - pan.x
   camera.y = event.clientY - pan.y
@@ -285,6 +414,7 @@ function movePan(event: PointerEvent) {
 
 function stopPan(event?: PointerEvent) {
   endMarquee()
+  endNode(event)
   // A left click on empty felt, not a drag, still clears the selection.
   if (event && pan?.pointer === event.pointerId && event.type === 'pointerup' && event.button === 0
     && Math.abs(event.clientX - pan.startX) < 4 && Math.abs(event.clientY - pan.startY) < 4
@@ -293,11 +423,123 @@ function stopPan(event?: PointerEvent) {
   panning.value = false
 }
 
+// ── One play area shape for every battlefield ───────────────────────────────
+
+// The narrowest battlefield on screen sets the shape of every seat's play area, so cards
+// laid out on a wide battlefield land in the same places on everyone else's screen.
+const playRatio = ref(0)
+let fieldObserver: ResizeObserver | undefined
+function measurePlayArea() {
+  let ratio = Infinity
+  for (const field of viewport.value?.querySelectorAll<HTMLElement>('.seat__field') ?? []) {
+    if (field.clientWidth && field.clientHeight) ratio = Math.min(ratio, field.clientWidth / field.clientHeight)
+  }
+  if (Number.isFinite(ratio)) playRatio.value = Math.round(ratio * 1000) / 1000
+}
+watch(() => [Boolean(state.value), players.value.map(player => player.key).join(), compactSeats.value.join()], async () => {
+  if (!import.meta.client) return
+  await nextTick()
+  fieldObserver?.disconnect()
+  fieldObserver = new ResizeObserver(measurePlayArea)
+  for (const field of viewport.value?.querySelectorAll<HTMLElement>('.seat__field') ?? []) fieldObserver.observe(field)
+  measurePlayArea()
+}, { immediate: true })
+
+// A point on screen as a position on your own play area, or nothing outside it.
+function ownAreaPoint(clientX: number, clientY: number) {
+  const area = viewport.value?.querySelector<HTMLElement>('.seat--self .seat__area')
+  const bounds = area?.getBoundingClientRect()
+  if (!area || !bounds?.width || clientX < bounds.left || clientX > bounds.right || clientY < bounds.top || clientY > bounds.bottom) return undefined
+  const probe = area.querySelector<HTMLElement>('.seat__probe')?.getBoundingClientRect()
+  return {
+    x: (clientX - bounds.left) / bounds.width * 100,
+    y: (clientY - bounds.top) / bounds.height * 100,
+    // A card's size there, as a percentage of the play area.
+    card: { w: (probe?.width ?? 0) / bounds.width * 100, h: (probe?.height ?? 0) / bounds.height * 100 },
+    bounds,
+  }
+}
+
+// ── Labelled areas ("nodes") on your battlefield ────────────────────────────
+
+const nodeMode = ref(false)
+const nodeDraft = ref<{ x0: number, y0: number, x1: number, y1: number, pointer: number, bounds: DOMRect }>()
+const nodeForm = ref<{ id?: string, x: number, y: number, w: number, h: number, text: string, left: number, top: number }>()
+const nodeInput = ref<HTMLTextAreaElement>()
+const nodeDraftStyle = computed(() => {
+  const draft = nodeDraft.value
+  if (!draft) return undefined
+  const clampX = (value: number) => Math.min(draft.bounds.right, Math.max(draft.bounds.left, value))
+  const clampY = (value: number) => Math.min(draft.bounds.bottom, Math.max(draft.bounds.top, value))
+  const left = clampX(Math.min(draft.x0, draft.x1))
+  const top = clampY(Math.min(draft.y0, draft.y1))
+  return {
+    left: `${left}px`, top: `${top}px`,
+    width: `${clampX(Math.max(draft.x0, draft.x1)) - left}px`, height: `${clampY(Math.max(draft.y0, draft.y1)) - top}px`,
+  }
+})
+const areasOf = (player: string) => (state.value?.areas ?? []).filter(area => area.owner === player)
+
+function startNode(event: PointerEvent) {
+  const point = ownAreaPoint(event.clientX, event.clientY)
+  if (!point) return
+  event.preventDefault()
+  closeMenu()
+  viewport.value?.setPointerCapture(event.pointerId)
+  nodeDraft.value = { x0: event.clientX, y0: event.clientY, x1: event.clientX, y1: event.clientY, pointer: event.pointerId, bounds: point.bounds }
+}
+
+function moveNode(event: PointerEvent) {
+  if (nodeDraft.value?.pointer !== event.pointerId) return
+  nodeDraft.value.x1 = event.clientX
+  nodeDraft.value.y1 = event.clientY
+}
+
+async function endNode(event?: PointerEvent) {
+  const draft = nodeDraft.value
+  if (!draft || (event && event.pointerId !== draft.pointer)) return
+  nodeDraft.value = undefined
+  const { bounds } = draft
+  const toX = (value: number) => Math.min(100, Math.max(0, (value - bounds.left) / bounds.width * 100))
+  const toY = (value: number) => Math.min(100, Math.max(0, (value - bounds.top) / bounds.height * 100))
+  const x = toX(Math.min(draft.x0, draft.x1))
+  const y = toY(Math.min(draft.y0, draft.y1))
+  const w = toX(Math.max(draft.x0, draft.x1)) - x
+  const h = toY(Math.max(draft.y0, draft.y1)) - y
+  // Too small to be meant: a click, not a rectangle.
+  if (w < 2 || h < 2) return
+  nodeMode.value = false
+  const round = (value: number) => Math.round(value * 100) / 100
+  openNodeForm({ x: round(x), y: round(y), w: round(w), h: round(h), text: '' }, draft.x1, draft.y1)
+}
+
+async function openNodeForm(area: { id?: string, x: number, y: number, w: number, h: number, text: string }, clientX: number, clientY: number) {
+  nodeForm.value = {
+    ...area,
+    left: Math.max(10, Math.min(clientX + 12, window.innerWidth - 300)),
+    top: Math.max(10, Math.min(clientY - 40, window.innerHeight - 200)),
+  }
+  await nextTick()
+  nodeInput.value?.focus()
+}
+
+function editArea(area: TableArea) {
+  openNodeForm(area, pointer.x, pointer.y)
+}
+
+function saveNode() {
+  const form = nodeForm.value
+  if (!form) return
+  if (form.id) act({ type: 'areaText', id: form.id, text: form.text })
+  else act({ type: 'area', x: form.x, y: form.y, w: form.w, h: form.h, text: form.text })
+  nodeForm.value = undefined
+}
+
 // ── Selection: several of your battlefield cards handled at once ───────────
 
 const selected = shallowRef<ReadonlySet<string>>(new Set())
 const selectedCards = computed(() => cards.value.filter(card => selected.value.has(card.id)))
-const selectable = (card: TableCard) => card.zone === 'battlefield' && card.controller === you.value
+const selectable = (card: TableCard) => card.zone === 'battlefield' && mine(card)
 const marquee = ref<{ x0: number, y0: number, x1: number, y1: number, pointer: number, additive: boolean }>()
 const marqueeStyle = computed(() => {
   const box = marquee.value
@@ -366,7 +608,7 @@ function endMarquee() {
   selected.value = next
 }
 
-// Cards that leave the battlefield or your control drop out of the selection.
+// Cards that leave the battlefield or your hands drop out of the selection.
 watch(cards, (list) => {
   if (!selected.value.size) return
   const keep = new Set(list.filter(card => selected.value.has(card.id) && selectable(card)).map(card => card.id))
@@ -392,14 +634,19 @@ function tapSelected(tapped = selectedCards.value.some(card => !card.tapped)) {
   for (let index = 0; index < entries.length; index += 60) act({ type: 'tapMany', cards: entries.slice(index, index + 60), tapped })
 }
 
-// Where a battlefield card sits now, as a percentage of its own battlefield.
+// Where a battlefield card sits now, as a percentage of its battlefield's play area. On a
+// mirrored seat the height is measured from the bottom, as the seat stores it.
 function fieldPosition(id: string) {
   const element = viewport.value?.querySelector<HTMLElement>(`.seat__card[data-card-id="${CSS.escape(id)}"]`)
-  const field = element?.closest<HTMLElement>('.seat__field')
-  if (!element || !field) return undefined
+  const area = element?.closest<HTMLElement>('.seat__area')
+  if (!element || !area) return undefined
   const rect = element.getBoundingClientRect()
-  const bounds = field.getBoundingClientRect()
-  return { x: (rect.left - bounds.left) / bounds.width * 100, y: (rect.top - bounds.top) / bounds.height * 100 }
+  const bounds = area.getBoundingClientRect()
+  const mirrored = area.classList.contains('seat__area--mirrored')
+  return {
+    x: (rect.left - bounds.left) / bounds.width * 100,
+    y: (mirrored ? bounds.bottom - rect.bottom : rect.top - bounds.top) / bounds.height * 100,
+  }
 }
 
 // Fan the hand out along a shallow arc: wider and steeper the more cards you hold.
@@ -420,13 +667,18 @@ const fan = computed(() => {
   })
 })
 
+// ── Dragging cards ──────────────────────────────────────────────────────────
+
 const dragging = shallowRef<TableCard>()
+// After a drag, hover effects stay off until the pointer moves again: browsers keep the
+// picked-up card "hovered" when a drag is cancelled, which left it raised in the fan.
+const settling = ref(false)
 // The selection travels with a dragged card that belongs to it.
 let dragGroup: string[] = []
 // Where on the card the pointer picked it up, as a fraction of its size.
 const grab = { x: 0.5, y: 0.5 }
 function startDrag(card: TableCard, event: DragEvent) {
-  if (!canPlay.value || card.controller !== you.value || !event.dataTransfer) return event.preventDefault()
+  if (!canPlay.value || !mine(card) || !event.dataTransfer) return event.preventDefault()
   closeMenu()
   dragging.value = card
   dragGroup = selected.value.has(card.id) && selected.value.size > 1 ? [...selected.value] : []
@@ -436,6 +688,14 @@ function startDrag(card: TableCard, event: DragEvent) {
   grab.y = rect.height ? (event.clientY - rect.top) / rect.height : 0.5
   event.dataTransfer.setData('text/plain', 'Commander card')
   event.dataTransfer.effectAllowed = 'move'
+}
+
+// Dropped somewhere that takes no cards, or cancelled with Esc: everything returns to how it was.
+function endDrag() {
+  dragging.value = undefined
+  dragGroup = []
+  hoveredId.value = ''
+  settling.value = true
 }
 
 // Dragging your library moves its top card without revealing it first.
@@ -450,21 +710,30 @@ function startTopDrag(event: DragEvent) {
 function drop(event: DragEvent, zone: PlayZone, player?: string) {
   const card = dragging.value
   const group = dragGroup
-  dragging.value = undefined
-  dragGroup = []
+  endDrag()
   if (!card) return
   // A selection goes to each card's owner's pile, wherever it is dropped.
   if (group.length && zone !== 'battlefield') return moveSelected(zone)
   if (player && zone !== 'battlefield' && player !== card.owner) return
+  // Dropped on the hand: it takes the place in the fan it was dropped on.
+  if (zone === 'hand' && card.id !== LIBRARY_TOP) {
+    placeInHand(card.id, handIndexAt(event.clientX, card.id))
+    if (card.zone === 'hand') return
+  }
   if (zone === 'battlefield') {
     const field = event.currentTarget as HTMLElement
-    const bounds = field.getBoundingClientRect()
+    const area = field.querySelector<HTMLElement>('.seat__area') ?? field
+    const bounds = area.getBoundingClientRect()
+    const mirrored = area.classList.contains('seat__area--mirrored')
     // Measured on screen, so the size already includes the zoom.
-    const probe = field.querySelector<HTMLElement>('.seat__probe')?.getBoundingClientRect()
+    const probe = area.querySelector<HTMLElement>('.seat__probe')?.getBoundingClientRect()
     const width = probe?.width || 70 * camera.zoom
     const height = probe?.height || 98 * camera.zoom
     const x = (event.clientX - bounds.left - grab.x * width) / bounds.width * 100
-    const y = (event.clientY - bounds.top - grab.y * height) / bounds.height * 100
+    // A mirrored seat counts from its bottom edge to the card's bottom edge.
+    const y = (mirrored
+      ? bounds.bottom - (event.clientY + (1 - grab.y) * height)
+      : event.clientY - bounds.top - grab.y * height) / bounds.height * 100
     const anchor = group.length ? fieldPosition(card.id) : undefined
     if (anchor) {
       // The whole selection moves by the same offset, keeping its layout.
@@ -481,10 +750,12 @@ function drop(event: DragEvent, zone: PlayZone, player?: string) {
   }
 }
 
+// ── Card menu, inspection, copies and tokens ────────────────────────────────
+
 const menu = ref({ id: '', x: 0, y: 0 })
 const hoveredId = ref('')
 const alt = ref(false)
-const counterName = ref('Loyalty')
+const counterName = ref('')
 const note = ref('')
 const tokenOpen = ref(false)
 const tokenName = ref('')
@@ -515,14 +786,14 @@ function closePile() {
 
 const pile = computed(() => {
   if (library.value) return { title: 'Your library', library: true, cards: library.value }
-  const shown = viewing.value
-  if (!shown) return undefined
-  const owner = players.value.find(player => player.key === shown.player)
+  const showing = viewing.value
+  if (!showing) return undefined
+  const owner = players.value.find(player => player.key === showing.player)
   return {
-    title: `${owner?.key === you.value ? 'Your' : `${owner?.name}'s`} ${PLAY_ZONES[shown.zone].toLowerCase()}`,
+    title: `${owner?.key === you.value ? 'Your' : `${owner?.name}'s`} ${PLAY_ZONES[showing.zone].toLowerCase()}`,
     library: false,
     // Cards enter a zone at the end of the list, so the newest is the top card.
-    cards: cards.value.filter(card => card.zone === shown.zone && card.owner === shown.player).reverse(),
+    cards: cards.value.filter(card => card.zone === showing.zone && card.owner === showing.player).reverse(),
   }
 })
 
@@ -533,16 +804,24 @@ const pileCards = computed(() => {
     .filter(({ card }) => !filter || card.name?.toLowerCase().includes(filter))
 })
 
-// Alt-inspect shows the card beside the pointer, flipping sides near the window edges.
+// Alt-inspect shows the card beside the pointer, flipping sides near the window edges;
+// so does hovering a card name in the log.
 const pointer = reactive({ x: 0, y: 0 })
 function trackPointer(event: MouseEvent) {
   pointer.x = event.clientX
   pointer.y = event.clientY
+  if (event.type === 'mousemove') settling.value = false
 }
 const allVisibleCards = computed(() => [...cards.value, ...(state.value?.library ?? [])])
 const menuCard = computed(() => allVisibleCards.value.find(card => card.id === menu.value.id))
 const hovered = computed(() => allVisibleCards.value.find(card => card.id === (hoveredId.value || menu.value.id)))
-const preview = computed(() => alt.value && hovered.value?.name ? hovered.value : undefined)
+const preview = computed<TableCard | undefined>(() => {
+  if (logCard.value) {
+    const { card: name, image, backImage } = logCard.value
+    return { id: 'log', owner: '', controller: '', zone: 'graveyard', tapped: false, faceDown: false, transformed: false, name, image, backImage }
+  }
+  return alt.value && hovered.value?.name ? shown(hovered.value) : undefined
+})
 const fallbackImage = ref('')
 const fallbackText = ref('')
 const previewImage = computed(() => (preview.value?.transformed ? preview.value.backImage : preview.value?.image) || fallbackImage.value)
@@ -575,13 +854,14 @@ function openMenu(card: TableCard, event: MouseEvent) {
     toggleSelected(card)
     return
   }
-  if (!card.name && card.controller !== you.value) return
+  if (!card.name && !mine(card)) return
   note.value = card.note ?? ''
+  counterName.value = ''
   const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect()
   menu.value = {
     id: card.id,
     x: Math.max(8, Math.min(event.clientX || bounds.right, window.innerWidth - 284)),
-    y: Math.max(8, Math.min(event.clientY || bounds.top, window.innerHeight - 360)),
+    y: Math.max(8, Math.min(event.clientY || bounds.top, window.innerHeight - 420)),
   }
 }
 
@@ -591,6 +871,8 @@ function closeMenu() {
 
 function hover(card: TableCard | null) {
   hoveredId.value = card?.id ?? ''
+  // Find out which tokens the card makes, for its token buttons.
+  if (card && canPlay.value && mine(card)) lookUp(card)
 }
 
 function moveFromMenu(zone: PlayZone, options: { bottom?: boolean, faceDown?: boolean } = {}) {
@@ -608,6 +890,37 @@ function cardAction(type: 'tap' | 'flip' | 'transform') {
 function counter(delta: number, name = counterName.value) {
   if (menuCard.value && name.trim()) act({ type: 'counter', id: menuCard.value.id, name, delta })
 }
+// Counters other than +1/+1 and −1/−1, each listed with its own − and +.
+const otherCounters = computed(() => (menuCard.value?.counters ?? []).filter(entry => !(PT_COUNTERS as readonly string[]).includes(entry.name)))
+function addCounter() {
+  counter(1)
+  counterName.value = ''
+}
+
+// A token the card makes: next to the card if it is on your battlefield.
+function createTokenFrom(card: TableCard, token: CardToken) {
+  const beside = card.zone === 'battlefield' && card.controller === you.value && card.x !== undefined
+  act({
+    type: 'token', name: token.name, note: '', scryfallId: token.id,
+    ...(beside ? { x: Math.min(85, card.x! + 4), y: Math.min(58, (card.y ?? 0) + 4) } : {}),
+  })
+}
+
+// Ctrl+C on a card, Ctrl+V for another copy on your battlefield (as a token).
+const clipboard = ref<{ id: string, name: string }>()
+function copyCard(card: TableCard) {
+  if (!card.name) return
+  clipboard.value = { id: card.id, name: card.name }
+  notify(`copied ${card.name} · Ctrl+V puts a copy on your battlefield`)
+}
+function pasteCard(at?: { clientX: number, clientY: number }) {
+  if (!clipboard.value) return
+  const point = at ? ownAreaPoint(at.clientX, at.clientY) : undefined
+  const place = point ? { x: Math.max(0, point.x - point.card.w / 2), y: Math.max(0, point.y - point.card.h / 2) } : {}
+  act({ type: 'clone', id: clipboard.value.id, ...place })
+}
+
+const typing = (target: EventTarget | null) => Boolean((target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable]'))
 
 function onKey(event: KeyboardEvent) {
   if (event.key === 'Alt' && !event.ctrlKey) {
@@ -618,17 +931,27 @@ function onKey(event: KeyboardEvent) {
     closeMenu()
     settingsOpen.value = false
     tokenOpen.value = false
+    nodeMode.value = false
+    nodeDraft.value = undefined
+    nodeForm.value = undefined
     clearSelection()
     return
   }
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a' && canPlay.value &&
-      !(event.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable]')) {
-    event.preventDefault()
-    selectAll()
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && !typing(event.target)) {
+    const key = event.key.toLowerCase()
+    if (key === 'a' && canPlay.value) {
+      event.preventDefault()
+      selectAll()
+    } else if (key === 'c' && hovered.value?.name && !window.getSelection()?.toString()) {
+      event.preventDefault()
+      copyCard(hovered.value)
+    } else if (key === 'v' && clipboard.value && canPlay.value) {
+      event.preventDefault()
+      pasteCard({ clientX: pointer.x, clientY: pointer.y })
+    }
     return
   }
-  if (event.repeat || event.altKey || event.ctrlKey || event.metaKey ||
-      (event.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable]')) return
+  if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || typing(event.target)) return
   const key = event.key.toLowerCase()
   const card = hovered.value
   if (key === 'd') act({ type: 'draw' })
@@ -638,7 +961,9 @@ function onKey(event: KeyboardEvent) {
   else if ((key === 'delete' || key === 'backspace') && selected.value.size && (!card || selected.value.has(card.id))) {
     for (const token of selectedCards.value.filter(entry => entry.token)) act({ type: 'delete', id: token.id })
   }
-  else if (card?.controller === you.value) {
+  // F or Shift+F on a double-faced card in your hand shows its back, to you alone.
+  else if (key === 'f' && card?.zone === 'hand' && card.backImage) toggleBack(card)
+  else if (card && mine(card)) {
     if (key === 't' && card.zone === 'battlefield') act({ type: 'tap', id: card.id })
     if ((key === 'delete' || key === 'backspace') && card.token) {
       act({ type: 'delete', id: card.id })
@@ -686,9 +1011,55 @@ function createToken() {
   tokenNote.value = ''
 }
 
-function concede() {
-  if (window.confirm('Concede this game?')) act({ type: 'concede' })
+// ── Draws fly from the library to the hand ──────────────────────────────────
+
+function flyCards(from: Element, to: Element, count: number, scale: number) {
+  const a = from.getBoundingClientRect()
+  const b = to.getBoundingClientRect()
+  if (!a.width || !b.width) return
+  const dx = b.left + b.width / 2 - (a.left + a.width / 2)
+  const dy = b.top + b.height / 2 - (a.top + a.height / 2)
+  for (let index = 0; index < Math.min(count, 7); index++) {
+    // Created outside Vue, so styled inline.
+    const card = document.createElement('img')
+    card.src = CARD_BACK_IMAGE
+    card.alt = ''
+    Object.assign(card.style, {
+      position: 'fixed', left: `${a.left}px`, top: `${a.top}px`, width: `${a.width}px`, height: `${a.height}px`,
+      zIndex: '60', borderRadius: '5%', pointerEvents: 'none', boxShadow: '0 10px 24px rgba(0,0,0,0.85)',
+    })
+    document.body.append(card)
+    card.animate([
+      { transform: 'translate(0, 0) rotate(0deg) scale(1)', opacity: 1 },
+      { transform: `translate(${dx * 0.5}px, ${dy * 0.5 - 30}px) rotate(-10deg) scale(${(1 + scale) / 2})`, opacity: 1, offset: 0.5 },
+      { transform: `translate(${dx}px, ${dy}px) rotate(0deg) scale(${scale})`, opacity: 0.15 },
+    ], { duration: 560, delay: index * 90, easing: 'cubic-bezier(0.3, 0.7, 0.4, 1)', fill: 'both' })
+      .finished.catch(() => undefined).finally(() => card.remove())
+  }
 }
+
+watch(state, async (next, previous) => {
+  if (!next || !previous || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const known = new Set([...previous.cards, ...(previous.library ?? [])].map(card => card.id))
+  const drawn = next.you ? next.cards.filter(card => card.zone === 'hand' && card.owner === next.you && !known.has(card.id)).length : 0
+  const others = next.players.flatMap((player) => {
+    const before = previous.players.find(entry => entry.key === player.key)
+    if (!before || player.key === next.you) return []
+    const count = Math.min(player.handCount - before.handCount, before.libraryCount - player.libraryCount)
+    return count > 0 ? [{ key: player.key, count }] : []
+  })
+  if (!drawn && !others.length) return
+  await nextTick()
+  const libraryOf = (key: string) => viewport.value?.querySelector(`[data-library="${CSS.escape(key)}"]`)
+  const ownLibrary = libraryOf(next.you)
+  const fanEl = document.querySelector('.hand-fan')
+  if (drawn && ownLibrary && fanEl) flyCards(ownLibrary, fanEl, drawn, 1.3)
+  for (const { key, count } of others) {
+    const from = libraryOf(key)
+    const to = viewport.value?.querySelector(`[data-hand="${CSS.escape(key)}"]`)
+    if (from && to) flyCards(from, to, count, 0.4)
+  }
+})
 
 onMounted(() => {
   window.addEventListener('keydown', onKey)
@@ -705,11 +1076,15 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', clampCamera)
   window.removeEventListener('mousemove', trackPointer)
   window.removeEventListener('dragover', trackPointer)
+  fieldObserver?.disconnect()
 })
 </script>
 
 <template>
-  <main class="commander-table" @click="closeMenu(); settingsOpen = false" @dragend="dragging = undefined">
+  <main
+    class="commander-table" :class="{ 'commander-table--settling': settling }"
+    @click="closeMenu(); settingsOpen = false" @dragend="endDrag"
+  >
     <header class="table-bar">
       <NuxtLink to="/play" class="table-bar__back">‹ Play</NuxtLink>
       <h1>Commander Table</h1>
@@ -717,7 +1092,7 @@ onBeforeUnmount(() => {
       <div v-if="state" class="table-bar__turn">
         <span class="table-bar__eyebrow">Turn {{ state.turnNumber }}</span>
         <strong>{{ turnPlayer?.name }}</strong>
-        <button v-if="!spectating" type="button" class="tbtn--primary" :disabled="!canPlay || state.turn !== you" @click="act({ type: 'pass' })">{{ savingTurn ? 'Saving turn…' : 'Pass turn' }}</button>
+        <span v-if="yourTurn" class="table-bar__yours">Your turn</span>
       </div>
       <span v-if="spectating" class="table-bar__spectating">Spectating</span>
       <span v-if="state?.spectators" class="table-bar__eyebrow">{{ state.spectators }} watching</span>
@@ -733,6 +1108,10 @@ onBeforeUnmount(() => {
           :title="`${state.stackOpen ? 'Close' : 'Open'} the stack for everyone · drop a card here to put it on the stack`"
           @click.stop="toggleStack" @dragover.prevent @drop.prevent.stop="drop($event, 'stack')"
         >Stack <span>{{ stack.length }}</span></button>
+        <button
+          type="button" class="stack-toggle" :class="{ 'stack-toggle--open': logOpen }" :aria-pressed="logOpen"
+          title="Show the game log: turns, life, draws, scry results and more" @click.stop="logOpen = !logOpen"
+        >Log <span>{{ log.length }}</span></button>
         <button v-if="camera.zoom > 1" type="button" title="Reset zoom (0)" @click="resetZoom">Zoom {{ Math.round(camera.zoom * 100) }}% · Reset</button>
         <details class="table-help" @click.stop>
           <summary>Controls</summary>
@@ -743,14 +1122,17 @@ onBeforeUnmount(() => {
             <p>Drag a selected card to move the whole selection · <kbd>Esc</kbd> clear</p>
             <p>Click a graveyard, exile or your library to list it in order</p>
             <p>Click or right-click a card for actions</p>
-            <p>Drag cards between zones and seats</p>
+            <p>Drag cards between zones and seats · drag within your hand to reorder it</p>
             <p>Drag your library to move its top card</p>
+            <p><kbd>Ctrl</kbd>+<kbd>C</kbd> copy the hovered card · <kbd>Ctrl</kbd>+<kbd>V</kbd> put a copy on your battlefield</p>
+            <p>Hover a card and click <kbd>+</kbd> on its right edge to create its token</p>
             <p><kbd>Del</kbd> delete the hovered token</p>
             <p><kbd>D</kbd> draw · <kbd>U</kbd> untap all</p>
-            <p><kbd>T</kbd> tap · <kbd>F</kbd> flip · <kbd>Shift</kbd>+<kbd>F</kbd> transform</p>
+            <p><kbd>T</kbd> tap · <kbd>F</kbd> flip · <kbd>Shift</kbd>+<kbd>F</kbd> transform · <kbd>F</kbd> in hand shows a card's back</p>
             <p><kbd>Shift</kbd>+click life ± to change it by 5</p>
             <p>Click a commander under a life total for +1 damage, right-click for −1</p>
-            <p><kbd>Zones</kbd> on a seat folds its piles into a row under the battlefield</p>
+            <p>Create node, then drag on your battlefield to mark an area · <kbd>Esc</kbd> cancels</p>
+            <p>Drag a popup by its title to move it</p>
           </div>
         </details>
         <div class="table-settings" @click.stop>
@@ -767,7 +1149,10 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <button v-if="isAdmin" type="button" :disabled="!connected || savingTurn" @click.stop="openFinishForm">Finish game</button>
-        <button v-if="!spectating" type="button" class="tbtn--danger" :disabled="!canPlay" @click="concede">Concede</button>
+        <template v-if="!spectating">
+          <button v-if="self?.conceded" type="button" class="tbtn--primary" :disabled="!connected" title="Come back into the game" @click="rejoin">Rejoin game</button>
+          <button v-else type="button" class="tbtn--danger" :disabled="!canPlay" @click="concede">Concede</button>
+        </template>
       </div>
     </header>
 
@@ -775,7 +1160,7 @@ onBeforeUnmount(() => {
       <p>Game recorded as <strong>{{ finishedGame }}</strong>. <NuxtLink to="/gameList">Open game history</NuxtLink></p>
     </div>
     <div v-else-if="deletedGame" class="table-loading">
-      <p>An admin deleted this game. No result was recorded. <NuxtLink to="/play">Back to Play</NuxtLink></p>
+      <p>An admin ended this game without recording a result. <NuxtLink to="/play">Back to Play</NuxtLink></p>
     </div>
     <div v-else-if="!state" class="table-loading">
       <p>Waiting for the table. Saved games can also be reopened from Play.</p>
@@ -783,62 +1168,31 @@ onBeforeUnmount(() => {
     <template v-else>
       <div class="table-board">
         <div
-          ref="viewport" class="board-viewport" :class="{ 'board-viewport--zoomed': camera.zoom > 1, 'board-viewport--panning': panning }"
+          ref="viewport" class="board-viewport"
+          :class="{ 'board-viewport--zoomed': camera.zoom > 1, 'board-viewport--panning': panning, 'board-viewport--drawing': nodeMode }"
           @wheel="zoom" @pointerdown="startPan" @pointermove="movePan" @pointerup="stopPan"
           @pointercancel="stopPan" @lostpointercapture="stopPan" @contextmenu.prevent
         >
-          <div class="seat-grid" :style="{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})` }">
-            <!-- Upper row first, then the lower one with your own seat. Each seat carries its player's
-                 life and commander damage beside the name, so nothing floats over the battlefields. -->
+          <div class="seat-grid" :style="{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`, '--play-ratio': playRatio || undefined }">
+            <!-- Upper row first, then the lower one with your own seat. Seats across the table are
+                 mirrored so their front row faces yours. Your own life sits beside your hand. -->
             <template v-for="(row, rowIndex) in [upper, lower]" :key="rowIndex">
               <div v-if="row.length" class="seat-row">
                 <GamesPlaySeat
-                  v-for="(player, index) in row" :key="player.key" :top="rowIndex === 0" :zones="zoneSide(row, index)" :player="player" :you="you" :cards="cards"
+                  v-for="(player, index) in row" :key="player.key" :top="rowIndex === 0" :mirrored="rowIndex === 0" :headless="player.key === you"
+                  :zones="zoneSide(row, index)" :player="player" :you="you" :cards="cards"
                   :current="state.turn === player.key" :can-play="canPlay" :felt="felt" :playmat="playmatOf(player)" :selected="selected"
-                  :compact="compactSeats.includes(player.key)" @compact="setCompact(player, $event)"
+                  :compact="compactSeats.includes(player.key)" :areas="areasOf(player.key)" :dragging-id="dragging?.id" :tokens-of="tokensOf"
+                  @compact="setCompact(player, $event)"
                   @menu="openMenu" @hover="hover" @drag="startDrag" @drop="drop" @view="view" @drag-top="startTopDrag"
+                  @token="createTokenFrom" @area-edit="editArea" @area-delete="act({ type: 'areaDelete', id: $event })"
+                  @area-move="(id, x, y) => act({ type: 'areaMove', id, x, y })"
                 >
                   <template #life>
-                    <article
-                      :aria-label="`Life and commander damage: ${player.name}`"
-                      class="life-tile"
-                      :class="{
-                        'life-tile--current': state.turn === player.key,
-                        'life-tile--out': player.conceded,
-                        'life-tile--self': player.key === you,
-                        'life-tile--dead': danger(player) >= 1,
-                      }"
-                      :style="{ '--danger': danger(player) }"
-                    >
-                      <div class="life-tile__life">
-                        <button type="button" :aria-label="`Remove life from ${player.name} (Shift: 5)`" :disabled="!canPlay || player.conceded" @click="lifeStep(player, -1, $event)">−</button>
-                        <strong>{{ player.life }}</strong>
-                        <button type="button" :aria-label="`Add life to ${player.name} (Shift: 5)`" :disabled="!canPlay || player.conceded" @click="lifeStep(player, 1, $event)">+</button>
-                      </div>
-                      <!-- Every commander at once, the player's own last: its art, and the damage it has dealt this player. -->
-                      <ul v-if="threats(player).length" class="life-tile__cmd" :aria-label="`Commander damage taken by ${player.name}`">
-                        <li v-for="commander in threats(player)" :key="commander.id">
-                          <button
-                            type="button" class="cmd-chip"
-                            :class="{
-                              'cmd-chip--own': commander.ownerKey === player.key,
-                              'cmd-chip--hit': (player.damage[commander.id] ?? 0) > 0,
-                              'cmd-chip--hot': (player.damage[commander.id] ?? 0) >= 15,
-                              'cmd-chip--lethal': (player.damage[commander.id] ?? 0) >= 21,
-                            }"
-                            :style="artStyle(commander.image)"
-                            :title="`${commander.name} (${commander.owner}) dealt ${player.name} ${player.damage[commander.id] ?? 0} commander damage. Click +1, right-click −1.`"
-                            :aria-label="`${commander.name} commander damage to ${player.name}: ${player.damage[commander.id] ?? 0}. Click to add one, right-click to remove one.`"
-                            :disabled="!canPlay || player.conceded"
-                            @click="damageStep(player, commander.id, $event.shiftKey ? -1 : 1)"
-                            @contextmenu.prevent="damageStep(player, commander.id, -1)"
-                          >
-                            <span v-if="!commander.image" class="cmd-chip__initial" aria-hidden="true">{{ commander.name.charAt(0) }}</span>
-                            <span class="cmd-chip__value">{{ player.damage[commander.id] ?? 0 }}</span>
-                          </button>
-                        </li>
-                      </ul>
-                    </article>
+                    <GamesPlayLifeTile
+                      :player="player" :threats="threats(player)" :current="state.turn === player.key" :can-play="canPlay" :you="you"
+                      @life="changeLife(player, $event)" @damage="(commander, delta) => changeDamage(player, commander, delta)"
+                    />
                   </template>
                 </GamesPlaySeat>
               </div>
@@ -848,16 +1202,18 @@ onBeforeUnmount(() => {
         </div>
 
         <!-- Closed by default to leave the board its space; opening or closing it does so for everyone at the table. -->
-        <section v-if="state.stackOpen" class="stack-rail" aria-label="Stack" @click.stop @dragover.prevent @drop.prevent.stop="drop($event, 'stack')">
+        <section v-if="state.stackOpen" v-draggable-panel class="stack-rail" aria-label="Stack" @click.stop @dragover.prevent @drop.prevent.stop="drop($event, 'stack')">
           <header>
             <h2>Stack <span>{{ stack.length }}</span></h2>
             <button type="button" aria-label="Close the stack for everyone" title="Close for everyone" :disabled="!canPlay" @click="toggleStack">✕</button>
           </header>
           <div class="stack-rail__cards">
             <GamesPlayCard
-              v-for="card in stack" :key="card.id" :card="card" :movable="card.controller === you && canPlay"
+              v-for="card in stack" :key="card.id" :card="card" :movable="mine(card) && canPlay"
+              :class="{ 'table-card--dragging': dragging?.id === card.id }"
+              :tokens="canPlay && mine(card) ? tokensOf(card) : undefined"
               @click.stop="openMenu(card, $event)" @contextmenu.prevent.stop="openMenu(card, $event)"
-              @mouseenter="hover(card)" @mouseleave="hover(null)" @dragstart="startDrag(card, $event)"
+              @mouseenter="hover(card)" @mouseleave="hover(null)" @dragstart="startDrag(card, $event)" @token="createTokenFrom(card, $event)"
             />
             <p v-if="!stack.length" class="stack-rail__empty">Drop spells here</p>
           </div>
@@ -879,16 +1235,52 @@ onBeforeUnmount(() => {
           <span class="selection-bar__rule" aria-hidden="true" />
           <button type="button" @click="clearSelection">Clear · Esc</button>
         </div>
+
+        <!-- Your name, life and commander damage, left of the hand. -->
+        <section v-if="self" class="self-panel" aria-label="Your life" @click.stop>
+          <header class="self-panel__head">
+            <PlayersPlayerPortrait :name="self.name" :size="34" alt="" :tone="yourTurn ? 'gold' : 'default'" :muted="self.conceded" />
+            <div class="self-panel__who">
+              <h2>
+                {{ self.name }}
+                <span class="self-panel__tag self-panel__tag--you">You</span>
+                <span v-if="self.conceded" class="self-panel__tag">Conceded</span>
+                <span v-else-if="yourTurn" class="self-panel__tag self-panel__tag--turn">On turn</span>
+              </h2>
+              <p :title="selfCommanderLine">{{ selfCommanderLine }}</p>
+            </div>
+          </header>
+          <GamesPlayLifeTile
+            big :player="self" :threats="threats(self)" :current="yourTurn" :can-play="canPlay" :you="you"
+            @life="changeLife(self, $event)" @damage="(commander, delta) => changeDamage(self!, commander, delta)"
+            @lock="act({ type: 'lockLife', locked: $event })"
+          />
+        </section>
+
         <div class="hand-fan">
-          <div v-for="slot in opening ? [] : fan" :key="slot.card.id" class="hand-fan__slot" :style="slot.style">
+          <div
+            v-for="slot in opening ? [] : fan" :key="slot.card.id" class="hand-fan__slot"
+            :class="{ 'hand-fan__slot--dragging': dragging?.id === slot.card.id }" :data-card-id="slot.card.id" :style="slot.style"
+          >
             <GamesPlayCard
-              :card="slot.card" :movable="canPlay"
+              :card="shown(slot.card)" :movable="canPlay" :tokens="canPlay ? tokensOf(slot.card) : undefined"
               @click.stop="openMenu(slot.card, $event)" @contextmenu.prevent.stop="openMenu(slot.card, $event)"
               @mouseenter="hover(slot.card)" @mouseleave="hover(null)" @dragstart="startDrag(slot.card, $event)"
+              @token="createTokenFrom(slot.card, $event)"
             />
           </div>
           <p v-if="!hand.length" class="hand-fan__empty">Your hand is empty</p>
           <p v-else-if="opening" class="hand-fan__empty">Opening hand</p>
+        </div>
+
+        <div class="pass-dock">
+          <button
+            type="button" class="pass-turn" :class="{ 'pass-turn--active': yourTurn && canPlay }"
+            :disabled="!canPlay || !yourTurn" @click.stop="act({ type: 'pass' })"
+          >
+            <span class="pass-turn__label">{{ savingTurn ? 'Saving…' : yourTurn ? 'Pass turn' : 'Waiting' }}</span>
+            <small>{{ yourTurn ? `Next: ${nextPlayer?.name ?? '—'}` : `${turnPlayer?.name ?? '—'} is on turn` }}</small>
+          </button>
         </div>
 
         <section
@@ -931,6 +1323,11 @@ onBeforeUnmount(() => {
             <input v-model.number="millCount" type="number" min="1" max="100" aria-label="How many cards to mill">
           </span>
           <button type="button" :disabled="!canPlay" :aria-expanded="tokenOpen" @click.stop="toggleToken">Create token</button>
+          <button
+            type="button" :disabled="!canPlay" :aria-pressed="nodeMode" :class="{ 'hand-bar__toggle--on': nodeMode }"
+            title="Draw a labelled area on your battlefield, such as '+1/+1 for creatures here'"
+            @click.stop="nodeMode = !nodeMode; nodeForm = undefined"
+          >{{ nodeMode ? 'Drag on your battlefield… · Esc' : 'Create node' }}</button>
           <span class="hand-bar__rule" aria-hidden="true" />
         </div>
       </section>
@@ -943,7 +1340,7 @@ onBeforeUnmount(() => {
           <div class="opening__cards" :class="{ 'opening__cards--choosing': state.kept }">
             <div v-for="slot in fan" :key="slot.card.id" class="opening__slot" :style="slot.style">
               <GamesPlayCard
-                :card="slot.card" :movable="false"
+                :card="shown(slot.card)" :movable="false"
                 @click.stop="state.kept && toBottom(slot.card)" @contextmenu.prevent.stop
                 @mouseenter="hover(slot.card)" @mouseleave="hover(null)"
               />
@@ -957,7 +1354,26 @@ onBeforeUnmount(() => {
         </section>
       </div>
 
-      <aside v-if="pile" class="table-panel pile-panel" :aria-label="pile.title" @click.stop>
+      <!-- Every connected player confirms before the game resets. -->
+      <div v-if="restartVoting" class="vote" @click.stop>
+        <section class="vote__panel" role="alertdialog" aria-labelledby="restart-vote-title" aria-describedby="restart-vote-body">
+          <p class="opening__eyebrow">Restart requested</p>
+          <h2 id="restart-vote-title">{{ restartAsker }} wants to restart the game</h2>
+          <p id="restart-vote-body" class="opening__note">
+            All cards go back, life resets to 40 and everyone draws a new opening hand. Every player at the table has to agree.
+          </p>
+          <div class="opening__actions">
+            <button type="button" class="tbtn--danger" :disabled="!connected" @click="voteRestart(true)">Restart the game</button>
+            <button type="button" class="tbtn--primary" :disabled="!connected" @click="voteRestart(false)">Keep playing</button>
+          </div>
+        </section>
+      </div>
+      <div v-else-if="restartVote && restartVote.required.includes(you)" class="vote-banner" role="status" @click.stop>
+        <span>Restart: waiting for {{ restartWaitingOn.join(', ') }} to confirm</span>
+        <button type="button" :disabled="!connected" @click="voteRestart(false)">{{ restartVote.by === you ? 'Withdraw' : 'Cancel restart' }}</button>
+      </div>
+
+      <aside v-if="pile" v-draggable-panel class="table-panel pile-panel" :aria-label="pile.title" @click.stop>
         <header>
           <h2>{{ pile.title }} <span>{{ pile.cards.length }}</span></h2>
           <button type="button" @click="closePile">Close</button>
@@ -967,7 +1383,7 @@ onBeforeUnmount(() => {
         <ol class="pile-cards">
           <li v-for="{ card, position } in pileCards" :key="card.id">
             <GamesPlayCard
-              :card="card" :movable="canPlay && card.controller === you"
+              :card="card" :movable="canPlay && mine(card)"
               @click.stop="openMenu(card, $event)" @contextmenu.prevent.stop="openMenu(card, $event)"
               @mouseenter="hover(card)" @mouseleave="hover(null)" @dragstart="startDrag(card, $event)"
             />
@@ -975,6 +1391,26 @@ onBeforeUnmount(() => {
           </li>
         </ol>
         <p v-if="!pileCards.length" class="pile-panel__order">No cards</p>
+      </aside>
+
+      <aside v-if="logOpen" v-draggable-panel class="table-panel log-panel" aria-label="Game log" @click.stop>
+        <header>
+          <h2>Log <span>{{ log.length }}</span></h2>
+          <button type="button" @click="logOpen = false">Close</button>
+        </header>
+        <ol ref="logList" class="log-list">
+          <li v-for="entry in log" :key="entry.id">
+            <time :datetime="new Date(entry.at).toISOString()">{{ logTime.format(entry.at) }}</time>
+            <p>
+              <strong>{{ entry.by }}</strong>
+              {{ ' ' }}<template v-for="(part, index) in entry.parts" :key="index">
+                <template v-if="typeof part === 'string'">{{ part }}</template>
+                <span v-else class="log-card" @mouseenter="logCard = part" @mouseleave="logCard = undefined">{{ part.card }}</span>
+              </template>
+            </p>
+          </li>
+        </ol>
+        <p v-if="!log.length" class="pile-panel__order">Nothing has happened yet</p>
       </aside>
 
       <form
@@ -988,17 +1424,34 @@ onBeforeUnmount(() => {
         <button type="submit" class="tbtn--primary">Add to battlefield</button>
       </form>
 
+      <form
+        v-if="nodeForm" v-draggable-panel class="table-panel node-panel"
+        :style="{ left: `${nodeForm.left}px`, top: `${nodeForm.top}px` }"
+        @submit.prevent="saveNode" @click.stop
+      >
+        <header><h2>{{ nodeForm.id ? 'Edit area' : 'New area' }}</h2><button type="button" @click="nodeForm = undefined">Close</button></header>
+        <label>
+          <span>Text shown in the area</span>
+          <textarea
+            ref="nodeInput" v-model="nodeForm.text" :maxlength="AREA_TEXT_MAX" rows="2" placeholder="e.g. +1/+1 for creatures here"
+            @keydown.enter.exact.prevent="saveNode"
+          />
+        </label>
+        <button type="submit" class="tbtn--primary" :disabled="!canPlay">{{ nodeForm.id ? 'Save' : 'Create area' }}</button>
+      </form>
+
       <div v-if="marqueeStyle" class="marquee" :style="marqueeStyle" aria-hidden="true" />
+      <div v-if="nodeDraftStyle" class="marquee marquee--node" :style="nodeDraftStyle" aria-hidden="true" />
 
       <GamesPlayFinishDialog
         v-if="finishOpen" :players="players" :cards="cards" :connected="connected" :recording="recording" :message="message"
-        @cancel="finishOpen = false" @submit="finishGame"
+        @cancel="finishOpen = false" @submit="finishGame" @discard="discardGame"
       />
 
       <TransitionGroup v-if="toasts.length" tag="ol" name="toast" class="table-toasts" aria-live="polite">
         <li v-for="toast in toasts" :key="toast.id" class="table-toast">
           <span class="table-toast__die" aria-hidden="true">◆</span>
-          <span><strong>{{ toast.by }}</strong> {{ toast.text }}</span>
+          <span><strong v-if="toast.by">{{ toast.by }}</strong> {{ toast.text }}</span>
         </li>
       </TransitionGroup>
 
@@ -1011,17 +1464,28 @@ onBeforeUnmount(() => {
         <p v-if="menuCard.counters?.length">{{ menuCard.counters.map(formatCounter).join(' · ') }}</p>
         <div v-if="menuCard.commander" class="card-menu__tax">
           <span>Commander tax <strong>+{{ (menuCard.casts ?? 0) * 2 }}</strong> <small>({{ menuCard.casts ?? 0 }} cast{{ menuCard.casts === 1 ? '' : 's' }})</small></span>
-          <template v-if="canPlay && menuCard.controller === you">
+          <template v-if="canPlay && mine(menuCard)">
             <button type="button" aria-label="Remove one commander cast" :disabled="!menuCard.casts" @click="act({ type: 'tax', id: menuCard.id, delta: -1 })">−</button>
             <button type="button" aria-label="Add one commander cast" @click="act({ type: 'tax', id: menuCard.id, delta: 1 })">+</button>
           </template>
         </div>
-        <template v-if="canPlay && menuCard.controller === you">
+        <div v-if="canPlay" class="card-menu__actions">
+          <button v-if="menuCard.name" type="button" @click="copyCard(menuCard); closeMenu()">Copy · Ctrl+C</button>
+          <button v-if="clipboard" type="button" :title="`Put a copy of ${clipboard.name} on your battlefield`" @click="pasteCard(); closeMenu()">Paste {{ clipboard.name }} · Ctrl+V</button>
+          <button v-if="menuCard.zone === 'hand' && menuCard.backImage" type="button" @click="toggleBack(menuCard)">
+            Show {{ handBack.has(menuCard.id) ? 'front' : 'back' }} · F
+          </button>
+        </div>
+        <template v-if="canPlay && mine(menuCard)">
           <div class="card-menu__actions">
             <button v-if="menuCard.zone === 'battlefield'" type="button" @click="cardAction('tap')">{{ menuCard.tapped ? 'Untap' : 'Tap' }} · T</button>
             <button v-if="['battlefield', 'exile', 'stack'].includes(menuCard.zone)" type="button" @click="cardAction('flip')">Flip {{ menuCard.faceDown ? 'up' : 'down' }} · F</button>
             <button v-if="menuCard.backImage && !menuCard.faceDown && ['battlefield', 'stack'].includes(menuCard.zone)" type="button" @click="cardAction('transform')">Transform · Shift+F</button>
             <button v-if="menuCard.token" type="button" class="tbtn--danger" @click="act({ type: 'delete', id: menuCard.id }); closeMenu()">Delete token · Del</button>
+            <button
+              v-for="token in tokensOf(menuCard)" :key="token.id" type="button"
+              @click="createTokenFrom(menuCard, token); closeMenu()"
+            >+ {{ token.name }} token</button>
           </div>
           <details>
             <summary>Move card</summary>
@@ -1044,12 +1508,16 @@ onBeforeUnmount(() => {
               <button type="button" :aria-label="`Remove one ${preset} counter`" @click="counter(-1, preset)">−</button>
               <button type="button" :aria-label="`Add one ${preset} counter`" @click="counter(1, preset)">+</button>
             </div>
-            <div class="card-menu__actions">
-              <input v-model="counterName" list="counter-types" maxlength="40" aria-label="Other counter name">
-              <datalist id="counter-types"><option>Loyalty</option><option>Charge</option><option>Shield</option><option>Stun</option><option>Lore</option><option>Oil</option><option>Poison</option></datalist>
-              <button type="button" aria-label="Remove one counter" @click="counter(-1)">−</button>
-              <button type="button" aria-label="Add one counter" @click="counter(1)">+</button>
+            <div v-for="entry in otherCounters" :key="entry.name" class="card-menu__counter">
+              <span>{{ entry.name }}</span>
+              <strong>{{ entry.value }}</strong>
+              <button type="button" :aria-label="`Remove one ${entry.name} counter`" @click="counter(-1, entry.name)">−</button>
+              <button type="button" :aria-label="`Add one ${entry.name} counter`" @click="counter(1, entry.name)">+</button>
             </div>
+            <form class="card-menu__actions" @submit.prevent="addCounter">
+              <input v-model="counterName" maxlength="40" placeholder="New counter, e.g. Loyalty" aria-label="New counter name">
+              <button type="submit" :disabled="!counterName.trim()">Add</button>
+            </form>
           </details>
           <details>
             <summary>Edit note</summary>
@@ -1222,11 +1690,25 @@ kbd {
   }
 }
 
+.table-bar__yours {
+  padding: 1px 8px;
+  border: 1px solid rgba($color-accent, 0.7);
+  background: rgba($color-accent, 0.14);
+  color: $color-accent-light;
+  @include ui-label(0.58rem);
+}
+
 .table-bar__tools {
   display: flex;
   align-items: center;
   gap: $spacing-2;
   margin-left: auto;
+}
+
+// Popups that move by their title bar.
+[data-draggable-panel] > header {
+  cursor: move;
+  user-select: none;
 }
 
 .table-help {
@@ -1376,6 +1858,9 @@ kbd {
 
   &--zoomed { cursor: grab; }
   &--panning { cursor: grabbing; }
+
+  // Drawing an area: a crosshair over your own battlefield.
+  &--drawing :deep(.seat--self .seat__field) { cursor: crosshair; }
 }
 
 .seat-grid {
@@ -1395,201 +1880,6 @@ kbd {
   grid-auto-columns: minmax(0, 1fr);
   gap: 6px;
   min-height: 0;
-}
-
-// ── Life: one glass strip per seat, beside the player's name ────────────────
-
-.life-tile {
-  // --danger (0–1, set inline) blends every gold and smoke tone of the tile towards blood red.
-  --danger: 0;
-  --heat: calc(var(--danger) * 100%);
-  --cool: calc(100% - var(--heat));
-  --glow: #{rgba($color-accent, 0)};
-  --edge: #{$color-accent};
-  --rim: color-mix(in srgb, var(--edge) var(--cool), #ff4a32);
-  position: relative;
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 6px;
-  border: 1px solid transparent;
-  cursor: default;
-  // A thin edge, brighter at the corners, over dark smoked glass; both run red with --danger.
-  background:
-    linear-gradient(
-      180deg,
-      color-mix(in srgb, rgba(22, 19, 16, 0.84) var(--cool), rgba(118, 16, 11, 0.9)),
-      color-mix(in srgb, rgba(8, 7, 6, 0.9) var(--cool), rgba(46, 5, 4, 0.94))
-    ) padding-box,
-    linear-gradient(
-      140deg,
-      var(--rim),
-      color-mix(in srgb, var(--rim) 14%, transparent) 38%,
-      color-mix(in srgb, var(--rim) 14%, transparent) 62%,
-      var(--rim)
-    ) border-box;
-  box-shadow:
-    0 4px 12px -6px rgba(0, 0, 0, 0.95),
-    0 0 calc(10px + var(--danger) * 16px) -4px color-mix(in srgb, var(--glow) var(--cool), rgba(255, 64, 40, 0.8));
-  transition: box-shadow $transition-base, opacity $transition-base, filter $transition-base;
-
-  &--current {
-    --glow: #{rgba($color-accent, 0.55)};
-    --edge: #{$color-accent-light};
-  }
-
-  // At 0 life or 21 commander damage the whole tile throbs.
-  &--dead { animation: life-throb 1.4s ease-in-out infinite; }
-
-  // Ghost steppers either side of the total (the :not() outranks the page's general button style).
-  button:not(.table-card):not(.cmd-chip) {
-    min-height: 0;
-    width: 20px;
-    height: 20px;
-    padding: 0;
-    border: 1px solid transparent;
-    border-radius: 50%;
-    background: transparent;
-    color: $color-text-muted;
-    font-size: 1rem;
-    letter-spacing: 0;
-
-    &:hover:not(:disabled) {
-      border-color: rgba($color-accent, 0.45);
-      background: rgba($color-accent, 0.08);
-      color: $color-accent-light;
-    }
-  }
-}
-
-.life-tile__life {
-  display: flex;
-  align-items: center;
-  gap: 1px;
-
-  strong {
-    min-width: 2.4ch;
-    font-family: $font-family-ui;
-    font-size: 1.35rem;
-    font-weight: $font-weight-bold;
-    line-height: 1;
-    text-align: center;
-    font-variant-numeric: tabular-nums;
-    background: linear-gradient(
-      180deg,
-      color-mix(in srgb, #fff1cf var(--cool), #ffc9b8),
-      color-mix(in srgb, $color-accent var(--cool), #f0472f) 70%,
-      color-mix(in srgb, $color-accent-dark var(--cool), $color-primary-dark)
-    );
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-    filter: drop-shadow(0 0 10px color-mix(in srgb, rgba($color-accent, 0.25) var(--cool), rgba(255, 70, 40, 0.5)));
-  }
-}
-
-// One round chip per opposing commander, its art behind the damage it has dealt.
-.life-tile__cmd {
-  display: flex;
-  gap: 3px;
-  margin: 0;
-  padding: 0 0 0 6px;
-  border-left: 1px solid rgba($color-accent, 0.14);
-  list-style: none;
-}
-
-.commander-table button.cmd-chip {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  min-height: 0;
-  height: 24px;
-  padding: 0;
-  overflow: hidden;
-  border: 1px solid rgba($color-accent, 0.3);
-  border-radius: 50%;
-  background: #15120f 50% 22% / 185% no-repeat;
-  color: $color-text;
-  letter-spacing: 0;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.6);
-  filter: grayscale(0.85) brightness(0.65);
-  transition: filter $transition-fast, border-color $transition-fast, box-shadow $transition-fast, transform $transition-fast;
-
-  // Darkens the art so the number stays legible.
-  &::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: radial-gradient(circle, rgba(0, 0, 0, 0.75) 30%, rgba(0, 0, 0, 0.25) 75%);
-  }
-
-  &:hover:not(:disabled) {
-    z-index: 1;
-    transform: scale(1.18);
-    filter: none;
-    border-color: $color-accent;
-  }
-
-  &:disabled { opacity: 1; }
-
-  &--hit {
-    filter: none;
-    border-color: rgba($color-accent, 0.7);
-  }
-
-  &--hot {
-    border-color: $color-primary-light;
-    box-shadow: 0 0 10px -1px rgba($color-primary-light, 0.7);
-  }
-
-  &--lethal {
-    border-color: #ff6a4d;
-    box-shadow: 0 0 0 1px rgba($color-primary, 0.8), 0 0 14px rgba(#ff6a4d, 0.85);
-    animation: life-pulse 1.2s ease-in-out infinite;
-
-    .cmd-chip__value { color: #ffb8a6; }
-  }
-}
-
-.cmd-chip__initial {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  color: rgba($color-accent, 0.28);
-  font-family: $font-family-ornament;
-  font-size: 1.2rem;
-}
-
-// The player's own commander: rarely hits them, so it stays faded until it does.
-.commander-table button.cmd-chip--own:not(.cmd-chip--hit) {
-  opacity: 0.45;
-  border-style: dashed;
-
-  &:is(:hover, :focus-visible) { opacity: 1; }
-}
-
-.cmd-chip__value {
-  position: relative;
-  font-family: $font-family-ui;
-  font-size: 0.78rem;
-  font-weight: $font-weight-bold;
-  font-variant-numeric: tabular-nums;
-  text-shadow: 0 1px 2px #000, 0 0 6px #000;
-
-  .cmd-chip:not(.cmd-chip--hit) & { color: $color-text-muted; }
-}
-
-@keyframes life-throb {
-  0%, 100% { box-shadow: 0 4px 12px -6px rgba(0, 0, 0, 0.95), 0 0 18px -4px rgba(255, 64, 40, 0.75); }
-  50% { box-shadow: 0 4px 12px -6px rgba(0, 0, 0, 0.95), 0 0 28px 0 rgba(255, 64, 40, 0.95); }
-}
-
-@keyframes life-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.45; }
 }
 
 // A popup floating over the board's right edge, so the seats keep the full width while it is closed.
@@ -1649,6 +1939,9 @@ kbd {
   > .table-card:is(:hover, :focus-visible) { z-index: 5; }
 }
 
+// A card picked up from the stack leaves a faint ghost until it lands or the drag is cancelled.
+.stack-rail__cards > .table-card--dragging { opacity: 0.35; }
+
 .stack-rail__empty {
   display: grid;
   place-items: center;
@@ -1669,18 +1962,134 @@ kbd {
 
 // ── Hand: a fan of cards with the controls beneath it ───────────────────────
 
-// The fan sits in the middle column; the scry zone takes the right-hand one.
+// Your life on the left, the fan in the middle with Pass turn right beside it, the scry zone on the right.
 .hand-dock {
   grid-area: 3 / 1;
   --card-w: clamp(66px, min(6.4vw, 10vh), 118px);
   position: relative;
   z-index: 8;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  grid-template-areas: '. fan look' 'bar bar bar';
+  grid-template-columns: minmax(0, 1fr) auto auto minmax(0, 1fr);
+  grid-template-areas: 'self fan pass look' 'bar bar bar bar';
   align-items: end;
   column-gap: $spacing-4;
   padding: 4px $spacing-4 6px;
+}
+
+// ── Your life, beside the hand ──────────────────────────────────────────────
+
+.self-panel {
+  grid-area: self;
+  justify-self: start;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  margin-bottom: calc(var(--card-w) * 0.12);
+}
+
+.self-panel__head {
+  display: flex;
+  align-items: center;
+  gap: $spacing-2;
+  min-width: 0;
+}
+
+.self-panel__who {
+  min-width: 0;
+  overflow: hidden;
+
+  h2 {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    color: $color-accent-light;
+    font-size: 0.9rem;
+    white-space: nowrap;
+  }
+
+  p {
+    margin: 0;
+    overflow: hidden;
+    color: $color-text-muted;
+    font-size: $font-size-xs;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}
+
+.self-panel__tag {
+  padding: 1px 6px;
+  border: 1px solid rgba($color-text-muted, 0.4);
+  color: $color-text-muted;
+  @include ui-label(0.55rem);
+
+  &--you {
+    border-color: rgba($color-primary-light, 0.6);
+    background: rgba($color-primary, 0.35);
+    color: $color-text;
+  }
+
+  &--turn {
+    border-color: rgba($color-accent, 0.7);
+    background: rgba($color-accent, 0.12);
+    color: $color-accent-light;
+  }
+}
+
+// ── Pass turn, right of the hand ────────────────────────────────────────────
+
+.pass-dock {
+  grid-area: pass;
+  align-self: center;
+}
+
+.commander-table button.pass-turn {
+  flex-direction: column;
+  gap: 3px;
+  min-width: 8.5rem;
+  min-height: calc(var(--card-w) * 0.9);
+  padding: 10px 18px;
+  border: 1px solid rgba($color-accent, 0.3);
+  background: linear-gradient(180deg, #17140f, #0b0a08);
+  color: $color-text-muted;
+
+  .pass-turn__label {
+    font-family: $font-family-ui;
+    font-size: 0.95rem;
+    font-weight: $font-weight-bold;
+    letter-spacing: 0.16em;
+  }
+
+  small {
+    font-family: $font-family-base;
+    font-size: 0.68rem;
+    letter-spacing: 0;
+    text-transform: none;
+    opacity: 0.85;
+  }
+
+  &:disabled { opacity: 0.55; }
+
+  // Your turn: a glowing gold button that is hard to miss.
+  &.pass-turn--active {
+    @include button-major(0.95rem, 0.16em);
+    min-height: calc(var(--card-w) * 0.9);
+    padding: 10px 18px;
+    animation: pass-glow 2.4s ease-in-out infinite;
+
+    small { color: inherit; }
+  }
+}
+
+@keyframes pass-glow {
+  0%, 100% { box-shadow: 0 0 14px -2px rgba($color-accent, 0.45), 0 8px 18px -8px rgba(0, 0, 0, 0.9); }
+  50% { box-shadow: 0 0 28px 2px rgba($color-accent, 0.7), 0 8px 18px -8px rgba(0, 0, 0, 0.9); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .commander-table button.pass-turn.pass-turn--active { animation: none; }
 }
 
 // Floats just above the hand while cards are selected.
@@ -1724,6 +2133,8 @@ kbd {
   background: rgba($color-accent, 0.1);
   box-shadow: 0 0 12px rgba($color-accent, 0.35), inset 0 0 18px rgba($color-accent, 0.12);
   pointer-events: none;
+
+  &--node { border-style: dashed; }
 }
 
 .hand-fan {
@@ -1757,6 +2168,28 @@ kbd {
         0 18px 30px -8px rgba(0, 0, 0, 0.95);
     }
   }
+}
+
+// The card being dragged leaves a faint ghost in the fan and does not rise.
+.hand-fan__slot--dragging {
+  opacity: 0.35;
+
+  &:is(:hover, :focus-within) > .table-card { transform: none; }
+}
+
+// Right after a drag nothing counts as hovered until the pointer moves: a cancelled drag
+// would otherwise leave its card raised and enlarged.
+.commander-table--settling {
+  .hand-fan__slot:is(:hover, :focus-within) {
+    z-index: auto;
+
+    > .table-card {
+      transform: none;
+      box-shadow: -4px 2px 12px -2px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(0, 0, 0, 0.7);
+    }
+  }
+
+  .opening__slot:hover > .table-card { transform: none; }
 }
 
 .hand-fan__empty {
@@ -1875,6 +2308,12 @@ kbd {
   @include rule($color-accent, 0.35);
 }
 
+.commander-table .hand-bar button.hand-bar__toggle--on {
+  border-color: $color-accent;
+  color: $color-accent-light;
+  box-shadow: 0 0 12px -4px rgba($color-accent, 0.7);
+}
+
 // Mill and its count read as one control.
 .commander-table .hand-bar__mill {
   display: inline-flex;
@@ -1977,6 +2416,52 @@ kbd {
   }
 }
 
+// ── Restart vote ────────────────────────────────────────────────────────────
+
+.vote {
+  position: fixed;
+  z-index: 46;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: $spacing-4;
+  background: radial-gradient(ellipse at center, rgba(3, 3, 3, 0.55), rgba(1, 1, 1, 0.85));
+}
+
+.vote__panel {
+  display: grid;
+  justify-items: center;
+  gap: $spacing-2;
+  max-width: min(32rem, calc(100vw - 2rem));
+  padding: $spacing-6 $spacing-8 $spacing-4;
+  background: linear-gradient(180deg, rgba(18, 16, 14, 0.97), rgba(8, 7, 6, 0.98));
+  border: 1px solid rgba($color-danger, 0.45);
+  box-shadow: 0 2rem 5rem -1rem rgba(0, 0, 0, 0.85), inset 0 0 0 4px rgba(4, 4, 4, 0.35), inset 0 0 0 5px rgba($color-danger, 0.15);
+  text-align: center;
+
+  h2 {
+    font-size: $font-size-xl;
+    letter-spacing: 0.08em;
+  }
+}
+
+.vote-banner {
+  position: fixed;
+  z-index: 44;
+  top: 52px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: $spacing-3;
+  padding: 6px 8px 6px 14px;
+  transform: translateX(-50%);
+  border: 1px solid rgba($color-danger, 0.5);
+  background: rgba(10, 9, 8, 0.9);
+  box-shadow: 0 12px 30px -8px rgba(0, 0, 0, 0.9);
+  color: $color-text;
+  font-size: $font-size-sm;
+}
+
 // ── Floating panels ─────────────────────────────────────────────────────────
 
 .table-panel {
@@ -2040,6 +2525,83 @@ kbd {
   }
 }
 
+// The game log: newest line at the bottom; hover a card name to see the card.
+.log-panel {
+  right: 10px;
+  top: 56px;
+  width: min(380px, calc(100vw - 20px));
+  max-height: calc(100vh - 80px);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+
+  h2 span { color: $color-text-muted; }
+}
+
+.log-list {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  max-height: 60vh;
+  margin: 0;
+  padding: 2px 4px 2px 0;
+  overflow: auto;
+  list-style: none;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  scrollbar-width: thin;
+
+  li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px;
+    padding: 3px 0;
+    border-bottom: 1px solid rgba($color-accent, 0.07);
+  }
+
+  time {
+    color: $color-text-muted;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.7;
+  }
+
+  p {
+    margin: 0;
+    color: $color-text;
+    overflow-wrap: anywhere;
+  }
+
+  strong {
+    color: $color-accent-light;
+    font-weight: $font-weight-semibold;
+  }
+}
+
+.log-card {
+  color: $color-accent;
+  text-decoration: underline dotted rgba($color-accent, 0.6);
+  text-underline-offset: 2px;
+  cursor: help;
+
+  &:hover { color: $color-accent-light; }
+}
+
+// Placed beside the rectangle that was just drawn, by inline left/top.
+.node-panel {
+  z-index: 32;
+  width: min(290px, calc(100vw - 20px));
+
+  label {
+    display: grid;
+    gap: 3px;
+
+    span {
+      @include ui-label(0.58rem);
+      color: $color-text-muted;
+    }
+  }
+
+  textarea { width: 100%; }
+}
+
 // Placed above the Create token button by inline left/bottom.
 .token-panel {
   z-index: 32;
@@ -2059,7 +2621,7 @@ kbd {
 .card-menu {
   z-index: 35;
   width: min(276px, calc(100vw - 16px));
-  max-height: min(360px, calc(100vh - 16px));
+  max-height: min(440px, calc(100vh - 16px));
   overflow: auto;
 
   > p {

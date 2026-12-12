@@ -33,6 +33,8 @@ export interface ScryfallCard {
   }[]
   type_line: string
   oracle_text?: string
+  // The card catalog keeps only the tokens a card makes: { id, name }.
+  all_parts?: Array<{ id: string, name: string }>
   colors?: string[]
   color_identity: string[]
   set: string

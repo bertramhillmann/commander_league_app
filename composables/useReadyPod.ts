@@ -20,6 +20,7 @@ const lobby = {
 let sendToLobby: (payload: object) => boolean = () => false
 let waiting: Window | null = null
 let waitingFor: string | undefined
+let readyAfterPick = false
 
 function closeWaiting() {
   waiting?.close()
@@ -82,6 +83,7 @@ export function startPlayLobby() {
         if (previousPod && previousPod !== event.pod?.id) {
           closeWaiting()
           lobby.locallyReady.value = false
+          readyAfterPick = false
         }
         lobby.pod.value = event.pod
         lobby.active.value = event.active
@@ -138,9 +140,10 @@ export function useReadyPod() {
     notice.value = ''
   }
 
-  function invite(name: string, commander: string) {
+  // Sends every invitation at once, in order: the first one opens the pod.
+  function invite(names: string[], commander: string) {
     clearMessages()
-    sendToLobby({ type: 'invite', name, commander })
+    for (const name of names) sendToLobby({ type: 'invite', name, commander })
   }
 
   function uninvite(name: string) {
@@ -168,9 +171,16 @@ export function useReadyPod() {
     if (!pod.value || !commander) return
     sendToLobby({ type: 'pick', id: pod.value.id, commander })
     locallyReady.value = false
+    // Ready was clicked before a commander was chosen: ready up with the first one picked.
+    if (readyAfterPick) {
+      readyAfterPick = false
+      locallyReady.value = sendToLobby({ type: 'ready', id: pod.value.id, commander })
+    }
   }
 
-  function toggleReady() {
+  // Works from the Play tab and the waiting tab alike, and answers an open invitation too.
+  // commander: your pick on the Play tab, when you have not chosen one in the pod yet.
+  function toggleReady(commander?: unknown) {
     if (!pod.value || !connected.value) return
     clearMessages()
     if (locallyReady.value) {
@@ -181,7 +191,14 @@ export function useReadyPod() {
     }
     openWaiting()
     reportPresence()
-    locallyReady.value = sendToLobby({ type: 'ready', id: pod.value.id })
+    const chosen = self.value?.commander || (typeof commander === 'string' ? commander : '')
+    if (!chosen) {
+      // Accept now; the waiting tab suggests a commander, and pick() readies up with it.
+      sendToLobby({ type: 'accept', id: pod.value.id })
+      readyAfterPick = true
+      return
+    }
+    locallyReady.value = sendToLobby({ type: 'ready', id: pod.value.id, commander: chosen })
   }
 
   function act(type: 'launch' | 'leave') {

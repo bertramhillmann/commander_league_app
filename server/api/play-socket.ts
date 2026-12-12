@@ -3,7 +3,7 @@ import type { Peer } from 'crossws'
 import { normalizeDeckIdentityKey } from '../../utils/deckLinks'
 import { normalizePlaymat, type LiveTable, type PlayEvent, type PlayPresence, type PodMember, type PodPick } from '../../utils/play'
 import { importPlayDecks } from '../utils/playDecks'
-import { applyTableAction, applyTablePrefs, createPlayTable, isPlayTableRunning, summarizePlayTable, viewPlayTable, type PlayTable } from '../utils/playTable'
+import { applyTableAction, applyTablePrefs, createPlayTable, isPlayTableRunning, settleRestartVote, summarizePlayTable, viewPlayTable, type PlayTable } from '../utils/playTable'
 import { loadTablePrefs, savePlaymat, saveTapLeft } from '../utils/playmats'
 import { authorizeRealtime, hasRealtimeSession } from '../utils/realtime'
 import { isAdminUser } from '../utils/playerAuth'
@@ -39,6 +39,8 @@ const TABLE_TTL = 24 * 60 * 60_000
 // A running game nobody has touched for this long drops off the public list; its
 // players still see it, so they can always get back in.
 const LISTED_IDLE = 3 * 60 * 60_000
+// Actions that change who is playing or reset the game: each is saved to MongoDB before anyone sees it.
+const CHECKPOINTED = new Set(['pass', 'concede', 'unconcede', 'restart', 'restartVote'])
 let lastPresence = ''
 
 function send(peer: Peer, event: PlayEvent) {
@@ -203,7 +205,10 @@ async function deleteTable(state: PlayPeer, id: unknown) {
   publishPresence()
 }
 
-async function checkpointAction(state: PlayPeer, table: PlayTable, payload: Record<string, unknown>, action?: Record<string, unknown>) {
+// state is missing when the server itself settles something, such as a restart vote
+// completing because a player left; errors then go nowhere.
+async function checkpointAction(state: PlayPeer | undefined, table: PlayTable, payload: Record<string, unknown>, action?: Record<string, unknown>) {
+  const reply = (event: PlayEvent) => state && send(state.peer, event)
   pendingWrites.add(table.id)
   try {
     if (payload.type === 'finish') {
@@ -213,8 +218,10 @@ async function checkpointAction(state: PlayPeer, table: PlayTable, payload: Reco
     }
     // Publish the next turn only after its complete snapshot is safe in MongoDB.
     const next = structuredClone(table)
-    if (!applyTableAction(next, state.key, action)) {
-      return send(state.peer, { type: 'error', message: 'That action is unavailable.' })
+    const online = audienceOf(table).online
+    const applied = state ? applyTableAction(next, state.key, action, online) : settleRestartVote(next, online)
+    if (!applied) {
+      return reply({ type: 'error', message: 'That action is unavailable.' })
     }
     next.updatedAt = next.savedAt = Date.now()
     next.revision++
@@ -235,11 +242,11 @@ async function checkpointAction(state: PlayPeer, table: PlayTable, payload: Reco
           if (gameId) return finishedTable(table.id, gameId)
         }
       } catch {
-        return send(state.peer, { type: 'error', message: 'Could not restore the saved table. Try reopening it from Play.' })
+        return reply({ type: 'error', message: 'Could not restore the saved table. Try reopening it from Play.' })
       }
     }
     if (!(error instanceof PlayStateError)) console.error('Could not write Commander game state', error)
-    send(state.peer, {
+    reply({
       type: 'error',
       message: error instanceof PlayStateError ? error.message
         : payload.type === 'finish' ? 'The result could not be saved. Try finishing the game again.'
@@ -371,7 +378,17 @@ async function handlePod(state: PlayPeer, payload: Record<string, unknown>) {
     pod.ready.delete(key)
     pod.pendingTable = undefined
   } else if (payload.type === 'ready') {
-    if (!member.accepted || !member.commander) return fail('Choose your commander before you ready up.')
+    // Readying up answers the invitation too, so it works from any tab, not only the notification.
+    member.accepted = true
+    const commander = commanderFrom(payload.commander)
+    if (commander && commander !== member.commander) {
+      member.commander = commander
+      pod.pendingTable = undefined
+    }
+    if (!member.commander) {
+      publishPresence()
+      return fail('Choose your commander before you ready up.')
+    }
     if (!isActive(state)) return fail('Keep the app or its waiting window visible to ready up.')
     pod.ready.set(key, state)
   } else if (payload.type === 'unready') {
@@ -512,14 +529,16 @@ export default defineWebSocketHandler({
       if (!state.admin) return send(peer, { type: 'error', message: 'A league admin can record the final placements.' })
       return await checkpointAction(state, table, payload)
     }
+    // Ends the game for everyone without writing a result.
+    if (payload.type === 'discard') return await deleteTable(state, table.id)
     if (state.spectator) return send(peer, { type: 'error', message: 'Spectators cannot change the table.' })
     if (payload.type === 'playmat') return await setPlaymat(state, payload.url)
     if (payload.type === 'tap') return await setTapLeft(state, payload.left)
     const action = payload.action as Record<string, unknown> | undefined
-    if (payload.type === 'action' && (action?.type === 'pass' || action?.type === 'concede' || action?.type === 'restart')) {
+    if (payload.type === 'action' && typeof action?.type === 'string' && CHECKPOINTED.has(action.type)) {
       return await checkpointAction(state, table, payload, action)
     }
-    if (payload.type !== 'action' || !applyTableAction(table, state.key, action)) {
+    if (payload.type !== 'action' || !applyTableAction(table, state.key, action, audienceOf(table).online)) {
       return send(peer, { type: 'error', message: 'That action is unavailable.' })
     }
     table.updatedAt = Date.now()
@@ -533,7 +552,14 @@ export default defineWebSocketHandler({
     const pod = pods.get(state.key)
     if (pod?.ready.get(state.key) === state) pod.ready.delete(state.key)
     const room = state.table ? tables.get(state.table) : undefined
-    if (room) broadcastTable(room)
+    if (room) {
+      broadcastTable(room)
+      // A restart waiting only on a player who just left goes ahead without them.
+      const vote = room.restartVote
+      const settles = vote && !pendingWrites.has(room.id) && !audienceOf(room).online.has(state.key) &&
+        vote.required.includes(state.key) && !vote.accepted.includes(state.key)
+      if (settles) void checkpointAction(undefined, room, {})
+    }
     publishPresence()
   },
 })

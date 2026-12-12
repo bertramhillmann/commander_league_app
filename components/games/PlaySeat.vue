@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CARD_BACK_IMAGE, PLAY_ZONES, type PlayZone, type TableCard, type TableFelt, type TablePlayer } from '~/utils/play'
+import { CARD_BACK_IMAGE, PLAY_ZONES, canHandle, type CardToken, type PlayZone, type TableArea, type TableCard, type TableFelt, type TablePlayer } from '~/utils/play'
 
 const props = defineProps<{
   player: TablePlayer
@@ -8,6 +8,10 @@ const props = defineProps<{
   current: boolean
   // Seats in the upper row keep their name plate on the outer (top) edge.
   top?: boolean
+  // Your own seat shows no name plate: your name and life sit beside your hand.
+  headless?: boolean
+  // Seats across the table: their battlefield is turned to face yours, so their front row is nearest you.
+  mirrored?: boolean
   // Which edge of the seat holds the graveyard, exile, library and command zone.
   zones?: 'left' | 'right'
   canPlay: boolean
@@ -16,8 +20,13 @@ const props = defineProps<{
   playmat?: string
   // Battlefield cards picked with the selection rectangle or Ctrl-click.
   selected?: ReadonlySet<string>
-  // Zones in a single row under the battlefield, graveyard and exile showing only their top card.
+  // The zones folded into one narrow column, each pile showing only its top card.
   compact?: boolean
+  // Labelled rectangles this player drew on their battlefield.
+  areas?: TableArea[]
+  // The card being dragged right now, dimmed where it was picked up.
+  draggingId?: string
+  tokensOf?: (card: TableCard) => CardToken[]
 }>()
 const emit = defineEmits<{
   menu: [card: TableCard, event: MouseEvent]
@@ -27,31 +36,97 @@ const emit = defineEmits<{
   view: [zone: 'graveyard' | 'exile' | 'library', player: string]
   dragTop: [event: DragEvent]
   compact: [value: boolean]
+  token: [card: TableCard, token: CardToken]
+  areaEdit: [area: TableArea]
+  areaDelete: [id: string]
+  areaMove: [id: string, x: number, y: number]
 }>()
 
 // A mat that does not load leaves the felt showing instead of a broken image.
 const matFailed = ref(false)
 watch(() => props.playmat, () => { matFailed.value = false })
 
+const mine = computed(() => props.player.key === props.you)
 const field = computed(() => props.cards.filter(card => card.zone === 'battlefield' && card.controller === props.player.key))
-const piles = computed(() => (['command', 'graveyard', 'exile'] as const).map((zone) => {
+const ZONE_ORDER = { full: ['command', 'graveyard', 'exile'], compact: ['graveyard', 'exile', 'command'] } as const
+const SHORT: Record<PlayZone, string> = { ...PLAY_ZONES, command: 'Command', graveyard: 'Graveyard' }
+const piles = computed(() => ZONE_ORDER[props.compact ? 'compact' : 'full'].map((zone) => {
   const cards = props.cards.filter(card => card.zone === zone && card.owner === props.player.key).reverse()
-  // Compact piles show only the newest card; the count and the list still cover the whole pile.
-  return { zone, cards, shown: props.compact && zone !== 'command' ? cards.slice(0, 1) : cards }
+  // Folded piles show only the newest card; the count and the list still cover the whole pile.
+  return { zone, cards, shown: props.compact ? cards.slice(0, 1) : cards }
 }))
 // Commander names with their current tax, when the commander card is visible to you.
 const commanderLine = computed(() => props.player.commanders.map((commander) => {
   const card = props.cards.find(entry => entry.commander && entry.owner === props.player.key && entry.name === commander.name)
   return card?.casts ? `${commander.name} (tax +${card.casts * 2})` : commander.name
 }).join(' / '))
+
+// Positions are percentages of the play area. A mirrored seat measures from the bottom edge
+// instead of the top, so the card nearest its owner is nearest you.
+const edge = computed(() => props.mirrored ? 'bottom' : 'top')
+function cardStyle(card: TableCard, index: number) {
+  return { left: `${card.x ?? (index % 6) * 15}%`, [edge.value]: `${card.y ?? Math.min(58, Math.floor(index / 6) * 29)}%` }
+}
+
+// ── Labelled areas: the owner drags one by its label to move it ─────────────
+
+const area = ref<HTMLElement>()
+const areaDrag = ref<{ id: string, x0: number, y0: number, dx: number, dy: number, pointer: number }>()
+function areaStyle(entry: TableArea) {
+  const shift = areaDrag.value?.id === entry.id ? areaDrag.value : undefined
+  return {
+    left: `${entry.x + (shift?.dx ?? 0)}%`, [edge.value]: `${entry.y + (shift?.dy ?? 0)}%`,
+    width: `${entry.w}%`, height: `${entry.h}%`,
+  }
+}
+function startAreaDrag(entry: TableArea, event: PointerEvent) {
+  if (event.button !== 0 || !mine.value || !props.canPlay) return
+  event.stopPropagation()
+  event.preventDefault()
+  ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+  areaDrag.value = { id: entry.id, x0: event.clientX, y0: event.clientY, dx: 0, dy: 0, pointer: event.pointerId }
+}
+function moveAreaDrag(entry: TableArea, event: PointerEvent) {
+  const drag = areaDrag.value
+  const bounds = area.value?.getBoundingClientRect()
+  if (drag?.pointer !== event.pointerId || !bounds?.width) return
+  const dy = (event.clientY - drag.y0) / bounds.height * 100
+  drag.dx = Math.min(100 - entry.w - entry.x, Math.max(-entry.x, (event.clientX - drag.x0) / bounds.width * 100))
+  drag.dy = Math.min(100 - entry.h - entry.y, Math.max(-entry.y, props.mirrored ? -dy : dy))
+}
+function endAreaDrag(entry: TableArea, event: PointerEvent) {
+  const drag = areaDrag.value
+  if (drag?.pointer !== event.pointerId) return
+  areaDrag.value = undefined
+  if (Math.abs(drag.dx) + Math.abs(drag.dy) > 0.5) {
+    const round = (value: number) => Math.round(value * 100) / 100
+    emit('areaMove', entry.id, round(entry.x + drag.dx), round(entry.y + drag.dy))
+  }
+}
+
+// ── Shuffles: everyone sees the library riffle ──────────────────────────────
+
+const shuffling = ref(false)
+let shuffleTimer: ReturnType<typeof setTimeout> | undefined
+watch(() => props.player.shuffles, (now, before) => {
+  if (before === undefined || now === before) return
+  shuffling.value = false
+  clearTimeout(shuffleTimer)
+  // Restart the animation even when shuffles come in quick succession.
+  requestAnimationFrame(() => {
+    shuffling.value = true
+    shuffleTimer = setTimeout(() => { shuffling.value = false }, 1300)
+  })
+})
+onBeforeUnmount(() => clearTimeout(shuffleTimer))
 </script>
 
 <template>
   <section
-    class="seat"
-    :class="{ 'seat--top': top, 'seat--zones-left': zones === 'left', 'seat--current': current, 'seat--out': player.conceded, 'seat--self': player.key === you, 'seat--ember': felt === 'ember', 'seat--compact': compact }"
+    class="seat" :data-seat="player.key"
+    :class="{ 'seat--top': top, 'seat--headless': headless, 'seat--zones-left': zones === 'left', 'seat--current': current, 'seat--out': player.conceded, 'seat--self': mine, 'seat--ember': felt === 'ember', 'seat--compact': compact }"
   >
-    <header class="seat__head">
+    <header v-if="!headless" class="seat__head">
       <PlayersPlayerPortrait
         class="seat__portrait" :name="player.name" :size="38" alt=""
         :tone="current ? 'gold' : 'default'" :muted="player.conceded || player.online === false"
@@ -59,7 +134,7 @@ const commanderLine = computed(() => props.player.commanders.map((commander) => 
       <div class="seat__who">
         <h2>
           {{ player.name }}
-          <span v-if="player.key === you" class="seat__tag seat__tag--you">You</span>
+          <span v-if="mine" class="seat__tag seat__tag--you">You</span>
           <span v-if="player.conceded" class="seat__tag">Conceded</span>
           <span v-else-if="player.online === false" class="seat__tag seat__tag--offline" title="This player's table is closed. They can rejoin from Play.">Disconnected</span>
           <span v-else-if="current" class="seat__tag seat__tag--turn">On turn</span>
@@ -70,15 +145,7 @@ const commanderLine = computed(() => props.player.commanders.map((commander) => 
       <!-- The table fills in this player's life and commander damage, right beside the name. -->
       <slot name="life" />
 
-      <button
-        type="button" class="seat__compact" :aria-pressed="Boolean(compact)"
-        :title="compact ? 'Expand the zones beside the battlefield' : 'Collapse the zones into a row under the battlefield'"
-        @click.stop="emit('compact', !compact)"
-      >
-        Zones <span aria-hidden="true">{{ compact ? '▸' : '▾' }}</span>
-      </button>
-
-      <div class="seat__hand" :title="`${player.handCount} card(s) in hand`">
+      <div class="seat__hand" :data-hand="player.key" :title="`${player.handCount} card(s) in hand`">
         <span class="seat__hand-backs" aria-hidden="true">
           <i v-for="n in Math.min(player.handCount, 7)" :key="n" :style="{ backgroundImage: `url(${CARD_BACK_IMAGE})` }" />
         </span>
@@ -95,19 +162,40 @@ const commanderLine = computed(() => props.player.commanders.map((commander) => 
         <img :src="playmat" alt="" referrerpolicy="no-referrer" draggable="false" @error="matFailed = true">
       </span>
       <span class="seat__mark" aria-hidden="true">{{ player.name }}</span>
-      <i class="seat__probe" aria-hidden="true" />
-      <div
-        v-for="(card, index) in field"
-        :key="card.id"
-        class="seat__card" :class="{ 'seat__card--selected': selected?.has(card.id) }" :data-card-id="card.id"
-        :style="{ left: `${card.x ?? (index % 6) * 15}%`, top: `${card.y ?? Math.min(58, Math.floor(index / 6) * 29)}%` }"
-      >
-        <GamesPlayCard
-          :card="card" :movable="card.controller === you" :tap-left="player.tapLeft"
-          @contextmenu.prevent.stop="emit('menu', card, $event)" @click.stop="emit('menu', card, $event)"
-          @mouseenter="emit('hover', card)" @mouseleave="emit('hover', null)"
-          @dragstart="emit('drag', card, $event)"
-        />
+      <!-- Every battlefield shares one shape, so a layout reads the same at every seat. Where
+           this seat is wider or taller than that shape, the dashed outline marks the play area. -->
+      <div ref="area" class="seat__area" :class="{ 'seat__area--mirrored': mirrored }">
+        <i class="seat__probe" aria-hidden="true" />
+        <div
+          v-for="entry in areas" :key="entry.id" class="node-area" :class="{ 'node-area--moving': areaDrag?.id === entry.id }"
+          :style="areaStyle(entry)"
+        >
+          <span
+            class="node-area__label" :class="{ 'node-area__label--mine': mine && canPlay }"
+            :title="mine && canPlay ? 'Drag to move · double-click to edit' : undefined"
+            @pointerdown="startAreaDrag(entry, $event)" @pointermove="moveAreaDrag(entry, $event)"
+            @pointerup="endAreaDrag(entry, $event)" @pointercancel="areaDrag = undefined"
+            @dblclick.stop="mine && canPlay && emit('areaEdit', entry)"
+          >{{ entry.text || 'Area' }}</span>
+          <span v-if="mine && canPlay" class="node-area__tools">
+            <button type="button" aria-label="Edit the area's text" title="Edit" @click.stop="emit('areaEdit', entry)">✎</button>
+            <button type="button" aria-label="Remove the area" title="Remove" @click.stop="emit('areaDelete', entry.id)">×</button>
+          </span>
+        </div>
+        <div
+          v-for="(card, index) in field"
+          :key="card.id"
+          class="seat__card" :class="{ 'seat__card--selected': selected?.has(card.id), 'seat__card--dragging': draggingId === card.id }" :data-card-id="card.id"
+          :style="cardStyle(card, index)"
+        >
+          <GamesPlayCard
+            :card="card" :movable="canHandle(card, you)" :tap-left="player.tapLeft"
+            :tokens="canPlay && canHandle(card, you) ? tokensOf?.(card) : undefined"
+            @contextmenu.prevent.stop="emit('menu', card, $event)" @click.stop="emit('menu', card, $event)"
+            @mouseenter="emit('hover', card)" @mouseleave="emit('hover', null)"
+            @dragstart="emit('drag', card, $event)" @token="emit('token', card, $event)"
+          />
+        </div>
       </div>
     </div>
 
@@ -116,46 +204,62 @@ const commanderLine = computed(() => props.player.commanders.map((commander) => 
         v-for="pile in piles" :key="pile.zone" class="zone" :class="`zone--${pile.zone}`"
         @dragover.prevent @drop.prevent.stop="emit('drop', $event, pile.zone, player.key)"
       >
-        <h3 v-if="pile.zone === 'command'">{{ PLAY_ZONES[pile.zone] }} <span>{{ pile.cards.length }}</span></h3>
+        <h3 v-if="pile.zone === 'command'">{{ compact ? SHORT[pile.zone] : PLAY_ZONES[pile.zone] }} <span>{{ pile.cards.length }}</span></h3>
         <h3 v-else>
           <button type="button" class="zone__open" :title="`Show ${player.name}'s ${PLAY_ZONES[pile.zone].toLowerCase()} in order`" @click.stop="emit('view', pile.zone, player.key)">
-            {{ PLAY_ZONES[pile.zone] }} <span>{{ pile.cards.length }}</span>
+            {{ compact ? SHORT[pile.zone] : PLAY_ZONES[pile.zone] }} <span>{{ pile.cards.length }}</span>
           </button>
         </h3>
         <div class="zone__cards">
           <GamesPlayCard
-            v-for="(card, index) in pile.shown" :key="card.id" :card="card" :movable="card.controller === you"
+            v-for="(card, index) in pile.shown" :key="card.id" :card="card" :movable="canHandle(card, you)"
+            :class="{ 'table-card--dragging': draggingId === card.id }"
             :style="{ '--z': pile.shown.length - index }"
+            :tokens="canPlay && pile.zone === 'command' && canHandle(card, you) ? tokensOf?.(card) : undefined"
             @contextmenu.prevent.stop="emit('menu', card, $event)" @click.stop="emit('menu', card, $event)"
             @mouseenter="emit('hover', card)" @mouseleave="emit('hover', null)"
-            @dragstart="emit('drag', card, $event)"
+            @dragstart="emit('drag', card, $event)" @token="emit('token', card, $event)"
           />
           <span v-if="!pile.cards.length" class="zone__empty" />
         </div>
       </section>
       <section class="zone zone--library" @dragover.prevent @drop.prevent.stop="emit('drop', $event, 'library', player.key)">
-        <h3 v-if="player.key !== you || !canPlay">Library <span>{{ player.libraryCount }}</span></h3>
+        <h3 v-if="!mine || !canPlay">Library <span>{{ player.libraryCount }}</span></h3>
         <h3 v-else>
           <button type="button" class="zone__open" title="Show your library in order" @click.stop="emit('view', 'library', player.key)">
             Library <span>{{ player.libraryCount }}</span>
           </button>
         </h3>
         <div class="zone__cards">
-          <button
-            v-if="player.libraryCount && player.key === you && canPlay" type="button"
-            aria-label="Your library: click to list it in order, or drag the top card anywhere"
-            title="Click to list your library · drag to move the top card"
-            class="zone__deck" :class="{ 'zone__deck--thin': player.libraryCount < 10 }" draggable="true"
-            @click.stop="emit('view', 'library', player.key)" @dragstart="emit('dragTop', $event)"
+          <component
+            :is="player.libraryCount && mine && canPlay ? 'button' : 'span'"
+            v-if="player.libraryCount"
+            :type="mine && canPlay ? 'button' : undefined"
+            class="zone__deck" :data-library="player.key"
+            :class="{ 'zone__deck--thin': player.libraryCount < 10, 'zone__deck--shuffling': shuffling }"
+            :draggable="mine && canPlay ? 'true' : undefined"
+            :aria-label="mine && canPlay ? 'Your library: click to list it in order, or drag the top card anywhere' : undefined"
+            :title="mine && canPlay ? 'Click to list your library · drag to move the top card' : undefined"
+            @click.stop="mine && canPlay && emit('view', 'library', player.key)"
+            @dragstart="mine && canPlay && emit('dragTop', $event)"
           >
             <img :src="CARD_BACK_IMAGE" alt="" draggable="false">
-          </button>
-          <span v-else-if="player.libraryCount" class="zone__deck" :class="{ 'zone__deck--thin': player.libraryCount < 10 }">
-            <img :src="CARD_BACK_IMAGE" alt="" draggable="false">
-          </span>
-          <span v-else class="zone__empty" />
+            <template v-if="shuffling">
+              <img class="zone__riffle zone__riffle--left" :src="CARD_BACK_IMAGE" alt="" draggable="false">
+              <img class="zone__riffle zone__riffle--right" :src="CARD_BACK_IMAGE" alt="" draggable="false">
+            </template>
+          </component>
+          <span v-else class="zone__empty" :data-library="player.key" />
         </div>
       </section>
+      <button
+        type="button" class="seat__compact" :aria-pressed="Boolean(compact)"
+        :title="compact ? 'Expand the zones' : 'Collapse the zones into one narrow column'"
+        :aria-label="compact ? 'Expand the zones' : 'Collapse the zones'"
+        @click.stop="emit('compact', !compact)"
+      >
+        <span aria-hidden="true">{{ (zones === 'left') === Boolean(compact) ? '›' : '‹' }}</span><template v-if="!compact"> Collapse</template>
+      </button>
     </div>
   </section>
 </template>
@@ -188,6 +292,14 @@ const commanderLine = computed(() => props.player.commanders.map((commander) => 
   }
 
   &--top.seat--zones-left { grid-template-areas: 'head head' 'zones field'; }
+
+  // Your own seat: no name plate, the battlefield takes the whole height.
+  &.seat--headless {
+    grid-template-areas: 'field zones';
+    grid-template-rows: minmax(0, 1fr);
+
+    &.seat--zones-left { grid-template-areas: 'zones field'; }
+  }
 
   &--current {
     border-color: rgba($color-accent, 0.75);
@@ -269,36 +381,13 @@ const commanderLine = computed(() => props.player.commanders.map((commander) => 
   }
 }
 
-.seat__compact {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 0;
-  padding: 2px 7px;
-  border: 1px solid rgba($color-accent, 0.22);
-  border-radius: $border-radius-md;
-  background: rgba(3, 3, 3, 0.5);
-  color: $color-text-muted;
-  @include ui-label(0.55rem);
-  white-space: nowrap;
-  cursor: pointer;
-  transition: border-color $transition-fast, color $transition-fast;
-
-  &:hover {
-    border-color: $color-accent;
-    color: $color-accent-light;
-  }
-
-  &[aria-pressed='true'] { color: $color-accent; }
-}
-
 .seat__stat-label {
   @include ui-label(0.55rem);
   color: $color-text-muted;
 }
 
 .seat__hand {
+  margin-left: auto;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -334,14 +423,31 @@ const commanderLine = computed(() => props.player.commanders.map((commander) => 
   position: relative;
   min-width: 0;
   min-height: 0;
-  // Battlefield cards scale with the field so a bigger window means bigger cards.
-  --card-w: clamp(38px, min(20cqh, 11cqw), 140px);
+  overflow: hidden;
   // Matte green felt: a soft centre light, fine grain and a dark rim.
   background:
     url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.1  0 0 0 0 0.16  0 0 0 0 0.12  0 0 0 0.35 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"),
     radial-gradient(ellipse at 50% 50%, #34503f, #263b2f 62%, #1c2c23);
   border: 1px solid rgba(0, 0, 0, 0.55);
   box-shadow: inset 0 0 36px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba($color-accent, 0.08);
+}
+
+// The shared play area: the largest box of the table's common shape (--play-ratio, width
+// over height, set on the board) that fits this battlefield, centred in it. Cards scale
+// with it, so a layout looks the same on every seat.
+.seat__area {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: min(100cqw, calc(100cqh * var(--play-ratio, 1000)));
+  height: min(100cqh, calc(100cqw / var(--play-ratio, 0.001)));
+  container-type: size;
+  --card-w: clamp(30px, min(20cqh, 11cqw), 140px);
+  // Only visible where the battlefield is larger than the play area.
+  outline: 1px dashed rgba($color-accent, 0.32);
+  outline-offset: -1px;
+  // Dims the felt outside the play area.
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.22);
 }
 
 // Embers and ash: a charcoal cloth with a dim red glow, for players who prefer it to the felt.
@@ -417,6 +523,75 @@ const commanderLine = computed(() => props.player.commanders.map((commander) => 
       0 0 16px 2px rgba($color-accent, 0.6),
       0 6px 14px -4px rgba(0, 0, 0, 0.9);
   }
+
+  // Picked up: a faint ghost stays behind until the card is dropped or the drag is cancelled.
+  &--dragging { opacity: 0.35; }
+}
+
+.table-card--dragging { opacity: 0.35; }
+
+// ── Labelled areas ──────────────────────────────────────────────────────────
+
+.node-area {
+  position: absolute;
+  border: 1px dashed rgba($color-accent-light, 0.55);
+  background: rgba($color-accent, 0.07);
+  box-shadow: inset 0 0 24px rgba($color-accent, 0.08);
+  pointer-events: none;
+
+  &--moving { border-style: solid; background: rgba($color-accent, 0.14); }
+
+  &:hover .node-area__tools { opacity: 1; }
+}
+
+.node-area__label {
+  position: absolute;
+  top: 3px;
+  left: 4px;
+  max-width: calc(100% - 8px);
+  max-height: calc(100% - 6px);
+  overflow: hidden;
+  padding: 1px 6px;
+  background: rgba(8, 7, 6, 0.78);
+  border: 1px solid rgba($color-accent, 0.35);
+  color: $color-accent-light;
+  font-family: $font-family-ui;
+  font-size: clamp(9px, 4.2cqh, 15px);
+  font-weight: $font-weight-semibold;
+  line-height: 1.25;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+  user-select: none;
+
+  &--mine { cursor: move; }
+}
+
+.node-area__tools {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  pointer-events: auto;
+  transition: opacity $transition-fast;
+
+  button {
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: 1px solid rgba($color-accent, 0.4);
+    background: rgba(8, 7, 6, 0.85);
+    color: $color-accent-light;
+    font-size: 0.75rem;
+    line-height: 1;
+    cursor: pointer;
+
+    &:hover { border-color: $color-accent; }
+  }
 }
 
 // ── Graveyard, exile, command zone, library ─────────────────────────────────
@@ -425,7 +600,7 @@ const commanderLine = computed(() => props.player.commanders.map((commander) => 
   grid-area: zones;
   --card-w: clamp(26px, 10cqh, 68px);
   display: grid;
-  grid-template-areas: 'command library' 'graveyard graveyard' 'exile exile';
+  grid-template-areas: 'command library' 'graveyard graveyard' 'exile exile' 'toggle toggle';
   grid-template-columns: minmax(0, 1fr) auto;
   align-content: start;
   gap: 4px;
@@ -436,46 +611,78 @@ const commanderLine = computed(() => props.player.commanders.map((commander) => 
 }
 
 .seat--zones-left .seat__zones {
-  grid-template-areas: 'library command' 'graveyard graveyard' 'exile exile';
+  grid-template-areas: 'library command' 'graveyard graveyard' 'exile exile' 'toggle toggle';
   grid-template-columns: auto minmax(0, 1fr);
 }
 
-// Compact: the zones leave the side of the battlefield for one low row beneath it,
-// kept on the seat's outer edge. Doubled classes outrank the left-zones layouts above.
-.seat.seat--compact {
-  grid-template-areas: 'field' 'zones' 'head';
-  grid-template-rows: minmax(0, 1fr) auto auto;
-  grid-template-columns: minmax(0, 1fr);
+.seat__compact {
+  grid-area: toggle;
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 0;
+  padding: 2px 7px;
+  border: 1px solid rgba($color-accent, 0.22);
+  border-radius: $border-radius-md;
+  background: rgba(3, 3, 3, 0.5);
+  color: $color-text-muted;
+  @include ui-label(0.55rem);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color $transition-fast, color $transition-fast;
 
-  &.seat--top {
-    grid-template-areas: 'head' 'field' 'zones';
-    grid-template-rows: auto minmax(0, 1fr) auto;
+  span { font-size: 0.85rem; line-height: 1; }
+
+  &:hover {
+    border-color: $color-accent;
+    color: $color-accent-light;
   }
 
-  .seat__zones {
-    --card-w: clamp(26px, 8cqh, 50px);
-    display: flex;
-    justify-content: flex-end;
-    align-items: stretch;
-    width: auto;
-    overflow: auto hidden;
-  }
+  .seat--zones-left & { justify-self: start; }
+}
 
-  &.seat--zones-left .seat__zones {
-    flex-direction: row-reverse;
-  }
+// Collapsed: the zones keep their side of the battlefield but shrink to one narrow column,
+// library first, each pile showing only its top card.
+.seat.seat--compact .seat__zones {
+  --card-w: clamp(26px, 9cqh, 54px);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: calc(var(--card-w) + 14px);
+
+  .zone--library { order: -1; }
 
   .zone {
     flex: none;
-    padding: 2px 4px 4px;
+    padding: 2px 3px 3px;
 
-    h3 { margin-bottom: 2px; }
+    h3 {
+      flex-direction: column;
+      align-items: center;
+      gap: 0;
+      margin-bottom: 2px;
+      font-size: 0.48rem;
+      letter-spacing: 0.04em;
+      text-align: center;
+    }
   }
 
-  // A single top card per pile, so the header sets the zone's width.
-  .zone__cards {
+  .zone__open {
+    flex-direction: column;
+    align-items: center;
+    gap: 0;
+  }
+
+  .zone__cards { justify-content: center; }
+
+  .zone__deck { margin-right: 0; }
+
+  .seat__compact {
+    order: 99;
     justify-content: center;
-    overflow: visible;
+    align-self: stretch;
+    padding: 2px 0;
   }
 }
 
@@ -536,6 +743,9 @@ const commanderLine = computed(() => props.player.commanders.map((commander) => 
   }
 }
 
+// The library holds a single deck, which needs room to riffle.
+.zone--library .zone__cards { overflow: visible; }
+
 .zone__empty {
   display: block;
   width: var(--card-w);
@@ -569,5 +779,49 @@ const commanderLine = computed(() => props.player.commanders.map((commander) => 
     height: 100%;
     border-radius: inherit;
   }
+
+  // A riffle shuffle: the deck splits into two halves that fan out, then interleave back.
+  &--shuffling {
+    z-index: 5;
+    animation: deck-settle 0.62s ease-in-out 2;
+  }
+}
+
+.zone__riffle {
+  position: absolute;
+  inset: 0;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.75);
+  pointer-events: none;
+
+  &--left {
+    transform-origin: 100% 100%;
+    animation: riffle-left 0.62s ease-in-out 2;
+  }
+
+  &--right {
+    transform-origin: 0% 100%;
+    animation: riffle-right 0.62s ease-in-out 2;
+    animation-delay: 0.03s;
+  }
+}
+
+@keyframes riffle-left {
+  0%, 100% { transform: none; }
+  30% { transform: translate(-42%, -8%) rotate(-14deg); }
+  55% { transform: translate(-36%, -4%) rotate(-6deg); }
+  80% { transform: translate(-6%, 0) rotate(-1deg); }
+}
+
+@keyframes riffle-right {
+  0%, 100% { transform: none; }
+  30% { transform: translate(42%, -8%) rotate(14deg); }
+  55% { transform: translate(36%, -4%) rotate(6deg); }
+  80% { transform: translate(6%, 0) rotate(1deg); }
+}
+
+@keyframes deck-settle {
+  0%, 100% { transform: none; }
+  30% { transform: scale(0.94, 0.9); }
+  85% { transform: scale(1.03, 0.98); }
 }
 </style>

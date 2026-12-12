@@ -8,7 +8,12 @@ const props = defineProps<{
   recording: boolean
   message: string
 }>()
-const emit = defineEmits<{ cancel: [], submit: [placements: PlayPlacement[]] }>()
+const emit = defineEmits<{ cancel: [], submit: [placements: PlayPlacement[]], discard: [] }>()
+
+// Closes the table for everyone and writes nothing to the game history.
+function discard() {
+  if (window.confirm('End this game without recording a result? The table closes for everyone and nothing is saved to the game history.')) emit('discard')
+}
 
 const places = ref<Record<string, number | ''>>(Object.fromEntries(props.players.map(player => [player.key, ''])))
 // Victim key → the key of the player who eliminated them.
@@ -211,6 +216,9 @@ onMounted(() => form.value?.querySelector<HTMLInputElement>('input')?.focus())
       <p v-if="message" class="finish__error" role="alert">{{ message }}</p>
       <button type="submit" class="finish__submit" :disabled="!connected || recording">
         {{ recording ? 'Saving result…' : 'Record result and finish' }}
+      </button>
+      <button type="button" class="finish__discard" :disabled="!connected || recording" @click="discard">
+        End without recording
       </button>
     </form>
   </div>
@@ -521,6 +529,20 @@ $card-radius: unquote("4.5% / 3.2%");
   @include button-major(0.74rem, 0.16em);
 
   &:disabled { opacity: 0.45; cursor: not-allowed; }
+}
+
+.finish__discard {
+  justify-self: center;
+  padding: 4px 12px;
+  border: 1px solid rgba($color-danger, 0.4);
+  border-radius: $border-radius-md;
+  background: transparent;
+  color: $color-danger;
+  @include ui-label(0.62rem);
+  cursor: pointer;
+
+  &:hover:not(:disabled) { background: rgba($color-danger, 0.12); border-color: $color-danger; color: $color-primary-light; }
+  &:disabled { opacity: 0.4; cursor: not-allowed; }
 }
 
 @keyframes finish-march {
