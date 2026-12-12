@@ -304,6 +304,8 @@ function restartPlayTable(table: PlayTable, by: Seat) {
   table.stackOpen = false
   table.areas = []
   table.restartVote = undefined
+  // A new game starts a new log.
+  table.log = []
   table.startedAt = Date.now()
   logEvent(table, by, `restarted the game: ${shown(table.players[table.turnIndex]!.name)} goes first`)
 }
@@ -357,7 +359,7 @@ export function viewPlayTable(
     }),
     // Events logged before names were capitalized still show their actor in capitals.
     events: (table.events ?? []).map(event => ({ ...event, by: shown(event.by) })),
-    log: (table.log ?? []).map(({ id, at, by, parts }) => ({ id, at, by, parts })),
+    log: (table.log ?? []).map(({ id, at, by, parts, kind }) => ({ id, at, by, parts, ...(kind ? { kind } : {}) })),
     areas: table.areas ?? [],
     ...(table.restartVote ? { restartVote: table.restartVote } : {}),
     stackOpen: Boolean(table.stackOpen),
@@ -402,6 +404,19 @@ function visibleTo(card: LiveCard, key: string) {
 
 function tokenCount(table: PlayTable, seat: Seat) {
   return [...table.cards.values()].filter(card => card.owner === seat.key && card.token).length
+}
+
+// A new token or copy placed where another card already lies slides down and right a little,
+// so making several in a row fans them out instead of stacking them exactly.
+function placeNew(table: PlayTable, seat: Seat, card: LiveCard, x: number | undefined, y: number | undefined) {
+  if (x === undefined || y === undefined) return
+  const taken = [...table.cards.values()].filter(other => other.zone === 'battlefield' && other.controller === seat.key && other.x !== undefined)
+  for (let step = 0; step < 12 && taken.some(other => Math.abs(other.x! - x!) < 1.5 && Math.abs((other.y ?? 0) - y!) < 1.5); step++) {
+    x = Math.min(85, x + 2.5)
+    y = Math.min(58, y + 2.5)
+  }
+  card.x = x
+  card.y = y
 }
 
 function moveCard(table: PlayTable, actor: Seat, card: LiveCard, action: Record<string, unknown>, fromTop = false) {
@@ -528,7 +543,7 @@ export function applyTableAction(table: PlayTable, actorKey: string, payload: un
       if (table.players[table.turnIndex]?.key !== seat.key) return false
       advanceTurn(table)
       const next = table.players[table.turnIndex]!
-      addLog(table, seat, [next.key === seat.key ? `took another turn · turn ${table.turnNumber}` : `passed the turn to ${shown(next.name)} · turn ${table.turnNumber}`])
+      addLog(table, seat, [next.key === seat.key ? `took another turn · turn ${table.turnNumber}` : `passed the turn to ${shown(next.name)} · turn ${table.turnNumber}`]).kind = 'turn'
       return true
     }
     case 'concede':
@@ -623,6 +638,8 @@ export function applyTableAction(table: PlayTable, actorKey: string, payload: un
     }
     case 'stack':
       if (typeof action.open !== 'boolean' || action.open === Boolean(table.stackOpen)) return false
+      // Spells waiting on the stack keep it open for everyone.
+      if (!action.open && [...table.cards.values()].some(card => card.zone === 'stack')) return false
       table.stackOpen = action.open
       return true
     case 'token': {
@@ -633,8 +650,7 @@ export function applyTableAction(table: PlayTable, actorKey: string, payload: un
       const token = makeCard(seat.key, { name, ...(image ? { image } : {}) }, 'battlefield')
       token.token = true
       token.note = typeof action.note === 'string' ? action.note.trim().slice(0, 500) : ''
-      token.x = percent(action.x, 85)
-      token.y = percent(action.y, 58)
+      placeNew(table, seat, token, percent(action.x, 85), percent(action.y, 58))
       table.cards.set(token.id, token)
       addLog(table, seat, ['created a token: ', cardPart(token)])
       return true
@@ -649,8 +665,11 @@ export function applyTableAction(table: PlayTable, actorKey: string, payload: un
       copy.transformed = Boolean(source.transformed && backImage)
       if (source.note) copy.note = source.note
       const beside = source.zone === 'battlefield' && source.controller === seat.key
-      copy.x = percent(action.x, 85) ?? (beside && source.x !== undefined ? Math.min(85, source.x + 3) : undefined)
-      copy.y = percent(action.y, 58) ?? (beside && source.y !== undefined ? Math.min(58, source.y + 3) : undefined)
+      placeNew(
+        table, seat, copy,
+        percent(action.x, 85) ?? (beside && source.x !== undefined ? Math.min(85, source.x + 3) : undefined),
+        percent(action.y, 58) ?? (beside && source.y !== undefined ? Math.min(58, source.y + 3) : undefined),
+      )
       table.cards.set(copy.id, copy)
       addLog(table, seat, ['created a copy of ', source.faceDown ? 'a face-down card' : cardPart(source)])
       return true

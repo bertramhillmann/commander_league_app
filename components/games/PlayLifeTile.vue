@@ -175,29 +175,19 @@ function damageStep(commander: string, sign: 1 | -1) {
     }
   }
 
-  // Your own tile beside the hand: the total large, the commander chips in a row beneath it.
+  // Your own tile in the hand controls' row: one low strip, a larger total, then the chips.
   &--big {
-    --chip: 30px;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 6px;
-    padding: 6px 10px 8px;
+    --chip: 26px;
+    gap: 8px;
+    padding: 3px 8px;
 
     .life-tile__life {
-      justify-content: center;
+      strong { font-size: 1.75rem; min-width: 2.5ch; }
 
-      strong { font-size: clamp(2rem, 4.2vh, 3rem); min-width: 2.6ch; }
-
-      button { width: 28px; height: 28px; font-size: 1.3rem; }
+      button { width: 24px; height: 24px; font-size: 1.15rem; }
     }
 
-    .life-tile__cmd {
-      justify-content: center;
-      flex-wrap: wrap;
-      padding: 6px 0 0;
-      border-left: 0;
-      border-top: 1px solid rgba($color-accent, 0.14);
-    }
+    .life-tile__cmd { padding-left: 8px; }
   }
 }
 

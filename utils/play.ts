@@ -109,7 +109,8 @@ export type TableEvent = { id: string, at: number, by: string, text: string }
 
 // One line of the game log. Card parts carry the art, so hovering the name can show the card.
 export type LogPart = string | { card: string, image?: string, backImage?: string }
-export type TableLogEntry = { id: string, at: number, by: string, parts: LogPart[] }
+// kind 'turn' marks a turn change, which the log shows set apart from everything else.
+export type TableLogEntry = { id: string, at: number, by: string, parts: LogPart[], kind?: 'turn' }
 
 // A labelled rectangle a player draws on their own battlefield, such as "+1/+1 here".
 // Position and size are percentages of the battlefield's play area.

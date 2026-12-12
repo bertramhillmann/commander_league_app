@@ -136,8 +136,10 @@ function act(action: TableAction) {
   if (send({ type: 'action', action }) && action.type === 'pass') savingTurn.value = true
 }
 
+// The stack stays open while anything is on it, so no spell can be hidden from the table.
+const stackLocked = computed(() => Boolean(state.value?.stackOpen) && stack.value.length > 0)
 function toggleStack() {
-  if (state.value) act({ type: 'stack', open: !state.value.stackOpen })
+  if (state.value && !stackLocked.value) act({ type: 'stack', open: !state.value.stackOpen })
 }
 
 function openFinishForm() {
@@ -192,25 +194,25 @@ const settingsOpen = ref(false)
 // Personal view settings live in this browser only; other players keep their own.
 const felt = ref<TableFelt>('green')
 const showMats = ref(true)
-// Seats whose zones you folded into a narrow column, by player key.
-const compactSeats = ref<string[]>([])
+// Zones start folded into a narrow column; these seats' zones you opened, by player key.
+const expandedSeats = ref<string[]>([])
 const VIEW_KEY = 'lcl-table-view'
 onMounted(() => {
   try {
     const saved = JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}')
     if (saved.felt === 'ember' || saved.felt === 'green') felt.value = saved.felt
     if (typeof saved.showMats === 'boolean') showMats.value = saved.showMats
-    if (Array.isArray(saved.compactSeats)) compactSeats.value = saved.compactSeats.filter((key: unknown) => typeof key === 'string').slice(0, 50)
+    if (Array.isArray(saved.expandedSeats)) expandedSeats.value = saved.expandedSeats.filter((key: unknown) => typeof key === 'string').slice(0, 50)
   } catch {
     // Unreadable settings fall back to the defaults.
   }
 })
-watch([felt, showMats, compactSeats], () => {
-  localStorage.setItem(VIEW_KEY, JSON.stringify({ felt: felt.value, showMats: showMats.value, compactSeats: compactSeats.value }))
+watch([felt, showMats, expandedSeats], () => {
+  localStorage.setItem(VIEW_KEY, JSON.stringify({ felt: felt.value, showMats: showMats.value, expandedSeats: expandedSeats.value }))
 })
-function setCompact(player: TablePlayer, value: boolean) {
-  const others = compactSeats.value.filter(key => key !== player.key)
-  compactSeats.value = value ? [...others, player.key].slice(-50) : others
+function setCompact(player: TablePlayer, compact: boolean) {
+  const others = expandedSeats.value.filter(key => key !== player.key)
+  expandedSeats.value = compact ? others : [...others, player.key].slice(-50)
 }
 // Your own mat always shows; other players' only while you want to see them.
 function playmatOf(player: TablePlayer) {
@@ -436,7 +438,7 @@ function measurePlayArea() {
   }
   if (Number.isFinite(ratio)) playRatio.value = Math.round(ratio * 1000) / 1000
 }
-watch(() => [Boolean(state.value), players.value.map(player => player.key).join(), compactSeats.value.join()], async () => {
+watch(() => [Boolean(state.value), players.value.map(player => player.key).join(), expandedSeats.value.join()], async () => {
   if (!import.meta.client) return
   await nextTick()
   fieldObserver?.disconnect()
@@ -520,7 +522,16 @@ async function openNodeForm(area: { id?: string, x: number, y: number, w: number
     top: Math.max(10, Math.min(clientY - 40, window.innerHeight - 200)),
   }
   await nextTick()
+  fitNodeInput()
   nodeInput.value?.focus()
+}
+
+// One line tall until Shift+Enter (or wrapping) needs another.
+function fitNodeInput() {
+  const input = nodeInput.value
+  if (!input) return
+  input.style.height = 'auto'
+  input.style.height = `${input.scrollHeight + input.offsetHeight - input.clientHeight}px`
 }
 
 function editArea(area: TableArea) {
@@ -1052,7 +1063,7 @@ watch(state, async (next, previous) => {
   await nextTick()
   const libraryOf = (key: string) => viewport.value?.querySelector(`[data-library="${CSS.escape(key)}"]`)
   const ownLibrary = libraryOf(next.you)
-  const fanEl = document.querySelector('.hand-fan')
+  const fanEl = document.querySelector('.hand-fan__cards')
   if (drawn && ownLibrary && fanEl) flyCards(ownLibrary, fanEl, drawn, 1.3)
   for (const { key, count } of others) {
     const from = libraryOf(key)
@@ -1104,8 +1115,8 @@ onBeforeUnmount(() => {
       <div v-if="state" class="table-bar__tools">
         <button
           type="button" class="stack-toggle" :class="{ 'stack-toggle--open': state.stackOpen, 'stack-toggle--busy': stack.length }"
-          :aria-pressed="Boolean(state.stackOpen)" :disabled="!canPlay"
-          :title="`${state.stackOpen ? 'Close' : 'Open'} the stack for everyone · drop a card here to put it on the stack`"
+          :aria-pressed="Boolean(state.stackOpen)" :disabled="!canPlay || stackLocked"
+          :title="stackLocked ? 'The stack stays open while cards are on it' : `${state.stackOpen ? 'Close' : 'Open'} the stack for everyone · drop a card here to put it on the stack`"
           @click.stop="toggleStack" @dragover.prevent @drop.prevent.stop="drop($event, 'stack')"
         >Stack <span>{{ stack.length }}</span></button>
         <button
@@ -1131,7 +1142,7 @@ onBeforeUnmount(() => {
             <p><kbd>T</kbd> tap · <kbd>F</kbd> flip · <kbd>Shift</kbd>+<kbd>F</kbd> transform · <kbd>F</kbd> in hand shows a card's back</p>
             <p><kbd>Shift</kbd>+click life ± to change it by 5</p>
             <p>Click a commander under a life total for +1 damage, right-click for −1</p>
-            <p>Create node, then drag on your battlefield to mark an area · <kbd>Esc</kbd> cancels</p>
+            <p>Create area, then drag on your battlefield to mark it · <kbd>Esc</kbd> cancels</p>
             <p>Drag a popup by its title to move it</p>
           </div>
         </details>
@@ -1182,7 +1193,7 @@ onBeforeUnmount(() => {
                   v-for="(player, index) in row" :key="player.key" :top="rowIndex === 0" :mirrored="rowIndex === 0" :headless="player.key === you"
                   :zones="zoneSide(row, index)" :player="player" :you="you" :cards="cards"
                   :current="state.turn === player.key" :can-play="canPlay" :felt="felt" :playmat="playmatOf(player)" :selected="selected"
-                  :compact="compactSeats.includes(player.key)" :areas="areasOf(player.key)" :dragging-id="dragging?.id" :tokens-of="tokensOf"
+                  :compact="!expandedSeats.includes(player.key)" :areas="areasOf(player.key)" :dragging-id="dragging?.id" :tokens-of="tokensOf"
                   @compact="setCompact(player, $event)"
                   @menu="openMenu" @hover="hover" @drag="startDrag" @drop="drop" @view="view" @drag-top="startTopDrag"
                   @token="createTokenFrom" @area-edit="editArea" @area-delete="act({ type: 'areaDelete', id: $event })"
@@ -1202,10 +1213,13 @@ onBeforeUnmount(() => {
         </div>
 
         <!-- Closed by default to leave the board its space; opening or closing it does so for everyone at the table. -->
-        <section v-if="state.stackOpen" v-draggable-panel class="stack-rail" aria-label="Stack" @click.stop @dragover.prevent @drop.prevent.stop="drop($event, 'stack')">
+        <section v-if="state.stackOpen" v-draggable-panel="'stack'" class="stack-rail" aria-label="Stack" @click.stop @dragover.prevent @drop.prevent.stop="drop($event, 'stack')">
           <header>
             <h2>Stack <span>{{ stack.length }}</span></h2>
-            <button type="button" aria-label="Close the stack for everyone" title="Close for everyone" :disabled="!canPlay" @click="toggleStack">✕</button>
+            <button
+              type="button" aria-label="Close the stack for everyone" :disabled="!canPlay || stackLocked"
+              :title="stackLocked ? 'The stack stays open while cards are on it' : 'Close for everyone'" @click="toggleStack"
+            >✕</button>
           </header>
           <div class="stack-rail__cards">
             <GamesPlayCard
@@ -1236,10 +1250,10 @@ onBeforeUnmount(() => {
           <button type="button" @click="clearSelection">Clear · Esc</button>
         </div>
 
-        <!-- Your name, life and commander damage, left of the hand. -->
+        <!-- Your name, life and commander damage, at the left end of the hand controls. -->
         <section v-if="self" class="self-panel" aria-label="Your life" @click.stop>
           <header class="self-panel__head">
-            <PlayersPlayerPortrait :name="self.name" :size="34" alt="" :tone="yourTurn ? 'gold' : 'default'" :muted="self.conceded" />
+            <PlayersPlayerPortrait :name="self.name" :size="30" alt="" :tone="yourTurn ? 'gold' : 'default'" :muted="self.conceded" />
             <div class="self-panel__who">
               <h2>
                 {{ self.name }}
@@ -1257,30 +1271,33 @@ onBeforeUnmount(() => {
           />
         </section>
 
+        <!-- The fan stays centred; Pass turn hangs just clear of its right edge. -->
         <div class="hand-fan">
-          <div
-            v-for="slot in opening ? [] : fan" :key="slot.card.id" class="hand-fan__slot"
-            :class="{ 'hand-fan__slot--dragging': dragging?.id === slot.card.id }" :data-card-id="slot.card.id" :style="slot.style"
-          >
-            <GamesPlayCard
-              :card="shown(slot.card)" :movable="canPlay" :tokens="canPlay ? tokensOf(slot.card) : undefined"
-              @click.stop="openMenu(slot.card, $event)" @contextmenu.prevent.stop="openMenu(slot.card, $event)"
-              @mouseenter="hover(slot.card)" @mouseleave="hover(null)" @dragstart="startDrag(slot.card, $event)"
-              @token="createTokenFrom(slot.card, $event)"
-            />
-          </div>
-          <p v-if="!hand.length" class="hand-fan__empty">Your hand is empty</p>
-          <p v-else-if="opening" class="hand-fan__empty">Opening hand</p>
-        </div>
+          <div class="hand-fan__cards">
+            <div
+              v-for="slot in opening ? [] : fan" :key="slot.card.id" class="hand-fan__slot"
+              :class="{ 'hand-fan__slot--dragging': dragging?.id === slot.card.id }" :data-card-id="slot.card.id" :style="slot.style"
+            >
+              <GamesPlayCard
+                :card="shown(slot.card)" :movable="canPlay" :tokens="canPlay ? tokensOf(slot.card) : undefined"
+                @click.stop="openMenu(slot.card, $event)" @contextmenu.prevent.stop="openMenu(slot.card, $event)"
+                @mouseenter="hover(slot.card)" @mouseleave="hover(null)" @dragstart="startDrag(slot.card, $event)"
+                @token="createTokenFrom(slot.card, $event)"
+              />
+            </div>
+            <p v-if="!hand.length" class="hand-fan__empty">Your hand is empty</p>
+            <p v-else-if="opening" class="hand-fan__empty">Opening hand</p>
 
-        <div class="pass-dock">
-          <button
-            type="button" class="pass-turn" :class="{ 'pass-turn--active': yourTurn && canPlay }"
-            :disabled="!canPlay || !yourTurn" @click.stop="act({ type: 'pass' })"
-          >
-            <span class="pass-turn__label">{{ savingTurn ? 'Saving…' : yourTurn ? 'Pass turn' : 'Waiting' }}</span>
-            <small>{{ yourTurn ? `Next: ${nextPlayer?.name ?? '—'}` : `${turnPlayer?.name ?? '—'} is on turn` }}</small>
-          </button>
+            <div class="pass-dock">
+              <button
+                type="button" class="pass-turn" :class="{ 'pass-turn--active': yourTurn && canPlay }"
+                :disabled="!canPlay || !yourTurn" @click.stop="act({ type: 'pass' })"
+              >
+                <span class="pass-turn__label">{{ savingTurn ? 'Saving…' : yourTurn ? 'Pass turn' : 'Waiting' }}</span>
+                <small>{{ yourTurn ? `Next: ${nextPlayer?.name ?? '—'}` : `${turnPlayer?.name ?? '—'} is on turn` }}</small>
+              </button>
+            </div>
+          </div>
         </div>
 
         <section
@@ -1293,7 +1310,9 @@ onBeforeUnmount(() => {
             <button type="button" :disabled="!canPlay || !self?.libraryCount || state.bottomRemaining > 0" @click="look('scry')">Scry</button>
             <button type="button" :disabled="!canPlay || !self?.libraryCount || state.bottomRemaining > 0" @click="look('surveil')">Surveil</button>
           </header>
-          <div class="look-zone__cards">
+          <!-- Only the controls sit in the row; the cards being looked at rise above them. -->
+          <div v-if="looking.length" class="look-zone__cards">
+            <small v-if="looking.length > 1" class="look-zone__hint">Top card first</small>
             <div v-for="card in looking" :key="card.id" class="look-zone__slot">
               <GamesPlayCard
                 :card="card" :movable="canPlay"
@@ -1306,9 +1325,7 @@ onBeforeUnmount(() => {
                 <button v-if="lookMode !== 'scry'" type="button" :disabled="!canPlay" @click="placeLooked(card, 'graveyard')">Yard</button>
               </div>
             </div>
-            <p v-if="!looking.length" class="look-zone__empty">Scry or surveil to look at the top of your library, or drop cards here</p>
           </div>
-          <small v-if="looking.length > 1" class="look-zone__hint">Top card first</small>
         </section>
 
         <div class="hand-bar">
@@ -1327,7 +1344,7 @@ onBeforeUnmount(() => {
             type="button" :disabled="!canPlay" :aria-pressed="nodeMode" :class="{ 'hand-bar__toggle--on': nodeMode }"
             title="Draw a labelled area on your battlefield, such as '+1/+1 for creatures here'"
             @click.stop="nodeMode = !nodeMode; nodeForm = undefined"
-          >{{ nodeMode ? 'Drag on your battlefield… · Esc' : 'Create node' }}</button>
+          >{{ nodeMode ? 'Drag on your battlefield… · Esc' : 'Create area' }}</button>
           <span class="hand-bar__rule" aria-hidden="true" />
         </div>
       </section>
@@ -1373,7 +1390,7 @@ onBeforeUnmount(() => {
         <button type="button" :disabled="!connected" @click="voteRestart(false)">{{ restartVote.by === you ? 'Withdraw' : 'Cancel restart' }}</button>
       </div>
 
-      <aside v-if="pile" v-draggable-panel class="table-panel pile-panel" :aria-label="pile.title" @click.stop>
+      <aside v-if="pile" v-draggable-panel="'pile'" class="table-panel pile-panel" :aria-label="pile.title" @click.stop>
         <header>
           <h2>{{ pile.title }} <span>{{ pile.cards.length }}</span></h2>
           <button type="button" @click="closePile">Close</button>
@@ -1393,13 +1410,13 @@ onBeforeUnmount(() => {
         <p v-if="!pileCards.length" class="pile-panel__order">No cards</p>
       </aside>
 
-      <aside v-if="logOpen" v-draggable-panel class="table-panel log-panel" aria-label="Game log" @click.stop>
+      <aside v-if="logOpen" v-draggable-panel="'log'" class="table-panel log-panel" aria-label="Game log" @click.stop>
         <header>
           <h2>Log <span>{{ log.length }}</span></h2>
           <button type="button" @click="logOpen = false">Close</button>
         </header>
         <ol ref="logList" class="log-list">
-          <li v-for="entry in log" :key="entry.id">
+          <li v-for="entry in log" :key="entry.id" :class="{ 'log-list__turn': entry.kind === 'turn' }">
             <time :datetime="new Date(entry.at).toISOString()">{{ logTime.format(entry.at) }}</time>
             <p>
               <strong>{{ entry.by }}</strong>
@@ -1433,8 +1450,9 @@ onBeforeUnmount(() => {
         <label>
           <span>Text shown in the area</span>
           <textarea
-            ref="nodeInput" v-model="nodeForm.text" :maxlength="AREA_TEXT_MAX" rows="2" placeholder="e.g. +1/+1 for creatures here"
-            @keydown.enter.exact.prevent="saveNode"
+            ref="nodeInput" v-model="nodeForm.text" :maxlength="AREA_TEXT_MAX" rows="1" placeholder="e.g. +1/+1 for creatures here"
+            title="Enter saves · Shift+Enter starts a new line"
+            @input="fitNodeInput" @keydown.enter.exact.prevent="saveNode"
           />
         </label>
         <button type="submit" class="tbtn--primary" :disabled="!canPlay">{{ nodeForm.id ? 'Save' : 'Create area' }}</button>
@@ -1962,30 +1980,39 @@ kbd {
 
 // ── Hand: a fan of cards with the controls beneath it ───────────────────────
 
-// Your life on the left, the fan in the middle with Pass turn right beside it, the scry zone on the right.
+// The fan across the top with Pass turn beside it; beneath it one row: your life on the
+// left, the hand controls in the middle, the scry zone on the right.
 .hand-dock {
   grid-area: 3 / 1;
   --card-w: clamp(66px, min(6.4vw, 10vh), 118px);
   position: relative;
   z-index: 8;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto minmax(0, 1fr);
-  grid-template-areas: 'self fan pass look' 'bar bar bar bar';
-  align-items: end;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: 'fan fan fan' 'self bar look';
+  align-items: center;
   column-gap: $spacing-4;
-  padding: 4px $spacing-4 6px;
+  // The hand reaches a little into your battlefield. Only the cards and controls catch the
+  // pointer, so the battlefield between them stays usable.
+  margin-top: calc(var(--card-w) * -0.4);
+  padding: 0 $spacing-4 5px;
+  pointer-events: none;
+
+  > :not(.hand-fan) { pointer-events: auto; }
 }
 
-// ── Your life, beside the hand ──────────────────────────────────────────────
+// ── Your life, beside the hand controls ─────────────────────────────────────
 
 .self-panel {
   grid-area: self;
   justify-self: start;
-  display: grid;
-  gap: 6px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   min-width: 0;
   max-width: 100%;
-  margin-bottom: calc(var(--card-w) * 0.12);
+
+  .self-panel__head { max-width: 15rem; }
 }
 
 .self-panel__head {
@@ -2040,9 +2067,13 @@ kbd {
 
 // ── Pass turn, right of the hand ────────────────────────────────────────────
 
+// Hangs off the fan's right edge, clear of the outermost card's tilt.
 .pass-dock {
-  grid-area: pass;
-  align-self: center;
+  position: absolute;
+  top: 50%;
+  left: calc(100% + var(--card-w) * 0.75);
+  translate: 0 -50%;
+  pointer-events: auto;
 }
 
 .commander-table button.pass-turn {
@@ -2143,7 +2174,15 @@ kbd {
   align-items: flex-end;
   justify-content: center;
   height: calc(var(--card-w) * 1.52 + 10px);
-  padding: 10px 0 calc(var(--card-w) * 0.12);
+  padding: 10px 0 calc(var(--card-w) * 0.06);
+  // The fan's box lies partly over your battlefield: only its cards take the pointer.
+  pointer-events: none;
+}
+
+.hand-fan__cards {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
 }
 
 .hand-fan__slot {
@@ -2151,6 +2190,7 @@ kbd {
   margin-inline: calc(var(--card-w) * var(--overlap) * -0.5);
   transform: translateY(calc(var(--card-w) * var(--drop))) rotate(var(--angle));
   transform-origin: 50% 110%;
+  pointer-events: auto;
 
   > .table-card {
     box-shadow: -4px 2px 12px -2px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(0, 0, 0, 0.7);
@@ -2196,24 +2236,25 @@ kbd {
   display: grid;
   place-items: center;
   width: calc(var(--card-w) * 2.4);
-  height: calc(var(--card-w) * 1.2);
+  height: calc(var(--card-w) * 1.1);
+  margin: 0;
   border: 1px dashed rgba($color-accent, 0.2);
   color: $color-text-muted;
   @include ui-label(0.6rem);
+  pointer-events: auto;
 }
 
 // ── Scry zone ───────────────────────────────────────────────────────────────
 
+// One row of controls in line with the hand controls; looked-at cards rise above it.
 .look-zone {
   grid-area: look;
   justify-self: end;
-  --card-w: calc(clamp(66px, min(6.4vw, 10vh), 118px) * 0.66);
-  display: grid;
-  gap: 4px;
-  max-width: 100%;
+  position: relative;
+  --card-w: calc(clamp(66px, min(6.4vw, 10vh), 118px) * 0.8);
   min-width: 0;
-  margin-bottom: calc(clamp(66px, min(6.4vw, 10vh), 118px) * 0.12);
-  padding: 5px 8px 6px;
+  max-width: 100%;
+  padding: 3px 6px 3px 8px;
   background: linear-gradient(180deg, rgba(16, 14, 12, 0.92), rgba(8, 7, 6, 0.94));
   border: 1px dashed rgba($color-accent, 0.25);
   transition: border-color $transition-base, box-shadow $transition-base;
@@ -2231,7 +2272,7 @@ kbd {
 
     h2 {
       flex: 1;
-      margin-right: 6px;
+      margin: 0 6px 0 0;
       color: $color-accent;
       @include ui-label(0.6rem);
       white-space: nowrap;
@@ -2244,11 +2285,18 @@ kbd {
 }
 
 .look-zone__cards {
+  position: absolute;
+  right: -1px;
+  bottom: calc(100% + 6px);
   display: flex;
   gap: 6px;
-  min-height: calc(var(--card-w) * 1.397 + 22px);
+  max-width: min(80vw, 900px);
+  padding: 20px 8px 6px;
   overflow-x: auto;
   scrollbar-width: thin;
+  background: rgba(10, 9, 8, 0.94);
+  border: 1px solid rgba($color-accent, 0.6);
+  box-shadow: 0 14px 30px -10px rgba(0, 0, 0, 0.95), 0 0 20px -6px rgba($color-accent, 0.4);
 }
 
 .look-zone__slot {
@@ -2269,15 +2317,10 @@ kbd {
   }
 }
 
-.look-zone__empty {
-  align-self: center;
-  max-width: 15rem;
-  color: $color-text-muted;
-  font-size: 0.68rem;
-  line-height: 1.4;
-}
-
 .look-zone__hint {
+  position: absolute;
+  top: 4px;
+  left: 8px;
   color: $color-text-muted;
   font-size: 0.6rem;
 }
@@ -2292,7 +2335,6 @@ kbd {
   gap: 6px;
   width: 100%;
   max-width: 1100px;
-  padding-top: 6px;
 
   h2 {
     @include ui-label(0.7rem);
@@ -2525,22 +2567,27 @@ kbd {
   }
 }
 
-// The game log: newest line at the bottom; hover a card name to see the card.
+// Its height follows the grip in the lower right corner, and is kept for the next time it opens.
 .log-panel {
   right: 10px;
   top: 56px;
   width: min(380px, calc(100vw - 20px));
-  max-height: calc(100vh - 80px);
+  height: min(55vh, calc(100vh - 80px));
+  min-height: 140px;
+  max-height: calc(100vh - 20px);
   grid-template-rows: auto minmax(0, 1fr) auto;
+  overflow: hidden;
+  resize: vertical;
 
   h2 span { color: $color-text-muted; }
 }
 
+// Newest line at the bottom; hover a card name to see the card.
 .log-list {
   display: grid;
   align-content: start;
   gap: 4px;
-  max-height: 60vh;
+  min-height: 0;
   margin: 0;
   padding: 2px 4px 2px 0;
   overflow: auto;
@@ -2555,6 +2602,24 @@ kbd {
     gap: 8px;
     padding: 3px 0;
     border-bottom: 1px solid rgba($color-accent, 0.07);
+  }
+
+  // A new turn stands out as a gilt band, so the log reads turn by turn.
+  li.log-list__turn {
+    margin-top: 6px;
+    padding: 5px 6px;
+    border: 0;
+    border-left: 3px solid $color-accent;
+    background: linear-gradient(90deg, rgba($color-accent, 0.2), rgba($color-accent, 0.04));
+
+    p {
+      color: $color-accent-light;
+      font-family: $font-family-ui;
+      font-weight: $font-weight-semibold;
+      letter-spacing: 0.03em;
+    }
+
+    time { opacity: 1; color: $color-accent; }
   }
 
   time {
@@ -2599,7 +2664,15 @@ kbd {
     }
   }
 
-  textarea { width: 100%; }
+  // One line to start; grows with Shift+Enter, never by dragging.
+  textarea {
+    width: 100%;
+    min-height: 0;
+    max-height: 9em;
+    overflow-y: auto;
+    resize: none;
+    line-height: 1.35;
+  }
 }
 
 // Placed above the Create token button by inline left/bottom.

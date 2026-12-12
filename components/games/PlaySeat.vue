@@ -48,9 +48,9 @@ watch(() => props.playmat, () => { matFailed.value = false })
 
 const mine = computed(() => props.player.key === props.you)
 const field = computed(() => props.cards.filter(card => card.zone === 'battlefield' && card.controller === props.player.key))
-const ZONE_ORDER = { full: ['command', 'graveyard', 'exile'], compact: ['graveyard', 'exile', 'command'] } as const
+const ZONE_ORDER = ['command', 'graveyard', 'exile'] as const
 const SHORT: Record<PlayZone, string> = { ...PLAY_ZONES, command: 'Command', graveyard: 'Graveyard' }
-const piles = computed(() => ZONE_ORDER[props.compact ? 'compact' : 'full'].map((zone) => {
+const piles = computed(() => ZONE_ORDER.map((zone) => {
   const cards = props.cards.filter(card => card.zone === zone && card.owner === props.player.key).reverse()
   // Folded piles show only the newest card; the count and the list still cover the whole pile.
   return { zone, cards, shown: props.compact ? cards.slice(0, 1) : cards }
@@ -72,10 +72,23 @@ function cardStyle(card: TableCard, index: number) {
 
 const area = ref<HTMLElement>()
 const areaDrag = ref<{ id: string, x0: number, y0: number, dx: number, dy: number, pointer: number }>()
+// A dropped area stays where it was let go until the table confirms the move, instead of
+// jumping back to its old place for a moment.
+const placed = ref<Record<string, { x: number, y: number }>>({})
+watch(() => props.areas, (areas) => {
+  for (const [id, spot] of Object.entries(placed.value)) {
+    const entry = areas?.find(item => item.id === id)
+    if (!entry || (Math.abs(entry.x - spot.x) < 0.05 && Math.abs(entry.y - spot.y) < 0.05)) {
+      const { [id]: _, ...rest } = placed.value
+      placed.value = rest
+    }
+  }
+})
 function areaStyle(entry: TableArea) {
   const shift = areaDrag.value?.id === entry.id ? areaDrag.value : undefined
+  const spot = placed.value[entry.id] ?? entry
   return {
-    left: `${entry.x + (shift?.dx ?? 0)}%`, [edge.value]: `${entry.y + (shift?.dy ?? 0)}%`,
+    left: `${spot.x + (shift?.dx ?? 0)}%`, [edge.value]: `${spot.y + (shift?.dy ?? 0)}%`,
     width: `${entry.w}%`, height: `${entry.h}%`,
   }
 }
@@ -90,9 +103,10 @@ function moveAreaDrag(entry: TableArea, event: PointerEvent) {
   const drag = areaDrag.value
   const bounds = area.value?.getBoundingClientRect()
   if (drag?.pointer !== event.pointerId || !bounds?.width) return
+  const start = placed.value[entry.id] ?? entry
   const dy = (event.clientY - drag.y0) / bounds.height * 100
-  drag.dx = Math.min(100 - entry.w - entry.x, Math.max(-entry.x, (event.clientX - drag.x0) / bounds.width * 100))
-  drag.dy = Math.min(100 - entry.h - entry.y, Math.max(-entry.y, props.mirrored ? -dy : dy))
+  drag.dx = Math.min(100 - entry.w - start.x, Math.max(-start.x, (event.clientX - drag.x0) / bounds.width * 100))
+  drag.dy = Math.min(100 - entry.h - start.y, Math.max(-start.y, props.mirrored ? -dy : dy))
 }
 function endAreaDrag(entry: TableArea, event: PointerEvent) {
   const drag = areaDrag.value
@@ -100,7 +114,16 @@ function endAreaDrag(entry: TableArea, event: PointerEvent) {
   areaDrag.value = undefined
   if (Math.abs(drag.dx) + Math.abs(drag.dy) > 0.5) {
     const round = (value: number) => Math.round(value * 100) / 100
-    emit('areaMove', entry.id, round(entry.x + drag.dx), round(entry.y + drag.dy))
+    const start = placed.value[entry.id] ?? entry
+    const spot = { x: round(start.x + drag.dx), y: round(start.y + drag.dy) }
+    placed.value = { ...placed.value, [entry.id]: spot }
+    emit('areaMove', entry.id, spot.x, spot.y)
+    // Refused or never answered: give the area back its saved place.
+    setTimeout(() => {
+      if (placed.value[entry.id] !== spot) return
+      const { [entry.id]: _, ...rest } = placed.value
+      placed.value = rest
+    }, 3000)
   }
 }
 
@@ -199,6 +222,9 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
       </div>
     </div>
 
+    <!-- The dock keeps the collapsed column's width; expanded zones float over the battlefield's
+         edge so opening them never resizes the boards. -->
+    <div class="seat__dock">
     <div class="seat__zones">
       <section
         v-for="pile in piles" :key="pile.zone" class="zone" :class="`zone--${pile.zone}`"
@@ -260,6 +286,7 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
       >
         <span aria-hidden="true">{{ (zones === 'left') === Boolean(compact) ? '›' : '‹' }}</span><template v-if="!compact"> Collapse</template>
       </button>
+    </div>
     </div>
   </section>
 </template>
@@ -551,10 +578,10 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   max-width: calc(100% - 8px);
   max-height: calc(100% - 6px);
   overflow: hidden;
-  padding: 1px 6px;
-  background: rgba(8, 7, 6, 0.78);
-  border: 1px solid rgba($color-accent, 0.35);
+  padding: 1px 4px;
   color: $color-accent-light;
+  // No plate behind the text: a dark halo keeps it readable on felt, mats and cards.
+  text-shadow: 0 0 3px rgba(0, 0, 0, 0.95), 0 1px 2px rgba(0, 0, 0, 0.9);
   font-family: $font-family-ui;
   font-size: clamp(9px, 4.2cqh, 15px);
   font-weight: $font-weight-semibold;
@@ -596,18 +623,49 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
 
 // ── Graveyard, exile, command zone, library ─────────────────────────────────
 
-.seat__zones {
+.seat__dock {
   grid-area: zones;
+  position: relative;
+  // Above the battlefield, so the expanded zones can lie over its edge.
+  z-index: 4;
+  --card-w: clamp(26px, 9cqh, 54px);
+  width: calc(var(--card-w) + 14px);
+  min-height: 0;
+}
+
+.seat__field { isolation: isolate; }
+
+.seat__zones {
   --card-w: clamp(26px, 10cqh, 68px);
+  position: absolute;
+  top: 0;
+  right: 0;
   display: grid;
   grid-template-areas: 'command library' 'graveyard graveyard' 'exile exile' 'toggle toggle';
   grid-template-columns: minmax(0, 1fr) auto;
   align-content: start;
   gap: 4px;
-  width: clamp(130px, 24cqw, 280px);
-  min-height: 0;
+  width: clamp(130px, 22cqw, 260px);
+  max-height: 100%;
+  padding: 4px;
   overflow: hidden auto;
   scrollbar-width: thin;
+  background: rgba(10, 9, 8, 0.94);
+  border: 1px solid rgba($color-accent, 0.3);
+  box-shadow: -10px 0 24px -8px rgba(0, 0, 0, 0.85);
+  transform-origin: right center;
+  animation: zones-open 0.14s ease-out;
+}
+
+.seat--zones-left .seat__zones {
+  right: auto;
+  left: 0;
+  transform-origin: left center;
+  box-shadow: 10px 0 24px -8px rgba(0, 0, 0, 0.85);
+}
+
+@keyframes zones-open {
+  from { opacity: 0; transform: scaleX(0.9); }
 }
 
 .seat--zones-left .seat__zones {
@@ -643,14 +701,23 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
 }
 
 // Collapsed: the zones keep their side of the battlefield but shrink to one narrow column,
-// library first, each pile showing only its top card.
+// command zone over library, each pile showing only its top card.
 .seat.seat--compact .seat__zones {
   --card-w: clamp(26px, 9cqh, 54px);
+  position: static;
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  width: calc(var(--card-w) + 14px);
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  padding: 0;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  animation: none;
 
+  .zone--command { order: -2; }
   .zone--library { order: -1; }
 
   .zone {

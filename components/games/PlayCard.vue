@@ -45,7 +45,7 @@ const tokenButtons = computed(() => props.card.faceDown ? [] : [...new Map((prop
         :title="`Create a ${token.name} token`" :aria-label="`Create a ${token.name} token`"
         @click.stop="emit('token', token)" @keydown.enter.stop.prevent="emit('token', token)"
         @contextmenu.stop.prevent @pointerdown.stop
-      >+<small>{{ token.name.charAt(0) }}</small></span>
+      >+</span>
     </span>
   </button>
 </template>
@@ -231,8 +231,6 @@ const tokenButtons = computed(() => props.card.faceDown ? [] : [...new Map((prop
   line-height: 1;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.8), 0 0 8px -2px rgba($color-accent, 0.6);
   cursor: pointer;
-
-  small { font-size: 0.7em; opacity: 0.8; }
 
   &:hover,
   &:focus-visible {
