@@ -1,6 +1,6 @@
 <template>
   <div class="page page--pairings">
-    <h1 class="pairings__title">Player × Commander Pairings</h1>
+    <h1 class="pairings__title">Pairings</h1>
 
     <div class="pairings__head">
       <div>
@@ -37,28 +37,9 @@
               </button>
             </th>
             <th class="standings__th standings__th--num">
-              <button type="button" class="standings__sort-button standings__sort-button--num" @click="toggleSort('totalScore')">
-                <span>Total</span>
-                <span class="standings__sort-indicator">{{ sortIndicator('totalScore') }}</span>
-              </button>
-            </th>
-            <th v-if="settings.standings.usePerformanceModifier" class="standings__th standings__th--num standings__th--mult">×Mult</th>
-            <th class="standings__th standings__th--num">
               <button type="button" class="standings__sort-button standings__sort-button--num" @click="toggleSort('totalPoints')">
                 <span>Points</span>
                 <span class="standings__sort-indicator">{{ sortIndicator('totalPoints') }}</span>
-              </button>
-            </th>
-            <th v-if="settings.standings.includeAchievementPoints" class="standings__th standings__th--num">
-              <button type="button" class="standings__sort-button standings__sort-button--num" @click="toggleSort('achievementPoints')">
-                <span>Achv. Pts</span>
-                <span class="standings__sort-indicator">{{ sortIndicator('achievementPoints') }}</span>
-              </button>
-            </th>
-            <th v-if="settings.standings.includeCommanderXp" class="standings__th standings__th--num">
-              <button type="button" class="standings__sort-button standings__sort-button--num" @click="toggleSort('xpPoints')">
-                <span>XP Pts</span>
-                <span class="standings__sort-indicator">{{ sortIndicator('xpPoints') }}</span>
               </button>
             </th>
             <th class="standings__th standings__th--num">
@@ -107,12 +88,15 @@
           >
             <td class="standings__td standings__td--rank">
               <span class="standings__rank" :class="`standings__rank--${row.rank}`">
-                {{ rankLabel(row.rank) }}
+                {{ row.rank }}
               </span>
             </td>
             <td class="standings__td standings__td--name">
               <div class="standings__pairing-name">
-                <IconsTierIcon v-if="row.commanderTier" :tier="row.commanderTier" :size="12" />
+                <PlayersPlayerPortrait :name="row.playerName" :size="34" :tone="rankTone(row.rank)" />
+                <NuxtLink class="standings__player-link" :to="`/players/${encodeURIComponent(row.playerName)}`">{{ row.playerName }}</NuxtLink>
+                <span class="standings__pairing-separator">×</span>
+                <IconsTierIcon v-if="row.commanderTier" :tier="row.commanderTier" :size="18" />
                 <img
                   loading="lazy"
                   decoding="async"
@@ -122,8 +106,6 @@
                   class="standings__commander-art"
                 >
                 <span v-else class="standings__commander-art standings__commander-art--fallback" />
-                <NuxtLink class="standings__player-link" :to="`/players/${encodeURIComponent(row.playerName)}`">{{ row.playerName }}</NuxtLink>
-                <span class="standings__pairing-separator">×</span>
                 <NuxtLink
                   class="standings__commander-name"
                   :to="`/commanders/${encodeURIComponent(row.commanderName)}`"
@@ -147,23 +129,7 @@
                 {{ fmt(row.peakCommanderMMR) }}
               </span>
             </td>
-            <td class="standings__td standings__td--num standings__td--total">{{ settings.playerRankingSystem === 'player_rating_based' ? Math.round(row.totalScore) : fmt(row.totalScore) }}</td>
-            <td
-              v-if="settings.standings.usePerformanceModifier"
-              class="standings__td standings__td--num standings__td--mult standings__td--hoverable-mult"
-              @mouseenter="onMultEnter(row, $event)"
-              @mousemove="onMouseMove($event)"
-              @mouseleave="onMultLeave"
-            >{{ fmt(row.perfMult) }}</td>
             <td class="standings__td standings__td--num">{{ fmt(row.totalPoints) }}</td>
-            <td
-              v-if="settings.standings.includeAchievementPoints"
-              class="standings__td standings__td--num standings__td--achv standings__td--hoverable"
-              @mouseenter="onAchvEnter(row.playerName, $event, row.commanderName)"
-              @mousemove="onMouseMove($event)"
-              @mouseleave="onAchvLeave"
-            >{{ fmt(row.achievementPoints) }}</td>
-            <td v-if="settings.standings.includeCommanderXp" class="standings__td standings__td--num standings__td--xp">{{ fmt(row.xpPoints) }}</td>
             <td class="standings__td standings__td--num">{{ row.gamesPlayed }}</td>
             <td class="standings__td standings__td--num">{{ row.totalLosses }}</td>
             <td class="standings__td standings__td--num">{{ row.winRate }}%</td>
@@ -212,53 +178,6 @@
       </div>
     </Teleport>
 
-    <Teleport to="body">
-      <div v-if="achvHover.visible" class="floating-panel" :style="{ top: `${achvHover.y}px`, left: `${achvHover.x}px` }">
-        <AchievementsAchievementList :player-name="achvHover.playerName" :commander-name="achvHover.commanderName || undefined" />
-      </div>
-    </Teleport>
-
-    <Teleport to="body">
-      <div
-        v-if="multHover.visible"
-        class="floating-panel mult-tooltip"
-        :style="{ top: `${multHover.y}px`, left: `${multHover.x}px` }"
-      >
-        <div class="mult-tooltip__title">Performance ×Mult</div>
-        <table class="mult-tooltip__table">
-          <tr>
-            <td class="mult-tooltip__label">Base</td>
-            <td class="mult-tooltip__op"></td>
-            <td class="mult-tooltip__detail"></td>
-            <td class="mult-tooltip__value">{{ fmt(0.70) }}</td>
-          </tr>
-          <tr>
-            <td class="mult-tooltip__label">Win rate</td>
-            <td class="mult-tooltip__op">+</td>
-            <td class="mult-tooltip__detail">0.15 × ({{ multHover.winRate }}% / 25%)</td>
-            <td class="mult-tooltip__value">{{ fmt(multHover.winRateTerm) }}</td>
-          </tr>
-          <tr>
-            <td class="mult-tooltip__label">Avg / game</td>
-            <td class="mult-tooltip__op">+</td>
-            <td class="mult-tooltip__detail">0.15 × ({{ fmt(multHover.avgPerGame) }} / {{ fmt(multHover.leagueAvgPerGame) }})</td>
-            <td class="mult-tooltip__value">{{ fmt(multHover.avgTerm) }}</td>
-          </tr>
-          <tr class="mult-tooltip__row--sep">
-            <td class="mult-tooltip__label">Raw</td>
-            <td class="mult-tooltip__op">=</td>
-            <td class="mult-tooltip__detail"></td>
-            <td class="mult-tooltip__value">{{ fmt(multHover.perfMultRaw) }}</td>
-          </tr>
-          <tr v-if="multHover.perfMultRaw !== multHover.perfMult">
-            <td class="mult-tooltip__label mult-tooltip__label--clamped">Clamped</td>
-            <td class="mult-tooltip__op">→</td>
-            <td class="mult-tooltip__detail mult-tooltip__label--clamped">range [0.5 – 1.5]</td>
-            <td class="mult-tooltip__value mult-tooltip__label--clamped">{{ fmt(multHover.perfMult) }}</td>
-          </tr>
-        </table>
-      </div>
-    </Teleport>
   </div>
 </template>
 
@@ -267,19 +186,10 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useImageCache } from '~/composables/useImageCache'
 import { getPlayerCommanderMetrics } from '~/composables/useLeagueState'
 import { getCommanderTierFromMMR, type CommanderMMRTier } from '~/composables/useCommanderMMR'
-import {
-  EXPECTED_WIN_RATE,
-  PERF_BASE_WEIGHT,
-  PERF_WIN_RATE_WEIGHT,
-  PERF_AVG_WEIGHT,
-  PERF_MULT_MAX,
-  PERF_MULT_MIN,
-} from '~/utils/placements'
 import { formatLoosterPoints } from '~/utils/loosterPoints'
 import { formatPlayerName } from '~/utils/playerNames'
 
-const { gameRecords, players } = useLeagueState()
-const { settings } = useLeagueSettings()
+const { gameRecords } = useLeagueState()
 const { user, ensureSession } = useAuth()
 const { preloadCommanderImages, getCachedCommanderImage } = useImageCache()
 const loggedInPlayerName = computed(() => (user.value ? formatPlayerName(user.value) : ''))
@@ -291,10 +201,7 @@ onMounted(async () => {
 type SortKey =
   | 'commanderMMR'
   | 'peakCommanderMMR'
-  | 'totalScore'
   | 'totalPoints'
-  | 'achievementPoints'
-  | 'xpPoints'
   | 'gamesPlayed'
   | 'totalLosses'
   | 'winRate'
@@ -333,47 +240,13 @@ function playerCommanderTier(playerName: string, commanderName: string): Command
   return mmr > 0 ? getCommanderTierFromMMR(mmr) : null
 }
 
-function buildPerformanceMetrics(
-  totalPoints: number,
-  gamesPlayed: number,
-  baseWins: number,
-  leagueAvgPerGame: number,
-  usePerformanceModifier: boolean,
-) {
-  const avgPerGame = gamesPlayed > 0 ? r3(totalPoints / gamesPlayed) : 0
-  const winRate = gamesPlayed > 0 ? Math.round((baseWins / gamesPlayed) * 100) : 0
-  const winRateFraction = gamesPlayed > 0 ? baseWins / gamesPlayed : EXPECTED_WIN_RATE
-  const avgFraction = leagueAvgPerGame > 0 ? avgPerGame / leagueAvgPerGame : 1
-  const winRateTerm = r3(PERF_WIN_RATE_WEIGHT * (winRateFraction / EXPECTED_WIN_RATE))
-  const avgTerm = r3(PERF_AVG_WEIGHT * avgFraction)
-  const perfMultRaw = r3(PERF_BASE_WEIGHT + winRateTerm + avgTerm)
-  const perfMult = usePerformanceModifier && gamesPlayed > 0
-    ? r3(Math.min(PERF_MULT_MAX, Math.max(PERF_MULT_MIN, perfMultRaw)))
-    : 1
-
-  return {
-    avgPerGame,
-    winRate,
-    winRateFraction: r3(winRateFraction),
-    avgFraction: r3(avgFraction),
-    winRateTerm,
-    avgTerm,
-    perfMultRaw,
-    perfMult,
-    leagueAvgPerGame: r3(leagueAvgPerGame),
-  }
-}
-
 const pairingTable = computed(() => {
-  const usePerformanceModifier = settings.value.standings.usePerformanceModifier
-  const includeCommanderXp = settings.value.standings.includeCommanderXp
-  const includeAchievementPoints = settings.value.standings.includeAchievementPoints
   const rows = Object.entries(gameRecords.value).flatMap(([playerName, recordsMap]) => {
     if (selectedPlayerFilter.value && playerName !== selectedPlayerFilter.value) return []
     const byCommander = new Set(Object.values(recordsMap).map((record) => record.commander))
 
     return Array.from(byCommander).flatMap((commanderName) => {
-      const metrics = getPlayerCommanderMetrics(playerName, commanderName, gameRecords.value, players.value)
+      const metrics = getPlayerCommanderMetrics(playerName, commanderName, gameRecords.value)
       if (!metrics) return []
 
       return {
@@ -384,46 +257,16 @@ const pairingTable = computed(() => {
         peakCommanderMMR: playerCommanderPeakMmr(playerName, commanderName),
         commanderTier: playerCommanderTier(playerName, commanderName),
         totalPoints: metrics.totalFinalPoints,
-        achievementPoints: includeAchievementPoints ? metrics.achievementPoints : 0,
-        xpPoints: includeCommanderXp ? metrics.xpPoints : 0,
         gamesPlayed: metrics.plays,
         totalLosses: metrics.totalLosses,
-        baseWins: metrics.first,
+        winRate: metrics.winRate,
+        avgPerGame: metrics.plays > 0 ? r3(metrics.totalFinalPoints / metrics.plays) : 0,
         totalLPoints: metrics.totalLPoints,
       }
     })
   })
 
-  const totalGames = rows.reduce((sum, row) => sum + row.gamesPlayed, 0)
-  const totalPoints = rows.reduce((sum, row) => sum + row.totalPoints, 0)
-  const leagueAvgPerGame = totalGames > 0 ? totalPoints / totalGames : 1
-
-  const enrichedRows = rows.map((row) => {
-    const performance = buildPerformanceMetrics(
-      row.totalPoints,
-      row.gamesPlayed,
-      row.baseWins,
-      leagueAvgPerGame,
-      usePerformanceModifier,
-    )
-    const totalScore = r3((row.totalPoints + row.achievementPoints + row.xpPoints) * performance.perfMult)
-
-    return {
-      ...row,
-      totalScore,
-      winRate: performance.winRate,
-      avgPerGame: performance.avgPerGame,
-      leagueAvgPerGame: performance.leagueAvgPerGame,
-      perfMult: performance.perfMult,
-      perfMultRaw: performance.perfMultRaw,
-      winRateFraction: performance.winRateFraction,
-      winRateTerm: performance.winRateTerm,
-      avgFraction: performance.avgFraction,
-      avgTerm: performance.avgTerm,
-    }
-  })
-
-  return enrichedRows
+  return rows
     .sort((a, b) => {
       const direction = sortDirection.value === 'desc' ? -1 : 1
       const delta = a[sortKey.value] - b[sortKey.value]
@@ -492,8 +335,8 @@ function fmtLooster(n: number): string {
   return formatLoosterPoints(n)
 }
 
-function rankLabel(rank: number) {
-  return ['🥇', '🥈', '🥉'][rank - 1] ?? `${rank}.`
+function rankTone(rank: number): 'gold' | 'silver' | 'bronze' | 'default' {
+  return rank === 1 ? 'gold' : rank === 2 ? 'silver' : rank === 3 ? 'bronze' : 'default'
 }
 
 function toggleSort(key: SortKey) {
@@ -537,126 +380,36 @@ function onCommanderEnter(playerName: string, commanderName: string, e: MouseEve
 
 function onCommanderLeave() { hover.visible = false }
 
-// ── Achievement tooltip ───────────────────────────────────────────────────────
-
-const achvHover = reactive({ visible: false, playerName: '', commanderName: '', x: 0, y: 0 })
-
-function calcAchvPosition(e: MouseEvent) {
-  let x = e.clientX + OFFSET_X
-  let y = e.clientY + OFFSET_Y
-  if (x + 220 > window.innerWidth) x = e.clientX - 220 - OFFSET_X
-  if (y + 300 > window.innerHeight) y = e.clientY - 300 - OFFSET_Y
-  return { x: x + window.scrollX, y: y + window.scrollY }
-}
-
-function onAchvEnter(playerName: string, e: MouseEvent, commanderName = '') {
-  achvHover.playerName = playerName
-  achvHover.commanderName = commanderName
-  achvHover.visible = true
-  const pos = calcAchvPosition(e)
-  achvHover.x = pos.x
-  achvHover.y = pos.y
-}
-
-function onAchvLeave() {
-  achvHover.visible = false
-  achvHover.commanderName = ''
-}
-
-// ── Mult tooltip ──────────────────────────────────────────────────────────────
-
-type MultHoverData = {
-  visible: boolean
-  x: number
-  y: number
-  winRate: number
-  winRateFraction: number
-  winRateTerm: number
-  avgPerGame: number
-  leagueAvgPerGame: number
-  avgFraction: number
-  avgTerm: number
-  perfMultRaw: number
-  perfMult: number
-}
-
-type MultRow = {
-  winRate: number
-  winRateFraction: number
-  winRateTerm: number
-  avgPerGame: number
-  leagueAvgPerGame: number
-  avgFraction: number
-  avgTerm: number
-  perfMultRaw: number
-  perfMult: number
-}
-
-const multHover = reactive<MultHoverData>({
-  visible: false,
-  x: 0, y: 0,
-  winRate: 0,
-  winRateFraction: 0,
-  winRateTerm: 0,
-  avgPerGame: 0,
-  leagueAvgPerGame: 0,
-  avgFraction: 0,
-  avgTerm: 0,
-  perfMultRaw: 0,
-  perfMult: 1,
-})
-
-function calcMultPosition(e: MouseEvent) {
-  let x = e.clientX + OFFSET_X
-  let y = e.clientY + OFFSET_Y
-  if (x + 240 > window.innerWidth) x = e.clientX - 240 - OFFSET_X
-  if (y + 200 > window.innerHeight) y = e.clientY - 200 - OFFSET_Y
-  return { x: x + window.scrollX, y: y + window.scrollY }
-}
-
-function onMultEnter(row: MultRow, e: MouseEvent) {
-  multHover.visible = true
-  multHover.winRate = row.winRate
-  multHover.winRateFraction = row.winRateFraction
-  multHover.winRateTerm = row.winRateTerm
-  multHover.avgPerGame = row.avgPerGame
-  multHover.leagueAvgPerGame = row.leagueAvgPerGame
-  multHover.avgFraction = row.avgFraction
-  multHover.avgTerm = row.avgTerm
-  multHover.perfMultRaw = row.perfMultRaw
-  multHover.perfMult = row.perfMult
-  const pos = calcMultPosition(e)
-  multHover.x = pos.x
-  multHover.y = pos.y
-}
-
-function onMultLeave() { multHover.visible = false }
-
 function onMouseMove(e: MouseEvent) {
   if (hover.visible) {
     const pos = calcPosition(e)
     hover.x = pos.x
     hover.y = pos.y
   }
-  if (achvHover.visible) {
-    const pos = calcAchvPosition(e)
-    achvHover.x = pos.x
-    achvHover.y = pos.y
-  }
-  if (multHover.visible) {
-    const pos = calcMultPosition(e)
-    multHover.x = pos.x
-    multHover.y = pos.y
-  }
 }
 </script>
 
 <style lang="scss" scoped>
+// Heading and table mirror the dashboard standings.
 .pairings__title {
-  font-size: $font-size-xl;
-  font-weight: $font-weight-bold;
-  color: $color-text;
-  margin-bottom: $spacing-6;
+  margin: 0 0 $spacing-4;
+  font-family: $font-family-display;
+  font-size: clamp(1.5rem, 2.4vw, 2.1rem);
+  font-weight: $font-weight-semibold;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: $color-accent;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.9);
+
+  &::before {
+    content: 'Player × Commander';
+    display: block;
+    margin-bottom: 4px;
+    @include ui-label(0.68rem);
+    letter-spacing: 0.3em;
+    color: $color-text-muted;
+    text-shadow: none;
+  }
 }
 
 .pairings__head {
@@ -665,7 +418,7 @@ function onMouseMove(e: MouseEvent) {
   justify-content: space-between;
   gap: $spacing-4;
   flex-wrap: wrap;
-  margin-bottom: $spacing-6;
+  margin-bottom: $spacing-4;
 }
 
 .pairings__subtitle {
@@ -682,50 +435,48 @@ function onMouseMove(e: MouseEvent) {
 }
 
 .pairings__filter-label {
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+  @include ui-label(0.62rem);
   color: $color-text-muted;
 }
 
 .pairings__filter-select {
-  padding: 10px 12px;
-  border-radius: $border-radius-md;
-  border: 1px solid rgba($border-color, 0.8);
-  background: rgba($color-bg-elevated, 0.9);
+  padding: 8px 12px;
+  border: 1px solid $border-color-strong;
+  border-radius: 0;
+  background: rgba(3, 3, 3, 0.85);
   color: $color-text;
+  font: inherit;
+  font-size: $font-size-sm;
+
+  &:focus {
+    outline: none;
+    border-color: $color-accent;
+  }
 }
 
 .standings-wrap {
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
-  border: 1px solid rgba($border-color, 0.7);
-  border-radius: $border-radius-lg;
-  overflow: hidden;
-  overflow-x: auto;
+  background: $color-bg-card;
+  box-shadow: $shadow-lg;
 }
 
 .standings {
   width: 100%;
-  background: rgba(0, 0, 0, 0.52);
   border-collapse: collapse;
   font-size: $font-size-sm;
 
   &__th {
-    text-align: left;
-    padding: $spacing-3 $spacing-3;
+    padding: $spacing-2 $spacing-3;
+    text-align: center;
     color: $color-text-muted;
-    font-size: $font-size-xs;
-    text-transform: uppercase;
-    letter-spacing: 0.07em;
-    font-weight: $font-weight-medium;
-    border-bottom: 2px solid rgba($border-color, 0.9);
+    @include ui-label(0.66rem);
+    background: rgba(3, 3, 3, 0.7);
     white-space: nowrap;
-    background: rgba(0, 0, 0, 0.2);
 
-    &--num  { text-align: right; }
+    &--num  { text-align: center; }
     &--rank { width: 2.5rem; text-align: center; }
-    &--mult { color: $color-text-muted; font-size: $font-size-xs; }
+    &--name { text-align: left; }
   }
 
   &__sort-button {
@@ -745,123 +496,126 @@ function onMouseMove(e: MouseEvent) {
 
     &--num {
       width: 100%;
-      justify-content: flex-end;
+      justify-content: center;
     }
   }
 
   &__sort-indicator {
     min-width: 10px;
-    color: $color-primary-light;
+    color: $color-accent;
     text-align: center;
   }
 
   &__row {
-    border-bottom: 1px solid rgba($border-color, 0.35);
+    border-bottom: 1px solid rgba($border-color, 0.7);
     transition: background $transition-fast;
 
-    &:hover {
-      background: rgba(255, 255, 255, 0.04);
+    &:last-child {
+      border-bottom: 0;
     }
 
-    &--top3 { background: rgba($color-primary, 0.05); }
-    &--top2 { background: rgba($color-primary, 0.1); }
-    &--top1 { background: rgba($color-primary, 0.15); }
+    &:hover {
+      background: linear-gradient(90deg, rgba($color-accent, 0.08), rgba($color-accent, 0.01));
+    }
+
     &--self {
-      background:
-        linear-gradient(90deg, rgba(214, 170, 74, 0.08), rgba(214, 170, 74, 0.02)),
-        rgba(16, 16, 16, 0.2);
+      background: linear-gradient(90deg, rgba($color-accent, 0.12), rgba($color-accent, 0.02));
     }
   }
 
   &__td {
+    height: 52px;
     padding: $spacing-2 $spacing-3;
     color: $color-text;
+    text-align: center;
     vertical-align: middle;
 
-    &--num  { text-align: right; font-variant-numeric: tabular-nums; }
-    &--rank { text-align: center; }
-    &--mmr   { color: $color-secondary; }
-    &--total { font-weight: $font-weight-bold; color: $color-secondary; }
-    &--achv  { color: $color-accent; }
-    &--hoverable { cursor: default; text-decoration: underline dotted $color-accent; }
-    &--xp    { color: $color-primary-light; }
+    &--num   { text-align: center; font-variant-numeric: tabular-nums; }
+    &--rank  { text-align: center; }
+    &--name  { text-align: left; }
+    &--mmr   { color: $color-mmr; }
+    &--total { font-weight: $font-weight-bold; color: $color-info; }
     &--lp    { color: $color-danger; }
-    &--mult  { color: $color-text-muted; font-size: $font-size-xs; }
-    &--hoverable-mult { cursor: default; text-decoration: underline dotted $color-text-muted; }
   }
 
-  &__row--self &__td {
-    border-top: 1px solid rgba(214, 170, 74, 0.72);
-    border-bottom: 1px solid rgba(214, 170, 74, 0.72);
-  }
-
+  // Your own rows: a gilt bar on the left, as on the dashboard.
   &__row--self &__td:first-child {
-    border-left: 1px solid rgba(214, 170, 74, 0.72);
-  }
-
-  &__row--self &__td:last-child {
-    border-right: 1px solid rgba(214, 170, 74, 0.72);
+    box-shadow: inset 3px 0 0 $color-accent;
   }
 
   &__rank {
-    font-size: $font-size-base;
-    &--1, &--2, &--3 { font-size: $font-size-base; }
+    font-family: $font-family-display;
+    font-size: 1.05rem;
+    font-weight: $font-weight-semibold;
+    font-variant-numeric: tabular-nums;
+    color: $color-text-muted;
+
+    &--1 { color: #f3cd8a; }
+    &--2 { color: #e6e8ec; }
+    &--3 { color: #e9a774; }
+  }
+
+  &__pairing-name {
+    display: inline-flex;
+    align-items: center;
+    gap: $spacing-2;
+    white-space: nowrap;
+  }
+
+  &__player-link {
+    margin-left: 4px;
+    font-family: $font-family-display;
+    font-size: 0.95rem;
+    font-weight: $font-weight-semibold;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: $color-text;
+    text-decoration: none;
+    transition: color $transition-fast;
+
+    &:hover {
+      color: $color-accent-light;
+    }
+  }
+
+  &__pairing-separator {
+    color: $color-accent-dark;
+  }
+
+  &__commander-art {
+    width: 40px;
+    height: 28px;
+    object-fit: cover;
+    border: 1px solid rgba($color-accent, 0.3);
+
+    &--fallback {
+      display: inline-block;
+      background: linear-gradient(160deg, #1a1714, #080707);
+    }
   }
 
   &__commander-name {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    cursor: default;
+    color: $color-text;
+    text-decoration: none;
     white-space: nowrap;
+    transition: color $transition-fast;
 
     &:hover {
-      cursor: pointer;
-      color: $color-primary-light;
+      color: $color-accent-light;
       text-decoration: underline dotted;
-    }
-  }
-
-  &__pairing-name {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-  }
-
-  &__commander-art {
-    width: 24px;
-    height: 24px;
-    border-radius: 50%;
-    object-fit: cover;
-    border: 1px solid rgba($border-color, 0.7);
-    box-shadow: 0 0 0 1px rgba($color-bg, 0.45);
-
-    &--fallback {
-      display: inline-block;
-      background: rgba($color-bg-elevated, 0.8);
     }
   }
 
   &__mmr-cell {
     display: inline-flex;
     align-items: center;
-    justify-content: flex-end;
+    justify-content: center;
     gap: 4px;
     font-weight: $font-weight-semibold;
     font-variant-numeric: tabular-nums;
-  }
-
-  &__pairing-separator { color: $color-text-muted; }
-
-  &__player-link {
-    color: $color-text;
-    text-decoration: none;
-
-    &:hover {
-      color: $color-primary-light;
-      text-decoration: underline dotted;
-    }
   }
 }
 
@@ -876,54 +630,28 @@ function onMouseMove(e: MouseEvent) {
 }
 
 .pairings__pagination-bar {
-  display: flex;
-  align-items: center;
-  gap: $spacing-2;
+  @include sort-toggle-group;
   flex-wrap: wrap;
   justify-content: center;
 }
 
 .pairings__page-btn {
+  @include sort-toggle;
   appearance: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 36px;
-  height: 36px;
-  padding: 0 $spacing-2;
-  border-radius: $border-radius-md;
-  border: 1px solid rgba($border-color, 0.75);
-  background: rgba($color-bg-card, 0.52);
-  color: $color-text-muted;
-  font: inherit;
-  font-size: $font-size-sm;
-  font-weight: $font-weight-semibold;
-  cursor: pointer;
-  transition: color $transition-fast, border-color $transition-fast, background $transition-fast, box-shadow $transition-fast;
-
-  &:hover:not(:disabled) {
-    color: $color-accent;
-    border-color: rgba($color-accent, 0.4);
-    background: rgba($color-bg-elevated, 0.78);
-  }
+  min-width: 32px;
+  font-variant-numeric: tabular-nums;
 
   &:disabled {
     opacity: 0.3;
     cursor: default;
+
+    &:hover {
+      color: $color-text-muted;
+    }
   }
 
   &--active {
-    color: $color-accent;
-    border-color: rgba($color-accent, 0.6);
-    background: rgba($color-accent, 0.12);
-    box-shadow: 0 0 10px rgba($color-accent, 0.2);
-  }
-
-  &--nav {
-    padding: 0 $spacing-3;
-    font-size: $font-size-xs;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
+    @include sort-toggle-active;
   }
 }
 
@@ -931,10 +659,9 @@ function onMouseMove(e: MouseEvent) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 28px;
-  height: 36px;
+  min-width: 20px;
   color: $color-text-muted;
-  font-size: $font-size-sm;
+  @include ui-label(0.68rem);
   user-select: none;
 }
 
@@ -953,61 +680,4 @@ function onMouseMove(e: MouseEvent) {
   pointer-events: none;
 }
 
-.mult-tooltip {
-  background: $color-bg-elevated;
-  border: 1px solid $border-color;
-  border-radius: $border-radius-md;
-  padding: $spacing-3;
-  min-width: 220px;
-
-  &__title {
-    font-size: $font-size-xs;
-    font-weight: $font-weight-bold;
-    color: $color-text-muted;
-    text-transform: uppercase;
-    letter-spacing: 0.07em;
-    margin-bottom: $spacing-2;
-  }
-
-  &__table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: $font-size-xs;
-  }
-
-  &__label {
-    color: $color-text-muted;
-    padding: 2px 0;
-    white-space: nowrap;
-  }
-
-  &__op {
-    color: $color-text-muted;
-    text-align: center;
-    padding: 0 $spacing-1;
-  }
-
-  &__detail {
-    color: $color-text-muted;
-    padding: 0 $spacing-2;
-    font-variant-numeric: tabular-nums;
-  }
-
-  &__value {
-    text-align: right;
-    color: $color-text;
-    font-variant-numeric: tabular-nums;
-    font-weight: $font-weight-medium;
-    padding-left: $spacing-2;
-  }
-
-  &__row--sep td {
-    border-top: 1px solid $border-color;
-    padding-top: $spacing-1;
-    color: $color-text;
-    font-weight: $font-weight-bold;
-  }
-
-  &__label--clamped { color: $color-accent; }
-}
 </style>

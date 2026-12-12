@@ -1,7 +1,15 @@
 <template>
   <div class="app-shell">
     <UITopMenu v-if="showTopMenu" />
-    <NuxtPage />
+    <div class="app-shell__main">
+      <NuxtPage />
+    </div>
+    <UIAppFooter v-if="showTopMenu" />
+    <UINotifications v-if="user" />
+    <TradesTradeDialog v-if="user" />
+    <!-- The Play lobby stays connected on every page so invitations arrive anywhere.
+         A table runs its own connection, so the lobby steps aside there. -->
+    <ClientOnly><GamesPlayLobby v-if="user && !route.path.startsWith('/play/table/')" /></ClientOnly>
 
     <Transition name="app-boot">
       <div v-if="showBootOverlay" class="app-boot" aria-live="polite" aria-busy="true">
@@ -12,11 +20,13 @@
         </div>
 
         <div class="app-boot__panel">
+          <p class="app-boot__eyebrow">Season 2027</p>
           <div class="app-boot__sigil" aria-hidden="true">
             <span class="app-boot__ring app-boot__ring--outer" />
             <span class="app-boot__ring app-boot__ring--inner" />
             <span class="app-boot__core" />
           </div>
+          <p class="app-boot__label">Reading the ledger…</p>
           <div class="app-boot__meter" aria-hidden="true">
             <span class="app-boot__meter-fill" />
           </div>
@@ -33,11 +43,11 @@ const route = useRoute()
 const { user } = useAuth()
 const { init, loaded, error } = useLeagueState()
 
-function isProtectedPath(path: string) {
-  return !path.startsWith('/admin') && path !== '/login'
+function usesLeagueShell(path: string) {
+  return !path.startsWith('/admin') && path !== '/login' && !path.startsWith('/play/table/')
 }
 
-const showTopMenu = computed(() => isProtectedPath(route.path))
+const showTopMenu = computed(() => usesLeagueShell(route.path))
 // League data is computed in the browser, so protected pages start behind this
 // overlay. It is part of the server render too, which avoids a flash of empty pages
 // and keeps server and client markup identical during hydration.
@@ -49,15 +59,16 @@ const showBootOverlay = computed(() =>
 )
 
 // On the server this only loads the league settings (see useLeagueState().init).
-if (import.meta.server && isProtectedPath(route.path)) {
+if (import.meta.server && usesLeagueShell(route.path)) {
   await init()
 }
 
 if (import.meta.client) {
+  onMounted(startRealtimeNotifications)
   watch(
     () => route.path,
     (path) => {
-      if (isProtectedPath(path)) void init()
+      if (usesLeagueShell(path)) void init()
     },
     { immediate: true },
   )
@@ -67,6 +78,16 @@ if (import.meta.client) {
 <style lang="scss" scoped>
 .app-shell {
   min-height: 100vh;
+  // Column layout so the footer sits at the bottom on short pages.
+  display: flex;
+  flex-direction: column;
+
+  // Plain block wrapper: pages centre themselves with margin: auto, which would
+  // shrink them to their content as direct flex items.
+  &__main {
+    flex: 1 0 auto;
+    min-width: 0;
+  }
 }
 
 .app-boot {
@@ -79,8 +100,9 @@ if (import.meta.client) {
   // Opaque instead of a full-screen backdrop blur: the overlay is up while the
   // league is computed, exactly when slow machines can least afford blur repaints.
   background:
-    radial-gradient(circle at top, rgba(32, 20, 52, 0.62), rgba(8, 6, 14, 0.96)),
-    rgb(6, 5, 10);
+    radial-gradient(90% 60% at 50% 0%, rgba($color-primary-dark, 0.45), transparent 60%),
+    radial-gradient(circle at center, rgba(16, 13, 11, 0.6), rgba(5, 4, 4, 0.98)),
+    rgb(6, 5, 4);
 
   &__backdrop {
     position: absolute;
@@ -92,6 +114,7 @@ if (import.meta.client) {
   &__orb {
     position: absolute;
     border-radius: 50%;
+    mix-blend-mode: screen;
     // Soft-edged gradients instead of filter: blur(90px) on animated layers.
     opacity: 0.3;
 
@@ -109,7 +132,7 @@ if (import.meta.client) {
       bottom: -12%;
       width: 24rem;
       height: 24rem;
-      background: radial-gradient(circle, rgba($color-secondary, 0.6), rgba($color-secondary, 0.08) 45%, transparent 70%);
+      background: radial-gradient(circle, rgba($color-primary, 0.45), rgba($color-primary, 0.06) 45%, transparent 70%);
       animation: boot-drift-alt 16s ease-in-out infinite;
     }
 
@@ -127,14 +150,31 @@ if (import.meta.client) {
     position: relative;
     z-index: 1;
     width: min(calc(100vw - $spacing-8 * 2), 20rem);
-    padding: $spacing-6;
-    border: 1px solid rgba($color-primary-light, 0.22);
-    border-radius: 1.75rem;
-    background: linear-gradient(180deg, rgba(21, 14, 34, 0.88), rgba(10, 9, 18, 0.92));
+    padding: $spacing-6 $spacing-6 $spacing-4;
+    background:
+      linear-gradient(180deg, rgba(18, 16, 14, 0.94), rgba(11, 10, 9, 0.97));
     box-shadow:
-      0 2rem 5rem rgba(0, 0, 0, 0.45),
-      inset 0 1px 0 rgba(255, 255, 255, 0.05);
+      0 2rem 5rem rgba(0, 0, 0, 0.6),
+      inset 0 0 0 4px rgba(11, 10, 9, 0.9),
+      inset 0 0 0 5px rgba($color-accent, 0.14);
     text-align: center;
+    @include notched(12px);
+  }
+
+  &__eyebrow,
+  &__label {
+    @include ui-label;
+    color: $color-text-muted;
+  }
+
+  &__eyebrow {
+    color: $color-accent;
+    margin-bottom: $spacing-4;
+  }
+
+  &__label {
+    margin: 0 0 $spacing-2;
+    letter-spacing: 0.18em;
   }
 
   &__sigil {
@@ -144,56 +184,53 @@ if (import.meta.client) {
     margin: 0 auto $spacing-4;
   }
 
+  // Two counter-rotating squares form an eight-pointed rune; the core is a
+  // smouldering diamond.
   &__ring--outer {
     position: absolute;
     inset: 50%;
     transform: translate(-50%, -50%);
-    width: 100%;
-    height: 100%;
-    border-radius: 50%;
-    border: 2px solid rgba($color-primary-light, 0.34);
-    box-shadow: 0 0 2rem rgba($color-primary, 0.18);
-    animation: boot-spin 5s linear infinite;
+    width: 72%;
+    height: 72%;
+    border: 1px solid rgba($color-accent, 0.6);
+    box-shadow: 0 0 1.4rem rgba($color-primary, 0.25), inset 0 0 1rem rgba($color-primary, 0.2);
+    animation: boot-spin 9s linear infinite;
   }
 
   &__ring--inner {
     position: absolute;
     inset: 50%;
-    transform: translate(-50%, -50%);
-    width: 68%;
-    height: 68%;
-    border-radius: 50%;
-    border: 2px dashed rgba($color-accent, 0.55);
-    animation: boot-spin-reverse 3.5s linear infinite;
+    transform: translate(-50%, -50%) rotate(45deg);
+    width: 72%;
+    height: 72%;
+    border: 1px solid rgba($color-primary-light, 0.55);
+    animation: boot-spin-reverse 9s linear infinite;
   }
 
   &__core {
     position: absolute;
     inset: 50%;
-    transform: translate(-50%, -50%);
-    width: 22%;
-    height: 22%;
-    border-radius: 50%;
-    background: radial-gradient(circle, rgba($color-accent, 0.95), rgba($color-primary, 0.9));
-    box-shadow: 0 0 1.5rem rgba($color-accent, 0.45);
-    animation: boot-pulse 1.8s ease-in-out infinite;
+    transform: translate(-50%, -50%) rotate(45deg);
+    width: 18%;
+    height: 18%;
+    background: linear-gradient(135deg, $color-accent, $color-primary-light 55%, $color-primary-dark);
+    box-shadow: 0 0 1.6rem rgba($color-primary-light, 0.55);
+    animation: boot-pulse 2.2s ease-in-out infinite;
   }
 
   &__meter {
     position: relative;
     overflow: hidden;
-    height: 0.45rem;
-    border-radius: $border-radius-full;
-    background: rgba(255, 255, 255, 0.08);
+    height: 2px;
+    background: rgba($color-accent, 0.12);
   }
 
   &__meter-fill {
     position: absolute;
     inset: 0;
     width: 42%;
-    border-radius: inherit;
-    background: linear-gradient(90deg, rgba($color-primary-light, 0.2), rgba($color-accent, 0.95), rgba($color-secondary, 0.5));
-    box-shadow: 0 0 1.5rem rgba($color-accent, 0.35);
+    background: linear-gradient(90deg, transparent, rgba($color-primary-light, 0.9), rgba($color-accent, 0.95), transparent);
+    box-shadow: 0 0 1rem rgba($color-primary-light, 0.45);
     animation: boot-meter 1.8s ease-in-out infinite;
   }
 }
@@ -214,13 +251,13 @@ if (import.meta.client) {
 }
 
 @keyframes boot-spin-reverse {
-  from { transform: translate(-50%, -50%) rotate(360deg); }
-  to { transform: translate(-50%, -50%) rotate(0deg); }
+  from { transform: translate(-50%, -50%) rotate(405deg); }
+  to { transform: translate(-50%, -50%) rotate(45deg); }
 }
 
 @keyframes boot-pulse {
-  0%, 100% { transform: translate(-50%, -50%) scale(0.92); opacity: 0.85; }
-  50% { transform: translate(-50%, -50%) scale(1.08); opacity: 1; }
+  0%, 100% { transform: translate(-50%, -50%) rotate(45deg) scale(0.9); opacity: 0.8; }
+  50% { transform: translate(-50%, -50%) rotate(45deg) scale(1.1); opacity: 1; }
 }
 
 @keyframes boot-drift {

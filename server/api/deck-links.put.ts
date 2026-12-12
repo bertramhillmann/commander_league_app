@@ -1,7 +1,10 @@
 import { connectToDatabase } from '../utils/mongoose'
-import { Player } from '../models/Player'
+import { Decklist } from '../models/Decklist'
+import { Cardpool } from '../models/Cardpool'
+import { countCardpoolCopies, deckCardsFromArchidekt, decklistIdentity, formatDeckLink } from '../utils/decklists'
 import { fetchArchidektDeck } from '../utils/archidekt'
-import { addCardsToPlayerCardpool, buildPlayerLookup, ensurePlayerExists } from '../utils/playerData'
+import { ensurePlayerExists } from '../utils/playerData'
+import { ensureCardsInPool } from '../utils/cardpoolCards'
 import { getPlayerSession } from '../utils/playerAuth'
 import { extractArchidektDeckId } from '~/utils/archidekt'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
@@ -23,7 +26,6 @@ export default defineEventHandler(async (event) => {
   const commanderName = (body.commanderName ?? '').trim()
   const archidektUrl = (body.archidektUrl ?? '').trim()
   const playerNameKey = normalizeDeckIdentityKey(playerName)
-  const commanderNameKey = normalizeDeckIdentityKey(commanderName)
 
   if (!playerName || !commanderName) {
     throw createError({ statusCode: 400, statusMessage: 'playerName and commanderName are required' })
@@ -34,46 +36,19 @@ export default defineEventHandler(async (event) => {
   }
 
   await connectToDatabase()
-  const ensuredPlayer = await ensurePlayerExists(playerName)
-  const { query: playerLookup } = buildPlayerLookup(playerName)
-  const existingPlayer = await Player.findOne(playerLookup).lean()
-  const existingEntry = (existingPlayer?.commanderDecks ?? []).find((entry) =>
-    entry.commanderNameKey === commanderNameKey || entry.commanderName === commanderName,
-  )
+  const player = await ensurePlayerExists(playerName)
+  const identity = decklistIdentity(player, commanderName)
 
   if (!archidektUrl) {
-    await Player.updateOne(
-      playerLookup,
-      {
-        $pull: {
-          commanderDecks: {
-            $or: [
-              { commanderNameKey },
-              { commanderName },
-            ],
-          },
-        },
-      },
-    )
-
-    if (existingEntry?.selectedTitle || (existingEntry?.gameChangerSlots?.length ?? 0) > 0) {
-      await Player.updateOne(
-        playerLookup,
-        {
-          $push: {
-            commanderDecks: {
-              commanderName: existingEntry.commanderName,
-              commanderNameKey,
-              archidektUrl: '',
-              archidektDeckId: '',
-              selectedTitle: existingEntry.selectedTitle ?? '',
-              gameChangerSlots: Array.isArray(existingEntry.gameChangerSlots) ? existingEntry.gameChangerSlots : [],
-              retired: Boolean(existingEntry.retired),
-            },
-          },
-        },
-      )
-    }
+    await Decklist.updateOne(identity, { $set: { archidektUrl: '', archidektDeckId: '' } })
+    await Decklist.deleteOne({
+      ...identity,
+      archidektDeckId: '',
+      selectedTitle: { $in: ['', null] },
+      'gameChangerSlots.0': { $exists: false },
+      'cards.0': { $exists: false },
+      retired: { $ne: true },
+    })
 
     return { ok: true, deleted: true }
   }
@@ -91,63 +66,22 @@ export default defineEventHandler(async (event) => {
     })
   })
 
-  await Player.updateOne(
-    playerLookup,
+  await ensureCardsInPool(playerName, deck.cards.map((card) => card.name))
+
+  const link = await Decklist.findOneAndUpdate(
+    identity,
     {
-      $pull: {
-        commanderDecks: {
-          $or: [
-            { commanderNameKey },
-            { commanderName },
-          ],
-        },
-      },
+      $set: { playerName: player.name, commanderName, archidektUrl: normalizedUrl, archidektDeckId },
     },
-  )
+    { upsert: true, new: true },
+  ).lean()
 
-  await Player.updateOne(
-    playerLookup,
-    {
-      $set: {
-        name: ensuredPlayer.name,
-        nameKey: ensuredPlayer.nameKey,
-      },
-      $push: {
-        commanderDecks: {
-        commanderName,
-        commanderNameKey,
-        archidektUrl: normalizedUrl,
-        archidektDeckId,
-        selectedTitle: existingEntry?.selectedTitle ?? '',
-        gameChangerSlots: Array.isArray(existingEntry?.gameChangerSlots) ? existingEntry.gameChangerSlots : [],
-        retired: Boolean(existingEntry?.retired),
-      },
-    },
-  },
-  )
-
-  await addCardsToPlayerCardpool(playerName, deck.cards.map((card) => card.name))
-
-  const player = await Player.findOne(playerLookup).lean()
-  const link = (player?.commanderDecks ?? []).find((entry) =>
-    entry.commanderNameKey === commanderNameKey || entry.commanderName === commanderName,
-  )
-
-  return {
-    ok: true,
-    link: link
-      ? {
-          playerName: player?.name ?? ensuredPlayer.name,
-          playerNameKey: player?.nameKey ?? ensuredPlayer.nameKey,
-          commanderName: link.commanderName,
-          commanderNameKey: link.commanderNameKey,
-          archidektUrl: link.archidektUrl,
-          archidektDeckId: link.archidektDeckId,
-          selectedTitle: link.selectedTitle || undefined,
-          gameChangerSlots: Array.isArray(link.gameChangerSlots) ? link.gameChangerSlots : [],
-          retired: Boolean(link.retired),
-          updatedAt: link.updatedAt,
-        }
-      : null,
+  // A deck without cards yet starts from its Archidekt list; existing selections stay.
+  if (!link?.cards?.length) {
+    const pool = await Cardpool.findOne({ playerNameKey: player.nameKey }).select('cards').lean()
+    const { cards, commander } = deckCardsFromArchidekt(deck.cards, countCardpoolCopies(pool?.cards ?? []))
+    if (cards.length) await Decklist.updateOne(identity, { $set: { cards, ...(commander ? { commander } : {}) } })
   }
+
+  return { ok: true, link: formatDeckLink(link) }
 })

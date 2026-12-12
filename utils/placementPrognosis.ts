@@ -1,5 +1,4 @@
 import {
-  getLeagueStandingMetrics,
   type PlayerGameRecord,
   type PlayerState,
   type ProcessedGame,
@@ -164,11 +163,7 @@ function buildPlayerState(playerName: string, records: PlayerGameRecord[]): Play
     baseWins,
     gamesPlayed: records.length,
     wins: baseWins,
-    commanderXP: {},
-    commanderRested: {},
     commanderTiers: {},
-    earnedAchievements: [],
-    achievementPoints: 0,
   }
 }
 
@@ -183,11 +178,9 @@ function buildSegment(playerMap: Record<string, PlayerState>, playerName: string
     }
   }
 
-  const metrics = getLeagueStandingMetrics(player, playerMap)
-
   return {
     games: player.gamesPlayed,
-    rating: round3(metrics.totalScore / player.gamesPlayed),
+    rating: round3(player.totalPoints / player.gamesPlayed),
     avgPoints: round3(player.totalPoints / player.gamesPlayed),
     winRate: Math.round((player.baseWins / player.gamesPlayed) * 100),
   }

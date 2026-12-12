@@ -2,12 +2,26 @@
 export default defineNuxtConfig({
   compatibilityDate: '2024-04-03',
   devtools: { enabled: true },
+  nitro: { experimental: { websocket: true } },
+
+  devServer: {
+    port: 3003,
+  },
 
   app: {
     head: {
-      title: 'LCL 2026',
+      title: 'LCL 2027',
+      meta: [
+        { name: 'theme-color', content: '#060505' },
+      ],
       link: [
         { rel: 'icon', type: 'image/png', href: '/favicon.png' },
+        { rel: 'preconnect', href: 'https://fonts.googleapis.com' },
+        { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossorigin: '' },
+        {
+          rel: 'stylesheet',
+          href: 'https://fonts.googleapis.com/css2?family=Barlow:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Jost:wght@400;500;600;700&family=IM+Fell+English+SC&display=swap',
+        },
       ],
     },
   },

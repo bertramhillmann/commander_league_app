@@ -3,17 +3,13 @@ import mongoose, { Document, Model, Schema } from 'mongoose'
 export interface ISettings extends Document {
   key: string
   points?: Record<string, Array<{ points: number; lPoints: number }>>
-  achievements?: Record<string, number>
-  playerRankingSystem?: 'classic' | 'player_rating_based'
   playerRating?: {
     provisionalGames?: number
+    activityGamesForMax?: number
     topCommandersForAverageMmr?: number
     minimumGamesForAverageCommanderMmr?: number
     missingCommanderMmr?: number
     usePeakCommanderMmrForAverage?: boolean
-    simpleMmr?: {
-      enabled?: boolean
-    }
     lPointMmrModifier?: {
       enabled?: boolean
     }
@@ -21,23 +17,10 @@ export interface ISettings extends Document {
       enabled?: boolean
       maxModifierPercent?: number
     }
+    weights?: Record<string, number>
   }
-  level?: {
-    xpPerGame?: Record<string, number>
-    winBonusXp?: Record<string, number>
-    thresholds?: number[]
-    pointsPerLevel?: number
-  }
+  /** Only `seasonalRanking` is still read; the name is kept for existing documents. */
   standings?: {
-    usePerformanceModifier?: boolean
-    includeCommanderXp?: boolean
-    includeAchievementPoints?: boolean
-    adjustmentMode?: 'compensation' | 'freeGames' | 'penaltyGames'
-    freeGamesBaselineAvg?: number
-    freeGamesConsecutivePenalty?: number
-    freeGamesMinimumAvg?: number
-    freeGamesGraceMisses?: number
-    penaltyFactor?: number
     seasonalRanking?: {
       enabled?: boolean
       leagueStartDate?: string
@@ -59,10 +42,7 @@ const SettingsSchema = new Schema<ISettings>(
   {
     key: { type: String, required: true, unique: true, index: true, default: 'league' },
     points: { type: Schema.Types.Mixed, default: undefined },
-    achievements: { type: Schema.Types.Mixed, default: undefined },
-    playerRankingSystem: { type: String, default: undefined },
     playerRating: { type: Schema.Types.Mixed, default: undefined },
-    level: { type: Schema.Types.Mixed, default: undefined },
     standings: { type: Schema.Types.Mixed, default: undefined },
     shop: { type: Schema.Types.Mixed, default: undefined },
   },

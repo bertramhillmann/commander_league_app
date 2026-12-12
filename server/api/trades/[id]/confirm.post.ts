@@ -1,0 +1,64 @@
+import { connectToDatabase } from '../../../utils/mongoose'
+import { Trade } from '../../../models/Trade'
+import {
+  formatTrade,
+  loadTradeForParticipant,
+  requireOpenTrade,
+  settleTrade,
+  tradeEvent,
+} from '../../../utils/trades'
+import { TradeTransferError } from '../../../utils/tradeTransfer'
+
+// Confirms (or withdraws the confirmation of) a trade, for the cards as of
+// `revision`. Once both players confirmed, the cards change hands.
+export default defineEventHandler(async (event) => {
+  const body = await readBody<{ confirmed?: unknown, revision?: unknown }>(event)
+  const confirmed = body?.confirmed !== false
+  const revision = Number(body?.revision)
+
+  await connectToDatabase()
+  const { trade, role, me } = await loadTradeForParticipant(event)
+  requireOpenTrade(trade)
+
+  const field = role === 'requester' ? 'requesterConfirmed' : 'ownerConfirmed'
+  if (!confirmed) {
+    const updated = await Trade.findOneAndUpdate(
+      { _id: trade._id, status: 'open' },
+      { $set: { [field]: false, lastEvent: tradeEvent('unconfirmed', me) } },
+      { new: true },
+    ).lean()
+    if (!updated) requireOpenTrade({ status: 'closed' })
+    return { trade: formatTrade(updated!), completed: false }
+  }
+
+  if (!(trade.requestedCards?.length || trade.offeredCards?.length)) {
+    throw createError({ statusCode: 400, statusMessage: 'There are no cards in this trade' })
+  }
+  if (!Number.isFinite(revision) || revision !== (trade.revision ?? 0)) {
+    throw createError({ statusCode: 409, statusMessage: 'The cards in this trade changed. Have another look, then confirm.' })
+  }
+
+  const updated = await Trade.findOneAndUpdate(
+    { _id: trade._id, status: 'open', revision: trade.revision ?? 0 },
+    { $set: { [field]: true, lastEvent: tradeEvent('confirmed', me) } },
+    { new: true },
+  ).lean()
+  if (!updated) {
+    throw createError({ statusCode: 409, statusMessage: 'The trade changed meanwhile. Have another look, then confirm.' })
+  }
+  if (!updated.requesterConfirmed || !updated.ownerConfirmed) {
+    return { trade: formatTrade(updated), completed: false }
+  }
+
+  try {
+    await settleTrade(updated._id, me)
+  } catch (error) {
+    if (!(error instanceof TradeTransferError)) throw error
+    // Nothing moved. Take this confirmation back so the trade can be fixed first.
+    await Trade.updateOne({ _id: updated._id, status: 'open' }, { $set: { [field]: false } })
+    throw createError({ statusCode: 409, statusMessage: error.message })
+  }
+
+  const final = await Trade.findById(updated._id).lean()
+  return { trade: formatTrade(final!), completed: final?.status === 'closed' }
+})

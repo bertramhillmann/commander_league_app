@@ -76,7 +76,7 @@ function format(tag: 'h3' | 'p') {
 }
 
 const colorSwatches = [
-  { name: 'Purple', value: '#9b6ee8' },
+  { name: 'Purple', value: '#d4533f' },
   { name: 'Green', value: '#2c9c6a' },
   { name: 'Yellow', value: '#e8a030' },
 ]

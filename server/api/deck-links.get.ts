@@ -1,6 +1,7 @@
 import { connectToDatabase } from '../utils/mongoose'
-import { Player } from '../models/Player'
-import { buildPlayerLookup, ensurePlayerExists } from '../utils/playerData'
+import { Decklist } from '../models/Decklist'
+import { formatDeckLink } from '../utils/decklists'
+import { ensurePlayerExists } from '../utils/playerData'
 
 export default defineEventHandler(async (event) => {
   const query = getQuery(event)
@@ -11,24 +12,9 @@ export default defineEventHandler(async (event) => {
   }
 
   await connectToDatabase()
-  const ensuredPlayer = await ensurePlayerExists(playerName)
-  const { query: playerLookup } = buildPlayerLookup(playerName)
+  const player = await ensurePlayerExists(playerName)
+  const decks = await Decklist.find({ playerNameKey: player.nameKey }).lean()
 
-  const player = await Player.findOne(playerLookup).lean()
-  const commanderDecks = player?.commanderDecks ?? []
-
-  return commanderDecks
-    .map((link) => ({
-      playerName: player?.name ?? ensuredPlayer.name,
-      playerNameKey: player?.nameKey ?? ensuredPlayer.nameKey,
-      commanderName: link.commanderName,
-      commanderNameKey: link.commanderNameKey,
-      archidektUrl: link.archidektUrl,
-      archidektDeckId: link.archidektDeckId,
-      selectedTitle: link.selectedTitle || undefined,
-      gameChangerSlots: Array.isArray(link.gameChangerSlots) ? link.gameChangerSlots : [],
-      retired: Boolean(link.retired),
-      updatedAt: link.updatedAt,
-    }))
+  return decks.map(formatDeckLink)
     .sort((a, b) => a.commanderName.localeCompare(b.commanderName))
 })

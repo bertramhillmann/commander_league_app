@@ -1,0 +1,60 @@
+import mongoose, { Schema, type Model } from 'mongoose'
+import type { CommanderTitleId } from '~/utils/titles'
+import type { DeckSortKey } from '~/utils/cardpool'
+
+interface IDecklist {
+  playerName: string
+  playerNameKey: string
+  commanderName: string
+  commanderNameKey: string
+  archidektUrl?: string
+  archidektDeckId?: string
+  selectedTitle?: CommanderTitleId
+  gameChangerSlots?: string[]
+  retired?: boolean
+  /** Cardpool cards in this deck. group '' = automatic (by card type). */
+  cards?: Array<{ name: string, group: string, quantity?: number }>
+  /** Group order for this deck; see normalizeDeckGroups. */
+  groups?: string[]
+  sortKey?: DeckSortKey
+  /** Deck colour (#rrggbb); empty = automatic. */
+  color?: string
+  /** Card set as commander; empty = the card named like the deck's commander. */
+  commander?: string
+  createdAt?: Date
+  updatedAt?: Date
+}
+
+const DeckCardSchema = new Schema(
+  {
+    name: { type: String, required: true },
+    group: { type: String, default: '' },
+    quantity: { type: Number, default: 1 },
+  },
+  { _id: false },
+)
+
+const DecklistSchema = new Schema<IDecklist>(
+  {
+    playerName: { type: String, required: true, index: true },
+    playerNameKey: { type: String, required: true },
+    commanderName: { type: String, required: true },
+    commanderNameKey: { type: String, required: true },
+    archidektUrl: { type: String, default: '' },
+    archidektDeckId: { type: String, default: '' },
+    selectedTitle: { type: String, default: '' },
+    gameChangerSlots: { type: [String], default: [] },
+    retired: { type: Boolean, default: false },
+    cards: { type: [DeckCardSchema], default: [] },
+    groups: { type: [String], default: [] },
+    sortKey: { type: String, default: 'name' },
+    color: { type: String, default: '' },
+    commander: { type: String, default: '' },
+  },
+  { collection: 'decklists', timestamps: true },
+)
+
+DecklistSchema.index({ playerNameKey: 1, commanderNameKey: 1 }, { unique: true })
+
+export const Decklist: Model<IDecklist> =
+  mongoose.models.Decklist ?? mongoose.model<IDecklist>('Decklist', DecklistSchema)

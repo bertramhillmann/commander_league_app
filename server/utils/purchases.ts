@@ -1,6 +1,6 @@
 import { createError } from 'h3'
 import type { IPlayerPurchase } from '../models/Player'
-import { fetchCardsByName } from '~/services/scryfallService'
+import { resolveCatalogCards } from './cardCatalog'
 import { normalizeCardNames } from './playerData'
 import { formatPurchaseDate, type LoosterCardPrinting, type LoosterPurchaseRecord } from '~/utils/loosterPurchases'
 
@@ -20,8 +20,11 @@ export async function validateAndCanonicalizeCards(cards: string[] | string | un
     throw createError({ statusCode: 400, statusMessage: 'At least one card is required' })
   }
 
-  const lookup = await fetchCardsByName(requestedCards, { setCode })
-  const invalidCards = requestedCards.filter((card) => !lookup.get(card))
+  const lookup = await resolveCatalogCards(requestedCards.map(name => ({ name, setCode })), true)
+  if (lookup.pending.some(Boolean)) {
+    throw createError({ statusCode: 503, statusMessage: 'Card lookup is still pending. Please try again shortly.' })
+  }
+  const invalidCards = requestedCards.filter((_, index) => !lookup.cards[index])
   if (invalidCards.length > 0) {
     throw createError({
       statusCode: 400,
@@ -32,7 +35,7 @@ export async function validateAndCanonicalizeCards(cards: string[] | string | un
   }
 
   return normalizeCardNames(
-    requestedCards.map((card) => lookup.get(card)?.name ?? card),
+    requestedCards.map((card, index) => lookup.cards[index]?.name ?? card),
   )
 }
 
@@ -40,8 +43,11 @@ export async function validateAndCanonicalizeOptionalCards(cards: string[] | str
   const requestedCards = normalizeCardNames(parseCardListInput(cards))
   if (requestedCards.length === 0) return []
 
-  const lookup = await fetchCardsByName(requestedCards, { setCode })
-  const invalidCards = requestedCards.filter((card) => !lookup.get(card))
+  const lookup = await resolveCatalogCards(requestedCards.map(name => ({ name, setCode })), true)
+  if (lookup.pending.some(Boolean)) {
+    throw createError({ statusCode: 503, statusMessage: 'Card lookup is still pending. Please try again shortly.' })
+  }
+  const invalidCards = requestedCards.filter((_, index) => !lookup.cards[index])
   if (invalidCards.length > 0) {
     throw createError({
       statusCode: 400,
@@ -52,7 +58,7 @@ export async function validateAndCanonicalizeOptionalCards(cards: string[] | str
   }
 
   return normalizeCardNames(
-    requestedCards.map((card) => lookup.get(card)?.name ?? card),
+    requestedCards.map((card, index) => lookup.cards[index]?.name ?? card),
   )
 }
 

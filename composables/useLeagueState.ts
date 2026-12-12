@@ -1,14 +1,10 @@
 import { computed, effectScope, markRaw, toRaw, type ComputedRef } from 'vue'
 import type { NuxtApp } from '#app'
-import { getResolvedLeagueSettings } from '~/utils/leagueSettings'
-import { formatPlayerName } from '~/utils/playerNames'
 import {
-  buildFreeGameAwardsByGame,
   buildLeagueStandings,
   compareGamesChronological,
   type CommanderState,
   type CommanderTitleSelectionMap,
-  type FreeGameAwardEntry,
   type LeagueComputationResult,
   type LeagueSnapshotEntry,
   type LeagueStanding,
@@ -23,31 +19,20 @@ import { runLeagueComputation } from '~/utils/league/runner'
 // The league engine lives in ~/utils/league/engine so it can run inside a Web Worker.
 // Everything it exports stays importable from here.
 export {
-  buildFreeGameAwardsByGame,
   buildLeagueStandings,
-  calculatePlayerSeasonAverages,
-  calculateProjectedPoints,
-  calculateStandingsAdjustment,
   compareGameIdsAscending,
   compareGamesChronological,
   compareGamesForDisplay,
   getCommanderId,
-  getFreeGameAwardsForGame,
-  getLeagueAveragePerGame,
-  getLeagueStandingMetrics,
-  getPlayerCommanderAchievementPoints,
   getPlayerCommanderMetrics,
   getPlayerCommanderPerformanceEdgeMetrics,
   getPlayerCommanderRecords,
-  getXpPoints,
 } from '~/utils/league/engine'
 export type {
   CommanderState,
   CommanderTitleSelectionMap,
-  FreeGameAwardEntry,
   LeagueSnapshotEntry,
   LeagueStanding,
-  LeagueStandingMetrics,
   LPointModifierResult,
   PlayerCommanderMetrics,
   PlayerCommanderPerformanceEdgeMetrics,
@@ -55,9 +40,7 @@ export type {
   PlayerState,
   ProcessedGame,
   ProcessedGamePlayer,
-  ProjectedPointsResult,
-  StandingAdjustmentContext,
-  StandingAdjustmentResult,
+  StandingsContext,
 } from '~/utils/league/engine'
 
 // ─── Shared state ─────────────────────────────────────────────────────────────
@@ -83,7 +66,6 @@ let pendingLeagueInit: Promise<void> | null = null
 // useLeagueState() (tooltips used to rebuild the full standings on every hover).
 const sharedComputeds = new WeakMap<NuxtApp, {
   standings: ComputedRef<LeagueStanding[]>
-  freeGameAwardsByGame: ComputedRef<Map<string, FreeGameAwardEntry[]>>
 }>()
 
 // ─── Composable ───────────────────────────────────────────────────────────────
@@ -191,21 +173,10 @@ export function useLeagueState() {
         rawSettings.value,
         { games: [...games.value].sort(compareGamesChronological), gameRecords: gameRecords.value },
       )),
-      // Only evaluated when a view reads it, i.e. when the classic ranking uses free games.
-      freeGameAwardsByGame: computed(() => {
-        const resolved = getResolvedLeagueSettings(rawSettings.value)
-        if (resolved.playerRankingSystem === 'player_rating_based' || resolved.standings.adjustmentMode !== 'freeGames') {
-          return new Map<string, FreeGameAwardEntry[]>()
-        }
-        const playerNames = Object.keys(players.value)
-          .map((playerName) => formatPlayerName(playerName))
-          .sort((a, b) => a.localeCompare(b))
-        return buildFreeGameAwardsByGame(games.value, gameRecords.value, playerNames, rawSettings.value)
-      }),
     }))!
     sharedComputeds.set(nuxtApp, shared)
   }
-  const { standings, freeGameAwardsByGame } = shared
+  const { standings } = shared
 
   async function refresh() {
     await init(true)
@@ -218,8 +189,8 @@ export function useLeagueState() {
       .sort((left, right) => Number(right.slice(1)) - Number(left.slice(1)))[0]
 
     // Do the cheap incremental database check first. Rebuilding remains the
-    // safe path when additions are found: standings include sequential MMR,
-    // achievements, and cross-player context that must stay consistent.
+    // safe path when additions are found: standings include sequential MMR
+    // and cross-player rating context that must stay consistent.
     const newGames = await $fetch<any[]>('/api/games?afterId=' + encodeURIComponent(lastGameId ?? 'G0000'))
     if (newGames.length === 0) return 0
 
@@ -235,7 +206,6 @@ export function useLeagueState() {
     leagueSnapshots,
     commanderTitleSelections,
     standings,
-    freeGameAwardsByGame,
     progress,
     loaded,
     loading,

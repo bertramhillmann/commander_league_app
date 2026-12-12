@@ -1,5 +1,5 @@
 import { Game } from '../../models/Game'
-import { Player } from '../../models/Player'
+import { Decklist } from '../../models/Decklist'
 import { connectToDatabase } from '../../utils/mongoose'
 import { getPlayerSession, isAdminUser } from '../../utils/playerAuth'
 import { formatPlayerName } from '~/utils/playerNames'
@@ -28,8 +28,8 @@ export default defineEventHandler(async (event) => {
 
   await connectToDatabase()
 
-  const playerDocs = await Player.find({})
-    .select('name commanderDecks')
+  const decks = await Decklist.find({})
+    .select('playerName commanderName')
     .lean()
   const games = await Game.find({})
     .select('gameId date players')
@@ -37,15 +37,11 @@ export default defineEventHandler(async (event) => {
 
   const commandersByPlayer = new Map<string, string[]>()
 
-  for (const player of playerDocs) {
-    const playerName = formatPlayerName(player.name)
+  for (const deck of decks) {
+    const playerName = formatPlayerName(deck.playerName)
     const existing = commandersByPlayer.get(playerName) ?? []
-
-    for (const deck of player.commanderDecks ?? []) {
-      const commanderName = deck.commanderName?.trim()
-      if (commanderName && !existing.includes(commanderName)) existing.push(commanderName)
-    }
-
+    const commanderName = deck.commanderName?.trim()
+    if (commanderName && !existing.includes(commanderName)) existing.push(commanderName)
     if (existing.length > 0) commandersByPlayer.set(playerName, existing)
   }
 

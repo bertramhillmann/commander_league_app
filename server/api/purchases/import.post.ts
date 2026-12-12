@@ -1,7 +1,9 @@
 import { connectToDatabase } from '../../utils/mongoose'
 import { Settings } from '../../models/Settings'
 import { Player } from '../../models/Player'
-import { addCardsToPlayerCardpool, ensurePlayerExists } from '../../utils/playerData'
+import mongoose from 'mongoose'
+import { ensurePlayerExists } from '../../utils/playerData'
+import { loosterCardPrinting, syncPurchaseCards } from '../../utils/cardpoolCards'
 import { getPlayerSession, isAdminUser } from '../../utils/playerAuth'
 import { normalizeEuroPrice, parsePurchaseDate, validateAndCanonicalizeOptionalCards } from '../../utils/purchases'
 import { formatPlayerName } from '~/utils/playerNames'
@@ -65,11 +67,13 @@ export default defineEventHandler(async (event) => {
     const cards = await validateAndCanonicalizeOptionalCards(entry.cards, set)
 
     await ensurePlayerExists(playerName)
+    const purchaseId = new mongoose.Types.ObjectId()
     await Player.updateOne(
       { name: playerName },
       {
         $push: {
           purchases: {
+            _id: purchaseId,
             name: purchaseName,
             type,
             cost: loosterCost,
@@ -84,7 +88,7 @@ export default defineEventHandler(async (event) => {
     )
 
     if (cards.length > 0) {
-      await addCardsToPlayerCardpool(playerName, cards)
+      await syncPurchaseCards(playerName, purchaseId.toString(), cards, (name) => loosterCardPrinting(name, [], set))
     }
 
     importedCount += 1

@@ -310,11 +310,11 @@ function buildConfig(): ChartConfiguration<'line'> {
       plugins: {
         legend: { display: false },
         tooltip: {
-          backgroundColor: 'rgba(20, 18, 36, 0.97)',
-          borderColor: 'rgba(136, 136, 170, 0.2)',
+          backgroundColor: 'rgba(15, 14, 12, 0.97)',
+          borderColor: 'rgba(142, 135, 124, 0.2)',
           borderWidth: 1,
-          titleColor: '#f3f3ff',
-          bodyColor: '#c8c8df',
+          titleColor: '#f1ebe0',
+          bodyColor: '#cfc5b4',
           padding: 10,
           displayColors: true,
           boxWidth: 8,
@@ -343,7 +343,7 @@ function buildConfig(): ChartConfiguration<'line'> {
           grid: { display: false },
           border: { display: false },
           ticks: {
-            color: 'rgba(136, 136, 170, 0.72)',
+            color: 'rgba(142, 135, 124, 0.72)',
             maxRotation: 0,
             autoSkip: true,
             maxTicksLimit: 8,
@@ -351,10 +351,10 @@ function buildConfig(): ChartConfiguration<'line'> {
           },
         },
         y: {
-          grid: { color: 'rgba(136, 136, 170, 0.08)', drawTicks: false },
+          grid: { color: 'rgba(142, 135, 124, 0.08)', drawTicks: false },
           border: { display: false },
           ticks: {
-            color: 'rgba(136, 136, 170, 0.78)',
+            color: 'rgba(142, 135, 124, 0.78)',
             font: { size: 9 },
             padding: 6,
             callback(value) { return fmt(Number(value)) },
@@ -385,7 +385,6 @@ function fmt(n: number) {
 <style lang="scss" scoped>
 .perf-chart {
   background: rgba(0,0,0,0.5);
-  border: 1px solid $border-color;
   border-radius: $border-radius-xl;
   padding: $spacing-4;
   display: flex;
@@ -407,43 +406,51 @@ function fmt(n: number) {
   }
 
   &__title {
-    font-size: $font-size-xs;
+    font-family: $font-family-display;
+    font-size: 1.05rem;
     font-weight: $font-weight-semibold;
     color: $color-text;
     text-transform: uppercase;
-    letter-spacing: 0.07em;
+    letter-spacing: 0.06em;
   }
 
   &__subtitle {
-    font-size: 10px;
+    font-size: $font-size-xs;
     color: $color-text-muted;
   }
 
   &__legend {
     display: flex;
     flex-wrap: wrap;
-    gap: $spacing-2;
+    justify-content: flex-end;
+    gap: 6px;
   }
 
   &__legend-item {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    padding: 3px 8px;
-    border: 1px solid rgba($border-color, 0.6);
-    border-radius: $border-radius-full;
-    background: transparent;
-    font-size: 11px;
+    gap: 6px;
+    padding: 4px 10px;
+    border: 1px solid $border-color;
+    border-radius: 0;
+    background: $color-bg-sunken;
+    font-family: $font-family-ui;
+    font-size: 0.68rem;
+    font-weight: $font-weight-semibold;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
     color: $color-text;
     cursor: pointer;
-    transition: opacity $transition-fast, border-color $transition-fast;
+    transition: opacity $transition-fast, border-color $transition-fast, color $transition-fast;
 
     &:hover {
-      border-color: rgba($color-primary-light, 0.4);
+      border-color: $color-accent-dark;
+      color: $color-accent-light;
     }
 
     &--hidden {
       opacity: 0.35;
+      text-decoration: line-through;
     }
 
     &--dimmed {
@@ -452,9 +459,8 @@ function fmt(n: number) {
   }
 
   &__legend-dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
+    width: 10px;
+    height: 3px;
     flex-shrink: 0;
   }
 
@@ -478,9 +484,9 @@ function fmt(n: number) {
     position: absolute;
     top: 0;
     bottom: 0;
-    background: rgba($color-primary-light, 0.18);
-    border-left: 1px solid rgba($color-primary-light, 0.6);
-    border-right: 1px solid rgba($color-primary-light, 0.6);
+    background: rgba($color-accent, 0.12);
+    border-left: 1px solid rgba($color-accent, 0.6);
+    border-right: 1px solid rgba($color-accent, 0.6);
     pointer-events: none;
     z-index: 2;
   }
@@ -491,17 +497,21 @@ function fmt(n: number) {
     right: 8px;
     z-index: 3;
     padding: 4px 10px;
-    border: 1px solid rgba($border-color, 0.6);
-    border-radius: $border-radius-full;
-    background: rgba(20, 18, 36, 0.9);
-    color: $color-text;
-    font-size: 11px;
+    border: 1px solid $border-color-strong;
+    border-radius: 0;
+    background: rgba(3, 3, 3, 0.92);
+    color: $color-text-muted;
+    font-family: $font-family-ui;
+    font-size: 0.66rem;
+    font-weight: $font-weight-semibold;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
     cursor: pointer;
-    transition: border-color $transition-fast, background $transition-fast;
+    transition: border-color $transition-fast, color $transition-fast;
 
     &:hover {
-      border-color: rgba($color-primary-light, 0.5);
-      background: rgba(20, 18, 36, 1);
+      border-color: $color-accent;
+      color: $color-accent-light;
     }
   }
 

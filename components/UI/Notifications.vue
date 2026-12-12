@@ -1,0 +1,352 @@
+<template>
+  <aside v-if="notifications.length" class="notifications" :class="{ 'notifications--collapsed': collapsed }" aria-label="Notifications">
+    <span class="notifications__corner notifications__corner--tl" aria-hidden="true" />
+    <span class="notifications__corner notifications__corner--br" aria-hidden="true" />
+
+    <header class="notifications__head">
+      <button
+        type="button"
+        class="notifications__toggle"
+        :aria-expanded="!collapsed"
+        aria-controls="notifications-list"
+        @click="collapsed = !collapsed"
+      >
+        <span class="notifications__sigil" aria-hidden="true">◆</span>
+        <span class="notifications__heading">Missives</span>
+        <span class="notifications__count">{{ notifications.length }}</span>
+        <span class="notifications__chevron" aria-hidden="true">{{ collapsed ? '▴' : '▾' }}</span>
+      </button>
+      <button
+        v-if="!collapsed && notifications.length > 1"
+        type="button"
+        class="notifications__clear"
+        @click="dismissAll"
+      >
+        Dismiss all
+      </button>
+    </header>
+
+    <ul v-show="!collapsed" id="notifications-list" class="notifications__list" aria-live="polite">
+      <li
+        v-for="item in notifications.slice(0, MAX_SHOWN)"
+        :key="item.id"
+        class="notice"
+        :class="`notice--${tone(item)}`"
+      >
+        <span class="notice__icon" aria-hidden="true"><span>{{ icon(item) }}</span></span>
+        <div class="notice__body">
+          <p class="notice__title">
+            {{ item.title }}
+            <time class="notice__time" :datetime="item.createdAt">{{ timeAgo(item.createdAt) }}</time>
+          </p>
+          <p class="notice__message">{{ item.message }}</p>
+          <button v-if="item.tradeId" type="button" class="notice__open" @click="openTrade(item.tradeId)">
+            <UITradeCardsIcon />
+            Open trade
+          </button>
+        </div>
+        <button
+          type="button"
+          class="notice__dismiss"
+          :aria-label="`Dismiss ${item.title}`"
+          title="Dismiss"
+          @click="dismissNotification(item.id)"
+        >×</button>
+      </li>
+      <li v-if="notifications.length > MAX_SHOWN" class="notifications__more">
+        +{{ notifications.length - MAX_SHOWN }} more ·
+        <NuxtLink to="/trades">all trades</NuxtLink>
+      </li>
+    </ul>
+    <p v-if="error" class="notifications__error" role="status">{{ error }}</p>
+  </aside>
+</template>
+
+<script setup lang="ts">
+import type { AppNotification } from '~/utils/realtime'
+
+const MAX_SHOWN = 5
+
+const { notifications, dismiss } = useRealtimeNotifications()
+const { openTrade } = useTradeDialog()
+const error = ref('')
+const collapsed = ref(false)
+
+async function dismissNotification(id: string) {
+  error.value = ''
+  try {
+    await dismiss(id)
+  } catch {
+    error.value = 'Could not dismiss this notification. Please try again.'
+  }
+}
+
+async function dismissAll() {
+  error.value = ''
+  const results = await Promise.allSettled(notifications.value.map((item) => dismiss(item.id)))
+  if (results.some((result) => result.status === 'rejected')) {
+    error.value = 'Some notifications could not be dismissed. Please try again.'
+  }
+}
+
+function tone(item: AppNotification) {
+  if (item.type === 'announcement') return 'announcement'
+  if (/completed/i.test(item.title)) return 'done'
+  if (/cancelled|taken out|withdrawn/i.test(item.title)) return 'muted'
+  return 'trade'
+}
+
+function icon(item: AppNotification) {
+  if (item.type === 'announcement') return '✦'
+  if (/comment/i.test(item.title)) return '❝'
+  if (/completed|confirmed/i.test(item.title)) return '✓'
+  return '⇄'
+}
+
+// Re-render the relative times once a minute.
+const now = ref(Date.now())
+let clock: ReturnType<typeof setInterval> | undefined
+onMounted(() => (clock = setInterval(() => (now.value = Date.now()), 60_000)))
+onBeforeUnmount(() => clearInterval(clock))
+
+function timeAgo(value: string) {
+  const minutes = Math.max(0, Math.round((now.value - new Date(value).getTime()) / 60_000))
+  if (minutes < 1) return 'just now'
+  if (minutes < 60) return `${minutes} min ago`
+  const hours = Math.round(minutes / 60)
+  if (hours < 24) return `${hours} h ago`
+  const days = Math.round(hours / 24)
+  return days === 1 ? 'yesterday' : `${days} days ago`
+}
+</script>
+
+<style lang="scss" scoped>
+$done-color: #8fbf73;
+
+.notifications {
+  position: fixed;
+  right: $spacing-4;
+  bottom: $spacing-4;
+  z-index: 1150;
+  width: min(25rem, calc(100vw - 2rem));
+  border: 1px solid rgba($color-accent, 0.3);
+  background:
+    radial-gradient(120% 60% at 50% 0%, rgba($color-accent, 0.07), transparent 65%),
+    linear-gradient(180deg, #15120f, #0a0908);
+  box-shadow:
+    0 1.2rem 3rem rgba(0, 0, 0, 0.7),
+    inset 0 0 0 3px rgba(10, 9, 8, 0.9),
+    inset 0 0 0 4px rgba($color-accent, 0.1);
+  color: $color-text;
+}
+
+.notifications__corner {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border: 0 solid rgba($color-accent, 0.7);
+  pointer-events: none;
+
+  &--tl { top: 5px; left: 5px; border-top-width: 1px; border-left-width: 1px; }
+  &--br { right: 5px; bottom: 5px; border-right-width: 1px; border-bottom-width: 1px; }
+}
+
+.notifications__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $spacing-2;
+  padding: $spacing-3 $spacing-4;
+
+  .notifications:not(.notifications--collapsed) & {
+    border-bottom: 1px solid $border-color;
+  }
+}
+
+.notifications__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: $spacing-2;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.notifications__sigil {
+  color: $color-accent;
+  font-size: 0.7rem;
+}
+
+.notifications__heading {
+  font-family: $font-family-ornament;
+  font-size: $font-size-lg;
+  color: $color-accent;
+  letter-spacing: 0.04em;
+}
+
+.notifications__count {
+  min-width: 22px;
+  padding: 1px 6px;
+  background: $color-primary;
+  color: #fff;
+  font-family: $font-family-ui;
+  font-size: $font-size-xs;
+  font-weight: $font-weight-bold;
+  text-align: center;
+}
+
+.notifications__chevron {
+  color: $color-text-muted;
+  font-size: $font-size-xs;
+}
+
+.notifications__clear {
+  padding: 2px 8px;
+  border: 1px solid transparent;
+  background: none;
+  @include ui-label(0.62rem);
+  letter-spacing: 0.14em;
+  color: $color-text-muted;
+  cursor: pointer;
+
+  &:hover,
+  &:focus-visible {
+    color: $color-accent;
+    border-color: rgba($color-accent, 0.35);
+  }
+}
+
+.notifications__list {
+  max-height: min(55vh, 30rem);
+  margin: 0;
+  padding: $spacing-2 0;
+  overflow-y: auto;
+  list-style: none;
+  scrollbar-color: rgba($color-accent, 0.3) transparent;
+}
+
+// ── One notification ─────────────────────────────────────────────────────────
+
+.notice {
+  position: relative;
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  gap: $spacing-3;
+  padding: $spacing-3 $spacing-4;
+  border-left: 2px solid transparent;
+  transition: background $transition-fast;
+
+  & + & {
+    border-top: 1px solid rgba(255, 255, 255, 0.04);
+  }
+
+  &:hover {
+    background: rgba($color-accent, 0.04);
+    border-left-color: rgba($color-accent, 0.6);
+  }
+}
+
+.notice__icon {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin: 2px;
+  border: 1px solid rgba($color-accent, 0.4);
+  color: $color-accent;
+  font-size: 0.95rem;
+  transform: rotate(45deg);
+
+  // The glyph stays upright inside the turned square.
+  > span {
+    transform: rotate(-45deg);
+  }
+
+  .notice--done & {
+    border-color: rgba($done-color, 0.6);
+    color: $done-color;
+  }
+
+  .notice--muted & {
+    border-color: $border-color-strong;
+    color: $color-text-muted;
+  }
+}
+
+.notice__body {
+  min-width: 0;
+}
+
+.notice__title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: $spacing-2;
+  font-family: $font-family-ui;
+  font-size: $font-size-sm;
+  font-weight: $font-weight-semibold;
+  color: $color-text;
+}
+
+.notice__time {
+  flex: 0 0 auto;
+  font-size: 0.68rem;
+  font-weight: $font-weight-normal;
+  color: $color-text-muted;
+}
+
+.notice__message {
+  margin-top: 2px;
+  font-size: $font-size-sm;
+  line-height: 1.4;
+  color: $color-text-muted;
+  overflow-wrap: anywhere;
+}
+
+.notice__open {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: $spacing-2;
+  padding: 4px 10px;
+  @include button-minor(0.62rem);
+}
+
+.notice__dismiss {
+  align-self: start;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  background: none;
+  color: $color-text-muted;
+  font-size: 1.1rem;
+  line-height: 1;
+  cursor: pointer;
+
+  &:hover,
+  &:focus-visible {
+    color: $color-text;
+    border-color: $border-color-strong;
+  }
+}
+
+.notifications__more {
+  padding: $spacing-2 $spacing-4 0;
+  font-size: $font-size-xs;
+  color: $color-text-muted;
+  text-align: center;
+
+  a {
+    color: $color-accent;
+  }
+}
+
+.notifications__error {
+  padding: 0 $spacing-4 $spacing-3;
+  font-size: $font-size-xs;
+  color: #e0605a;
+}
+</style>

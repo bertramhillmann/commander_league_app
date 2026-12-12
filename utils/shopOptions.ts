@@ -2,7 +2,7 @@ import {
   buildLeagueSeasonRanges,
   DEFAULT_COMMANDER_SLOT_2_COST,
   DEFAULT_COMMANDER_SLOT_3_COST,
-  hasActiveSeasonalRanking,
+  hasActiveSeasons,
   type LeagueSettingsDocument,
 } from '~/utils/leagueSettings'
 
@@ -50,7 +50,7 @@ export const SHOP_ITEMS: ShopItem[] = [
 
 export function getStartedSeasonCount(settings?: LeagueSettingsDocument | null, now = Date.now()) {
   const seasonalRanking = settings?.standings?.seasonalRanking
-  if (!hasActiveSeasonalRanking(seasonalRanking)) return 1
+  if (!hasActiveSeasons(seasonalRanking)) return 1
 
   return Math.max(
     1,

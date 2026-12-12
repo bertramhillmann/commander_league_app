@@ -1,6 +1,6 @@
 <template>
-  <div class="cmd-meta">
-    <!-- Art crop -->
+  <div class="cmd-meta" :class="`cmd-meta--${commanderMmrTier}`">
+    <!-- Art crop, fading into the card body -->
     <div class="cmd-meta__art">
       <img
         v-if="imageUrl"
@@ -11,14 +11,22 @@
       <div v-else class="cmd-meta__art-placeholder" />
     </div>
 
-    <!-- Name + tier -->
+    <!-- Identity -->
     <div class="cmd-meta__header">
-      <span class="cmd-meta__name">{{ playerName }} × {{ commanderName }}</span>
-      <span class="cmd-meta__title">{{ commanderTitle.name }}</span>
-      <span v-if="commanderMmr > 0" class="cmd-meta__mmr"><IconsMmrIcon :size="11" />{{ formatCommanderMmr(commanderMmr) }}</span>
-      <span v-if="commanderMmr > 0" class="cmd-meta__tier">
+      <span class="cmd-meta__player">{{ playerName }}</span>
+      <span class="cmd-meta__name">{{ commanderName }}</span>
+      <span v-if="showCommanderTitles" class="cmd-meta__title">{{ commanderTitle.name }}</span>
+    </div>
+
+    <!-- MMR + tier -->
+    <div v-if="commanderMmr > 0" class="cmd-meta__rating">
+      <span class="cmd-meta__mmr">
+        <IconsMmrIcon :size="14" />{{ Math.round(commanderMmr) }}
+        <span class="cmd-meta__mmr-unit">MMR</span>
+      </span>
+      <span class="cmd-meta__tier">
         <IconsTierIcon :tier="commanderMmrTier" :size="16" />
-        <span class="cmd-meta__tier-label" :class="`tier-text--${commanderMmrTier}`">{{ commanderMmrTierLabel }}</span>
+        <span class="cmd-meta__tier-label">{{ commanderMmrTierLabel }}</span>
       </span>
     </div>
 
@@ -27,54 +35,35 @@
       <div class="cmd-meta__title-reason">{{ commanderTitle.reason }}</div>
     </div>-->
 
-    <!-- Level + progress bar -->
-    <div class="cmd-meta__level-row">
-      <span class="cmd-meta__level-label">Lvl {{ level }}</span>
-      <div class="cmd-meta__bar-wrap">
-        <div
-          class="cmd-meta__bar-fill"
-          :style="{ width: `${progressPct}%` }"
-        />
-      </div>
-      <span class="cmd-meta__level-next">
-        {{ isMaxLevel ? 'MAX' : `Lvl ${level + 1}` }}
-      </span>
-      <div class="cmd-meta__xp-label">
-        {{ fmtXp(currentLevelXP) }} / {{ fmtXp(levelSpanXP) }} XP
-      </div>
-    
-    </div>
-
     <!-- Stats -->
-    <div class="cmd-meta__stats">
+    <dl class="cmd-meta__stats">
       <div class="cmd-meta__stat">
-        <span class="cmd-meta__stat-icon">🎮</span>
-        <span class="cmd-meta__stat-val">{{ totalGames }}</span>
-        <span class="cmd-meta__stat-lbl">games</span>
+        <dt>Games</dt>
+        <dd>{{ totalGames }}</dd>
       </div>
-      <div class="cmd-meta__stat">
-        <span class="cmd-meta__stat-icon">🥇</span>
-        <span class="cmd-meta__stat-val">{{ firstPlaces }}</span>
-        <span class="cmd-meta__stat-lbl">1st</span>
+      <div class="cmd-meta__stat cmd-meta__stat--gold">
+        <dt>1st</dt>
+        <dd>{{ firstPlaces }}</dd>
       </div>
-      <div class="cmd-meta__stat">
-        <span class="cmd-meta__stat-icon">🥈</span>
-        <span class="cmd-meta__stat-val">{{ secondPlaces }}</span>
-        <span class="cmd-meta__stat-lbl">2nd</span>
+      <div class="cmd-meta__stat cmd-meta__stat--silver">
+        <dt>2nd</dt>
+        <dd>{{ secondPlaces }}</dd>
       </div>
-      <div class="cmd-meta__stat">
-        <span class="cmd-meta__stat-icon">💀</span>
-        <span class="cmd-meta__stat-val">{{ lastPlaces }}</span>
-        <span class="cmd-meta__stat-lbl">last</span>
+      <div class="cmd-meta__stat cmd-meta__stat--last">
+        <dt>Last</dt>
+        <dd>{{ lastPlaces }}</dd>
       </div>
-    </div>
+    </dl>
 
-    <div class="cmd-meta__winrate-row">
-      <span class="cmd-meta__winrate-val">{{ avgPoints }}</span>
-      <span class="cmd-meta__winrate-lbl">avg pts</span>
-      <span class="cmd-meta__winrate-sep">·</span>
-      <span class="cmd-meta__winrate-val">{{ winRatePct }}%</span>
-      <span class="cmd-meta__winrate-lbl">wins</span>
+    <div class="cmd-meta__summary">
+      <div class="cmd-meta__summary-item">
+        <span class="cmd-meta__summary-val">{{ avgPoints }}</span>
+        <span class="cmd-meta__summary-lbl">Avg pts</span>
+      </div>
+      <div class="cmd-meta__summary-item">
+        <span class="cmd-meta__summary-val">{{ winRatePct }}%</span>
+        <span class="cmd-meta__summary-lbl">Win rate</span>
+      </div>
     </div>
   </div>
 </template>
@@ -84,7 +73,6 @@ import { computed, ref, watch } from 'vue'
 import { compareGamesChronological } from '~/composables/useLeagueState'
 import { getCommanderTierFromMMR, type CommanderMMRTier } from '~/composables/useCommanderMMR'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
-import { getCommanderLevelProgress } from '~/utils/commanderExperience'
 import { getCommanderTitleSummary } from '~/utils/titles'
 
 const props = defineProps<{
@@ -92,7 +80,10 @@ const props = defineProps<{
   commanderName: string
 }>()
 
-const { players, commanders, gameRecords, games, commanderTitleSelections, standings } = useLeagueState()
+const { commanders, gameRecords, games, commanderTitleSelections, standings } = useLeagueState()
+
+// Commander titles are hidden for now; flip this to bring them back.
+const showCommanderTitles = false
 const { getCommanderImage } = useImageCache()
 
 // ── Card image ─────────────────────────────────────────────────────────────────
@@ -139,19 +130,6 @@ const commanderTitle = computed(() =>
   }, commanderTitleSelections.value[normalizeDeckIdentityKey(props.playerName)]?.[normalizeDeckIdentityKey(props.commanderName)]).displayTitle,
 )
 
-// ── Level & XP progress ────────────────────────────────────────────────────────
-
-const commanderXP = computed(
-  () => players.value[props.playerName]?.commanderXP?.[props.commanderName] ?? 0,
-)
-
-const levelProgress = computed(() => getCommanderLevelProgress(commanderXP.value))
-const level = computed(() => levelProgress.value.level)
-const isMaxLevel = computed(() => levelProgress.value.isMaxLevel)
-const currentLevelXP = computed(() => levelProgress.value.currentLevelXP)
-const levelSpanXP = computed(() => levelProgress.value.levelSpanXP)
-const progressPct = computed(() => levelProgress.value.progressPct)
-
 // ── Game stats ─────────────────────────────────────────────────────────────────
 
 const totalGames = computed(() => commanderRecords.value.length)
@@ -169,110 +147,155 @@ const avgPoints = computed(() => {
 const winRatePct = computed(() =>
   totalGames.value > 0 ? Math.round((firstPlaces.value / totalGames.value) * 100) : 0,
 )
-
-function fmtXp(value: number) {
-  return value % 1 === 0 ? String(value) : value.toFixed(1)
-}
-
-function formatCommanderMmr(value: number) {
-  return `${Math.round(value)} MMR`
-}
 </script>
 
 <style lang="scss" scoped>
+// Same language as the podium cards on /players: near-black plate, gilt strip
+// along the top, art fading into the body, hairline-separated stat cells.
 .cmd-meta {
-  width: 240px;
-  background: rgba($color-bg-elevated,0.85);
-  backdrop-filter:blur(3px);
-  border: 1px solid $border-color;
-  border-radius: $border-radius-lg;
+  --tier-color: #{$color-accent};
+
+  position: relative;
+  width: 260px;
+  padding-bottom: $spacing-4;
   overflow: hidden;
-  box-shadow: $shadow-lg;
+  // Frosted glass: translucent plate that blurs whatever sits behind it.
+  background: linear-gradient(180deg, rgba(14, 12, 10, 0.62), rgba(5, 4, 4, 0.78));
+  backdrop-filter: blur(14px) saturate(1.2);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  color: $color-text;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 240, 214, 0.06),
+    0 0 0 1px rgba($color-accent, 0.22),
+    0 20px 40px -14px rgba(0, 0, 0, 0.9);
+
+  &::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 2px;
+    z-index: 2;
+    background: linear-gradient(90deg, $color-accent-dark, $color-accent-light 50%, $color-accent-dark);
+  }
+
+  &--god      { --tier-color: #{$tier-god-color}; }
+  &--legend   { --tier-color: #{$tier-legend-color}; }
+  &--diamond  { --tier-color: #{$tier-diamond-color}; }
+  &--platinum { --tier-color: #{$tier-platinum-color}; }
+  &--gold     { --tier-color: #{$tier-gold-color}; }
+  &--silver   { --tier-color: #{$tier-silver-color}; }
+  &--bronze   { --tier-color: #{$tier-bronze-color}; }
+  &--trash    { --tier-color: #{$color-text-muted}; }
 
   &__art {
-    width: 100%;
-    height: 170px;
+    position: relative;
+    height: 160px;
     overflow: hidden;
   }
 
+  // Fade the art out with a mask so the frosted plate shows through below it.
   &__art-img {
+    display: block;
     width: 100%;
     height: 100%;
     object-fit: cover;
-    object-position: center top;
-    display: block;
+    object-position: center 20%;
+    filter: saturate(0.9) contrast(1.05);
+    -webkit-mask-image: linear-gradient(180deg, #000 40%, transparent 100%);
+    mask-image: linear-gradient(180deg, #000 40%, transparent 100%);
   }
 
   &__art-placeholder {
     width: 100%;
     height: 100%;
-    background: $color-bg-card;
+    background: linear-gradient(160deg, #1a1714, #080707);
   }
 
   &__header {
-    padding: $spacing-2 $spacing-3 $spacing-1;
+    position: relative;
+    z-index: 1;
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    align-items: flex-start;
+    gap: 2px;
+    margin-top: -2rem;
+    padding: 0 $spacing-4;
   }
 
+  &__player {
+    @include ui-label(0.6rem);
+    letter-spacing: 0.22em;
+    color: $color-accent;
+  }
+
+  // Long commander names wrap to a second line before truncating.
   &__name {
-    font-size: $font-size-sm;
-    font-weight: $font-weight-semibold;
-    color: $color-text;
-    white-space: nowrap;
+    max-width: 100%;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
     overflow: hidden;
-    text-overflow: ellipsis;
+    font-family: $font-family-display;
+    font-size: 1.05rem;
+    font-weight: $font-weight-semibold;
+    letter-spacing: 0.05em;
+    line-height: 1.2;
+    text-transform: uppercase;
+    color: #f6eddc;
   }
 
   &__title {
-    align-self: flex-start;
-    font-size: 10px;
-    font-weight: $font-weight-semibold;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: #d8b06a;
-    border: 1px solid rgba(196, 148, 72, 0.36);
-    border-radius: 3px;
-    padding: 4px 11px;
-    background:
-      linear-gradient(180deg, rgba(29, 22, 18, 0.98), rgba(14, 10, 8, 0.98));
-    box-shadow: inset 0 0 0 1px rgba(255, 224, 154, 0.04);
+    margin-top: $spacing-1;
+    padding: 3px 8px;
+    border: 1px solid rgba($color-accent, 0.35);
+    background: rgba($color-accent, 0.06);
+    @include ui-label(0.58rem);
+    color: $color-accent-light;
+  }
+
+  &__rating {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $spacing-2;
+    margin: $spacing-3 $spacing-4 0;
+    padding-top: $spacing-3;
+    border-top: 1px solid rgba($color-accent, 0.14);
   }
 
   &__mmr {
     display: inline-flex;
     align-items: center;
-    gap: 3px;
-    font-size: $font-size-sm;
-    font-weight: $font-weight-bold;
-    color: $color-secondary;
+    gap: 5px;
+    font-family: $font-family-display;
+    font-size: 1.4rem;
+    font-weight: $font-weight-semibold;
+    line-height: 1;
     font-variant-numeric: tabular-nums;
+    color: $color-mmr;
   }
 
-  &__tier-label {
-    font-size: 10px;
-    font-weight: $font-weight-semibold;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: rgba($color-primary-light, 0.85);
+  &__mmr-unit {
+    @include ui-label(0.58rem);
+    color: $color-text-muted;
   }
 
   &__tier {
-    display: flex;
+    display: inline-flex;
     align-items: center;
     gap: 5px;
   }
 
-
-  &__divider {
-    height: 1px;
-    background: $border-color;
-    margin: $spacing-1 0;
+  &__tier-label {
+    @include ui-label(0.62rem);
+    color: var(--tier-color);
   }
 
   &__title-copy {
-    padding: 0 $spacing-3 $spacing-2;
+    padding: 0 $spacing-4 $spacing-2;
     display: flex;
     flex-direction: column;
     gap: 4px;
@@ -292,130 +315,74 @@ function formatCommanderMmr(value: number) {
     color: $color-text-muted;
   }
 
-  &__level-row {
-    position:relative;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: $spacing-2;
-    margin:8px 0px;
-    border-top:1px solid $border-color;
-    border-bottom:1px solid $border-color;
-    padding: $spacing-3 $spacing-3 $spacing-2;
-    background:rgba(0,0,0,0.5);
-    @include dropshadow();
-
-    * {
-      position: relative;
-      z-index:1;
-    }
-
-    &:after {
-      content:"";
-      position:absolute;
-      top:0;
-      left:0;
-      width:100%;
-      height:100%;
-      background:url(/assets/img/xp_texture.jpg);
-      opacity:0.1;
-      z-index:0 !important;
-    }
-  }
-
-  &__level-label,
-  &__level-next {
-    position: relative;
-    font-size: $font-size-xs;
-    color: $color-text-muted;
-    white-space: nowrap;
-    min-width: 32px;
-    z-index:3;
-  }
-
-  &__level-next {
-    text-align: right;
-  }
-
-  &__bar-wrap {
-    flex: 1;
-    height: 6px;
-    background: rgba(0,0,0,0.75);
-    border-radius: $border-radius-full;
-    overflow: hidden;
-  }
-
-  &__bar-fill {
-    height: 100%;
-    background: linear-gradient(90deg, $color-xp-start, $color-xp-end);
-    border-radius: $border-radius-full;
-    transition: width $transition-slow;
-  }
-
-  &__xp-label {
-    flex: 1 0 100%;
-    font-size: 10px;
-    color: $color-text-muted;
-    margin-top: -$spacing-1;
+  // Stat strips: bordered cells on the same inset as the rest of the card.
+  // Borders instead of a 1px-gap background so the glass stays see-through.
+  &__stats,
+  &__summary {
+    display: grid;
+    margin: $spacing-3 $spacing-4 0;
+    border: 1px solid rgba($color-accent, 0.14);
+    background: rgba(0, 0, 0, 0.28);
   }
 
   &__stats {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    padding: $spacing-2 $spacing-3 $spacing-1;
-    gap: $spacing-1;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
-  &__stat {
+  &__summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-top: $spacing-2;
+  }
+
+  &__stat,
+  &__summary-item {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 2px;
+    justify-content: center;
+    gap: 3px;
+    min-width: 0;
+    padding: $spacing-2 4px;
+
+    & + & {
+      border-left: 1px solid rgba($color-accent, 0.14);
+    }
   }
 
-  &__winrate-row {
-    display: flex;
-    align-items: baseline;
-    gap: 5px;
-    background:rgba(0,0,0,0.5);
-    border-top:$color-bg-elevated;
-    padding: $spacing-2 $spacing-3;
+  &__stat {
+    dt {
+      @include ui-label(0.56rem);
+      color: $color-text-muted;
+    }
+
+    dd {
+      margin: 0;
+      font-family: $font-family-ui;
+      font-size: $font-size-sm;
+      font-weight: $font-weight-semibold;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+      color: $color-text;
+    }
+
+    &--gold dd   { color: #f3cd8a; }
+    &--silver dd { color: #e6e8ec; }
+    &--last dd   { color: $color-primary-light; }
   }
 
-  &__winrate-val {
-    font-size: $font-size-base;
-    font-weight: $font-weight-bold;
-    color: $color-secondary;
-  }
-
-  &__winrate-lbl {
-    font-size: $font-size-xs;
-    color: $color-text-muted;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-  }
-
-  &__winrate-sep {
-    color: $color-text-muted;
-    margin: 0 2px;
-  }
-
-  &__stat-icon {
-    font-size: 13px;
-    line-height: 1;
-  }
-
-  &__stat-val {
-    font-size: $font-size-sm;
+  &__summary-val {
+    font-family: $font-family-display;
+    font-size: 1.2rem;
     font-weight: $font-weight-semibold;
-    color: $color-text;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    color: $color-accent;
   }
 
-  &__stat-lbl {
-    font-size: 9px;
+  &__summary-lbl {
+    @include ui-label(0.56rem);
+    white-space: nowrap;
     color: $color-text-muted;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
   }
 }
 </style>

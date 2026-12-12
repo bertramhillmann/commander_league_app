@@ -1,35 +1,40 @@
 <template>
   <div class="login-page">
-    <div class="login-bubbles" aria-hidden="true">
-      <span class="bubble bubble--1" />
-      <span class="bubble bubble--2" />
-      <span class="bubble bubble--3" />
-      <span class="bubble bubble--4" />
-      <span class="bubble bubble--5" />
-      <span class="bubble bubble--6" />
-    </div>
+    <UIFirestormBackground />
 
-    <div class="login-card">
-      <h1 class="login-card__title">Login</h1>
-      <p class="login-card__subtitle">Enter your player credentials to continue to the dashboard.</p>
+    <div class="login-page__inner">
+      <UIOrnateHeading
+        class="login-page__heading"
+        tag="h1"
+        eyebrow="Season 2027"
+        title="Limited Commander League"
+        subtitle="Enter your player credentials to take your seat at the table."
+      >
+        <span class="login-page__lockup">
+          <span class="login-page__title-line">Limited</span>
+          <span class="login-page__title-line">Commander League</span>
+        </span>
+      </UIOrnateHeading>
 
-      <form class="login-card__form" @submit.prevent="submit">
-        <label class="login-card__field">
-          <span class="login-card__label">Username</span>
-          <input v-model="username" class="login-card__input" autocomplete="username" />
-        </label>
+      <div class="login-card">
+        <form class="login-card__form" @submit.prevent="submit">
+          <label class="login-card__field">
+            <span class="login-card__label">Username</span>
+            <input v-model="username" class="login-card__input" autocomplete="username" />
+          </label>
 
-        <label class="login-card__field">
-          <span class="login-card__label">Password</span>
-          <input v-model="password" type="password" class="login-card__input" autocomplete="current-password" />
-        </label>
+          <label class="login-card__field">
+            <span class="login-card__label">Password</span>
+            <input v-model="password" type="password" class="login-card__input" autocomplete="current-password" />
+          </label>
 
-        <p v-if="errorMessage" class="login-card__error">{{ errorMessage }}</p>
+          <p v-if="errorMessage" class="login-card__error">{{ errorMessage }}</p>
 
-        <button type="submit" class="login-card__submit" :disabled="submitting">
-          {{ submitting ? 'Signing In...' : 'Sign In' }}
-        </button>
-      </form>
+          <button type="submit" class="login-card__submit" :disabled="submitting">
+            {{ submitting ? 'Signing In...' : 'Sign In' }}
+          </button>
+        </form>
+      </div>
     </div>
   </div>
 </template>
@@ -65,151 +70,127 @@ async function submit() {
 </script>
 
 <style lang="scss" scoped>
-
-body {
-    background: radial-gradient(ellipse at center, rgba(12, 9, 20, 0.5) 0%, rgba(28, 18, 40, 0.9) 100%), url(/_nuxt/assets/img/grunge_bg.jpg) center top / cover fixed no-repeat;
-    line-height: 1.6;
-}
-
-@keyframes bubble-drift {
-  0%   { transform: translate(0, 0)         scale(1); }
-  20%  { transform: translate(60px, -90px)  scale(1.12); }
-  45%  { transform: translate(-50px, -60px) scale(0.90); }
-  70%  { transform: translate(80px, 40px)   scale(1.08); }
-  100% { transform: translate(0, 0)         scale(1); }
-}
-
-@keyframes bubble-drift-alt {
-  0%   { transform: translate(0, 0)          scale(1); }
-  25%  { transform: translate(-70px, 80px)   scale(1.14); }
-  55%  { transform: translate(55px, -80px)   scale(0.88); }
-  80%  { transform: translate(-35px, 45px)   scale(1.06); }
-  100% { transform: translate(0, 0)          scale(1); }
-}
-
-@keyframes bubble-drift-slow {
-  0%   { transform: translate(0, 0)          scale(1); }
-  30%  { transform: translate(45px, 100px)   scale(1.10); }
-  60%  { transform: translate(-75px, 30px)   scale(0.92); }
-  100% { transform: translate(0, 0)          scale(1); }
-}
-
+// Mirrors the /players header (OrnateHeading sigil) and the player-hero /
+// podium plates: near-black #050404 ground, gold hairlines, metal top bar.
 .login-page {
-  position: fixed;
-  inset: 0;
+  position: relative;
   display: grid;
   place-items: center;
+  min-height: 100vh;
+  padding: $spacing-6;
   overflow: hidden;
-}
+  isolation: isolate;
+  background:
+    radial-gradient(60% 55% at 50% 0%, rgba($color-primary-dark, 0.16), transparent 70%),
+    radial-gradient(70% 50% at 50% 100%, rgba($color-primary-dark, 0.2), transparent 70%),
+    #050404;
 
-.login-bubbles {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
-.bubble {
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(90px);
-
-  &--1 {
-    width: 500px;
-    height: 500px;
-    top: -12%;
-    left: -10%;
-    background: radial-gradient(circle at 40% 40%, #7c3fc5, #4a1a88);
-    opacity: 0.28;
-    animation: bubble-drift 20s ease-in-out infinite;
-    z-index: 2;
+  &__inner {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: min(100%, 30rem);
   }
 
-  &--2 {
-    width: 380px;
-    height: 380px;
-    top: 48%;
-    right: -8%;
-    background: radial-gradient(circle at 60% 50%, #6c3fc5, #2a0f55);
-    opacity: 0.22;
-    animation: bubble-drift-alt 15s ease-in-out infinite;
-    animation-delay: -5s;
+  // Larger sigil than on list pages: it is the only ornament on this screen.
+  // Nested under .login-page so it outranks OrnateHeading's own scoped rules.
+  & &__heading {
+    width: 100%;
+    margin-bottom: $spacing-8;
+    padding-top: 5.2rem;
+    // Lets the title size itself against the heading's width (cqi below).
+    container-type: inline-size;
+
+    :deep(.ornate-heading__sigil) {
+      width: min(460px, 110%);
+      color: rgba($color-accent, 0.32);
+    }
+
+    :deep(.ornate-heading__title) {
+      // The card is min(100%, 25rem) wide. "COMMANDER LEAGUE" in Jost 600 is
+      // ~11.7em wide, so dividing by 12.2 keeps the lockup inside the card's frame.
+      font-size: calc(min(25rem, 100cqi) / 12.2);
+      line-height: 1.08;
+      // The base text-shadow would paint over the clipped gradient fill.
+      text-shadow: none;
+      // Cast metal: a top-edge highlight, three stacked 1px dark steps for
+      // depth (drop-shadows compound), then a soft cast shadow.
+      filter:
+        drop-shadow(0 -1px 0 rgba(255, 236, 190, 0.35))
+        drop-shadow(0 1px 0 #6b4415)
+        drop-shadow(0 1px 0 #4a2d0c)
+        drop-shadow(0 1px 0 #2e1b06)
+        drop-shadow(0 6px 8px rgba(0, 0, 0, 0.85));
+    }
   }
 
-  &--3 {
-    width: 320px;
-    height: 320px;
-    bottom: -6%;
-    left: 18%;
-    background: radial-gradient(circle at 50% 60%, #2c9c6a, #1a5c3f);
-    opacity: 0.16;
-    animation: bubble-drift-slow 24s ease-in-out infinite;
-    animation-delay: -10s;
+  // Two rows at the same letter size, centred on each other.
+  &__lockup {
+    display: inline-grid;
+    justify-items: center;
   }
 
-  &--4 {
-    width: 240px;
-    height: 240px;
-    top: 28%;
-    left: 8%;
-    background: radial-gradient(circle at 50% 40%, #9b6ee8, #5a2aaa);
-    opacity: 0.20;
-    animation: bubble-drift-alt 17s ease-in-out infinite;
-    animation-delay: -3s;
-  }
-
-  &--5 {
-    width: 420px;
-    height: 420px;
-    bottom: 8%;
-    right: 4%;
-    background: radial-gradient(circle at 45% 55%, #4a1a88, #1a0a30);
-    opacity: 0.24;
-    animation: bubble-drift-slow 22s ease-in-out infinite;
-    animation-delay: -14s;
-    z-index: 2;
-  }
-
-  &--6 {
-    width: 190px;
-    height: 190px;
-    top: 14%;
-    right: 18%;
-    background: radial-gradient(circle at 50% 50%, #e8a030, #8a5010);
-    opacity: 0.12;
-    animation: bubble-drift 13s ease-in-out infinite;
-    animation-delay: -7s;
+  &__title-line {
+    display: block;
+    white-space: nowrap;
+    // Polished gilt with a hard bevel break across the middle of the caps.
+    background: linear-gradient(
+      180deg,
+      #fff3d1 0%,
+      #f6d28a 24%,
+      #e3a654 47%,
+      #8f5218 52%,
+      #c4843a 66%,
+      #f0c27a 82%,
+      #8a5520 100%
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    -webkit-text-stroke: 0.5px rgba(70, 38, 8, 0.55);
+    // Drops the trailing letter-spacing so each word is optically centred.
+    margin-right: -0.06em;
   }
 }
 
 .login-card {
   position: relative;
-  z-index: 1;
-  width: min(calc(100vw - $spacing-8 * 2), 480px);
-  padding: $spacing-6;
-  border-radius: $border-radius-xl;
-  border: none;
-  background: rgba(18, 12, 30, 0.45);
-  backdrop-filter: blur(24px) saturate(1.15);
-  box-shadow: $shadow-lg;
+  width: min(100%, 25rem);
+  padding: $spacing-8 $spacing-8 $spacing-6;
+  // Borderless dark plate: only the gilt bar on top frames it.
+  background: rgba(#050404, 0.9);
+  box-shadow: 0 2.5rem 5rem -1rem rgba(0, 0, 0, 0.9);
 
-  &__title {
-    font-size: $font-size-2xl;
-    color: $color-text;
-    margin-bottom: $spacing-2;
-    font-family: $font-family-display;
-    letter-spacing: 0.04em;
+  // Metal bar along the top, as on the podium cards.
+  &::before {
+    content: '';
+    position: absolute;
+    top: -2px;
+    left: 0;
+    right: 0;
+    height: 3px;
+    background: linear-gradient(90deg, $color-accent-dark, $color-accent 50%, $color-accent-dark);
   }
 
-  &__subtitle {
-    color: $color-text-muted;
-    font-size: $font-size-sm;
-    margin-bottom: $spacing-4;
+  // Centre diamond on the top bar, echoing the sigil's diamond.
+  &::after {
+    content: '';
+    position: absolute;
+    top: -6px;
+    left: 50%;
+    width: 10px;
+    height: 10px;
+    background: $color-accent;
+    box-shadow: 0 0 0 3px #050404;
+    transform: translateX(-50%) rotate(45deg);
   }
 
   &__form {
     display: flex;
     flex-direction: column;
-    gap: $spacing-4;
+    gap: $spacing-6;
   }
 
   &__field {
@@ -219,55 +200,41 @@ body {
   }
 
   &__label {
-    font-size: $font-size-xs;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    @include ui-label(0.72rem);
     color: $color-text-muted;
   }
 
   &__input {
-    width: 100%;
-    border: 1px solid rgba($border-color, 0.9);
-    background: rgba($color-bg, 0.55);
+    padding: 13px 12px;
+    border: 1px solid rgba($color-accent, 0.75);
+    border-radius: 0;
+    background: #020101;
     color: $color-text;
-    border-radius: $border-radius-md;
-    padding: $spacing-3;
     font: inherit;
     transition: border-color $transition-fast, box-shadow $transition-fast;
 
     &:focus {
       outline: none;
-      border-color: rgba($color-primary, 0.6);
-      box-shadow: 0 0 0 3px rgba($color-primary, 0.12);
+      border-color: $color-accent-light;
+      box-shadow: 0 0 0 1px rgba($color-accent, 0.35), 0 0 14px -2px rgba($color-accent, 0.4);
     }
   }
 
   &__error {
-    color: $color-danger;
+    color: $color-primary-light;
     font-size: $font-size-sm;
+    text-align: center;
   }
 
   &__submit {
-    appearance: none;
-    border: 1px solid rgba($color-primary, 0.5);
-    background: rgba($color-primary, 0.18);
-    color: $color-primary-light;
-    border-radius: $border-radius-md;
-    padding: $spacing-3 $spacing-4;
-    font: inherit;
-    font-weight: $font-weight-semibold;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    cursor: pointer;
-    transition: background $transition-fast, box-shadow $transition-fast;
-
-    &:hover:not(:disabled) {
-      background: rgba($color-primary, 0.28);
-    }
+    margin-top: $spacing-2;
+    padding: 14px $spacing-4;
+    // Blood-red plate with gilt lettering (shared with every major action).
+    @include button-major(0.86rem, 0.24em);
 
     &:disabled {
-      opacity: 0.65;
-      cursor: wait;
+      opacity: 0.6;
+      cursor: progress;
     }
   }
 }

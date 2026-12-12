@@ -1,10 +1,4 @@
-import { getCommanderLevelProgress, xpToLevel } from '~/utils/commanderExperience'
 import { formatPlayerName } from '~/utils/playerNames'
-import {
-  computeGlobalCommanderBaseline,
-  computePlayerCommanderTier,
-  getTierProgress,
-} from '~/utils/tiers'
 import {
   type CommanderState,
   compareGamesChronological,
@@ -13,7 +7,7 @@ import {
   type ProcessedGame,
 } from '~/composables/useLeagueState'
 
-type SuggestionTone = 'rotation' | 'specialize' | 'expand' | 'achievement' | 'stability'
+type SuggestionTone = 'rotation' | 'specialize' | 'expand' | 'stability'
 
 interface CommanderSnapshot {
   name: string
@@ -27,8 +21,6 @@ interface CommanderSnapshot {
   recentWinRate: number
   recentAvgFinalPoints: number
   recentAvgPlacement: number
-  xp: number
-  level: number
 }
 
 export interface PlayerSuggestion {
@@ -40,7 +32,7 @@ export interface PlayerSuggestion {
 
 export interface PlayerCommanderPickSuggestion {
   commander: string
-  focus: 'xp' | 'achievement' | 'multiplier'
+  focus: 'steady' | 'comeback'
   title: string
   summary: string
 }
@@ -59,7 +51,7 @@ export function buildPlayerSuggestion(
 
   const recentRecords = orderedRecords.slice(-10)
   const recentCommanderCounts = countCommanders(recentRecords)
-  const commanderSnapshots = buildCommanderSnapshots(playerName, orderedRecords, recentRecords, players)
+  const commanderSnapshots = buildCommanderSnapshots(orderedRecords, recentRecords)
   const overallAvg = round3(orderedRecords.reduce((sum, record) => sum + record.finalPoints, 0) / orderedRecords.length)
   const recentAvg = recentRecords.length > 0
     ? round3(recentRecords.reduce((sum, record) => sum + record.finalPoints, 0) / recentRecords.length)
@@ -82,8 +74,6 @@ export function buildPlayerSuggestion(
   const recentNewCommanderCount = commanderSnapshots
     .filter((snapshot) => snapshot.recentPlays > 0 && snapshot.plays <= 2)
     .length
-  const baseContribution = player.totalPoints + player.achievementPoints
-  const achievementShare = baseContribution > 0 ? player.achievementPoints / baseContribution : 0
 
   const candidates = [
     buildMonoCommanderSuggestion(topPlayedCommander, uniqueCommanders, orderedRecords.length, overallAvg),
@@ -107,7 +97,6 @@ export function buildPlayerSuggestion(
       recentRecords.length,
     ),
     buildExpandPoolSuggestion(topPlayedCommander, bestCommander, uniqueCommanders, overallAvg, orderedRecords.length),
-    buildAchievementConversionSuggestion(player, overallAvg, overallWinRate, achievementShare),
   ].filter((candidate): candidate is { score: number; suggestion: PlayerSuggestion } => candidate !== null)
 
   if (candidates.length === 0) {
@@ -145,23 +134,12 @@ export function buildPlayerCommanderPickSuggestions(
   const overallWinRate = orderedRecords.filter((record) => record.placement === 1).length / orderedRecords.length
   const recentRecords = orderedRecords.slice(-10)
   const recordsByCommander = groupByCommander(orderedRecords)
-  const commanderSnapshots = buildCommanderSnapshots(playerName, orderedRecords, recentRecords, players)
+  const commanderSnapshots = buildCommanderSnapshots(orderedRecords, recentRecords)
   const coolingOffCommanders = new Set(
     commanderSnapshots
       .filter((snapshot) => isCoolingOffForSuggestions(snapshot, overallAvg, overallWinRate))
       .map((snapshot) => snapshot.name),
   )
-  const earnedByCommander = new Map<string, Set<string>>()
-
-  for (const achievement of player.earnedAchievements ?? []) {
-    if (!achievement.commander) continue
-    const bucket = earnedByCommander.get(achievement.commander)
-    if (bucket) bucket.add(achievement.id)
-    else earnedByCommander.set(achievement.commander, new Set([achievement.id]))
-  }
-
-  const globalBaseline = computeGlobalCommanderBaseline(commanders)
-
   const scored = [...recordsByCommander.entries()]
     .filter(([commander]) => !coolingOffCommanders.has(commander))
     .map(([commander, records]) => buildCommanderPickCandidate(
@@ -169,9 +147,6 @@ export function buildPlayerCommanderPickSuggestions(
       records,
       orderedRecords,
       overallAvg,
-      player,
-      earnedByCommander.get(commander) ?? new Set<string>(),
-      globalBaseline,
     ))
     .filter((entry): entry is CommanderPickCandidate => Boolean(entry))
     .sort((a, b) => b.score - a.score || a.commander.localeCompare(b.commander))
@@ -216,10 +191,10 @@ function buildMonoCommanderSuggestion(
     suggestion: {
       tone: 'expand',
       title: 'Try out more new commanders',
-      summary: `Most of your reps are concentrated on ${formatPlayerName(topPlayedCommander.name)}. Branching out would add easy XP growth and give you more ways to score without needing a huge performance jump first.`,
+      summary: `Most of your reps are concentrated on ${formatPlayerName(topPlayedCommander.name)}. Branching out gives you more ways to score and makes you harder to read at the table.`,
       reasons: [
         `${formatPlayerName(topPlayedCommander.name)} accounts for ${Math.round(topShare * 100)}% of your ${totalGames} games so far.`,
-        `You have only used ${uniqueCommanders} commander${uniqueCommanders === 1 ? '' : 's'}, so a lot of level and achievement upside is still untouched.`,
+        `You have only used ${uniqueCommanders} commander${uniqueCommanders === 1 ? '' : 's'}, so your Commander Diversity factor still has plenty of room to grow.`,
         `Your current baseline is ${fmt(overallAvg)} points per game, so new reps can still pay off even before they become top-tier performers.`,
       ],
     },
@@ -355,23 +330,23 @@ function buildExpandPoolSuggestion(
 
   const topShare = topPlayedCommander.plays / totalGames
   const isPlateauing = topPlayedCommander.avgFinalPoints <= overallAvg + 0.05
-  const isHighLevel = topPlayedCommander.level >= 12
+  const isWellPracticed = topPlayedCommander.plays >= 20
 
-  if (topShare < 0.42 || !isPlateauing || !isHighLevel) return null
+  if (topShare < 0.42 || !isPlateauing || !isWellPracticed) return null
 
   const reasons = [
-    `${formatPlayerName(topPlayedCommander.name)} accounts for ${Math.round(topShare * 100)}% of your games and is already level ${topPlayedCommander.level}.`,
+    `${formatPlayerName(topPlayedCommander.name)} accounts for ${Math.round(topShare * 100)}% of your games across ${topPlayedCommander.plays} plays.`,
     `Its average output (${fmt(topPlayedCommander.avgFinalPoints)}) is close to your overall baseline (${fmt(overallAvg)}), so extra reps are not creating a big edge right now.`,
   ]
 
   if (bestCommander && bestCommander.name !== topPlayedCommander.name) {
-    reasons.push(`${formatPlayerName(bestCommander.name)} has given you better returns, so mixing it back in could improve both results and progression upside.`)
+    reasons.push(`${formatPlayerName(bestCommander.name)} has given you better returns, so mixing it back in could improve your results.`)
   } else {
-    reasons.push(`A broader pool gives you more chances at fresh XP gains and commander-specific achievements without sacrificing much current output.`)
+    reasons.push(`A broader pool lifts your Commander Diversity factor without sacrificing much current output.`)
   }
 
   return {
-    score: topShare + (topPlayedCommander.level * 0.01),
+    score: topShare + (Math.min(topPlayedCommander.plays, 60) * 0.002),
     suggestion: {
       tone: 'expand',
       title: 'Open your commander pool again',
@@ -381,38 +356,12 @@ function buildExpandPoolSuggestion(
   }
 }
 
-function buildAchievementConversionSuggestion(
-  player: PlayerState,
-  overallAvg: number,
-  overallWinRate: number,
-  achievementShare: number,
-) {
-  if (achievementShare < 0.22) return null
-  if (overallAvg >= 0.72 && overallWinRate >= 0.22) return null
-
-  return {
-    score: achievementShare + Math.max(0, 0.22 - overallWinRate),
-    suggestion: {
-      tone: 'achievement',
-      title: 'Turn your achievement edge into steadier finishes',
-      summary: 'You are already extracting a lot of value from achievements. The next jump probably comes from improving baseline placements, not from chasing even more side points.',
-      reasons: [
-        `Achievement points make up ${Math.round(achievementShare * 100)}% of your points-plus-achievements base.`,
-        `Your game-point average is ${fmt(overallAvg)}, so slightly stronger finishes would multiply the value of the achievement points you already earn.`,
-      ],
-    },
-  }
-}
-
 function buildCommanderSnapshots(
-  playerName: string,
   orderedRecords: PlayerGameRecord[],
   recentRecords: PlayerGameRecord[],
-  players: Record<string, PlayerState>,
-) {
+): CommanderSnapshot[] {
   const recentByCommander = groupByCommander(recentRecords)
   const allByCommander = groupByCommander(orderedRecords)
-  const xpMap = players[playerName]?.commanderXP ?? {}
 
   return [...allByCommander.entries()].map(([commanderName, records]) => {
     const wins = records.filter((record) => record.placement === 1).length
@@ -420,7 +369,6 @@ function buildCommanderSnapshots(
     const avgPlacement = round3(records.reduce((sum, record) => sum + record.placement, 0) / records.length)
     const recent = recentByCommander.get(commanderName) ?? []
     const recentWins = recent.filter((record) => record.placement === 1).length
-    const xp = xpMap[commanderName] ?? 0
 
     return {
       name: commanderName,
@@ -438,8 +386,6 @@ function buildCommanderSnapshots(
       recentAvgPlacement: recent.length > 0
         ? round3(recent.reduce((sum, record) => sum + record.placement, 0) / recent.length)
         : avgPlacement,
-      xp,
-      level: xpToLevel(xp),
     }
   })
 }
@@ -451,9 +397,6 @@ function buildCommanderPickCandidate(
   records: PlayerGameRecord[],
   orderedRecords: PlayerGameRecord[],
   overallAvg: number,
-  player: PlayerState,
-  earnedIds: Set<string>,
-  globalBaseline: number,
 ): CommanderPickCandidate | null {
   const plays = records.length
   if (plays === 0) return null
@@ -461,77 +404,13 @@ function buildCommanderPickCandidate(
   const recentRecords = records.slice(-Math.min(5, records.length))
   const avgFinalPoints = round3(records.reduce((sum, record) => sum + record.finalPoints, 0) / plays)
   const recentAvg = round3(recentRecords.reduce((sum, record) => sum + record.finalPoints, 0) / recentRecords.length)
-  const avgPlacement = round3(records.reduce((sum, record) => sum + record.placement, 0) / plays)
-  const wins = records.filter((record) => record.placement === 1).length
-  const avgXpGain = round3(records.reduce((sum, record) => sum + (record.commanderXpAfter - record.commanderXpBefore), 0) / plays)
-  const xp = player.commanderXP?.[commander] ?? 0
-  const levelProgress = getCommanderLevelProgress(xp)
   const avgEdge = avgFinalPoints - overallAvg
   const recentEdge = recentAvg - overallAvg
   const gamesSinceLastPlayed = getGamesSinceLastPlayed(orderedRecords, commander)
-  const trailingWins = countTrailingWins(records)
-
-  const stabilityCandidate = buildStabilityPickCandidate(commander, avgFinalPoints, recentAvg, avgEdge, recentEdge, plays)
-  const xpCandidate = buildXpPickCandidate(
-    commander,
-    levelProgress.xpToNext,
-    avgXpGain,
-    avgFinalPoints,
-    recentAvg,
-    overallAvg,
-    levelProgress.level,
-  )
-  const achievementCandidate = buildAchievementPickCandidate(
-    commander,
-    records,
-    wins,
-    avgFinalPoints,
-    recentAvg,
-    avgPlacement,
-    overallAvg,
-    earnedIds,
-    globalBaseline,
-  )
-  const forgottenFriendCandidate = buildForgottenFriendPickCandidate(
-    commander,
-    gamesSinceLastPlayed,
-    avgFinalPoints,
-    recentAvg,
-    overallAvg,
-  )
-  const winStreakCandidate = buildWinStreakPickCandidate(
-    commander,
-    trailingWins,
-    avgFinalPoints,
-    recentAvg,
-    overallAvg,
-  )
-  const comebackCandidate = buildComebackPickCandidate(
-    commander,
-    gamesSinceLastPlayed,
-    avgEdge,
-    recentEdge,
-    plays,
-  )
-  const levelAchievementCandidate = buildLevelAchievementPickCandidate(
-    commander,
-    levelProgress.level,
-    levelProgress.xpToNext,
-    avgXpGain,
-    avgFinalPoints,
-    recentAvg,
-    overallAvg,
-    earnedIds,
-  )
 
   return [
-    stabilityCandidate,
-    xpCandidate,
-    achievementCandidate,
-    forgottenFriendCandidate,
-    winStreakCandidate,
-    comebackCandidate,
-    levelAchievementCandidate,
+    buildStabilityPickCandidate(commander, avgFinalPoints, recentAvg, avgEdge, recentEdge, plays),
+    buildComebackPickCandidate(commander, gamesSinceLastPlayed, avgEdge, recentEdge, plays),
   ]
     .filter((entry): entry is CommanderPickCandidate => Boolean(entry))
     .sort((a, b) => b.score - a.score)[0] ?? null
@@ -550,125 +429,10 @@ function buildStabilityPickCandidate(
 
   return {
     commander,
-    focus: 'multiplier',
+    focus: 'steady',
     title: 'Best bet for steady points',
     summary: `${commander} is one of this player’s safest scoring picks: ${fmt(avgFinalPoints)} average overall and ${fmt(recentAvg)} over the last few runs.`,
     score: avgEdge + Math.max(recentEdge, 0) + Math.min(plays, 8) * 0.015,
-  }
-}
-
-function buildXpPickCandidate(
-  commander: string,
-  xpToNext: number,
-  avgXpGain: number,
-  avgFinalPoints: number,
-  recentAvg: number,
-  overallAvg: number,
-  level: number,
-): CommanderPickCandidate | null {
-  if (xpToNext <= 0 || avgXpGain <= 0) return null
-  const gamesToLevel = xpToNext / avgXpGain
-  const performanceFloor = Math.max(avgFinalPoints, recentAvg)
-  if (gamesToLevel > 2.5 || performanceFloor < overallAvg - 0.05) return null
-
-  return {
-    commander,
-    focus: 'xp',
-    title: 'Fastest XP upside',
-    summary: `${commander} is close to the next level. At the current XP pace, it is roughly ${fmt(round3(gamesToLevel))} games away while still holding a solid scoring baseline.`,
-    score: (1 / Math.max(gamesToLevel, 0.5)) + Math.max(performanceFloor - overallAvg, 0) + level * 0.01,
-  }
-}
-
-function buildAchievementPickCandidate(
-  commander: string,
-  records: PlayerGameRecord[],
-  wins: number,
-  avgFinalPoints: number,
-  recentAvg: number,
-  avgPlacement: number,
-  overallAvg: number,
-  earnedIds: Set<string>,
-  globalBaseline: number,
-): CommanderPickCandidate | null {
-  const hasPlayableAchievementProfile = recentAvg >= overallAvg - 0.08
-    && avgFinalPoints >= overallAvg - 0.1
-    && avgPlacement <= 2.9
-
-  if (!earnedIds.has('first_blood') && wins === 0 && hasPlayableAchievementProfile) {
-    return {
-      commander,
-      focus: 'achievement',
-      title: 'Most likely to cash in an achievement soon',
-      summary: `${commander} still has First Blood available. One win would add the achievement while the scoring profile is already close to this player’s baseline.`,
-      score: 0.9 + Math.max(avgFinalPoints - overallAvg, 0),
-    }
-  }
-
-  if (globalBaseline <= 0) return null
-
-  const { detail, context } = computePlayerCommanderTier(records, globalBaseline)
-  if (!detail) return null
-
-  const progress = getTierProgress(detail, context)
-  if (!progress.riseGames || progress.riseGames > 2 || !progress.riseTarget) return null
-  if (!hasPlayableAchievementProfile) return null
-
-  const targetTier = progress.riseTarget.split(' ')[0]?.trim().toLowerCase()
-  const achievementId =
-    targetTier === 'gold' ? 'gold_tier'
-      : targetTier === 'platinum' ? 'platinum_tier'
-        : targetTier === 'diamond' ? 'diamond_tier'
-          : targetTier === 'legend' ? 'legend_tier'
-            : targetTier === 'god' ? 'god_tier'
-          : null
-
-  if (!achievementId || earnedIds.has(achievementId)) return null
-
-  return {
-    commander,
-    focus: 'achievement',
-    title: 'Closest to a tier achievement',
-    summary: `${commander} is within about ${progress.riseGames} strong game${progress.riseGames === 1 ? '' : 's'} of reaching ${progress.riseTarget}, which would unlock another commander achievement.`,
-    score: 0.8 + (1 / progress.riseGames) + Math.max(avgFinalPoints - overallAvg, 0),
-  }
-}
-
-function buildForgottenFriendPickCandidate(
-  commander: string,
-  gamesSinceLastPlayed: number,
-  avgFinalPoints: number,
-  recentAvg: number,
-  overallAvg: number,
-): CommanderPickCandidate | null {
-  if (gamesSinceLastPlayed < 10) return null
-  if (Math.max(avgFinalPoints, recentAvg) < overallAvg - 0.08) return null
-
-  return {
-    commander,
-    focus: 'achievement',
-    title: 'Free comeback achievement',
-    summary: `${commander} has been untouched for ${gamesSinceLastPlayed} games. Bringing it back now would set up a Forgotten Friend achievement without asking you to force a bad pick.`,
-    score: 1 + Math.min(gamesSinceLastPlayed, 14) * 0.04 + Math.max(avgFinalPoints - overallAvg, 0),
-  }
-}
-
-function buildWinStreakPickCandidate(
-  commander: string,
-  trailingWins: number,
-  avgFinalPoints: number,
-  recentAvg: number,
-  overallAvg: number,
-): CommanderPickCandidate | null {
-  if (trailingWins < 2) return null
-  if (Math.max(avgFinalPoints, recentAvg) < overallAvg - 0.03) return null
-
-  return {
-    commander,
-    focus: 'achievement',
-    title: 'One win away from a streak',
-    summary: `${commander} is already on a two-win run. One more win would convert that into a Win Streak achievement while the commander is still in form.`,
-    score: 1.2 + Math.max(recentAvg - overallAvg, 0) + Math.max(avgFinalPoints - overallAvg, 0),
   }
 }
 
@@ -684,43 +448,10 @@ function buildComebackPickCandidate(
 
   return {
     commander,
-    focus: 'multiplier',
+    focus: 'comeback',
     title: 'Strong commander worth revisiting',
-    summary: `${commander} has drifted out of the rotation, but it still looks like one of the playerâ€™s cleaner point engines.`,
+    summary: `${commander} has drifted out of the rotation, but it still looks like one of the player’s cleaner point engines.`,
     score: 0.75 + avgEdge + Math.max(recentEdge, 0) + Math.min(gamesSinceLastPlayed, 10) * 0.03 + Math.min(plays, 8) * 0.01,
-  }
-}
-
-function buildLevelAchievementPickCandidate(
-  commander: string,
-  level: number,
-  xpToNext: number,
-  avgXpGain: number,
-  avgFinalPoints: number,
-  recentAvg: number,
-  overallAvg: number,
-  earnedIds: Set<string>,
-): CommanderPickCandidate | null {
-  if (avgXpGain <= 0) return null
-  if (Math.max(avgFinalPoints, recentAvg) < overallAvg - 0.05) return null
-
-  const milestone =
-    level === 6 && !earnedIds.has('reach_level_7') ? 'level 7'
-      : level === 9 && !earnedIds.has('reach_level_10') ? 'level 10'
-        : level === 19 && !earnedIds.has('reach_level_20') ? 'level 20'
-          : null
-
-  if (!milestone) return null
-
-  const gamesToMilestone = xpToNext / avgXpGain
-  if (gamesToMilestone > 3) return null
-
-  return {
-    commander,
-    focus: 'achievement',
-    title: 'Close to a level milestone',
-    summary: `${commander} is about ${fmt(round3(gamesToMilestone))} games away from ${milestone}, which would unlock another commander achievement.`,
-    score: 0.95 + (1 / Math.max(gamesToMilestone, 0.75)) + Math.max(avgFinalPoints - overallAvg, 0),
   }
 }
 
@@ -735,17 +466,6 @@ function getGamesSinceLastPlayed(
   }
 
   return orderedRecords.length
-}
-
-function countTrailingWins(records: PlayerGameRecord[]) {
-  let count = 0
-
-  for (let index = records.length - 1; index >= 0; index--) {
-    if (records[index]?.placement !== 1) break
-    count++
-  }
-
-  return count
 }
 
 function buildOrderedRecords(

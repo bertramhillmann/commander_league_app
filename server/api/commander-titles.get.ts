@@ -1,22 +1,10 @@
 import { connectToDatabase } from '../utils/mongoose'
-import { Player } from '../models/Player'
+import { Decklist } from '../models/Decklist'
 
 export default defineEventHandler(async () => {
   await connectToDatabase()
 
-  const players = await Player.find({})
-    .select('name nameKey commanderDecks')
+  return await Decklist.find({ selectedTitle: { $exists: true, $nin: ['', null] } })
+    .select('playerName playerNameKey commanderName commanderNameKey selectedTitle -_id')
     .lean()
-
-  return players.flatMap((player) =>
-    (player.commanderDecks ?? [])
-      .filter((entry) => entry.selectedTitle)
-      .map((entry) => ({
-        playerName: player.name,
-        playerNameKey: player.nameKey,
-        commanderName: entry.commanderName,
-        commanderNameKey: entry.commanderNameKey,
-        selectedTitle: entry.selectedTitle,
-      })),
-  )
 })

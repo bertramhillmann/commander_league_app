@@ -1,6 +1,7 @@
 import { connectToDatabase } from '../../../../utils/mongoose'
 import { Player } from '../../../../models/Player'
-import { addCardsToPlayerCardpool, normalizeCardNames } from '../../../../utils/playerData'
+import { normalizeCardNames } from '../../../../utils/playerData'
+import { loosterCardPrinting, syncPurchaseCards } from '../../../../utils/cardpoolCards'
 import { getPlayerSession, isAdminUser } from '../../../../utils/playerAuth'
 import { flattenPlayerPurchases, normalizeCardPrintings, normalizeEuroPrice, parseCardListInput, parsePurchaseDate } from '../../../../utils/purchases'
 import { formatPlayerName } from '~/utils/playerNames'
@@ -68,7 +69,7 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 404, statusMessage: 'Purchase not found' })
   }
 
-  await addCardsToPlayerCardpool(playerName, cards)
+  await syncPurchaseCards(playerName, purchaseId, cards, (name) => loosterCardPrinting(name, cardPrintings, set))
 
   const player = await Player.findOne({ name: playerName }).lean()
   return {

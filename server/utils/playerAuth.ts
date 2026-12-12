@@ -94,9 +94,16 @@ export function clearPlayerSessionCookie(event: H3Event) {
 }
 
 export function getPlayerSession(event: H3Event) {
-  cleanupExpiredSessions()
+  return getPlayerSessionByToken(getCookie(event, SESSION_COOKIE))
+}
 
-  const token = getCookie(event, SESSION_COOKIE)
+export function playerSessionTokenFromHeaders(headers: Headers) {
+  const cookie = (headers.get('cookie') ?? '').split(';').map(value => value.trim())
+    .find(value => value.startsWith(SESSION_COOKIE + '='))
+  return cookie?.slice(SESSION_COOKIE.length + 1)
+}
+
+export function getPlayerSessionByToken(token: string | undefined) {
   if (!token) return null
 
   const session = sessions.get(token)

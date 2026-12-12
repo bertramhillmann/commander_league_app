@@ -57,12 +57,17 @@ const props = withDefaults(defineProps<{
   activeRange?: PlacementTimelineRange | null
   /** Season ranges to mark along the bottom of the chart, so users can see which season each game falls in. */
   seasons?: LeagueSeasonRange[]
+  /** MMR mode only: draws a dashed horizontal reference line at this value (e.g. the commander's peak MMR). */
+  referenceValue?: number | null
+  referenceLabel?: string
 }>(), {
   title: 'Placements Over Time',
   compact: false,
   mode: "placement",
   activeRange: null,
   seasons: () => [],
+  referenceValue: null,
+  referenceLabel: 'Peak',
 })
 
 const tierPalette: Record<string, string> = {
@@ -249,10 +254,16 @@ watch(
 )
 
 watch(
-  () => props.mode,
+  () => [props.mode, props.referenceValue, props.referenceLabel],
   async () => {
     await renderChart()
   },
+)
+
+const activeReferenceValue = computed(() =>
+  props.mode === 'mmr' && typeof props.referenceValue === 'number' && Number.isFinite(props.referenceValue)
+    ? props.referenceValue
+    : null,
 )
 
 onMounted(async () => {
@@ -287,7 +298,11 @@ function buildChartConfig(): ChartConfiguration<'line' | 'scatter'> {
       ? { x: index, y: props.mode === "mmr" && "mmr" in point ? point.mmr : "placement" in point ? point.placement : null }
       : { x: index, y: null },
   )
-  const mmrBounds = getMmrBounds(mmrPoints.value.map((point) => point.mmr))
+  // Include the reference value so the peak line stays visible even when zoomed into a range below it.
+  const mmrBounds = getMmrBounds([
+    ...mmrPoints.value.map((point) => point.mmr),
+    ...(activeReferenceValue.value !== null ? [activeReferenceValue.value] : []),
+  ])
 
   return {
     type: 'line',
@@ -298,18 +313,18 @@ function buildChartConfig(): ChartConfiguration<'line' | 'scatter'> {
           type: 'line',
           label: props.mode === "mmr" ? "MMR Rating" : "Placement",
           data: metricValues,
-          borderColor: '#9b6ee8',
-          backgroundColor: 'rgba(155, 110, 232, 0.14)',
+          borderColor: '#d4533f',
+          backgroundColor: 'rgba(212, 83, 63, 0.14)',
           tension: 0.34,
           borderWidth: props.compact ? 1.5 : 2,
           pointRadius: props.compact ? 1.6 : 2.4,
           pointHoverRadius: props.compact ? 3 : 4,
-          pointBackgroundColor: displayPoints.value.map((p) => tierPalette[p.tier] ?? '#9b6ee8'),
-          pointBorderColor: '#242438',
+          pointBackgroundColor: displayPoints.value.map((p) => tierPalette[p.tier] ?? '#d4533f'),
+          pointBorderColor: '#13110f',
           pointBorderWidth: props.compact ? 0.8 : 1,
           fill: false,
           segment: {
-            borderColor: (ctx: any) => tierPalette[displayPoints.value[ctx.p0DataIndex]?.tier] ?? '#9b6ee8',
+            borderColor: (ctx: any) => tierPalette[displayPoints.value[ctx.p0DataIndex]?.tier] ?? '#d4533f',
           },
         },
         {
@@ -349,11 +364,11 @@ function buildChartConfig(): ChartConfiguration<'line' | 'scatter'> {
         },
         tooltip: {
           displayColors: false,
-          backgroundColor: 'rgba(36, 36, 56, 0.96)',
-          borderColor: 'rgba(155, 110, 232, 0.24)',
+          backgroundColor: 'rgba(18, 16, 14, 0.96)',
+          borderColor: 'rgba(212, 83, 63, 0.24)',
           borderWidth: 1,
-          titleColor: '#f3f3ff',
-          bodyColor: '#c8c8df',
+          titleColor: '#f1ebe0',
+          bodyColor: '#cfc5b4',
           padding: 10,
           callbacks: {
             title(items) {
@@ -392,7 +407,7 @@ function buildChartConfig(): ChartConfiguration<'line' | 'scatter'> {
           },
           ticks: {
             display: !props.compact,
-            color: 'rgba(136, 136, 170, 0.72)',
+            color: 'rgba(142, 135, 124, 0.72)',
             maxRotation: 0,
             autoSkip: true,
             maxTicksLimit: 4,
@@ -407,7 +422,7 @@ function buildChartConfig(): ChartConfiguration<'line' | 'scatter'> {
           max: props.mode === "mmr" ? mmrBounds.max : maxPlacement.value + 0.5,
           ticks: {
             autoSkip: false,
-            color: 'rgba(136, 136, 170, 0.78)',
+            color: 'rgba(142, 135, 124, 0.78)',
             callback(value) {
               if (props.mode === "mmr") return formatMmr(Number(value))
               const numericValue = Number(value)
@@ -427,12 +442,12 @@ function buildChartConfig(): ChartConfiguration<'line' | 'scatter'> {
             color(context) {
               const value = Number(context.tick.value)
               if (props.mode === "mmr") {
-                return 'rgba(136, 136, 170, 0.12)'
+                return 'rgba(142, 135, 124, 0.12)'
               }
               if (props.compact && value !== 1 && value !== maxPlacement.value) {
-                return 'rgba(136, 136, 170, 0.06)'
+                return 'rgba(142, 135, 124, 0.06)'
               }
-              return 'rgba(136, 136, 170, 0.12)'
+              return 'rgba(142, 135, 124, 0.12)'
             },
             borderDash: [2, 3],
             drawTicks: false,
@@ -448,7 +463,7 @@ function buildChartConfig(): ChartConfiguration<'line' | 'scatter'> {
         },
       },
     },
-    plugins: [tierPointLabelPlugin, seasonBoundaryPlugin],
+    plugins: [referenceLinePlugin, tierPointLabelPlugin, seasonBoundaryPlugin],
   }
 }
 
@@ -478,6 +493,36 @@ const tierPointLabelPlugin: Plugin<'line' | 'scatter'> = {
   },
 }
 
+// Drawn before the datasets so the MMR line stays on top of it.
+const referenceLinePlugin: Plugin<'line' | 'scatter'> = {
+  id: 'reference-line',
+  beforeDatasetsDraw(chartInstance) {
+    const value = activeReferenceValue.value
+    if (value === null) return
+
+    const { ctx, chartArea, scales } = chartInstance
+    const y = scales.y.getPixelForValue(value)
+    if (y < chartArea.top - 1 || y > chartArea.bottom + 1) return
+
+    ctx.save()
+    ctx.strokeStyle = 'rgba(227, 173, 92, 0.75)'
+    ctx.lineWidth = 1
+    ctx.setLineDash([5, 4])
+    ctx.beginPath()
+    ctx.moveTo(chartArea.left, y)
+    ctx.lineTo(chartArea.right, y)
+    ctx.stroke()
+
+    ctx.setLineDash([])
+    ctx.fillStyle = 'rgba(243, 205, 138, 0.95)'
+    ctx.font = props.compact ? '600 9px sans-serif' : '600 10px sans-serif'
+    ctx.textAlign = 'right'
+    ctx.textBaseline = 'bottom'
+    ctx.fillText(`${props.referenceLabel} ${formatMmr(value)}`, chartArea.right - 2, y - 3)
+    ctx.restore()
+  },
+}
+
 function markerRotation(index: number) {
   return displayPoints.value[index]?.tierChange === 'drop' ? 180 : 0
 }
@@ -493,7 +538,7 @@ const seasonBoundaryPlugin: Plugin<'line' | 'scatter'> = {
     const tickHeight = props.compact ? 7 : 12
 
     ctx.save()
-    ctx.strokeStyle = 'rgba(155, 110, 232, 0.55)'
+    ctx.strokeStyle = 'rgba(212, 83, 63, 0.55)'
     ctx.fillStyle = 'rgba(200, 190, 230, 0.85)'
     ctx.lineWidth = 1
     ctx.font = props.compact ? '600 7px sans-serif' : '600 8px sans-serif'
@@ -557,7 +602,6 @@ function formatMmr(value: number) {
 <style lang="scss" scoped>
 .placement-chart {
   background: rgba($color-bg-elevated, 0.7);
-  border: 1px solid rgba($border-color, 0.8);
   border-radius: $border-radius-md;
   padding: $spacing-3;
   display: flex;
@@ -633,7 +677,7 @@ function formatMmr(value: number) {
     padding: 2px 8px;
     border: 1px solid rgba($border-color, 0.6);
     border-radius: $border-radius-full;
-    background: rgba(20, 18, 36, 0.9);
+    background: rgba(15, 14, 12, 0.9);
     color: $color-text;
     font-size: 10px;
     cursor: pointer;
@@ -641,7 +685,7 @@ function formatMmr(value: number) {
 
     &:hover {
       border-color: rgba($color-primary-light, 0.5);
-      background: rgba(20, 18, 36, 1);
+      background: rgba(15, 14, 12, 1);
     }
   }
 

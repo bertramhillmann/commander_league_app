@@ -1,0 +1,659 @@
+/**
+ * A single card a player owns. The cardpool feature is being built out; this
+ * shape is what the Cardpool panel on the player page renders, so the data
+ * source (API, import, looster openings, ...) only has to produce these.
+ */
+export type CardpoolRarity = 'common' | 'uncommon' | 'rare' | 'mythic' | 'special'
+
+/** W, U, B, R, G for coloured cards; an empty array is colourless. */
+export type CardpoolColor = 'W' | 'U' | 'B' | 'R' | 'G'
+
+/** One printing of a card: the Scryfall id when known, otherwise its set (and number). */
+export interface CardPrinting {
+  id?: string
+  set: string
+  collectorNumber?: string
+}
+
+/** One physical copy in a cardpool. Looster cards remember the purchase they came from. */
+export interface CardpoolCardRecord {
+  name: string
+  printing?: CardPrinting
+  purchaseId?: string
+  /**
+   * The copy was in the pool before its purchase was tracked, so it may have
+   * another source: dropping the purchase keeps it instead of removing it.
+   */
+  claimed?: boolean
+}
+
+export interface CardpoolEntry {
+  id: string
+  name: string
+  quantity: number
+  /** The printing shown for this card (the first copy's). */
+  printing?: CardPrinting
+  scryfallUri?: string
+  setCode?: string
+  setName?: string
+  collectorNumber?: string
+  colors?: CardpoolColor[]
+  typeLine?: string
+  manaValue?: number
+  rarity?: CardpoolRarity
+  foil?: boolean
+  imageUrl?: string
+  acquiredAt?: string
+  /** Shown to other players: the card sits on one of the owner's Maybeboards. */
+  reserved?: boolean
+  /** Commander colour identity; undefined until the card data has loaded. */
+  colorIdentity?: CardpoolColor[]
+  /** Legendary creature, or a card that says it can be your commander. */
+  canBeCommander?: boolean
+  /** Mana cost of the front face, e.g. "{2}{W}{U}". */
+  manaCost?: string
+  /** How the card can share the command zone with a second commander. */
+  pairing?: CommanderPairing
+}
+
+// ── Two commanders: Partner and its relatives ───────────────────────────────
+
+export interface CommanderPairing {
+  /** "Partner", "Partner—<group>" or "Friends forever": pairs with any card of the same group. */
+  partnerGroup?: string
+  /** "Partner with <name>": pairs with that card only. */
+  partnerWith?: string
+  /** "Choose a Background" / "Doctor's companion": pairs with a card of that kind. */
+  chooses?: 'background' | 'doctor'
+  /** A Background, or a Time Lord Doctor: what a chooser pairs with. */
+  is?: 'background' | 'doctor'
+}
+
+/** Joins two commanders into one deck name ("A & B"); isCommanderCard splits it again. */
+export const COMMANDER_NAME_JOINER = ' & '
+
+/** Reads the pairing abilities from a card's type line and rules text. */
+export function commanderPairing(typeLine = '', oracleText = ''): CommanderPairing | undefined {
+  const pairing: CommanderPairing = {}
+  const front = (typeLine.split('//')[0] ?? '').toLowerCase()
+  if (front.includes('enchantment') && /\bbackground\b/.test(front)) pairing.is = 'background'
+  if (front.includes('creature') && front.includes('time lord') && /\bdoctor\b/.test(front)) pairing.is = 'doctor'
+
+  for (const rawLine of oracleText.split('\n')) {
+    // Without reminder text: "Partner (You can have two commanders …)" → "Partner".
+    const line = rawLine.replace(/\s*\(.*\)\s*$/, '').trim()
+    let match: RegExpExecArray | null
+    if ((match = /^partner with (.+)$/i.exec(line))) pairing.partnerWith = match[1]!.trim()
+    else if ((match = /^partner\s*[—–-]\s*(.+)$/i.exec(line))) pairing.partnerGroup = `partner:${match[1]!.trim().toLowerCase()}`
+    else if (/^partner$/i.test(line)) pairing.partnerGroup = 'partner'
+    else if (/^friends forever$/i.test(line)) pairing.partnerGroup = 'friends forever'
+    else if (/^choose a background$/i.test(line)) pairing.chooses = 'background'
+    else if (/^doctor['’]s companion$/i.test(line)) pairing.chooses = 'doctor'
+  }
+  return Object.keys(pairing).length ? pairing : undefined
+}
+
+/** Whether two cards may lead a deck together. */
+export function canPairCommanders(
+  left: Pick<CardpoolEntry, 'name' | 'pairing'>,
+  right: Pick<CardpoolEntry, 'name' | 'pairing'>,
+) {
+  if (cardNameKey(left.name) === cardNameKey(right.name)) return false
+  const a = left.pairing
+  const b = right.pairing
+  if (!a || !b) return false
+  if (a.partnerWith && cardNameKey(a.partnerWith) === cardNameKey(right.name)) return true
+  if (b.partnerWith && cardNameKey(b.partnerWith) === cardNameKey(left.name)) return true
+  if (a.partnerGroup && a.partnerGroup === b.partnerGroup) return true
+  if (a.chooses && a.chooses === b.is) return true
+  if (b.chooses && b.chooses === a.is) return true
+  return false
+}
+
+// ── Mana symbols ─────────────────────────────────────────────────────────────
+
+/** Scryfall's mana symbol artwork: "W", "2", "W/U" … */
+export function manaSymbolUrl(symbol: string) {
+  return `https://svgs.scryfall.io/card-symbols/${symbol.replace(/\//g, '').toUpperCase()}.svg`
+}
+
+/** "{2}{W}{U}" → ["2", "W", "U"]; only the front face of a double-faced card. */
+export function manaCostSymbols(cost: string | undefined) {
+  const front = (cost ?? '').split('//')[0] ?? ''
+  return [...front.matchAll(/\{([^}]+)\}/g)].map((match) => match[1]!)
+}
+
+export type CardpoolColorFilter = CardpoolColor | 'C' | 'M'
+
+export type CardpoolSortKey = 'color' | 'name' | 'quantity' | 'rarity' | 'manaValue' | 'set' | 'recent'
+
+/** The cardpool's default order: colour (WUBRG, multicolour, colourless), then mana value. */
+export const DEFAULT_CARDPOOL_SORT: CardpoolSortKey = 'color'
+
+const COLOR_ORDER: CardpoolColor[] = ['W', 'U', 'B', 'R', 'G']
+
+/** Mono colours in WUBRG order, then multicolour (fewer colours first), then colourless. */
+function colorSortRank(entry: CardpoolEntry) {
+  const colors = entry.colors ?? []
+  if (colors.length === 0) return [7, 0] as const
+  if (colors.length === 1) return [COLOR_ORDER.indexOf(colors[0]!), 0] as const
+  const combination = colors.reduce((sum, color) => sum + (1 << COLOR_ORDER.indexOf(color)), 0)
+  return [5 + colors.length / 10, combination] as const
+}
+
+const RARITY_ORDER: Record<CardpoolRarity, number> = {
+  special: 0,
+  mythic: 1,
+  rare: 2,
+  uncommon: 3,
+  common: 4,
+}
+
+export function matchesCardpoolColorFilters(entry: CardpoolEntry, filters: Set<CardpoolColorFilter>) {
+  if (filters.size === 0) return true
+  const colors = entry.colors ?? []
+  if (filters.has('C') && colors.length === 0) return true
+  if (filters.has('M') && colors.length > 1) return true
+  return colors.some((color) => filters.has(color))
+}
+
+/** Mana value filter buckets; the last one is "6 or more". */
+export const MANA_VALUE_FILTERS = [0, 1, 2, 3, 4, 5, 6] as const
+export const MANA_VALUE_FILTER_MAX = 6
+
+export function matchesManaValueFilters(entry: CardpoolEntry, filters: Set<number>) {
+  if (filters.size === 0) return true
+  // Cards whose data has not loaded yet have no mana value and match no bucket.
+  if (entry.manaValue === undefined) return false
+  return filters.has(Math.min(Math.floor(entry.manaValue), MANA_VALUE_FILTER_MAX))
+}
+
+export function filterCardpool(
+  entries: CardpoolEntry[],
+  options: {
+    query: string
+    colors: Set<CardpoolColorFilter>
+    rarity: CardpoolRarity | 'all'
+    manaValues?: Set<number>
+  },
+) {
+  const query = options.query.trim().toLowerCase()
+  return entries.filter((entry) => {
+    if (query) {
+      const haystack = `${entry.name} ${entry.typeLine ?? ''} ${entry.setName ?? ''} ${entry.setCode ?? ''}`.toLowerCase()
+      if (!haystack.includes(query)) return false
+    }
+    if (options.rarity !== 'all' && entry.rarity !== options.rarity) return false
+    if (options.manaValues && !matchesManaValueFilters(entry, options.manaValues)) return false
+    return matchesCardpoolColorFilters(entry, options.colors)
+  })
+}
+
+export function sortCardpool(entries: CardpoolEntry[], sortKey: CardpoolSortKey) {
+  const sorted = [...entries]
+  sorted.sort((left, right) => {
+    switch (sortKey) {
+      case 'color': {
+        const [leftGroup, leftCombination] = colorSortRank(left)
+        const [rightGroup, rightCombination] = colorSortRank(right)
+        return leftGroup - rightGroup
+          || leftCombination - rightCombination
+          || (left.manaValue ?? 0) - (right.manaValue ?? 0)
+          || left.name.localeCompare(right.name)
+      }
+      case 'quantity':
+        return right.quantity - left.quantity || left.name.localeCompare(right.name)
+      case 'rarity':
+        return (RARITY_ORDER[left.rarity ?? 'common'] - RARITY_ORDER[right.rarity ?? 'common'])
+          || left.name.localeCompare(right.name)
+      case 'manaValue':
+        return (left.manaValue ?? 0) - (right.manaValue ?? 0) || left.name.localeCompare(right.name)
+      case 'set':
+        return (left.setCode ?? '').localeCompare(right.setCode ?? '')
+          || (left.collectorNumber ?? '').localeCompare(right.collectorNumber ?? '', undefined, { numeric: true })
+      case 'recent':
+        return (right.acquiredAt ?? '').localeCompare(left.acquiredAt ?? '')
+      default:
+        return left.name.localeCompare(right.name)
+    }
+  })
+  return sorted
+}
+
+export function summarizeCardpool(entries: CardpoolEntry[]) {
+  return {
+    unique: entries.length,
+    copies: entries.reduce((sum, entry) => sum + entry.quantity, 0),
+    sets: new Set(entries.map((entry) => entry.setCode).filter(Boolean)).size,
+    foils: entries.filter((entry) => entry.foil).reduce((sum, entry) => sum + entry.quantity, 0),
+  }
+}
+
+// ── Decklists inside the cardpool ────────────────────────────────────────────
+// A deck is a selection of cardpool cards for one commander. Every card sits in
+// a group; an empty group means "automatic", i.e. grouped by its card type.
+
+export const MAYBEBOARD_GROUP = 'Maybeboard'
+
+/** Type groups in their default order. A card lands in the first one its type line matches. */
+export const CARD_TYPE_GROUPS = [
+  'Commander',
+  'Creature',
+  'Planeswalker',
+  'Battle',
+  'Instant',
+  'Sorcery',
+  'Artifact',
+  'Enchantment',
+  'Land',
+  'Other',
+] as const
+
+export const DEFAULT_DECK_GROUPS: string[] = [...CARD_TYPE_GROUPS, MAYBEBOARD_GROUP]
+
+export type DeckSortKey = 'name' | 'manaValue' | 'manual'
+
+export interface DeckCard {
+  name: string
+  /** '' = automatic (by card type). Otherwise one of the deck's group names. */
+  group: string
+  /** Copies in the deck. Only basic lands may have more than one. */
+  quantity?: number
+}
+
+/** Commander decks are 99 cards plus the commander. */
+export const COMMANDER_DECK_SIZE = 99
+export const MAX_BASIC_LAND_QUANTITY = 99
+
+const BASIC_LAND_NAMES = new Set(
+  ['plains', 'island', 'swamp', 'mountain', 'forest', 'wastes']
+    .flatMap((name) => [name, `snow-covered ${name}`]),
+)
+
+/** Basic lands are told apart by name, so the server can check them without card data. */
+export function isBasicLand(name: string) {
+  return BASIC_LAND_NAMES.has(cardNameKey(name))
+}
+
+export function deckCardQuantity(card: Pick<DeckCard, 'name' | 'quantity'>) {
+  if (!isBasicLand(card.name)) return 1
+  const quantity = Math.floor(Number(card.quantity ?? 1))
+  return Number.isFinite(quantity) ? Math.min(Math.max(quantity, 1), MAX_BASIC_LAND_QUANTITY) : 1
+}
+
+export interface CardpoolDeck {
+  commanderName: string
+  commanderNameKey: string
+  archidektDeckId?: string
+  retired?: boolean
+  cards: DeckCard[]
+  groups: string[]
+  sortKey: DeckSortKey
+  /** Chosen deck colour (#rrggbb); without one the deck gets an automatic colour. */
+  color?: string
+  /** The card set as commander. Without one, the card named like the deck's commander. */
+  commander?: string
+}
+
+/** The card name that counts as this deck's commander. */
+export function deckCommanderName(deck: Pick<CardpoolDeck, 'commanderName' | 'commander'>) {
+  return deck.commander?.trim() || deck.commanderName
+}
+
+/** Automatic deck colours: distinct on the dark background and apart from the gilt accent. */
+export const DECK_COLOR_PALETTE = [
+  '#e05d5d',
+  '#5da9e9',
+  '#6cc070',
+  '#b47ee5',
+  '#f0904b',
+  '#4fd1c5',
+  '#e86fb0',
+  '#d8c94a',
+  '#8a9bf0',
+  '#a3d65c',
+  '#c98b5a',
+  '#7fd4f5',
+]
+
+export function isValidDeckColor(value: unknown): value is string {
+  return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
+}
+
+/**
+ * Colour per deck (by commanderNameKey). Chosen colours win; the rest take
+ * palette colours in deck order, skipping ones already in use while any are left.
+ */
+export function resolveDeckColors(decks: Array<Pick<CardpoolDeck, 'commanderNameKey' | 'color'>>) {
+  const colors = new Map<string, string>()
+  const used = new Set<string>()
+  for (const deck of decks) {
+    if (!isValidDeckColor(deck.color)) continue
+    colors.set(deck.commanderNameKey, deck.color)
+    used.add(deck.color.toLowerCase())
+  }
+  let next = 0
+  for (const deck of decks) {
+    if (colors.has(deck.commanderNameKey)) continue
+    const free = DECK_COLOR_PALETTE.filter((color) => !used.has(color))
+    const color = free[0] ?? DECK_COLOR_PALETTE[next++ % DECK_COLOR_PALETTE.length]!
+    colors.set(deck.commanderNameKey, color)
+    used.add(color)
+  }
+  return colors
+}
+
+/** What the cardpool route returns: the owner gets decks and full counts, others only what is free. */
+export interface CardpoolResponse {
+  playerName: string
+  isOwner: boolean
+  cards: Array<{ name: string, quantity: number, reserved?: boolean, printing?: CardPrinting }>
+  decks?: CardpoolDeck[]
+}
+
+export function cardNameKey(name: string) {
+  return name.trim().toLowerCase()
+}
+
+export function isDefaultDeckGroup(group: string) {
+  return DEFAULT_DECK_GROUPS.includes(group)
+}
+
+/**
+ * Brings a stored group order up to date: unknown or duplicate names are
+ * dropped, missing defaults are added, and the Maybeboard is always there.
+ */
+export function normalizeDeckGroups(groups: string[] | undefined) {
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const raw of groups ?? []) {
+    const group = String(raw ?? '').trim().slice(0, 40)
+    if (!group || seen.has(group.toLowerCase())) continue
+    seen.add(group.toLowerCase())
+    result.push(group)
+  }
+  for (const group of DEFAULT_DECK_GROUPS) {
+    if (seen.has(group.toLowerCase())) continue
+    // Missing type groups go in front of the Maybeboard, a missing Maybeboard goes last.
+    const maybeIndex = result.indexOf(MAYBEBOARD_GROUP)
+    if (group !== MAYBEBOARD_GROUP && maybeIndex !== -1) result.splice(maybeIndex, 0, group)
+    else result.push(group)
+    seen.add(group.toLowerCase())
+  }
+  return result
+}
+
+/** The single names in a commander name that may hold partners ("A // B", "A & B", "A + B"). */
+export function splitCommanderNames(commanderName: string) {
+  return commanderName.split(/\s*(?:\/\/|\/|&|\+)\s*/).map((name) => name.trim()).filter(Boolean)
+}
+
+/** Commander names may hold partners ("A // B", "A & B", "A + B"). */
+export function isCommanderCard(cardName: string, commanderName: string) {
+  const card = cardNameKey(cardName)
+  if (!card) return false
+  const parts = splitCommanderNames(commanderName).map(cardNameKey)
+  return cardNameKey(commanderName) === card || parts.includes(card)
+}
+
+export function typeGroupForCard(typeLine: string | undefined, isCommander: boolean) {
+  if (isCommander) return 'Commander'
+  // Double-faced cards are grouped by their front face.
+  const front = ((typeLine ?? '').split('//')[0] ?? '').toLowerCase()
+  if (!front) return 'Other'
+  if (front.includes('creature')) return 'Creature'
+  if (front.includes('planeswalker')) return 'Planeswalker'
+  if (front.includes('battle')) return 'Battle'
+  if (front.includes('instant')) return 'Instant'
+  if (front.includes('sorcery')) return 'Sorcery'
+  // Before artifact / enchantment, so an "Artifact Land" counts as a land.
+  if (front.includes('land')) return 'Land'
+  if (front.includes('artifact')) return 'Artifact'
+  if (front.includes('enchantment')) return 'Enchantment'
+  return 'Other'
+}
+
+export function resolveDeckCardGroup(
+  card: DeckCard,
+  deck: Pick<CardpoolDeck, 'commanderName' | 'commander' | 'groups'>,
+  typeLine?: string,
+) {
+  if (card.group && deck.groups.includes(card.group)) return card.group
+  return typeGroupForCard(typeLine, isCommanderCard(card.name, deckCommanderName(deck)))
+}
+
+export interface CardDeckUsage {
+  /** Decks that play the card (anything but the Maybeboard). */
+  decks: string[]
+  /** Decks that hold the card on their Maybeboard only. */
+  maybeboards: string[]
+}
+
+/**
+ * Where each card is used. All decks share one physical copy, so a card in any
+ * number of decks takes one copy out of the pool; the Maybeboard takes none.
+ */
+export function buildCardDeckUsage(decks: Array<Pick<CardpoolDeck, 'commanderName' | 'cards'>>) {
+  const usage = new Map<string, CardDeckUsage>()
+  for (const deck of decks) {
+    for (const card of deck.cards) {
+      const key = cardNameKey(card.name)
+      const entry = usage.get(key) ?? { decks: [], maybeboards: [] }
+      const target = card.group === MAYBEBOARD_GROUP ? entry.maybeboards : entry.decks
+      if (!target.includes(deck.commanderName)) target.push(deck.commanderName)
+      usage.set(key, entry)
+    }
+  }
+  for (const entry of usage.values()) {
+    entry.maybeboards = entry.maybeboards.filter((name) => !entry.decks.includes(name))
+  }
+  return usage
+}
+
+export function availableCopies(quantity: number, usage: CardDeckUsage | undefined) {
+  return Math.max(0, quantity - (usage && usage.decks.length > 0 ? 1 : 0))
+}
+
+// ── Card tile decoration ─────────────────────────────────────────────────────
+
+export interface CardTileDot {
+  color: string
+  label: string
+  /** Hollow dot: the card only sits on that deck's Maybeboard. */
+  maybe?: boolean
+}
+
+/** in-deck: the owner plays it in a deck. maybe: Maybeboard only. reserved: what others see for a Maybeboard card. */
+export type CardTileHighlight = 'in-deck' | 'maybe' | 'reserved' | 'faulty' | null
+
+export interface CardTileDecor {
+  highlight: CardTileHighlight
+  label: string
+  title: string
+  /** Border colour for an in-deck card: the deck's colour when it is in exactly one deck. */
+  accentColor?: string
+  dots: CardTileDot[]
+}
+
+// ── Commander rules ──────────────────────────────────────────────────────────
+
+export type DeckCardData = Pick<CardpoolEntry, 'typeLine' | 'colorIdentity' | 'canBeCommander' | 'pairing'>
+
+export interface DeckValidation {
+  valid: boolean
+  /** Human-readable problems, most important first. */
+  issues: string[]
+  /** Cards in the 99 (basic lands with their quantity); commander and Maybeboard excluded. */
+  mainCount: number
+  /** Names of the cards in the Commander group. */
+  commanders: string[]
+  /** Faulty cards by card key, with the reason. */
+  faultyCards: Map<string, string>
+  /** False while card data (types, colour identity) is still loading for some cards. */
+  complete: boolean
+}
+
+/**
+ * Basic commander rules: one commander that can lead a deck (or two that pair,
+ * e.g. with Partner), 99 other cards, a single copy of everything but basic
+ * lands, and nothing outside the commanders' colour identity. The Maybeboard
+ * is not part of the deck.
+ */
+export function validateDeck(
+  deck: Pick<CardpoolDeck, 'commanderName' | 'commander' | 'groups' | 'cards'>,
+  cardData: Map<string, DeckCardData>,
+): DeckValidation {
+  const issues: string[] = []
+  const faultyCards = new Map<string, string>()
+  const commanders: string[] = []
+  const playing: DeckCard[] = []
+  let complete = true
+
+  for (const card of deck.cards) {
+    const data = cardData.get(cardNameKey(card.name))
+    if (!data?.typeLine) complete = false
+    const group = resolveDeckCardGroup(card, deck, data?.typeLine)
+    if (group === MAYBEBOARD_GROUP) continue
+    if (group === 'Commander') commanders.push(card.name)
+    else playing.push(card)
+  }
+
+  // Commander(s): two only when they pair (Partner, Choose a Background …).
+  const chosen = cardNameKey(deckCommanderName(deck))
+  const dataOf = (name: string) => cardData.get(cardNameKey(name))
+  let paired = false
+  if (commanders.length === 2) {
+    const [left, right] = commanders as [string, string]
+    const leftData = dataOf(left)
+    const rightData = dataOf(right)
+    // Until both cards' data is in, the pair is given the benefit of the doubt.
+    paired = !leftData?.typeLine || !rightData?.typeLine
+      || canPairCommanders({ name: left, pairing: leftData.pairing }, { name: right, pairing: rightData.pairing })
+  }
+  if (commanders.length === 0) {
+    issues.push('No commander set')
+  } else if (commanders.length > 1 && !paired) {
+    issues.push(commanders.length === 2
+      ? `${commanders[0]} and ${commanders[1]} can't be commanders together`
+      : `At most two commanders allowed (${commanders.length} set)`)
+    const keep = commanders.find((name) => cardNameKey(name) === chosen)
+      ?? commanders.find((name) => isCommanderCard(name, deckCommanderName(deck)))
+      ?? commanders[0]
+    for (const name of commanders) {
+      if (name !== keep) faultyCards.set(cardNameKey(name), 'Second commander')
+    }
+  }
+  const activeCommanders = commanders.filter((name) => !faultyCards.has(cardNameKey(name)))
+  for (const name of activeCommanders) {
+    const data = dataOf(name)
+    // A Background (or the Doctor's companion's Doctor) only leads next to its partner.
+    if (data?.typeLine && !data.canBeCommander && !(paired && data.pairing?.is)) {
+      issues.push(`${name} can't be a commander`)
+      faultyCards.set(cardNameKey(name), 'Not a legal commander')
+    }
+  }
+  const commanderLabel = activeCommanders.join(COMMANDER_NAME_JOINER)
+
+  // Singleton (basic lands excepted)
+  const duplicates = playing.filter((card) => !isBasicLand(card.name) && (card.quantity ?? 1) > 1)
+  for (const card of duplicates) faultyCards.set(cardNameKey(card.name), 'Only one copy allowed')
+  if (duplicates.length) issues.push(`${duplicates.length} card${duplicates.length === 1 ? '' : 's'} with more than one copy`)
+
+  // Colour identity: the commanders' together, once all of them are known.
+  const identities = activeCommanders.map((name) => dataOf(name)?.colorIdentity)
+  const identity = identities.length && identities.every(Boolean) ? identities.flatMap((colors) => colors!) : undefined
+  if (identity) {
+    let outside = 0
+    for (const card of playing) {
+      const colors = cardData.get(cardNameKey(card.name))?.colorIdentity
+      if (!colors || colors.every((color) => identity.includes(color))) continue
+      outside++
+      faultyCards.set(cardNameKey(card.name), 'Outside colour identity')
+    }
+    if (outside) issues.push(`${outside} card${outside === 1 ? '' : 's'} outside ${commanderLabel}'s colour identity`)
+  }
+
+  // Size
+  const mainCount = playing.reduce((sum, card) => sum + deckCardQuantity(card), 0)
+  if (mainCount < COMMANDER_DECK_SIZE) issues.push(`${mainCount} of ${COMMANDER_DECK_SIZE} cards`)
+  else if (mainCount > COMMANDER_DECK_SIZE) issues.push(`${mainCount} cards, ${COMMANDER_DECK_SIZE} allowed`)
+
+  return { valid: issues.length === 0, issues, mainCount, commanders, faultyCards, complete }
+}
+
+// ── Trades ───────────────────────────────────────────────────────────────────
+
+export type TradeStatus = 'open' | 'closed'
+
+export interface TradeCard {
+  name: string
+  printing?: CardPrinting
+}
+
+/** How a closed trade ended. Older closed trades have none. */
+export type TradeOutcome = 'completed' | 'cancelled'
+
+export interface TradeComment {
+  id: string
+  author: string
+  text: string
+  createdAt?: string
+}
+
+/** Longest trade comment, in characters. */
+export const TRADE_COMMENT_MAX_LENGTH = 1000
+
+/**
+ * A trade between two players. The requester opened it by asking the owner for
+ * a card; after that, each of them can pick cards from the other's cardpool.
+ */
+export interface TradeRecord {
+  id: string
+  requester: string
+  owner: string
+  /** Cards the owner gives the requester. */
+  requestedCards: TradeCard[]
+  /** Cards the requester gives the owner. */
+  offeredCards: TradeCard[]
+  status: TradeStatus
+  outcome?: TradeOutcome
+  /** Who cancelled, for a cancelled trade. */
+  closedBy?: string
+  closedAt?: string
+  requesterConfirmed: boolean
+  ownerConfirmed: boolean
+  /** Goes up whenever the cards change; a confirmation names the revision it agrees to. */
+  revision: number
+  comments: TradeComment[]
+  /** Seeded test data. */
+  demo?: boolean
+  createdAt?: string
+  updatedAt?: string
+}
+
+/** Splits comment text into plain text and [Card Name] references. */
+export function splitCardReferences(text: string): Array<{ text: string, card?: string }> {
+  const parts: Array<{ text: string, card?: string }> = []
+  const pattern = /\[([^[\]\n]{1,150})\]/g
+  let last = 0
+  for (const match of text.matchAll(pattern)) {
+    const name = match[1]!.trim()
+    if (!name) continue
+    if (match.index > last) parts.push({ text: text.slice(last, match.index) })
+    parts.push({ text: name, card: name })
+    last = match.index + match[0].length
+  }
+  if (last < text.length) parts.push({ text: text.slice(last) })
+  return parts
+}
+
+/** An entry of the card context menu. */
+export interface CardMenuItem {
+  key: string
+  label: string
+  icon: string
+  hint?: string
+  disabled?: boolean
+  /** Shown with a check: the action already happened (e.g. "Requested"). */
+  done?: boolean
+}

@@ -4,23 +4,6 @@ import { roundLoosterPoints } from '~/utils/loosterPoints'
 
 export { type PlacementRating }
 
-// Performance multiplier constants
-
-/** Expected win rate for a standard 4-player game (1 / playerCount) */
-export const EXPECTED_WIN_RATE = 0.25
-
-/**
- * Weights for the performance multiplier applied to total score.
- * base + winRate + avg must equal 1.
- */
-export const PERF_BASE_WEIGHT = 0.70
-export const PERF_WIN_RATE_WEIGHT = 0.15
-export const PERF_AVG_WEIGHT = 0.15
-
-/** Clamp range for the multiplier to prevent extreme swings */
-export const PERF_MULT_MIN = 0.5
-export const PERF_MULT_MAX = 1.5
-
 /** Base ratings indexed by player-count -> placement (0 = 1st). */
 export const BASE_RATINGS: Record<number, PlacementRating[]> = DEFAULT_BASE_RATINGS
 

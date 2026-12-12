@@ -1,5 +1,13 @@
 <template>
   <nav class="top-menu" aria-label="Primary">
+    <NuxtLink to="/dashboard" class="top-menu__brand" aria-label="LCL 2027 dashboard">
+      <span class="top-menu__brand-mark">LCL</span>
+      <span class="top-menu__brand-season">
+        <span>2027</span>
+        <span class="top-menu__brand-roman">MMXXVII</span>
+      </span>
+    </NuxtLink>
+
     <!-- Desktop nav links -->
     <div class="top-menu__links">
       <NuxtLink
@@ -7,19 +15,29 @@
         :key="item.to"
         :to="item.to"
         class="top-menu__link"
-        :class="{ 'top-menu__link--active': isActive(item) }"
+        :class="{ 'top-menu__link--active': isActive(item), 'top-menu__play': item.to === '/play' }"
       >
-        {{ item.label }}
+        <template v-if="item.to === '/play'">
+          <UIPlayEmbers />
+          <span class="top-menu__play-label">{{ item.label }}</span>
+        </template>
+        <template v-else>{{ item.label }}</template>
+        <span
+          v-if="item.to === '/trades' && openTradeCount > 0"
+          class="top-menu__badge"
+          :aria-label="`${openTradeCount} open trade${openTradeCount === 1 ? '' : 's'}`"
+        >{{ openTradeCount }}</span>
       </NuxtLink>
     </div>
 
     <!-- Desktop auth -->
     <div class="top-menu__auth">
       <NuxtLink v-if="user" :to="profileRoute" class="top-menu__user" :aria-label="`View ${user}'s profile`">
-        <img
+        <PlayersPlayerPortrait
           v-if="userImageUrl"
+          :name="user"
           :src="userImageUrl"
-          :alt="user"
+          :size="38"
           class="top-menu__user-avatar"
         />
         <span class="top-menu__user-name">{{ user }}</span>
@@ -45,13 +63,17 @@
       </NuxtLink>
     </div>
 
+    <!-- Desktop: My Cardpool / My open trades, hanging under the player's name -->
+    <UITopMenuShortcuts v-if="user" class="top-menu__shortcuts" />
+
     <!-- Mobile: compact header row (avatar + name + hamburger) -->
     <div class="top-menu__mobile-bar">
       <NuxtLink v-if="user" :to="profileRoute" class="top-menu__user" :aria-label="`View ${user}'s profile`">
-        <img
+        <PlayersPlayerPortrait
           v-if="userImageUrl"
+          :name="user"
           :src="userImageUrl"
-          :alt="user"
+          :size="38"
           class="top-menu__user-avatar"
         />
         <span class="top-menu__user-name">{{ user }}</span>
@@ -76,11 +98,41 @@
         :key="item.to"
         :to="item.to"
         class="top-menu__drawer-link"
-        :class="{ 'top-menu__drawer-link--active': isActive(item) }"
+        :class="{ 'top-menu__drawer-link--active': isActive(item), 'top-menu__play': item.to === '/play' }"
         @click="menuOpen = false"
       >
         {{ item.label }}
+        <span
+          v-if="item.to === '/trades' && openTradeCount > 0"
+          class="top-menu__badge"
+          :aria-label="`${openTradeCount} open trade${openTradeCount === 1 ? '' : 's'}`"
+        >{{ openTradeCount }}</span>
       </NuxtLink>
+      <template v-if="user">
+        <div class="top-menu__drawer-divider" />
+        <NuxtLink
+          :to="{ path: profileRoute, query: { tab: 'cardpool' } }"
+          class="top-menu__drawer-link"
+          :class="{ 'top-menu__drawer-link--active': route.path === profileRoute && route.query.tab === 'cardpool' }"
+          @click="menuOpen = false"
+        >
+          My Cardpool
+        </NuxtLink>
+        <p class="top-menu__drawer-label">
+          My open trades
+          <span v-if="openTradeCount > 0" class="top-menu__badge">{{ openTradeCount }}</span>
+        </p>
+        <p v-if="openTradeCount === 0" class="top-menu__drawer-empty">No open trades.</p>
+        <button
+          v-for="trade in openTrades"
+          :key="trade.id"
+          type="button"
+          class="top-menu__drawer-trade"
+          @click="() => { openTrade(trade.id); menuOpen = false }"
+        >
+          {{ tradeLabel(trade) }} <span aria-hidden="true">→</span>
+        </button>
+      </template>
       <NuxtLink
         v-if="isAdmin"
         to="/admin/createGame"
@@ -109,6 +161,8 @@
 
 <script setup lang="ts">
 import { formatPlayerName } from '~/utils/playerNames'
+import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
+import type { TradeRecord } from '~/utils/cardpool'
 
 const route = useRoute()
 const { user, isAdmin, logout } = useAuth()
@@ -132,14 +186,23 @@ const userImageUrl = computed(() => {
 
 const items = [
   { label: 'Dashboard', to: '/dashboard', match: ['/dashboard'] },
+  { label: 'Play a game', to: '/play', match: ['/play', '/mmr-pod-finder'] },
   { label: 'Games', to: '/gameList', match: ['/games', '/gameList'] },
-  { label: 'Matchmaking', to: '/mmr-pod-finder', match: ['/mmr-pod-finder'] },
   { label: 'Players', to: '/players', match: ['/players'] },
   { label: 'Commanders', to: '/commanders/pairings', match: ['/commanders', '/commanders/pairings'] },
-  { label: 'Rules', to: '/rules', match: ['/rules'] },
-  { label: 'Achievements', to: '/achievements', match: ['/achievements'] },
   { label: 'Shop', to: '/shop', match: ['/shop'] },
+  { label: 'Trades', to: '/trades', match: ['/trades'] },
 ] as const
+
+// Open trades the player takes part in, as a small count next to "Trades".
+const { openCount: openTradeCount, openTrades } = useOpenTrades()
+if (import.meta.client) watchOpenTrades()
+const { openTrade } = useTradeDialog()
+
+function tradeLabel(trade: TradeRecord) {
+  const asked = normalizeDeckIdentityKey(trade.requester) === normalizeDeckIdentityKey(user.value ?? '')
+  return asked ? `You asked ${trade.owner}` : `${trade.requester} asked you`
+}
 
 function isActive(item: (typeof items)[number]) {
   const path = route.path
@@ -160,6 +223,106 @@ async function signOut() {
 </script>
 
 <style lang="scss" scoped>
+// "Play" call to action: a compact gilt-edged plate, sized like the Logout button.
+.top-menu .top-menu__play {
+  border: 1px solid rgba($color-primary-light, 0.55);
+  background: linear-gradient(180deg, rgba($color-primary, 0.32), rgba($color-primary-dark, 0.32));
+  color: $color-accent-light;
+  box-shadow: inset 0 1px 0 rgba($color-accent-light, 0.12);
+  transition: color $transition-fast, background $transition-fast, border-color $transition-fast, box-shadow $transition-fast;
+}
+
+.top-menu .top-menu__link.top-menu__play {
+  align-self: center;
+  min-height: 0;
+  margin: 0 8px;
+  padding: 6px 14px;
+  font-size: 0.72rem;
+  line-height: normal; // same box as the <button> Logout
+
+  // No underline: the plate itself carries the active state.
+  &::after {
+    display: none;
+  }
+
+  // A tongue of fire running round the border: smouldering tail, hot orange head.
+  &::before {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    z-index: 2;
+    padding: 1px;
+    background: conic-gradient(
+      from var(--play-shimmer-angle),
+      transparent 0deg,
+      transparent 160deg,
+      rgba($color-primary-dark, 0.6) 230deg,
+      rgba($color-primary, 0.9) 290deg,
+      $color-primary-light 330deg,
+      #f48034 352deg,
+      transparent 360deg
+    );
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+    animation: play-shimmer 2.6s linear infinite;
+    pointer-events: none;
+  }
+}
+
+// The plate itself smoulders: a red glow that throbs unevenly, like a forge.
+.top-menu .top-menu__link.top-menu__play {
+  animation: play-smoulder 2.4s ease-in-out infinite;
+}
+
+.top-menu__play-label {
+  position: relative;
+  z-index: 1;
+  text-shadow: 0 0 6px rgba(0, 0, 0, 0.8);
+}
+
+@property --play-shimmer-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes play-shimmer {
+  to { --play-shimmer-angle: 360deg; }
+}
+
+@keyframes play-smoulder {
+  0%, 100% {
+    box-shadow: inset 0 0 6px rgba($color-primary-light, 0.25), 0 0 6px rgba($color-primary, 0.3);
+  }
+  30% {
+    box-shadow: inset 0 0 10px rgba($color-primary-light, 0.45), 0 0 14px rgba($color-primary-light, 0.45);
+  }
+  45% {
+    box-shadow: inset 0 0 7px rgba($color-primary-light, 0.3), 0 0 8px rgba($color-primary, 0.35);
+  }
+  70% {
+    box-shadow: inset 0 0 12px rgba(#f48034, 0.35), 0 0 16px rgba($color-primary-light, 0.5);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .top-menu .top-menu__link.top-menu__play,
+  .top-menu .top-menu__link.top-menu__play::before {
+    animation: none;
+  }
+}
+
+.top-menu .top-menu__play:hover,
+.top-menu .top-menu__play:is(.top-menu__link--active, .top-menu__drawer-link--active) {
+  border-color: #f48034;
+  background: linear-gradient(180deg, rgba($color-primary-light, 0.45), rgba($color-primary, 0.45));
+  color: $color-text;
+  box-shadow:
+    inset 0 1px 0 rgba($color-accent-light, 0.18),
+    0 0 12px rgba($color-primary-light, 0.35);
+}
+
 .top-menu {
   position: sticky;
   top: 0;
@@ -168,66 +331,139 @@ async function signOut() {
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
-  gap: $spacing-2;
-  padding: $spacing-3 $spacing-6;
+  gap: $spacing-4;
+  padding: $spacing-2 $spacing-6 0;
+  min-height: 66px;
   margin-bottom: $spacing-6;
-  background: rgba($color-bg, 0.92);
-  border-bottom: 1px solid rgba($border-color, 0.82);
-  backdrop-filter: blur(12px);
-  overflow: hidden;
+  background:
+    linear-gradient(180deg, rgba(14, 13, 12, 0.97), rgba(11, 10, 9, 0.97));
+  border-bottom: 1px solid rgba($color-accent, 0.18);
+  box-shadow: 0 10px 24px -12px rgba(0, 0, 0, 0.9);
+}
 
-  &::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    background: url('/assets/img/xp_texture.jpg') center / cover no-repeat;
-    opacity: 0.18;
-    filter: grayscale(60%) contrast(140%) brightness(35%);
-    pointer-events: none;
+// ── Brand ─────────────────────────────────────────────────────────────────────
+
+.top-menu__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: $spacing-3;
+  color: $color-text;
+  text-decoration: none;
+  white-space: nowrap;
+
+  &:hover {
+    color: $color-text;
+
+    .top-menu__brand-mark {
+      color: $color-primary-light;
+    }
   }
 }
+
+.top-menu__brand-mark {
+  font-family: $font-family-display;
+  font-size: 1.55rem;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  color: $color-text;
+  transition: color $transition-fast;
+}
+
+.top-menu__brand-season {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+  @include ui-label(0.62rem);
+  line-height: 1;
+  color: $color-accent;
+  letter-spacing: 0.28em;
+}
+
+.top-menu__brand-roman {
+  font-size: 0.5rem;
+  letter-spacing: 0.22em;
+  color: rgba($color-accent, 0.6);
+}
+
+// ── Links ─────────────────────────────────────────────────────────────────────
 
 .top-menu__links {
   display: flex;
   justify-content: center;
   flex-wrap: wrap;
-  gap: $spacing-2;
+  align-self: stretch;
+  gap: 0;
 }
 
 .top-menu__link {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  padding: 7px 12px;
-  border-radius: $border-radius-md;
-  border: 1px solid rgba($border-color, 0.75);
-  background: rgba($color-bg-card, 0.52);
+  padding: 0 14px;
+  min-height: 58px;
   color: $color-text-muted;
   text-decoration: none;
-  font-size: $font-size-xs;
-  font-weight: $font-weight-semibold;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  transition: color $transition-fast, border-color $transition-fast, background $transition-fast;
+  @include ui-label(0.8rem);
+  transition: color $transition-fast, background $transition-fast;
+
+  &::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: $color-primary-light;
+    transform: scaleX(0);
+    transition: transform $transition-base;
+  }
 
   &:hover {
-    color: $color-accent;
-    border-color: rgba($color-accent, 0.4);
-    background: rgba($color-bg-elevated, 0.78);
+    color: $color-text;
+    background: linear-gradient(180deg, transparent, rgba($color-primary, 0.08));
   }
 
   &--active {
     color: $color-accent;
-    border-color: rgba($color-accent, 0.6);
-    background: rgba($color-accent, 0.12);
-    box-shadow: 0 0 10px rgba($color-accent, 0.25), inset 0 0 6px rgba($color-accent, 0.08);
+    background: linear-gradient(180deg, transparent 30%, rgba($color-primary, 0.16));
+
+    &::after {
+      transform: scaleX(1);
+      box-shadow: 0 0 10px rgba($color-primary-light, 0.6);
+    }
   }
 }
+
+// Open trades count next to the "Trades" link.
+.top-menu__badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: $border-radius-full;
+  background: $color-accent;
+  color: $color-text-inverse;
+  font-family: $font-family-ui;
+  font-size: 0.66rem;
+  font-weight: $font-weight-bold;
+  letter-spacing: 0;
+  line-height: 1;
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.6);
+}
+
+// ── Auth ──────────────────────────────────────────────────────────────────────
 
 .top-menu__auth {
   display: inline-flex;
   align-items: center;
-  gap: $spacing-2;
+  align-self: stretch;
+  gap: $spacing-3;
+}
+
+.top-menu__auth .top-menu__link {
+  padding: 0 10px;
 }
 
 .top-menu__user {
@@ -236,53 +472,38 @@ async function signOut() {
   gap: $spacing-2;
   color: inherit;
   text-decoration: none;
-  border-radius: $border-radius-sm;
   transition: opacity $transition-fast;
 
   &:hover {
-    opacity: 0.8;
+    opacity: 0.85;
   }
 }
 
 .top-menu__user-avatar {
-  width: 36px;
-  height: 36px;
-  border-radius: $border-radius-sm;
-  object-fit: cover;
-  object-position: center top;
-  border: 1px solid rgba($color-accent, 0.45);
+  flex-shrink: 0;
 }
 
 .top-menu__user-name {
   color: $color-accent;
-  font-size: $font-size-xs;
-  font-weight: $font-weight-bold;
-  text-transform: uppercase;
-  letter-spacing: 0.07em;
-  text-shadow: 0 0 12px rgba($color-accent, 0.35);
+  @include ui-label(0.8rem);
 }
 
 .top-menu__logout {
   appearance: none;
   display: inline-flex;
   align-items: center;
-  padding: 7px 12px;
-  border-radius: $border-radius-md;
-  border: 1px solid rgba($border-color, 0.75);
-  background: rgba($color-bg-card, 0.52);
+  padding: 6px 12px;
+  border: 1px solid rgba($border-color-strong, 0.8);
+  background: transparent;
   color: $color-text-muted;
-  font: inherit;
-  font-size: $font-size-xs;
-  font-weight: $font-weight-semibold;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  @include ui-label(0.72rem);
   cursor: pointer;
   transition: color $transition-fast, border-color $transition-fast, background $transition-fast;
 
   &:hover {
     color: $color-text;
-    border-color: rgba($color-primary, 0.4);
-    background: rgba($color-bg-elevated, 0.78);
+    border-color: rgba($color-primary-light, 0.7);
+    background: rgba($color-primary, 0.14);
   }
 }
 
@@ -290,29 +511,24 @@ async function signOut() {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 38px;
-  height: 38px;
-  border-radius: $border-radius-md;
-  border: 1px solid rgba($border-color, 0.75);
-  background: rgba($color-bg-card, 0.52);
+  width: 34px;
+  height: 34px;
   color: $color-text-muted;
   text-decoration: none;
-  font-size: 18px;
+  font-size: 17px;
   line-height: 1;
-  transition: color $transition-fast, border-color $transition-fast, background $transition-fast, transform $transition-fast;
+  transition: color $transition-fast, border-color $transition-fast, transform $transition-base;
 
   &:hover {
     color: $color-accent;
-    border-color: rgba($color-accent, 0.4);
-    background: rgba($color-bg-elevated, 0.78);
-    transform: rotate(20deg);
+    border-color: rgba($color-accent, 0.5);
+    transform: rotate(45deg);
   }
 
   &--active {
     color: $color-accent;
-    border-color: rgba($color-accent, 0.6);
-    background: rgba($color-accent, 0.12);
-    box-shadow: 0 0 10px rgba($color-accent, 0.25), inset 0 0 6px rgba($color-accent, 0.08);
+    border-color: rgba($color-accent, 0.7);
+    background: rgba($color-accent, 0.08);
   }
 }
 
@@ -329,8 +545,7 @@ async function signOut() {
   gap: 5px;
   padding: 8px;
   background: transparent;
-  border: 1px solid rgba($border-color, 0.75);
-  border-radius: $border-radius-md;
+  border: 1px solid rgba($border-color-strong, 0.8);
   cursor: pointer;
 }
 
@@ -339,7 +554,6 @@ async function signOut() {
   width: 20px;
   height: 2px;
   background: $color-text-muted;
-  border-radius: 2px;
   transition: transform $transition-fast, opacity $transition-fast;
 
   &--open-1 { transform: translateY(7px) rotate(45deg); }
@@ -351,26 +565,40 @@ async function signOut() {
   display: none; // only shown on mobile via media query below
 }
 
-// ── Tablet: shrink links ───────────────────────────────────────────────────────
+// ── Narrow desktop: brand collapses to the mark ───────────────────────────────
 
-@media (max-width: 720px) {
-  .top-menu {
-    padding: $spacing-3 $spacing-4;
-    gap: $spacing-1;
-    justify-content: center;
+@media (max-width: 1180px) {
+  .top-menu__brand-season {
+    display: none;
   }
 
   .top-menu__link {
-    padding: 6px 10px;
-    font-size: 10px;
-  }
-
-  .top-menu__links {
-    justify-content: center;
+    padding: 0 10px;
   }
 }
 
-// ── Mobile: hamburger menu ─────────────────────────────────────────────────────
+// ── Tablet: stack and shrink links ────────────────────────────────────────────
+
+@media (max-width: 960px) {
+  .top-menu {
+    padding: $spacing-2 $spacing-4;
+    gap: $spacing-1 $spacing-3;
+    justify-content: center;
+  }
+
+  .top-menu__links {
+    order: 3;
+    width: 100%;
+  }
+
+  .top-menu__link {
+    min-height: 40px;
+    padding: 0 8px;
+    font-size: 0.7rem;
+  }
+}
+
+// ── Mobile: hamburger menu ────────────────────────────────────────────────────
 
 @media (max-width: 540px) {
   .top-menu {
@@ -378,18 +606,58 @@ async function signOut() {
     justify-content: space-between;
     padding: $spacing-2 $spacing-3;
     gap: 0;
+    min-height: 0;
   }
 
-  // Hide desktop links and auth on mobile
-  .top-menu__links {
+  .top-menu__brand {
     display: none;
   }
 
+  .top-menu__links,
   .top-menu__auth {
     display: none;
   }
 
-  // Show mobile bar
+  // Doubled class: outranks the component's own display rule.
+  .top-menu .top-menu__shortcuts {
+    display: none;
+  }
+
+  .top-menu__drawer-label {
+    display: flex;
+    align-items: center;
+    padding: 10px $spacing-3 4px;
+    color: $color-accent;
+    @include ui-label($font-size-xs);
+  }
+
+  .top-menu__drawer-empty {
+    padding: 2px $spacing-3 6px;
+    color: $color-text-muted;
+    font-size: $font-size-sm;
+  }
+
+  .top-menu__drawer-trade {
+    appearance: none;
+    display: block;
+    width: 100%;
+    padding: 8px $spacing-3 8px $spacing-6;
+    border: 0;
+    border-left: 2px solid transparent;
+    background: transparent;
+    color: $color-text-muted;
+    font-family: $font-family-ui;
+    font-size: $font-size-sm;
+    text-align: left;
+    cursor: pointer;
+    transition: color $transition-fast, background $transition-fast;
+
+    &:hover {
+      color: $color-text;
+      background: rgba($color-primary, 0.08);
+    }
+  }
+
   .top-menu__mobile-bar {
     display: flex;
     width: 100%;
@@ -398,43 +666,40 @@ async function signOut() {
     gap: $spacing-2;
   }
 
-  // Show drawer (takes full width via flex-basis 100%)
   .top-menu__drawer {
     display: flex;
     flex-direction: column;
     width: 100%;
     padding: $spacing-2 0;
-    border-top: 1px solid rgba($border-color, 0.5);
+    border-top: 1px solid rgba($color-accent, 0.18);
     margin-top: $spacing-2;
-    gap: $spacing-1;
+    gap: 2px;
   }
 
   .top-menu__drawer-link {
     display: block;
     padding: 10px $spacing-3;
-    border-radius: $border-radius-md;
+    border-left: 2px solid transparent;
     color: $color-text-muted;
-    font-size: $font-size-sm;
-    font-weight: $font-weight-semibold;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
     text-decoration: none;
-    transition: color $transition-fast, background $transition-fast;
+    @include ui-label($font-size-sm);
+    transition: color $transition-fast, background $transition-fast, border-color $transition-fast;
 
     &:hover {
-      color: $color-accent;
-      background: rgba($color-bg-elevated, 0.6);
+      color: $color-text;
+      background: rgba($color-primary, 0.08);
     }
 
     &--active {
       color: $color-accent;
-      background: rgba($color-accent, 0.1);
+      border-left-color: $color-primary-light;
+      background: rgba($color-primary, 0.14);
     }
   }
 
   .top-menu__drawer-divider {
     height: 1px;
-    background: rgba($border-color, 0.5);
+    background: linear-gradient(90deg, rgba($color-accent, 0.3), transparent);
     margin: $spacing-1 0;
   }
 
@@ -445,20 +710,15 @@ async function signOut() {
     text-align: left;
     padding: 10px $spacing-3;
     border: 0;
-    border-radius: $border-radius-md;
     background: transparent;
     color: $color-text-muted;
-    font: inherit;
-    font-size: $font-size-sm;
-    font-weight: $font-weight-semibold;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
+    @include ui-label($font-size-sm);
     cursor: pointer;
     transition: color $transition-fast, background $transition-fast;
 
     &:hover {
       color: $color-text;
-      background: rgba($color-bg-elevated, 0.6);
+      background: rgba($color-primary, 0.08);
     }
   }
 }

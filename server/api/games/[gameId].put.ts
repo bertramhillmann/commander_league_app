@@ -1,6 +1,6 @@
 import { connectToDatabase } from '../../utils/mongoose'
 import { Game } from '../../models/Game'
-import { Player } from '../../models/Player'
+import { loadDecklistsByPlayer } from '../../utils/decklists'
 import { fetchArchidektDeck } from '../../utils/archidekt'
 import { getPlayerSession, isAdminUser } from '../../utils/playerAuth'
 import { formatPlayerName } from '~/utils/playerNames'
@@ -11,6 +11,7 @@ type GameUpdatePlayerInput = {
   commander: string
   placement: number
   eliminations?: number | null
+  eliminatedBy?: string | null
   commanderCasts?: number | null
 }
 
@@ -52,7 +53,15 @@ export default defineEventHandler(async (event) => {
     }
 
     await connectToDatabase()
-    update.players = await enrichPlayersWithDecklists(body.players)
+    // The edit form does not know who eliminated whom: keep what the table recorded.
+    const existing = await Game.findOne({ gameId }).select('players.name players.eliminatedBy')
+      .lean<{ players?: Array<{ name: string, eliminatedBy?: string | null }> }>()
+    const eliminatedBy = new Map((existing?.players ?? []).map(player => [player.name, player.eliminatedBy ?? null]))
+    update.players = (await enrichPlayersWithDecklists(body.players)).map((player, index) => {
+      const given = body.players![index]?.eliminatedBy
+      const killer = given !== undefined ? given : eliminatedBy.get(player.name) ?? null
+      return { ...player, eliminatedBy: typeof killer === 'string' && killer.trim() ? formatPlayerName(killer) : null }
+    })
   } else {
     await connectToDatabase()
   }
@@ -84,13 +93,7 @@ async function enrichPlayersWithDecklists(players: GameUpdatePlayerInput[]) {
   }))
 
   const uniquePlayerNames = [...new Set(normalizedPlayers.map((player) => player.name))]
-  const playerDocs = await Player.find({ name: { $in: uniquePlayerNames } })
-    .select('name commanderDecks')
-    .lean()
-
-  const playerDeckMap = new Map(
-    playerDocs.map((player) => [player.name, player.commanderDecks ?? []]),
-  )
+  const playerDeckMap = await loadDecklistsByPlayer(uniquePlayerNames)
 
   const fetchedDeckCache = new Map<string, Awaited<ReturnType<typeof fetchArchidektDeck>> | null>()
 

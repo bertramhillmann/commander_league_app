@@ -1,0 +1,1321 @@
+<template>
+  <Teleport to="body">
+    <Transition name="trade-dialog">
+      <div v-if="openTradeId" class="trade-dialog" @mousedown.self="closeTrade">
+        <section
+          ref="panel"
+          class="trade-dialog__panel"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="trade-dialog-title"
+          tabindex="-1"
+          @mouseover="onPreviewOver"
+          @mousemove="onPreviewMove"
+          @mouseleave="hidePreview"
+          @focusin="onPreviewOver"
+          @focusout="hidePreview"
+        >
+          <span class="trade-dialog__corner trade-dialog__corner--tl" aria-hidden="true" />
+          <span class="trade-dialog__corner trade-dialog__corner--tr" aria-hidden="true" />
+          <span class="trade-dialog__corner trade-dialog__corner--bl" aria-hidden="true" />
+          <span class="trade-dialog__corner trade-dialog__corner--br" aria-hidden="true" />
+
+          <button type="button" class="trade-dialog__close" aria-label="Close trade" @click="closeTrade">×</button>
+
+          <p v-if="!trade && loading" class="trade-dialog__note">Unrolling the trade…</p>
+          <p v-else-if="!trade" class="trade-dialog__note trade-dialog__note--error">{{ loadError || 'This trade could not be found.' }}</p>
+
+          <template v-else>
+            <!-- Who trades with whom -->
+            <header class="trade-dialog__head">
+              <p class="trade-dialog__eyebrow">
+                Trade · opened {{ formatDate(trade.createdAt) }}
+                <span v-if="trade.demo" class="trade-dialog__chip trade-dialog__chip--demo">Demo</span>
+              </p>
+              <div class="trade-dialog__duel">
+                <div v-for="party in parties" :key="party.name" class="trade-dialog__party" :class="{ 'trade-dialog__party--confirmed': party.confirmed }">
+                  <span class="trade-dialog__portrait-frame">
+                    <img v-if="portrait(party.name)" :src="portrait(party.name)!" :alt="party.name" class="trade-dialog__portrait" />
+                    <span v-else class="trade-dialog__portrait trade-dialog__portrait--initials">{{ party.name.slice(0, 2).toUpperCase() }}</span>
+                    <span v-if="party.confirmed" class="trade-dialog__seal" :title="`${party.label} confirmed`">✓</span>
+                  </span>
+                  <span class="trade-dialog__party-name">{{ party.label }}</span>
+                </div>
+                <svg class="trade-dialog__sigil" viewBox="0 0 120 60" aria-hidden="true" focusable="false">
+                  <g fill="none" stroke="currentColor" stroke-width="1">
+                    <path d="M6 22 H100 M90 12 L100 22 L90 32" />
+                    <path d="M114 38 H20 M30 28 L20 38 L30 48" opacity="0.75" />
+                  </g>
+                  <path d="M60 22 L66 30 L60 38 L54 30 Z" fill="currentColor" opacity="0.85" />
+                </svg>
+              </div>
+              <h2 id="trade-dialog-title" class="trade-dialog__title">You &amp; {{ them }}</h2>
+              <p class="trade-dialog__status" :class="`trade-dialog__status--${statusTone}`">{{ statusText }}</p>
+            </header>
+
+            <!-- What changes hands -->
+            <div class="trade-dialog__sides">
+              <section v-for="side in sides" :key="side.key" class="trade-side" :class="{ 'trade-side--mine': side.mine }">
+                <header class="trade-side__head">
+                  <div>
+                    <p class="trade-side__label">{{ side.title }}</p>
+                    <p class="trade-side__sub">{{ side.subtitle }}</p>
+                  </div>
+                  <span class="trade-side__count">{{ side.cards.length }}</span>
+                </header>
+
+                <ul v-if="side.cards.length" class="trade-side__cards">
+                  <li
+                    v-for="card in side.cards"
+                    :key="card.name"
+                    class="trade-card"
+                    :data-preview-key="cardKey(card)"
+                    tabindex="0"
+                    :aria-label="card.name"
+                  >
+                    <img
+                      v-if="cardImage(cardKey(card), 'small')"
+                      :src="cardImage(cardKey(card), 'small')!"
+                      :alt="card.name"
+                      loading="lazy"
+                      class="trade-card__img"
+                    />
+                    <span v-else class="trade-card__img trade-card__img--plate">{{ card.name }}</span>
+                    <span class="trade-card__name">{{ card.name }}</span>
+                    <button
+                      v-if="isOpen"
+                      type="button"
+                      class="trade-card__remove"
+                      :disabled="busy"
+                      :title="`Take ${card.name} out of the trade`"
+                      :aria-label="`Take ${card.name} out of the trade`"
+                      @click="removeCard(side.key, card)"
+                    >×</button>
+                  </li>
+                </ul>
+                <p v-else class="trade-side__empty">{{ side.empty }}</p>
+
+                <NuxtLink
+                  v-if="isOpen && !side.mine"
+                  :to="cardpoolRoute(them)"
+                  class="trade-side__browse"
+                  @click="startPicking"
+                >
+                  <span aria-hidden="true">⌕</span> Pick from {{ them }}'s cardpool
+                </NuxtLink>
+              </section>
+            </div>
+
+            <!-- Agreeing -->
+            <footer v-if="isOpen" class="trade-dialog__actions">
+              <p class="trade-dialog__hint">
+                Once you both confirm, the cards move to their new cardpools. Any change to the cards resets both confirmations.
+              </p>
+              <div class="trade-dialog__buttons">
+                <button
+                  v-if="!myConfirmed"
+                  type="button"
+                  class="trade-dialog__button trade-dialog__button--primary"
+                  :disabled="busy || cardCount === 0"
+                  @click="setConfirmed(true)"
+                >
+                  {{ theirConfirmed ? 'Confirm & complete trade' : 'Confirm trade' }}
+                </button>
+                <button v-else type="button" class="trade-dialog__button" :disabled="busy" @click="setConfirmed(false)">
+                  Withdraw confirmation
+                </button>
+                <button
+                  type="button"
+                  class="trade-dialog__button trade-dialog__button--quiet"
+                  :class="{ 'trade-dialog__button--danger': cancelArmed }"
+                  :disabled="busy"
+                  @click="cancelTrade"
+                  @blur="cancelArmed = false"
+                >
+                  {{ cancelArmed ? 'Really call it off?' : 'Cancel trade' }}
+                </button>
+              </div>
+            </footer>
+            <p v-if="actionError" class="trade-dialog__error" role="alert">{{ actionError }}</p>
+            <p v-else-if="actionMessage" class="trade-dialog__message" role="status">{{ actionMessage }}</p>
+
+            <!-- Talking it through -->
+            <section class="trade-talk" aria-labelledby="trade-talk-title">
+              <h3 id="trade-talk-title" class="trade-talk__title">
+                <span class="trade-talk__rule" aria-hidden="true" />
+                Table talk
+                <span class="trade-talk__rule" aria-hidden="true" />
+              </h3>
+
+              <p v-if="!trade.comments.length" class="trade-talk__empty">
+                No words exchanged yet.
+                <template v-if="isOpen">Suggest a card, e.g. “Would you want my [Sol Ring] for it?”</template>
+              </p>
+              <ol v-else ref="commentList" class="trade-talk__list">
+                <li
+                  v-for="comment in trade.comments"
+                  :key="comment.id"
+                  class="trade-comment"
+                  :class="{ 'trade-comment--mine': isMe(comment.author) }"
+                >
+                  <span class="trade-comment__avatar" aria-hidden="true">
+                    <img v-if="portrait(comment.author)" :src="portrait(comment.author)!" alt="" class="trade-comment__portrait" />
+                    <span v-else class="trade-comment__portrait trade-comment__portrait--initials">{{ comment.author.slice(0, 2).toUpperCase() }}</span>
+                  </span>
+                  <div class="trade-comment__bubble">
+                    <p class="trade-comment__meta">
+                      <strong>{{ isMe(comment.author) ? 'You' : comment.author }}</strong>
+                      <time :datetime="comment.createdAt">{{ formatDateTime(comment.createdAt) }}</time>
+                    </p>
+                    <p class="trade-comment__text">
+                      <template v-for="(part, index) in splitCardReferences(comment.text)" :key="index">
+                        <span
+                          v-if="part.card"
+                          class="card-ref"
+                          :class="{ 'card-ref--unknown': referenceKnown(part.card) === false }"
+                          :data-preview-key="referenceKey(part.card)"
+                          tabindex="0"
+                        >{{ part.text }}</span>
+                        <template v-else>{{ part.text }}</template>
+                      </template>
+                    </p>
+                  </div>
+                </li>
+              </ol>
+
+              <form v-if="isOpen" class="trade-talk__form" @submit.prevent="sendComment">
+                <label class="visually-hidden" for="trade-comment-draft">Comment</label>
+                <textarea
+                  id="trade-comment-draft"
+                  v-model="draft"
+                  class="trade-talk__input"
+                  rows="3"
+                  :maxlength="TRADE_COMMENT_MAX_LENGTH"
+                  :placeholder="`Write to ${them}… [Card name] links a card`"
+                  @keydown.enter.ctrl.prevent="sendComment"
+                  @keydown.enter.meta.prevent="sendComment"
+                />
+                <div class="trade-talk__form-row">
+                  <p class="trade-talk__tip">
+                    <code>[Lightning Bolt]</code> becomes a card link · Ctrl+Enter sends
+                  </p>
+                  <button type="submit" class="trade-dialog__button trade-dialog__button--minor" :disabled="busy || !draft.trim()">
+                    Send
+                  </button>
+                </div>
+              </form>
+            </section>
+          </template>
+        </section>
+      </div>
+    </Transition>
+
+    <img
+      v-if="preview.url"
+      :src="preview.url"
+      alt=""
+      class="trade-dialog-preview"
+      :style="{ left: `${preview.x}px`, top: `${preview.y}px` }"
+    />
+  </Teleport>
+</template>
+
+<script setup lang="ts">
+import {
+  cardIdentifierKey,
+  fetchCardsByIdentifiers,
+  getCardImageUrl,
+  type ScryfallCard,
+  type ScryfallCardIdentifier,
+} from '~/services/scryfallService'
+import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
+import { formatPlayerName } from '~/utils/playerNames'
+import {
+  splitCardReferences,
+  TRADE_COMMENT_MAX_LENGTH,
+  type TradeCard,
+  type TradeRecord,
+} from '~/utils/cardpool'
+
+const { user } = useAuth()
+const { openTradeId, pickingFor, lastChanged, closeTrade } = useTradeDialog()
+const { notifications, tradeRevision, dismiss } = useRealtimeNotifications()
+const { refreshOpenCount } = useOpenTrades()
+
+const trade = ref<TradeRecord | null>(null)
+const loading = ref(false)
+const loadError = ref('')
+const busy = ref(false)
+const actionError = ref('')
+const actionMessage = ref('')
+const cancelArmed = ref(false)
+const draft = ref('')
+const panel = ref<HTMLElement | null>(null)
+const commentList = ref<HTMLElement | null>(null)
+
+// ── Loading ──────────────────────────────────────────────────────────────────
+
+async function load(id: string, quiet = false) {
+  if (!quiet) loading.value = true
+  loadError.value = ''
+  try {
+    const response = await $fetch<{ trade: TradeRecord }>(`/api/trades/${encodeURIComponent(id)}`)
+    if (openTradeId.value === id) trade.value = response.trade
+  } catch (error: any) {
+    if (openTradeId.value === id && !quiet) {
+      trade.value = null
+      loadError.value = error?.data?.statusMessage ?? 'Could not load this trade.'
+    }
+  } finally {
+    loading.value = false
+  }
+}
+
+watch(openTradeId, (id) => {
+  trade.value = null
+  actionError.value = ''
+  actionMessage.value = ''
+  cancelArmed.value = false
+  draft.value = ''
+  hidePreview()
+  if (!id) return
+  void load(id)
+  void nextTick(() => panel.value?.focus())
+  // Its notifications are read now.
+  for (const item of notifications.value.filter((entry) => entry.tradeId === id)) {
+    void dismiss(item.id).catch(() => {})
+  }
+})
+
+// Something changed on the other side (see useRealtimeNotifications).
+watch(tradeRevision, () => {
+  if (openTradeId.value) void load(openTradeId.value, true)
+})
+
+function onKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && openTradeId.value) closeTrade()
+}
+onMounted(() => window.addEventListener('keydown', onKeydown))
+onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
+
+// Leaving the page (e.g. into a cardpool) closes the dialog.
+const route = useRoute()
+watch(() => route.fullPath, () => closeTrade())
+
+// ── Who is who ───────────────────────────────────────────────────────────────
+
+const myKey = computed(() => normalizeDeckIdentityKey(user.value ?? ''))
+const isMe = (name: string) => normalizeDeckIdentityKey(name) === myKey.value
+const iAmRequester = computed(() => Boolean(trade.value && isMe(trade.value.requester)))
+const them = computed(() => (trade.value ? (iAmRequester.value ? trade.value.owner : trade.value.requester) : ''))
+const isOpen = computed(() => trade.value?.status === 'open')
+const myConfirmed = computed(() => Boolean(trade.value && (iAmRequester.value ? trade.value.requesterConfirmed : trade.value.ownerConfirmed)))
+const theirConfirmed = computed(() => Boolean(trade.value && (iAmRequester.value ? trade.value.ownerConfirmed : trade.value.requesterConfirmed)))
+const cardCount = computed(() => (trade.value ? trade.value.requestedCards.length + trade.value.offeredCards.length : 0))
+
+const parties = computed(() => [
+  { name: user.value ?? '', label: 'You', confirmed: myConfirmed.value },
+  { name: them.value, label: them.value, confirmed: theirConfirmed.value },
+])
+
+/** requestedCards go from owner to requester; offeredCards the other way. */
+const sides = computed(() => {
+  const current = trade.value
+  if (!current) return []
+  const toMe = iAmRequester.value ? current.requestedCards : current.offeredCards
+  const fromMe = iAmRequester.value ? current.offeredCards : current.requestedCards
+  const toMeKey = iAmRequester.value ? 'requested' : 'offered'
+  const fromMeKey = iAmRequester.value ? 'offered' : 'requested'
+  return [
+    {
+      key: toMeKey as 'requested' | 'offered',
+      mine: false,
+      title: `You get`,
+      subtitle: `from ${them.value}'s cardpool`,
+      cards: toMe,
+      empty: `Nothing picked from ${them.value} yet.`,
+    },
+    {
+      key: fromMeKey as 'requested' | 'offered',
+      mine: true,
+      title: `${them.value} gets`,
+      subtitle: 'from your cardpool',
+      cards: fromMe,
+      empty: `${them.value} has not picked any of your cards yet. Suggest some in the talk below.`,
+    },
+  ]
+})
+
+const statusText = computed(() => {
+  const current = trade.value
+  if (!current) return ''
+  if (current.status === 'closed') {
+    if (current.outcome === 'completed') return `Completed ${formatDate(current.closedAt ?? current.updatedAt)}. The cards changed hands.`
+    if (current.outcome === 'cancelled') {
+      const who = current.closedBy && isMe(current.closedBy) ? 'You' : current.closedBy ?? 'Someone'
+      return `${who} called it off on ${formatDate(current.closedAt ?? current.updatedAt)}.`
+    }
+    return `Closed ${formatDate(current.updatedAt)}.`
+  }
+  if (myConfirmed.value) return `You confirmed. Waiting for ${them.value}.`
+  if (theirConfirmed.value) return `${them.value} confirmed. Your turn.`
+  if (cardCount.value === 0) return 'No cards in this trade yet.'
+  return 'Pick cards, talk it through, then confirm.'
+})
+
+const statusTone = computed(() => {
+  const current = trade.value
+  if (!current) return 'neutral'
+  if (current.status === 'closed') return current.outcome === 'completed' ? 'done' : 'closed'
+  return theirConfirmed.value && !myConfirmed.value ? 'turn' : 'neutral'
+})
+
+const playerPortraits = import.meta.glob('../../assets/img/*.png', { eager: true, import: 'default' }) as Record<string, string>
+function portrait(name: string) {
+  return name ? playerPortraits[`../../assets/img/${name.toLowerCase()}.png`] ?? null : null
+}
+
+function cardpoolRoute(name: string) {
+  return { path: `/players/${encodeURIComponent(formatPlayerName(name))}`, query: { tab: 'cardpool' } }
+}
+
+function startPicking() {
+  if (trade.value) pickingFor.value = { tradeId: trade.value.id, player: them.value }
+}
+
+const dateFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+const dateTimeFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+const formatDate = (value?: string) => (value ? dateFormat.format(new Date(value)) : '—')
+const formatDateTime = (value?: string) => (value ? dateTimeFormat.format(new Date(value)) : '')
+
+// ── Changing the trade ───────────────────────────────────────────────────────
+
+async function act(request: () => Promise<{ trade: TradeRecord }>, success = '') {
+  busy.value = true
+  actionError.value = ''
+  actionMessage.value = ''
+  try {
+    const response = await request()
+    trade.value = response.trade
+    lastChanged.value = response.trade
+    actionMessage.value = success
+    void refreshOpenCount()
+    return true
+  } catch (error: any) {
+    actionError.value = error?.data?.statusMessage ?? 'That did not work. Please try again.'
+    // The trade may have moved on: show what it is now.
+    if (openTradeId.value) void load(openTradeId.value, true)
+    return false
+  } finally {
+    busy.value = false
+  }
+}
+
+const tradeUrl = (path = '') => `/api/trades/${encodeURIComponent(trade.value!.id)}${path}`
+
+function removeCard(side: 'requested' | 'offered', card: TradeCard) {
+  void act(() => $fetch(tradeUrl('/cards'), { method: 'DELETE', query: { side, name: card.name } }))
+}
+
+async function setConfirmed(confirmed: boolean) {
+  const revision = trade.value!.revision
+  await act(() => $fetch(tradeUrl('/confirm'), { method: 'POST', body: { confirmed, revision } }))
+  if (trade.value?.status === 'closed' && trade.value.outcome === 'completed') {
+    actionMessage.value = 'Done! The cards are in their new cardpools.'
+  }
+}
+
+function cancelTrade() {
+  if (!cancelArmed.value) {
+    cancelArmed.value = true
+    return
+  }
+  cancelArmed.value = false
+  void act(() => $fetch(tradeUrl('/cancel'), { method: 'POST' }), 'Trade called off. No cards moved.')
+}
+
+async function sendComment() {
+  const text = draft.value.trim()
+  if (!text || busy.value) return
+  const sent = await act(() => $fetch(tradeUrl('/comments'), { method: 'POST', body: { text } }))
+  if (!sent) return
+  draft.value = ''
+  await nextTick()
+  commentList.value?.lastElementChild?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+}
+
+// ── Card images and the hover preview ────────────────────────────────────────
+
+const cardData = shallowRef(new Map<string, ScryfallCard | null>())
+
+function identifier(card: TradeCard): ScryfallCardIdentifier {
+  if (card.printing?.id) return { name: card.name, id: card.printing.id }
+  if (card.printing?.set) return { name: card.name, setCode: card.printing.set }
+  return { name: card.name }
+}
+
+const cardKey = (card: TradeCard) => cardIdentifierKey(identifier(card))
+const referenceKey = (name: string) => cardIdentifierKey({ name })
+
+/** undefined while loading, false when no card has that name. */
+function referenceKnown(name: string) {
+  const data = cardData.value
+  const key = referenceKey(name)
+  return data.has(key) ? data.get(key) !== null : undefined
+}
+
+function cardImage(key: string, size: 'small' | 'normal') {
+  const scryfall = cardData.value.get(key)
+  return scryfall ? getCardImageUrl(scryfall, size) : null
+}
+
+watch(trade, async (current) => {
+  if (!import.meta.client || !current) return
+  const wanted = [
+    ...[...current.requestedCards, ...current.offeredCards].map(identifier),
+    ...current.comments.flatMap((comment) => splitCardReferences(comment.text))
+      .filter((part) => part.card)
+      .map((part) => ({ name: part.card! })),
+  ].filter((item) => !cardData.value.has(cardIdentifierKey(item)))
+  if (!wanted.length) return
+  const loaded = await fetchCardsByIdentifiers(wanted).catch(() => new Map<string, ScryfallCard | null>())
+  const next = new Map(cardData.value)
+  for (const item of wanted) next.set(cardIdentifierKey(item), loaded.get(cardIdentifierKey(item)) ?? null)
+  cardData.value = next
+})
+
+const preview = reactive({ url: '', x: 0, y: 0 })
+const PREVIEW_WIDTH = 260
+const PREVIEW_HEIGHT = Math.round(PREVIEW_WIDTH * 88 / 63)
+
+function placePreview(x: number, y: number) {
+  const right = x + 20
+  preview.x = right + PREVIEW_WIDTH > window.innerWidth ? Math.max(8, x - 20 - PREVIEW_WIDTH) : right
+  preview.y = Math.min(Math.max(y - PREVIEW_HEIGHT / 2, 8), Math.max(window.innerHeight - PREVIEW_HEIGHT - 8, 8))
+}
+
+function onPreviewOver(event: MouseEvent | FocusEvent) {
+  const target = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-preview-key]')
+  const url = target ? cardImage(target.dataset.previewKey ?? '', 'normal') : null
+  preview.url = url ?? ''
+  if (!url || !target) return
+  if (event instanceof MouseEvent) {
+    placePreview(event.clientX, event.clientY)
+  } else {
+    const box = target.getBoundingClientRect()
+    placePreview(box.right, box.top + box.height / 2)
+  }
+}
+
+function onPreviewMove(event: MouseEvent) {
+  if (preview.url) placePreview(event.clientX, event.clientY)
+}
+
+function hidePreview() {
+  preview.url = ''
+}
+</script>
+
+<style lang="scss" scoped>
+$done-color: #8fbf73;
+$turn-color: $color-accent-light;
+$faulty-color: #e0605a;
+
+// ── Frame ────────────────────────────────────────────────────────────────────
+
+.trade-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 1300;
+  display: grid;
+  place-items: center;
+  padding: $spacing-6;
+  overflow-y: auto;
+  background:
+    radial-gradient(80% 60% at 50% 0%, rgba($color-primary-dark, 0.35), transparent 70%),
+    rgba(3, 3, 3, 0.82);
+}
+
+.trade-dialog__panel {
+  position: relative;
+  width: min(100%, 980px);
+  max-height: calc(100vh - #{$spacing-6 * 2});
+  overflow-y: auto;
+  padding: $spacing-8 $spacing-8 $spacing-6;
+  border: 1px solid rgba($color-accent, 0.28);
+  background:
+    radial-gradient(120% 50% at 50% 0%, rgba($color-accent, 0.07), transparent 60%),
+    linear-gradient(180deg, #14110e, #0a0908 40%);
+  box-shadow:
+    0 2rem 5rem rgba(0, 0, 0, 0.7),
+    inset 0 0 0 4px rgba(10, 9, 8, 0.9),
+    inset 0 0 0 5px rgba($color-accent, 0.12);
+  outline: none;
+  scrollbar-color: rgba($color-accent, 0.3) transparent;
+}
+
+.trade-dialog__corner {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  border-color: rgba($color-accent, 0.65);
+  border-style: solid;
+  border-width: 0;
+  pointer-events: none;
+
+  &--tl { top: 8px; left: 8px; border-top-width: 1px; border-left-width: 1px; }
+  &--tr { top: 8px; right: 8px; border-top-width: 1px; border-right-width: 1px; }
+  &--bl { bottom: 8px; left: 8px; border-bottom-width: 1px; border-left-width: 1px; }
+  &--br { bottom: 8px; right: 8px; border-bottom-width: 1px; border-right-width: 1px; }
+}
+
+.trade-dialog__close {
+  position: absolute;
+  top: $spacing-3;
+  right: $spacing-4;
+  z-index: 1;
+  width: 34px;
+  height: 34px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: $color-text-muted;
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: color $transition-fast, border-color $transition-fast;
+
+  &:hover,
+  &:focus-visible {
+    color: $color-accent;
+    border-color: rgba($color-accent, 0.4);
+  }
+}
+
+.trade-dialog__note {
+  padding: $spacing-12 0;
+  color: $color-text-muted;
+  text-align: center;
+
+  &--error {
+    color: $faulty-color;
+  }
+}
+
+// ── Head: the two players ────────────────────────────────────────────────────
+
+.trade-dialog__head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: $spacing-2;
+  margin-bottom: $spacing-6;
+  text-align: center;
+}
+
+.trade-dialog__eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: $spacing-2;
+  @include ui-label;
+  letter-spacing: 0.2em;
+  color: $color-accent;
+}
+
+.trade-dialog__chip--demo {
+  padding: 0 6px;
+  border: 1px dashed $border-color-strong;
+  color: $color-text-muted;
+  font-size: 0.6rem;
+}
+
+$duel-gap: $spacing-4;
+$duel-sigil-width: 96px;
+$duel-sigil-height: 48px; // the SVG is 2:1
+$duel-bar-height: 52px;
+
+.trade-dialog__duel {
+  // Vertical centre of the portraits: frame margin + half the framed picture.
+  --duel-center: 52px;
+
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: $duel-gap;
+  margin-top: $spacing-2;
+
+  > .trade-dialog__party:first-child { order: 0; }
+  > .trade-dialog__sigil { order: 1; }
+  > .trade-dialog__party:nth-child(2) { order: 2; }
+}
+
+.trade-dialog__party {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: $spacing-2;
+
+  // Dark bar joining the two portraits, like the bar behind the sort toggles.
+  // Each party draws its half, from its own centre to the middle of the sigil.
+  &::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    top: calc(var(--duel-center) - #{$duel-bar-height} / 2);
+    height: $duel-bar-height;
+    background: #0c0b0a;
+    pointer-events: none;
+  }
+
+  &:first-child::before {
+    left: 50%;
+    right: calc(-1 * (#{$duel-gap} + #{$duel-sigil-width} / 2));
+  }
+
+  &:nth-child(2)::before {
+    left: calc(-1 * (#{$duel-gap} + #{$duel-sigil-width} / 2));
+    right: 50%;
+  }
+}
+
+.trade-dialog__portrait-frame {
+  position: relative;
+  // The frame is a turned square: leave room for its corners.
+  margin: 14px;
+  padding: 3px;
+  border: 1px solid rgba($color-accent, 0.35);
+  // Opaque ring, so the bar behind does not show through around the picture.
+  background: #0a0908;
+  transform: rotate(45deg);
+  transition: border-color $transition-base, box-shadow $transition-base;
+
+  .trade-dialog__party--confirmed & {
+    border-color: rgba($done-color, 0.85);
+    box-shadow: 0 0 18px rgba($done-color, 0.25);
+  }
+}
+
+.trade-dialog__portrait {
+  display: block;
+  width: 68px;
+  height: 68px;
+  object-fit: cover;
+  object-position: center top;
+  // Square portrait in a diamond frame: turn the picture back upright.
+  transform: rotate(-45deg) scale(1.42);
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+
+  &--initials {
+    display: grid;
+    place-items: center;
+    background: $color-bg-elevated;
+    color: $color-accent;
+    font-family: $font-family-ui;
+    font-weight: $font-weight-bold;
+    transform: rotate(-45deg);
+    clip-path: none;
+  }
+}
+
+.trade-dialog__seal {
+  position: absolute;
+  right: -10px;
+  bottom: -10px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  background: $done-color;
+  color: #0b0d08;
+  font-size: 0.8rem;
+  font-weight: $font-weight-bold;
+  transform: rotate(-45deg);
+}
+
+.trade-dialog__party-name {
+  margin-top: $spacing-2;
+  @include ui-label($font-size-sm);
+  letter-spacing: 0.12em;
+  color: $color-text;
+}
+
+.trade-dialog__sigil {
+  // Centred on the bar (the portraits' centre line), not on the whole column,
+  // so the arrows sit inside the bar.
+  align-self: start;
+  width: $duel-sigil-width;
+  height: $duel-sigil-height;
+  margin-top: calc(var(--duel-center) - #{$duel-sigil-height} / 2);
+  color: rgba($color-accent, 0.75);
+}
+
+.trade-dialog__title {
+  margin-top: $spacing-2;
+  font-family: $font-family-ornament;
+  font-size: $font-size-3xl;
+  font-weight: $font-weight-normal;
+  color: $color-text;
+  letter-spacing: 0.03em;
+}
+
+.trade-dialog__status {
+  font-size: $font-size-sm;
+  color: $color-text-muted;
+
+  &--turn {
+    color: $turn-color;
+    font-weight: $font-weight-semibold;
+  }
+
+  &--done {
+    color: $done-color;
+  }
+}
+
+// ── Sides ────────────────────────────────────────────────────────────────────
+
+.trade-dialog__sides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: $spacing-4;
+}
+
+.trade-side {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-3;
+  min-width: 0;
+  padding: $spacing-4;
+  border: 1px solid rgba(0, 0, 0, 0.6);
+  border-top: 2px solid rgba($color-accent, 0.6);
+  // Sunk into the panel: darker than its surroundings, shadowed from above.
+  background: rgba($color-bg-sunken, 0.75);
+  box-shadow:
+    inset 0 6px 14px -6px rgba(0, 0, 0, 0.9),
+    inset 0 0 24px rgba(0, 0, 0, 0.55),
+    0 1px 0 rgba(255, 255, 255, 0.04);
+
+  &--mine {
+    border-top-color: rgba($color-primary-light, 0.6);
+  }
+}
+
+.trade-side__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: $spacing-3;
+}
+
+.trade-side__label {
+  @include ui-label($font-size-sm);
+  letter-spacing: 0.14em;
+  color: $color-text;
+}
+
+.trade-side__sub {
+  font-size: $font-size-xs;
+  color: $color-text-muted;
+}
+
+.trade-side__count {
+  min-width: 28px;
+  padding: 2px 8px;
+  background: rgba(255, 255, 255, 0.05);
+  font-family: $font-family-ui;
+  font-size: $font-size-sm;
+  color: $color-text-muted;
+  text-align: center;
+}
+
+.trade-side__cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: $spacing-3;
+  list-style: none;
+}
+
+.trade-side__empty {
+  padding: $spacing-4;
+  border: 1px dashed $border-color;
+  font-size: $font-size-sm;
+  font-style: italic;
+  color: $color-text-muted;
+  text-align: center;
+}
+
+.trade-side__browse {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: $spacing-2;
+  margin-top: auto;
+  padding: 6px 14px;
+  border: 1px solid rgba($border-color, 0.8);
+  border-radius: $border-radius-md;
+  background: rgba($color-bg-elevated, 0.7);
+  color: $color-text-muted;
+  font-size: $font-size-sm;
+  font-weight: $font-weight-semibold;
+  text-decoration: none;
+  transition: color $transition-fast, border-color $transition-fast;
+
+  &:hover,
+  &:focus-visible {
+    color: $color-text;
+    border-color: rgba($color-accent, 0.4);
+  }
+}
+
+.trade-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  cursor: zoom-in;
+  outline: none;
+
+  &:focus-visible .trade-card__img {
+    box-shadow: 0 0 0 2px $color-accent;
+  }
+}
+
+.trade-card__img {
+  width: 100%;
+  aspect-ratio: 63 / 88;
+  border-radius: 4.5% / 3.2%;
+  object-fit: cover;
+  background: $color-bg-elevated;
+  box-shadow: 0 8px 16px -10px rgba(0, 0, 0, 0.9);
+
+  &--plate {
+    display: flex;
+    align-items: flex-end;
+    padding: 6px;
+    font-size: $font-size-xs;
+    color: $color-text-muted;
+  }
+}
+
+.trade-card__name {
+  overflow: hidden;
+  font-size: $font-size-xs;
+  line-height: 1.25;
+  color: $color-text;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trade-card__remove {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 50%;
+  background: rgba(6, 5, 5, 0.85);
+  color: $color-text;
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity $transition-fast, background $transition-fast;
+
+  .trade-card:hover &,
+  .trade-card:focus-within &,
+  &:focus-visible {
+    opacity: 1;
+  }
+
+  &:hover {
+    background: $faulty-color;
+    color: #fff;
+  }
+
+  @media (hover: none) {
+    opacity: 1;
+  }
+}
+
+// ── Actions ──────────────────────────────────────────────────────────────────
+
+.trade-dialog__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: $spacing-3 $spacing-6;
+  margin-top: $spacing-6;
+  padding-top: $spacing-4;
+  border-top: 1px solid $border-color;
+}
+
+.trade-dialog__hint {
+  flex: 1 1 280px;
+  font-size: $font-size-xs;
+  color: $color-text-muted;
+}
+
+.trade-dialog__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-2;
+}
+
+// Same look as the app's shared .btn (gameList, shop, admin).
+.trade-dialog__button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 9px 18px;
+  border: 1px solid rgba($border-color, 0.8);
+  border-radius: $border-radius-md;
+  background: rgba($color-bg-elevated, 0.7);
+  color: $color-text-muted;
+  font: inherit;
+  font-size: $font-size-sm;
+  font-weight: $font-weight-semibold;
+  cursor: pointer;
+  transition: background $transition-fast, color $transition-fast, border-color $transition-fast;
+
+  &:hover:not(:disabled),
+  &:focus-visible {
+    color: $color-text;
+    border-color: rgba($color-accent, 0.4);
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  &--primary {
+    padding: 11px 22px;
+    @include button-major;
+  }
+
+  &--minor {
+    padding: 6px 14px;
+    @include button-minor;
+  }
+
+  &--quiet {
+    background: transparent;
+    border-color: rgba($border-color, 0.6);
+  }
+
+  &--danger {
+    background: transparent;
+    border-color: rgba($color-danger, 0.4);
+    color: $color-danger;
+
+    &:hover:not(:disabled),
+    &:focus-visible {
+      background: rgba($color-danger, 0.1);
+      color: $color-danger;
+      border-color: rgba($color-danger, 0.4);
+    }
+  }
+}
+
+.trade-dialog__error,
+.trade-dialog__message {
+  margin-top: $spacing-3;
+  font-size: $font-size-sm;
+}
+
+.trade-dialog__error {
+  color: $faulty-color;
+}
+
+.trade-dialog__message {
+  color: $done-color;
+}
+
+// ── Comments ─────────────────────────────────────────────────────────────────
+
+.trade-talk {
+  margin-top: $spacing-8;
+}
+
+.trade-talk__title {
+  display: flex;
+  align-items: center;
+  gap: $spacing-4;
+  margin-bottom: $spacing-4;
+  font-family: $font-family-ornament;
+  font-size: $font-size-xl;
+  font-weight: $font-weight-normal;
+  color: $color-accent;
+  white-space: nowrap;
+}
+
+.trade-talk__rule {
+  flex: 1;
+  @include rule;
+}
+
+.trade-talk__empty {
+  font-size: $font-size-sm;
+  color: $color-text-muted;
+  text-align: center;
+}
+
+.trade-talk__list {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-3;
+  max-height: 320px;
+  margin-bottom: $spacing-4;
+  overflow-x: hidden;
+  overflow-y: auto;
+  list-style: none;
+  scrollbar-color: rgba($color-accent, 0.3) transparent;
+}
+
+// Avatar: a 36px square (30 + padding + border) turned 45deg, ~51px tip to tip.
+$comment-avatar-box: 36px;
+$comment-avatar-half: 26px; // half the diamond's width
+$comment-avatar-reach: 8px; // how far the turned square pokes out of its box
+
+.trade-comment {
+  position: relative;
+  max-width: 82%;
+  // Room for the half of the diamond that sticks out past the bubble.
+  padding-left: $comment-avatar-half;
+
+  &--mine {
+    align-self: flex-end;
+    padding-left: 0;
+    padding-right: $comment-avatar-half;
+    text-align: right;
+  }
+}
+
+// Diamond frame like the portraits in the head, centred on the bubble's top
+// corner edge: half over the bubble, half outside it.
+.trade-comment__avatar {
+  position: absolute;
+  z-index: 1;
+  top: $comment-avatar-reach;
+  left: $comment-avatar-half - $comment-avatar-box * 0.5;
+  padding: 2px;
+  border: 1px solid rgba($color-accent, 0.45);
+  background: #0a0908;
+  transform: rotate(45deg);
+  // The picture's scaled, turned box is far larger than the visible diamond and
+  // would otherwise count as overflow and make the list scroll sideways.
+  overflow: hidden;
+
+  .trade-comment--mine & {
+    left: auto;
+    right: $comment-avatar-half - $comment-avatar-box * 0.5;
+  }
+}
+
+.trade-comment__portrait {
+  display: block;
+  width: 30px;
+  height: 30px;
+  object-fit: cover;
+  object-position: center top;
+  // Turn the picture back upright and fill the diamond.
+  transform: rotate(-45deg) scale(1.42);
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+
+  &--initials {
+    display: grid;
+    place-items: center;
+    background: $color-bg-elevated;
+    color: $color-accent;
+    font-family: $font-family-ui;
+    font-size: 0.62rem;
+    font-weight: $font-weight-bold;
+    transform: rotate(-45deg);
+    clip-path: none;
+  }
+}
+
+.trade-comment__bubble {
+  min-width: 0;
+  // Tall enough for the whole diamond; the side padding keeps text clear of it.
+  min-height: $comment-avatar-reach * 2 + $comment-avatar-box;
+  padding: $spacing-2 $spacing-4 $spacing-2 calc(#{$comment-avatar-half} + #{$spacing-3});
+  background: rgba(255, 255, 255, 0.04);
+
+  .trade-comment--mine & {
+    padding: $spacing-2 calc(#{$comment-avatar-half} + #{$spacing-3}) $spacing-2 $spacing-4;
+    background: rgba(255, 255, 255, 0.06);
+  }
+}
+
+.trade-comment__meta {
+  display: flex;
+  gap: $spacing-2;
+  font-size: $font-size-xs;
+  color: $color-text-muted;
+
+  .trade-comment--mine & {
+    justify-content: flex-end;
+  }
+
+  strong {
+    font-family: $font-family-ui;
+    color: $color-text;
+  }
+}
+
+.trade-comment__text {
+  margin-top: 2px;
+  color: $color-text;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.card-ref {
+  color: $color-accent-light;
+  border-bottom: 1px dotted rgba($color-accent, 0.7);
+  cursor: zoom-in;
+  outline: none;
+
+  &:hover,
+  &:focus-visible {
+    color: $color-accent;
+    border-bottom-style: solid;
+  }
+
+  &--unknown {
+    color: inherit;
+    border-bottom-color: $color-text-muted;
+    cursor: help;
+  }
+}
+
+.trade-talk__form {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-2;
+}
+
+.trade-talk__input {
+  width: 100%;
+  min-height: 76px;
+  padding: $spacing-3;
+  border: 1px solid $border-color-strong;
+  background: $color-bg-sunken;
+  color: $color-text;
+  font: inherit;
+  resize: vertical;
+
+  &:focus {
+    outline: none;
+    border-color: $color-accent;
+  }
+}
+
+.trade-talk__form-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: $spacing-2;
+}
+
+.trade-talk__tip {
+  font-size: $font-size-xs;
+  color: $color-text-muted;
+
+  code {
+    padding: 0 4px;
+    background: rgba(255, 255, 255, 0.06);
+    color: $color-accent-light;
+  }
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.trade-dialog-preview {
+  position: fixed;
+  z-index: 1400;
+  width: 260px;
+  aspect-ratio: 63 / 88;
+  border-radius: 13px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+
+// ── Motion ───────────────────────────────────────────────────────────────────
+
+.trade-dialog-enter-active,
+.trade-dialog-leave-active {
+  transition: opacity 180ms ease;
+
+  .trade-dialog__panel {
+    transition: transform 220ms ease;
+  }
+}
+
+.trade-dialog-enter-from,
+.trade-dialog-leave-to {
+  opacity: 0;
+
+  .trade-dialog__panel {
+    transform: translateY(12px) scale(0.985);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trade-dialog-enter-active .trade-dialog__panel,
+  .trade-dialog-leave-active .trade-dialog__panel {
+    transition: none;
+  }
+}
+
+// ── Small screens ────────────────────────────────────────────────────────────
+
+@media (max-width: $breakpoint-md) {
+  .trade-dialog {
+    padding: 0;
+    place-items: stretch;
+  }
+
+  .trade-dialog__panel {
+    width: 100%;
+    max-height: none;
+    min-height: 100vh;
+    padding: $spacing-8 $spacing-4 $spacing-6;
+  }
+
+  .trade-dialog__sides {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .trade-dialog__portrait {
+    width: 52px;
+    height: 52px;
+  }
+
+  .trade-dialog__duel {
+    --duel-center: 44px;
+  }
+
+  .trade-comment {
+    max-width: 100%;
+  }
+}
+</style>

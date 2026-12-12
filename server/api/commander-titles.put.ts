@@ -1,6 +1,7 @@
 import { connectToDatabase } from '../utils/mongoose'
-import { Player } from '../models/Player'
-import { buildPlayerLookup, ensurePlayerExists } from '../utils/playerData'
+import { Decklist } from '../models/Decklist'
+import { decklistIdentity } from '../utils/decklists'
+import { ensurePlayerExists } from '../utils/playerData'
 import { getPlayerSession } from '../utils/playerAuth'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { TITLES, type CommanderTitleId } from '~/utils/titles'
@@ -22,7 +23,6 @@ export default defineEventHandler(async (event) => {
   const commanderName = (body.commanderName ?? '').trim()
   const selectedTitle = body.selectedTitle
   const playerNameKey = normalizeDeckIdentityKey(playerName)
-  const commanderNameKey = normalizeDeckIdentityKey(commanderName)
 
   if (!playerName || !commanderName || !selectedTitle) {
     throw createError({ statusCode: 400, statusMessage: 'playerName, commanderName, and selectedTitle are required' })
@@ -37,54 +37,23 @@ export default defineEventHandler(async (event) => {
   }
 
   await connectToDatabase()
-  const ensuredPlayer = await ensurePlayerExists(playerName)
-  const { query: playerLookup } = buildPlayerLookup(playerName)
-  const existingPlayer = await Player.findOne(playerLookup).lean()
-  const existingEntry = (existingPlayer?.commanderDecks ?? []).find((entry) =>
-    entry.commanderNameKey === commanderNameKey || entry.commanderName === commanderName,
-  )
-
-  await Player.updateOne(
-    playerLookup,
+  const player = await ensurePlayerExists(playerName)
+  const identity = decklistIdentity(player, commanderName)
+  const deck = await Decklist.findOneAndUpdate(
+    identity,
     {
-      $pull: {
-        commanderDecks: {
-          $or: [
-            { commanderNameKey },
-            { commanderName },
-          ],
-        },
-      },
+      $set: { playerName: player.name, selectedTitle },
+      $setOnInsert: { commanderName },
     },
-  )
-
-  await Player.updateOne(
-    playerLookup,
-    {
-      $set: {
-        name: ensuredPlayer.name,
-        nameKey: ensuredPlayer.nameKey,
-      },
-      $push: {
-        commanderDecks: {
-          commanderName: existingEntry?.commanderName ?? commanderName,
-          commanderNameKey,
-          archidektUrl: existingEntry?.archidektUrl ?? '',
-          archidektDeckId: existingEntry?.archidektDeckId ?? '',
-          selectedTitle,
-          gameChangerSlots: Array.isArray(existingEntry?.gameChangerSlots) ? existingEntry.gameChangerSlots : [],
-        },
-      },
-    },
-  )
+    { upsert: true, new: true },
+  ).lean()
 
   return {
     ok: true,
     selection: {
-      playerName: ensuredPlayer.name,
-      playerNameKey: ensuredPlayer.nameKey,
-      commanderName: existingEntry?.commanderName ?? commanderName,
-      commanderNameKey,
+      playerName: deck.playerName,
+      ...identity,
+      commanderName: deck.commanderName,
       selectedTitle,
     },
   }

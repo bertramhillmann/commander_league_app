@@ -1,0 +1,112 @@
+import mongoose, { Schema, type Model, type Types } from 'mongoose'
+import { CardPrintingSchema } from './Cardpool'
+import type { TradeCard, TradeOutcome, TradeStatus } from '~/utils/cardpool'
+
+/** What happened last; the notification plugin turns it into a message for the other player. */
+export type TradeEventKind =
+  | 'created'
+  | 'card-added'
+  | 'card-removed'
+  | 'comment'
+  | 'confirmed'
+  | 'unconfirmed'
+  | 'completed'
+  | 'cancelled'
+
+export interface TradeEvent {
+  kind: TradeEventKind
+  actor: string
+  actorKey: string
+  /** Card name, comment excerpt, … depending on kind. */
+  detail?: string
+}
+
+export interface ITradeComment {
+  _id: Types.ObjectId
+  author: string
+  authorKey: string
+  text: string
+  createdAt: Date
+}
+
+export interface ITrade {
+  /** The player who opened the trade (asked first). */
+  requester: string
+  requesterKey: string
+  /** The player first asked. */
+  owner: string
+  ownerKey: string
+  /** Cards the owner gives the requester. */
+  requestedCards: TradeCard[]
+  /** Cards the requester gives the owner. */
+  offeredCards: TradeCard[]
+  status: TradeStatus
+  outcome?: TradeOutcome
+  closedBy?: string
+  closedAt?: Date
+  requesterConfirmed?: boolean
+  ownerConfirmed?: boolean
+  /** Goes up when the cards change, so a confirmation is for what the player saw. */
+  revision?: number
+  comments?: ITradeComment[]
+  lastEvent?: TradeEvent
+  /** Seeded test data (scripts/seedDemoTrades.mjs); removable in one go. */
+  demo?: boolean
+  createdAt?: Date
+  updatedAt?: Date
+}
+
+const TradeCardSchema = new Schema(
+  {
+    name: { type: String, required: true },
+    printing: { type: CardPrintingSchema, default: undefined },
+  },
+  { _id: false },
+)
+
+const TradeCommentSchema = new Schema(
+  {
+    author: { type: String, required: true },
+    authorKey: { type: String, required: true },
+    text: { type: String, required: true },
+    createdAt: { type: Date, default: Date.now },
+  },
+)
+
+const TradeEventSchema = new Schema(
+  {
+    kind: { type: String, required: true },
+    actor: { type: String, required: true },
+    actorKey: { type: String, required: true },
+    detail: { type: String },
+  },
+  { _id: false },
+)
+
+const TradeSchema = new Schema<ITrade>(
+  {
+    requester: { type: String, required: true },
+    requesterKey: { type: String, required: true },
+    owner: { type: String, required: true },
+    ownerKey: { type: String, required: true },
+    requestedCards: { type: [TradeCardSchema], default: [] },
+    offeredCards: { type: [TradeCardSchema], default: [] },
+    status: { type: String, enum: ['open', 'closed'], default: 'open' },
+    outcome: { type: String, enum: ['completed', 'cancelled'] },
+    closedBy: { type: String },
+    closedAt: { type: Date },
+    requesterConfirmed: { type: Boolean, default: false },
+    ownerConfirmed: { type: Boolean, default: false },
+    revision: { type: Number, default: 0 },
+    comments: { type: [TradeCommentSchema], default: [] },
+    lastEvent: { type: TradeEventSchema, default: undefined },
+    demo: { type: Boolean },
+  },
+  { collection: 'trades', timestamps: true },
+)
+
+TradeSchema.index({ requesterKey: 1, status: 1 })
+TradeSchema.index({ ownerKey: 1, status: 1 })
+
+export const Trade: Model<ITrade> =
+  mongoose.models.Trade ?? mongoose.model<ITrade>('Trade', TradeSchema)

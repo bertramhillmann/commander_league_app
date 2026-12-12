@@ -1,0 +1,266 @@
+import { randomUUID } from 'node:crypto'
+import { Readable } from 'node:stream'
+import { createInterface } from 'node:readline'
+import { createGunzip } from 'node:zlib'
+import { setTimeout as delay } from 'node:timers/promises'
+
+const API = 'https://api.scryfall.com'
+const HEADERS = { 'User-Agent': 'CommanderLeague/2027 (+https://github.com/bertramhillmann/commander_league_app)', Accept: 'application/json' }
+const DAY = 86_400_000
+const normalize = value => String(value ?? '').trim().replace(/\s+/g, ' ').toLowerCase()
+export const cardKey = ({ name, setCode, id }) => id ? 'id:' + normalize(id) : normalize(setCode) + ':' + normalize(name)
+
+function cardNames(card) {
+  return [...new Set([card.name, ...card.name.split(' // '), ...(card.card_faces ?? []).map(face => face.name)].map(normalize))]
+}
+
+function compactCard(card) {
+  const { id, name, cmc, mana_cost, image_uris, type_line, oracle_text, colors, color_identity, set, set_name, rarity, scryfall_uri, collector_number } = card
+  const card_faces = card.card_faces?.map(({ name, image_uris }) => ({ name, image_uris }))
+  return Object.fromEntries(Object.entries({ id, name, cmc, mana_cost, image_uris, type_line, oracle_text, colors, color_identity, set, set_name, rarity, scryfall_uri, collector_number, card_faces }).filter(([, value]) => value !== undefined))
+}
+
+export async function initializeCatalog(db) {
+  await db.collection('scryfallcards').createIndex({ names: 1, released: -1 })
+  await db.collection('scryfalljobs').createIndex({ nextAt: 1 })
+  await db.collection('scryfallprintings').createIndex({ nextAt: 1 })
+}
+
+export async function lookupCards(db, identifiers) {
+  const catalog = db.collection('scryfallcards')
+  const ids = identifiers.flatMap(item => item.id ? [normalize(item.id)] : [])
+  const names = [...new Set(identifiers.flatMap(item => item.id ? [] : [normalize(item.name)]))]
+  if (!identifiers.length) return []
+  const keys = [...new Set(identifiers.map(cardKey))]
+  const matches = await catalog.aggregate([
+    { $match: { $or: [{ _id: { $in: ids } }, { names: { $in: names } }] } },
+    { $sort: { preferred: -1, released: -1, _id: 1 } },
+    { $project: {
+      card: 1,
+      keys: { $concatArrays: [
+        [{ $concat: ['id:', '$_id'] }],
+        { $map: { input: '$names', as: 'name', in: { $concat: [':', '$$name'] } } },
+        { $map: { input: '$names', as: 'name', in: { $concat: ['$card.set', ':', '$$name'] } } },
+      ] },
+    } },
+    { $unwind: '$keys' },
+    { $match: { keys: { $in: keys } } },
+    { $group: { _id: '$keys', card: { $first: '$card' } } },
+  ]).toArray()
+  const byKey = new Map(matches.map(result => [result._id, result.card]))
+  return identifiers.map(item => byKey.get(cardKey(item)) ?? null)
+}
+
+export async function queueMissingCards(db, identifiers, cards) {
+  const missing = new Map(identifiers.flatMap((item, index) => cards[index] ? [] : [[cardKey(item), item]]))
+  if (!missing.size) return new Set()
+  const jobs = db.collection('scryfalljobs')
+  await jobs.bulkWrite([...missing].map(([_id, identifier]) => ({
+    updateOne: { filter: { _id }, update: { $setOnInsert: { identifier, nextAt: new Date() } }, upsert: true },
+  })), { ordered: false }).catch(error => {
+    if (!error.writeErrors?.length || error.writeErrors.some(write => write.code !== 11000)) throw error
+  })
+  await jobs.updateMany({ _id: { $in: [...missing.keys()] }, missingUntil: { $lte: new Date() } },
+    { $set: { nextAt: new Date() }, $unset: { missingUntil: '' } })
+  const negative = await jobs.find({ _id: { $in: [...missing.keys()] }, missingUntil: { $gt: new Date() } }, { projection: { _id: 1 } }).toArray()
+  const confirmedMissing = new Set(negative.map(job => job._id))
+  return new Set([...missing.keys()].filter(key => !confirmedMissing.has(key)))
+}
+
+export async function requestCards(db, identifiers) {
+  const cards = await lookupCards(db, identifiers)
+  const pending = await queueMissingCards(db, identifiers, cards)
+  return { cards, pending: identifiers.map(item => pending.has(cardKey(item))) }
+}
+
+export async function findPrintings(db, name) {
+  const key = normalize(name)
+  const results = await db.collection('scryfallcards').find({ names: key }).sort({ released: -1, _id: 1 }).toArray()
+  const coverage = db.collection('scryfallprintings')
+  await coverage.updateOne({ _id: key }, { $setOnInsert: { name, nextAt: new Date() } }, { upsert: true })
+  await coverage.updateOne({ _id: key, checkedUntil: { $lte: new Date() } },
+    { $set: { nextAt: new Date() }, $unset: { checkedUntil: '' } })
+
+  return results.map(result => result.card)
+}
+
+async function saveCards(db, records) {
+  if (!records.length) return
+  await db.collection('scryfallcards').bulkWrite(records.map(card => ({
+    updateOne: {
+      filter: { _id: card.id },
+      update: { $set: { card: compactCard(card), names: cardNames(card), released: card.released_at ?? '', preferred: card.lang === 'en' && card.games?.includes('paper') && !card.promo ? 1 : 0 } },
+      upsert: true,
+    },
+  })), { ordered: false })
+}
+
+async function referencedNames(db) {
+  const names = new Set()
+  const add = name => { if (typeof name === 'string' && normalize(name)) names.add(normalize(name)) }
+  const includeCards = cards => { for (const card of cards ?? []) add(typeof card === 'string' ? card : card.name) }
+  for await (const pool of db.collection('cardpools').find({}, { projection: { cards: 1 } })) includeCards(pool.cards)
+  for await (const deck of db.collection('decklists').find({}, { projection: { commanderName: 1, cards: 1, gameChangerSlots: 1 } })) {
+    add(deck.commanderName)
+    includeCards(deck.cards)
+    for (const slot of deck.gameChangerSlots ?? []) {
+      if (!slot) continue
+      add(slot)
+    }
+  }
+  for await (const game of db.collection('games').find({}, { projection: { players: 1 } })) {
+    for (const player of game.players ?? []) {
+      add(player.commander)
+      includeCards(player.decklist?.cards)
+    }
+  }
+  for await (const player of db.collection('players').find({}, { projection: { purchases: 1 } })) {
+    for (const purchase of player.purchases ?? []) includeCards(purchase.cards)
+  }
+  for await (const job of db.collection('scryfalljobs').find({}, { projection: { identifier: 1 } })) add(job.identifier.name)
+  for await (const card of db.collection('scryfallcards').find({}, { projection: { 'card.name': 1 } })) add(card.card.name)
+  return names
+}
+
+async function upstream(db, path, body, allowNotFound = false) {
+  const state = db.collection('scryfallstate')
+  const limit = await state.findOne({ _id: 'upstream' })
+  if (limit?.resumeAt > new Date()) throw new Error('Scryfall cooldown is active')
+  await delay(150)
+  const response = await fetch(API + path, {
+    headers: HEADERS,
+    ...(body && { method: 'POST', headers: { ...HEADERS, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+    signal: AbortSignal.timeout(20_000),
+  })
+  if (response.status === 429) {
+    const retry = response.headers.get('Retry-After')
+    const retryAt = retry && /^\d+$/.test(retry) ? Date.now() + Number(retry) * 1000 : Date.parse(retry ?? '')
+    await state.updateOne({ _id: 'upstream' }, { $max: { resumeAt: new Date(Math.max(Date.now() + 60_000, retryAt || 0)) } }, { upsert: true })
+  }
+  if (allowNotFound && response.status === 404) return null
+  if (!response.ok) throw new Error('Scryfall returned HTTP ' + response.status)
+  return response.json()
+}
+
+async function processJobs(db) {
+  const jobs = db.collection('scryfalljobs')
+  const batch = await jobs.find({ nextAt: { $lte: new Date() } }).sort({ nextAt: 1 }).limit(75).toArray()
+  if (!batch.length) return
+  const identifiers = batch.map(job => job.identifier)
+  const cached = await lookupCards(db, identifiers)
+  const uncached = batch.filter((job, index) => !cached[index])
+  const existing = batch.filter((job, index) => cached[index])
+  if (existing.length) await jobs.deleteMany({ _id: { $in: existing.map(job => job._id) } })
+  if (!uncached.length) return
+  const result = await upstream(db, '/cards/collection', { identifiers: uncached.map(({ identifier }) => (
+    identifier.id ? { id: identifier.id } : { name: identifier.name, ...(identifier.setCode && { set: identifier.setCode }) }
+  )) })
+  await saveCards(db, result.data)
+  const found = await lookupCards(db, uncached.map(job => job.identifier))
+  await jobs.bulkWrite(uncached.map((job, index) => {
+    if (found[index]) return { deleteOne: { filter: { _id: job._id } } }
+    const retryAt = new Date(Date.now() + DAY)
+    return { updateOne: { filter: { _id: job._id }, update: { $set: { missingUntil: retryAt }, $unset: { nextAt: '' } } } }
+  }))
+}
+
+async function processPrintings(db) {
+  const coverage = db.collection('scryfallprintings')
+  const job = await coverage.findOne({ nextAt: { $lte: new Date() } }, { sort: { nextAt: 1 } })
+  if (!job) return
+  const query = new URLSearchParams({
+    q: '!"' + job.name.replaceAll('"', '') + '" unique:prints',
+    order: 'released',
+    dir: 'desc',
+    page: String(job.page ?? 1),
+  })
+  const result = await upstream(db, '/cards/search?' + query, undefined, true)
+  await saveCards(db, result?.data ?? [])
+  await coverage.updateOne({ _id: job._id }, {
+    ...(result?.has_more
+      ? { $set: { page: (job.page ?? 1) + 1, nextAt: new Date() } }
+      : { $set: { page: 1, checkedUntil: new Date(Date.now() + DAY) }, $unset: { nextAt: '' } }),
+  })
+}
+
+async function refreshBulk(db) {
+  const state = db.collection('scryfallstate')
+  const metadata = await upstream(db, '/bulk-data/default-cards')
+  const url = new URL(metadata.jsonl_download_uri)
+  if (url.protocol !== 'https:' || url.hostname !== 'data.scryfall.io') throw new Error('Unexpected Scryfall bulk URL')
+  const names = await referencedNames(db)
+  const response = await fetch(url, { signal: AbortSignal.timeout(480_000) })
+  if (!response.ok || !response.body) throw new Error('Scryfall bulk download failed with HTTP ' + response.status)
+  const source = Readable.fromWeb(response.body)
+  const decoded = createGunzip()
+  source.on('error', error => decoded.destroy(error))
+  const lines = createInterface({ input: source.pipe(decoded), crlfDelay: Infinity })
+  const matched = new Set()
+  let batch = []
+  let printings = 0
+  try {
+    for await (const line of lines) {
+      if (!line) continue
+      const card = JSON.parse(line)
+      const aliases = cardNames(card).filter(name => names.has(name))
+      if (!aliases.length) continue
+      for (const name of aliases) matched.add(name)
+      batch.push(card)
+      printings++
+      if (batch.length >= 1000) {
+        await saveCards(db, batch)
+        batch = []
+      }
+    }
+    await saveCards(db, batch)
+  } finally {
+    lines.close()
+    source.destroy()
+    decoded.destroy()
+  }
+
+  const { data: sets } = await upstream(db, '/sets')
+  await db.collection('scryfallsets').bulkWrite(sets.map(({ code, name, scryfall_uri, set_type, search_uri, icon_svg_uri }) => ({
+    updateOne: { filter: { _id: code }, update: { $set: { code, name, scryfall_uri, set_type, search_uri, icon_svg_uri } }, upsert: true },
+  })), { ordered: false })
+  const coverage = db.collection('scryfallprintings')
+  const nextAt = new Date(Date.now() + DAY)
+  if (matched.size) {
+    await coverage.bulkWrite([...matched].map(name => ({
+      updateOne: { filter: { _id: name }, update: { $set: { checkedUntil: nextAt, page: 1 }, $unset: { nextAt: '' }, $setOnInsert: { name } }, upsert: true },
+    })), { ordered: false })
+  }
+  const stats = { referencedNames: names.size, matchedNames: matched.size, printings, sourceUpdatedAt: metadata.updated_at }
+  await state.updateOne({ _id: 'bulk' }, { $set: { ...stats, completedAt: new Date(), nextAt: new Date(Date.now() + DAY) } }, { upsert: true })
+  return stats
+}
+
+export async function runCatalogCycle(db, { forceBulk = false } = {}) {
+  const state = db.collection('scryfallstate')
+  if ((await state.findOne({ _id: 'upstream' }))?.resumeAt > new Date()) return
+  const owner = randomUUID()
+  const lock = await state.findOneAndUpdate(
+    { _id: 'worker', until: { $lte: new Date() } },
+    { $set: { owner, until: new Date(Date.now() + 900_000) } },
+    { upsert: true, returnDocument: 'after' },
+  ).catch(error => { if (error.code !== 11000) throw error })
+  if (!lock) return
+  try {
+    if (forceBulk) return await refreshBulk(db)
+    try {
+      await processJobs(db)
+      await processPrintings(db)
+    } catch (error) {
+      await state.updateOne({ _id: 'upstream' }, { $max: { resumeAt: new Date(Date.now() + 60_000) } }, { upsert: true })
+      throw error
+    }
+    const bulk = await state.findOne({ _id: 'bulk' })
+    if (!bulk?.nextAt || bulk.nextAt <= new Date()) {
+      // Leave a retry window if the download is interrupted or fails.
+      await state.updateOne({ _id: 'bulk' }, { $set: { nextAt: new Date(Date.now() + 3_600_000) } }, { upsert: true })
+      return await refreshBulk(db)
+    }
+  } finally {
+    await state.updateOne({ _id: 'worker', owner }, { $set: { until: new Date(0) } })
+  }
+}

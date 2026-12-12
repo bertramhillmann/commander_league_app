@@ -1,0 +1,15 @@
+import type { AppNotification } from '~/utils/realtime'
+
+export function formatNotification(doc: Omit<AppNotification, 'id' | 'createdAt'> & {
+  _id: { toString(): string }
+  createdAt: Date
+}): AppNotification {
+  return {
+    id: doc._id.toString(),
+    type: doc.type,
+    title: doc.title,
+    message: doc.message,
+    tradeId: doc.tradeId,
+    createdAt: doc.createdAt.toISOString(),
+  }
+}

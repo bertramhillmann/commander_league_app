@@ -1,4 +1,3 @@
-import type { CommanderTitleId } from '~/utils/titles'
 import mongoose, { Schema, Document, Model } from 'mongoose'
 
 export interface IPlayerPurchase {
@@ -19,24 +18,12 @@ export interface IPlayerPurchase {
   updatedAt?: Date
 }
 
-export interface IPlayerCommanderDeck {
-  commanderName: string
-  commanderNameKey: string
-  archidektUrl?: string
-  archidektDeckId?: string
-  selectedTitle?: CommanderTitleId
-  gameChangerSlots?: string[]
-  retired?: boolean
-  createdAt?: Date
-  updatedAt?: Date
-}
-
 export interface IPlayer extends Document {
   name: string
   nameKey: string
-  cardpool: string[]
   purchases: IPlayerPurchase[]
-  commanderDecks: IPlayerCommanderDeck[]
+  // Image URL shown behind the player's battlefield at the Commander table.
+  playmat?: string
   createdAt: Date
   updatedAt: Date
 }
@@ -64,26 +51,12 @@ const PlayerPurchaseSchema = new Schema<IPlayerPurchase>(
   { _id: true, timestamps: true }
 )
 
-const PlayerCommanderDeckSchema = new Schema<IPlayerCommanderDeck>(
-  {
-    commanderName: { type: String, required: true },
-    commanderNameKey: { type: String, required: true, index: true },
-    archidektUrl: { type: String, default: '' },
-    archidektDeckId: { type: String, default: '' },
-    selectedTitle: { type: String, default: '' },
-    gameChangerSlots: { type: [String], default: [] },
-    retired: { type: Boolean, default: false },
-  },
-  { _id: false, timestamps: true }
-)
-
 const PlayerSchema = new Schema<IPlayer>(
   {
     name: { type: String, required: true, unique: true, index: true },
     nameKey: { type: String, required: true, unique: true, index: true },
-    cardpool: { type: [String], default: [] },
     purchases: { type: [PlayerPurchaseSchema], default: [] },
-    commanderDecks: { type: [PlayerCommanderDeckSchema], default: [] },
+    playmat: { type: String, default: '' },
   },
   { timestamps: true }
 )

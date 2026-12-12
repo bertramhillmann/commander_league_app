@@ -1,6 +1,7 @@
 import { connectToDatabase } from '../utils/mongoose'
+import { nextGameId } from '../utils/gameIds'
 import { Game } from '../models/Game'
-import { Player } from '../models/Player'
+import { loadDecklistsByPlayer } from '../utils/decklists'
 import { fetchArchidektDeck } from '../utils/archidekt'
 import { getPlayerSession, isAdminUser } from '../utils/playerAuth'
 import { formatPlayerName } from '~/utils/playerNames'
@@ -34,13 +35,7 @@ export default defineEventHandler(async (event) => {
   }))
 
   const uniquePlayerNames = [...new Set(normalizedPlayers.map((player) => player.name))]
-  const playerDocs = await Player.find({ name: { $in: uniquePlayerNames } })
-    .select('name commanderDecks')
-    .lean()
-
-  const playerDeckMap = new Map(
-    playerDocs.map((player) => [player.name, player.commanderDecks ?? []]),
-  )
+  const playerDeckMap = await loadDecklistsByPlayer(uniquePlayerNames)
 
   const fetchedDeckCache = new Map<string, Awaited<ReturnType<typeof fetchArchidektDeck>> | null>()
 
@@ -79,19 +74,7 @@ export default defineEventHandler(async (event) => {
     }),
   )
 
-  // Derive next gameId by finding the highest existing numeric suffix
-  const last = await Game.findOne({ gameId: /^G\d+$/ })
-    .sort({ gameId: -1 })
-    .select('gameId')
-    .lean()
-
-  let nextNum = 1
-  if (last?.gameId) {
-    const parsed = parseInt(last.gameId.slice(1), 10)
-    if (!isNaN(parsed)) nextNum = parsed + 1
-  }
-
-  const gameId = `G${String(nextNum).padStart(4, '0')}`
+  const gameId = await nextGameId()
   const game = await Game.create({
     gameId,
     date: new Date(date),

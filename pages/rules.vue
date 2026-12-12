@@ -144,7 +144,6 @@ function escapeHtml(value: string) {
 .rules-page__sections { display: grid; gap: $spacing-4; }
 .rules-section {
   padding: $spacing-4 $spacing-6;
-  border: 1px solid rgba($color-primary-light, .16);
   border-radius: $border-radius-lg;
   background:
     linear-gradient(180deg, rgba($color-primary, .06), rgba(255, 255, 255, .015)),

@@ -1,5 +1,7 @@
 import { connectToDatabase } from '../utils/mongoose'
 import { Player } from '../models/Player'
+import { Decklist } from '../models/Decklist'
+import { decklistIdentity } from '../utils/decklists'
 import { buildPlayerLookup } from '../utils/playerData'
 import { getPlayerSession, isAdminUser } from '../utils/playerAuth'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
@@ -20,16 +22,16 @@ export default defineEventHandler(async (event) => {
 
   await connectToDatabase()
   const { query } = buildPlayerLookup(playerName)
-  const key = normalizeDeckIdentityKey(commanderName)
-  const player = await Player.findOne(query)
+  const player = await Player.findOne(query).select('name nameKey').lean()
   if (!player) throw createError({ statusCode: 404, statusMessage: 'Player not found' })
 
-  const entry = (player.commanderDecks ?? []).find((deck) => deck.commanderNameKey === key || deck.commanderName === commanderName)
-  if (!entry) {
-    player.commanderDecks.push({ commanderName, commanderNameKey: key, retired: Boolean(body.retired) })
-  } else {
-    entry.retired = Boolean(body.retired)
-  }
-  await player.save()
+  await Decklist.updateOne(
+    decklistIdentity(player, commanderName),
+    {
+      $set: { playerName: player.name, retired: Boolean(body.retired) },
+      $setOnInsert: { commanderName },
+    },
+    { upsert: true },
+  )
   return { ok: true, retired: Boolean(body.retired) }
 })

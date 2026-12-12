@@ -6,6 +6,8 @@ export interface IGamePlayer {
   placement: number
   points: number | null
   eliminations: number | null
+  // Name of the player who eliminated this one, when it was recorded.
+  eliminatedBy?: string | null
   commanderCasts: number | null
   decklist: {
     deckId: string
@@ -22,6 +24,7 @@ export interface IGamePlayer {
 
 export interface IGame extends Document {
   gameId: string
+  sourceTableId?: string
   date: Date
   hidden: boolean
   players: IGamePlayer[]
@@ -34,6 +37,7 @@ const GamePlayerSchema = new Schema<IGamePlayer>(
     placement: { type: Number, required: true, min: 1 },
     points: { type: Number, default: null },
     eliminations: { type: Number, default: null },
+    eliminatedBy: { type: String, default: null },
     commanderCasts: { type: Number, default: null },
     decklist: {
       type: {
@@ -59,6 +63,7 @@ const GamePlayerSchema = new Schema<IGamePlayer>(
 const GameSchema = new Schema<IGame>(
   {
     gameId: { type: String, required: true, unique: true },
+    sourceTableId: { type: String, unique: true, sparse: true },
     date: { type: Date, required: true, default: Date.now },
     hidden: { type: Boolean, required: true, default: false, index: true },
     players: { type: [GamePlayerSchema], required: true },

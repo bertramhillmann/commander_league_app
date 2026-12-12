@@ -518,7 +518,6 @@ function onCardPreviewLeave() {
   display: flex;
   gap: $spacing-4;
   background: $color-bg-card;
-  border: 1px solid $border-color;
   border-radius: $border-radius-lg;
   overflow: hidden;
   transition: border-color $transition-fast;
@@ -609,7 +608,6 @@ function onCardPreviewLeave() {
     min-width: 66px;
     padding: $spacing-2 $spacing-3;
     background: rgba(0,0,0,0.25);
-    border: 1px solid $border-color;
     border-radius: $border-radius-md;
 
     &--sorted {

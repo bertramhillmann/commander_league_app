@@ -1,5 +1,5 @@
 import type { LeagueStanding, PlayerGameRecord, ProcessedGame, ProcessedGamePlayer } from '~/composables/useLeagueState'
-import { buildLeagueSeasonRanges, getResolvedLeagueSettings, hasActiveSeasonalRanking } from '~/utils/leagueSettings'
+import { buildLeagueSeasonRanges, getResolvedLeagueSettings, hasActiveSeasons } from '~/utils/leagueSettings'
 
 export type CommanderTitleId =
   | 'chaotic_force'
@@ -753,8 +753,8 @@ function getSeasonChampionIndexes(
   allRecords: PlayerGameRecord[],
   games: Pick<ProcessedGame, 'gameId' | 'date'>[],
 ): number[] {
-  const seasonalRanking = getResolvedLeagueSettings().standings.seasonalRanking
-  if (!hasActiveSeasonalRanking(seasonalRanking)) return []
+  const seasonalRanking = getResolvedLeagueSettings().seasons
+  if (!hasActiveSeasons(seasonalRanking)) return []
 
   const timestampByGameId = new Map(games.map((game) => [game.gameId, new Date(game.date).getTime()]))
   const minimumGames = 3

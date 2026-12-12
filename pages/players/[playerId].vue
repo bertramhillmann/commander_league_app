@@ -1,260 +1,206 @@
 <template>
   <div class="page page--player">
-    <NuxtLink class="player__back" to="/">← Standings</NuxtLink>
-
     <template v-if="player">
-      <h1 class="player__title">{{ displayPlayerName }}</h1>
-
-      <div class="player__placement-overview">
-        <div class="player__placement-cards">
-          <img
-            v-if="playerPortraitUrl"
-            :src="playerPortraitUrl"
-            :alt="displayPlayerName"
-            class="player__placement-portrait"
-          />
-          <div class="player__placement-card player__placement-card--current">
-            <span class="player__placement-rank">#{{ currentLeagueRank }}</span>
-            <span class="player__placement-label">{{ leagueStandingLabel }}</span>
-            <span class="player__placement-meta">out of {{ standings.length }} players</span>
-          </div>
-
-          <div
-            class="player__placement-card player__placement-card--prognosis"
-            @mouseenter="onPrognosisEnter($event)"
-            @mousemove="onPrognosisMove($event)"
-            @mouseleave="onPrognosisLeave"
-          >
-            <template v-if="placementPrognosis.hasEnoughData && placementPrognosis.segments">
-              <span class="player__placement-rank">#{{ placementPrognosis.projectedRank }}</span>
-              <span class="player__placement-label">Prognosis</span>
-              <div class="player__placement-breakdown">
-                <span class="player__placement-breakdown-chip">Weighted <strong>{{ fmt(placementPrognosis.weightedRating ?? 0) }}</strong></span>
-                <span class="player__placement-breakdown-chip">L10 <strong>{{ fmt(placementPrognosis.segments.last10.rating) }}</strong></span>
-                <span class="player__placement-breakdown-chip">L20 <strong>{{ fmt(placementPrognosis.segments.last20.rating) }}</strong></span>
-                <span class="player__placement-breakdown-chip">All <strong>{{ fmt(placementPrognosis.segments.overall.rating) }}</strong></span>
-              </div>
-            </template>
-            <template v-else>
-              <span class="player__placement-label">Prognosis</span>
-              <span class="player__placement-message">not enough data</span>
-            </template>
-          </div>
-
-          <PlayersArchEnemyCard
-            class="player__arch-enemy"
-            :summary="playerArchEnemy"
-          />
+      <!-- ── Hero (full viewport width) ──────────────────────── -->
+      <header class="player-hero">
+        <div class="player-hero__backdrop" aria-hidden="true">
+          <img v-if="heroArtUrl" :src="heroArtUrl" alt="" class="player-hero__backdrop-art" />
         </div>
 
-        <div v-if="playerSuggestion" class="player__focus-tip">
-          <span class="player__focus-tip-label">Focus Tip</span>
-          <div class="player__focus-tip-title">{{ playerSuggestion.title }}</div>
-          <p class="player__focus-tip-summary">{{ playerSuggestion.summary }}</p>
-          <ul class="player__focus-tip-reasons">
-            <li
-              v-for="reason in playerSuggestion.reasons"
-              :key="reason"
-              class="player__focus-tip-reason"
-            >
-              {{ reason }}
-            </li>
-          </ul>
-          <div
-            v-if="placementPrognosis.hasEnoughData && placementPrognosis.commanderSuggestions?.length > 0"
-            class="player__placement-picks"
-          >
-            <div class="player__placement-picks-label">Suggested Picks</div>
-            <div class="player__placement-picks-list">
-              <button
-                v-for="suggestion in placementPrognosis.commanderSuggestions"
-                :key="suggestion.commander"
-                type="button"
-                class="player__placement-pick"
-                @mouseenter="onPlacementPickEnter(suggestion, $event)"
-                @mousemove="onPlacementPickMove($event)"
-                @mouseleave="onPlacementPickLeave"
-              >
-                <img
-                  v-if="artUrls.get(suggestion.commander)"
-                  :src="artUrls.get(suggestion.commander)"
-                  :alt="suggestion.commander"
-                  class="player__placement-pick-art"
-                />
-                <div v-else class="player__placement-pick-art player__placement-pick-art--empty" />
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
+        <div class="player-hero__inner">
+          <NuxtLink class="player-hero__back" to="/players">← All players</NuxtLink>
 
-      <div class="player__stats">
-        <div class="player__stat player__stat--rating">
-          <button
-            v-if="playerRankingSystem === 'player_rating_based'"
-            type="button"
-            class="player__stat-val player__stat-val--total player__stat-val--button"
-            title="Click for full rating breakdown"
-            @click="openRatingSidebar"
-          >
-            <IconsPlayerRatingIcon :size="28" style="margin-right: 3px" />{{ Math.round(totalScore) }}
-          </button>
-          <span v-else class="player__stat-val player__stat-val--total" :title="playerRatingTooltip">
-            <IconsPlayerRatingIcon :size="28" style="margin-right: 3px" />{{ fmt(totalScore) }}
-          </span>
-          <span class="player__stat-lbl">{{ totalScoreLabel }}</span>
-          <div v-if="profileRatingPieRows.length" class="player__rating-pie-popover">
-            <div class="player__rating-pie" :style="{ background: profileRatingPieBackground }">
-              <span>+{{ Math.round(profileRatingPieTotal) }}</span>
-            </div>
-            <div class="player__rating-pie-legend">
-              <span v-for="entry in profileRatingPieRows" :key="entry.key">
-                <i :style="{ background: entry.color }" />
-                <span class="player__rating-pie-label">{{ entry.label }}</span>
-                <span class="player__rating-pie-value">
-                  <span>{{ Math.round(entry.value) }}</span>
-                  <span>/</span>
-                  <span>{{ Math.round(entry.maxValue) }}</span>
-                </span>
+          <div class="player-hero__main">
+            <div class="player-hero__portrait">
+              <img
+                v-if="playerPortraitUrl"
+                :src="playerPortraitUrl"
+                :alt="displayPlayerName"
+                class="player-hero__portrait-img"
+              />
+              <span v-else class="player-hero__portrait-fallback">{{ displayPlayerName.slice(0, 2).toUpperCase() }}</span>
+              <span class="player-hero__rank-seal" :class="currentLeagueRank <= 3 ? `player-hero__rank-seal--${currentLeagueRank}` : ''">
+                {{ currentLeagueRank }}
               </span>
             </div>
-          </div>
-        </div>
-        <div class="player__stat">
-          <span class="player__stat-val">{{ fmt(player.totalPoints) }}</span>
-          <span class="player__stat-lbl">Points</span>
-        </div>
-        <div class="player__stat">
-          <button
-            type="button"
-            class="player__stat-val player__stat-val--achv player__stat-val--button"
-            @click="openAchievementSidebar"
-          >
-            {{ fmt(player.achievementPoints) }}
-          </button>
-          <span class="player__stat-lbl">Achv. Pts</span>
-        </div>
-        <div class="player__stat">
-          <button
-            type="button"
-            class="player__stat-val player__stat-val--xp player__stat-val--button"
-            @click="openXpSidebar"
-          >
-            {{ fmt(xpPts) }}
-          </button>
-          <span class="player__stat-lbl">XP Pts</span>
-        </div>
-        <div class="player__stat">
-          <span class="player__stat-val">{{ player.gamesPlayed }}</span>
-          <span class="player__stat-lbl">Games</span>
-        </div>
-        <div class="player__stat">
-          <span class="player__stat-val">{{ winRate }}%</span>
-          <span class="player__stat-lbl">Win %</span>
-        </div>
-        <div class="player__stat">
-          <span class="player__stat-val">{{ fmt(avgPerGame) }}</span>
-          <span class="player__stat-lbl">Avg / Game</span>
-        </div>
-        <div
-          class="player__stat player__stat--hoverable"
-          @mouseenter="onConsistencyEnter($event)"
-          @mousemove="onConsistencyMove($event)"
-          @mouseleave="onConsistencyLeave"
-        >
-          <span class="player__stat-val player__stat-val--muted">{{ consistencyFactor }}%</span>
-          <span class="player__stat-lbl">Consistency</span>
-        </div>
-        <div
-          class="player__stat player__stat--hoverable"
-          @mouseenter="onClutchEnter($event)"
-          @mousemove="onClutchMove($event)"
-          @mouseleave="onClutchLeave"
-        >
-          <span class="player__stat-val player__stat-val--muted">{{ clutchRating }}%</span>
-          <span class="player__stat-lbl">Clutch</span>
-        </div>
-        <div class="player__stat">
-          <span class="player__stat-val player__stat-val--muted">{{ participationRate }}%</span>
-          <span class="player__stat-lbl">Participation</span>
-        </div>
-        <div class="player__stat">
-          <span class="player__stat-val player__stat-val--lp">{{ fmtLooster(player.totalLPoints) }}</span>
-          <span class="player__stat-lbl">L-Points</span>
-        </div>
-      </div>
 
-      <div v-if="leagueTimeline.length > 0 || (playerRatingDetail?.history.length ?? 0) > 0 || playerMatchTimeline.length > 0" class="player__league-panel">
-        <div class="player__league-chart">
-          <div class="player__league-chart-switcher">
-            <button
-              type="button"
-              class="player__league-chart-switch"
-              :class="{ 'player__league-chart-switch--active': activePlayerChart === 'league' }"
-              @click="activePlayerChart = 'league'"
-            >
-              {{ leagueChartLabel }}
-            </button>
-            <button
-              type="button"
-              class="player__league-chart-switch"
-              :class="{ 'player__league-chart-switch--active': activePlayerChart === 'rating' }"
-              @click="activePlayerChart = 'rating'"
-            >
-              Player Rating
-            </button>
-            <button
-              type="button"
-              class="player__league-chart-switch"
-              :class="{ 'player__league-chart-switch--active': activePlayerChart === 'results' }"
-              @click="activePlayerChart = 'results'"
-            >
-              Match Results
-            </button>
-          </div>
-
-          <ChartsLeagueRankTimeline
-            v-if="activePlayerChart === 'league'"
-            :points="leagueTimeline"
-            @point-click="openGameModal"
-          />
-          <ChartsPlayerRatingTimeline
-            v-else-if="activePlayerChart === 'rating'"
-            :points="playerRatingDetail?.history ?? []"
-            :average-ratings="playerAverageRatingComparison"
-            @point-click="openGameModal"
-          />
-          <ChartsPlayerMatchTimeline
-            v-else
-            :points="playerMatchTimeline"
-            @point-click="openGameModal"
-          />
-        </div>
-
-        <div v-if="playerAchievements.length > 0" class="player__league-achievements">
-          <div class="player__league-achievements-title">Player Achievements</div>
-          <div class="player__league-achievements-list">
-            <button
-              v-for="achievement in playerAchievements"
-              :key="achievement.id"
-              type="button"
-              class="mini-ach"
-              :class="`mini-ach--rarity-${getAchievementRarityClass(achievement.id)}`"
-              @mouseenter="onAchievementEnter(achievement.id, $event)"
-              @mousemove="onAchievementMove($event)"
-              @mouseleave="onAchievementLeave"
-            >
-              <span class="mini-ach__icon">{{ achievement.icon }}</span>
-              <span class="mini-ach__name">{{ achievement.name }}</span>
-              <div class="mini-ach__footer">
-                <span class="mini-ach__pts">+{{ fmtAchPts(achievement.points) }} pts</span>
-                <span v-if="achievement.count > 1" class="mini-ach__count">×{{ achievement.count }}</span>
+            <div class="player-hero__identity">
+              <p class="player-hero__eyebrow">
+                Rank {{ currentLeagueRank }} of {{ standings.length }} · Season 2027
+              </p>
+              <h1 class="player-hero__name">{{ displayPlayerName }}</h1>
+              <div class="player-hero__tags">
+                <span v-if="playerStanding?.provisional" class="player-hero__tag player-hero__tag--warn">Provisional rating</span>
+                <NuxtLink
+                  v-if="signatureCommander"
+                  class="player-hero__tag"
+                  :to="`/commanders/${encodeURIComponent(signatureCommander.name)}`"
+                >
+                  <span class="player-hero__tag-label">Signature</span>
+                  {{ signatureCommander.name }}
+                  <span class="player-hero__tag-meta">{{ signatureCommander.plays }} games</span>
+                </NuxtLink>
               </div>
-            </button>
+            </div>
+
+            <div class="player-hero__rating">
+              <span class="player-hero__rating-label">Player Rating</span>
+              <button
+                type="button"
+                class="player-hero__rating-value"
+                title="Open the full rating breakdown"
+                @click="openRatingSidebar"
+              >
+                <IconsPlayerRatingIcon :size="34" />
+                {{ Math.round(totalScore) }}
+              </button>
+              <span class="player-hero__rating-hint">Hover for factors · click for breakdown</span>
+
+              <div v-if="profileRatingPieRows.length" class="player-hero__rating-popover">
+                <div class="player-hero__rating-pie" :style="{ background: profileRatingPieBackground }">
+                  <span>+{{ Math.round(profileRatingPieTotal) }}</span>
+                </div>
+                <div class="player-hero__rating-legend">
+                  <span v-for="entry in profileRatingPieRows" :key="entry.key">
+                    <i :style="{ background: entry.color }" />
+                    <span class="player-hero__rating-legend-label">{{ entry.label }}</span>
+                    <span class="player-hero__rating-legend-value">
+                      {{ Math.round(entry.value) }} / {{ Math.round(entry.maxValue) }}
+                    </span>
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Stats + Form fold away on panels that need the room (cardpool). -->
+          <div
+            class="player-hero__details"
+            :class="{ 'player-hero__details--collapsed': heroDetailsCollapsed }"
+            :aria-hidden="heroDetailsCollapsed || undefined"
+            :inert="heroDetailsCollapsed || undefined"
+          >
+          <div class="player-hero__details-inner">
+          <dl class="player-hero__stats">
+            <div class="player-hero__stat">
+              <dt>Games</dt>
+              <dd>{{ player.gamesPlayed }}</dd>
+            </div>
+            <div class="player-hero__stat">
+              <dt>Win rate</dt>
+              <dd>{{ winRate }}%</dd>
+            </div>
+            <div class="player-hero__stat">
+              <dt>Points</dt>
+              <dd>{{ fmt(player.totalPoints) }}</dd>
+            </div>
+            <div class="player-hero__stat">
+              <dt>Avg / game</dt>
+              <dd>{{ fmt(avgPerGame) }}</dd>
+            </div>
+            <div class="player-hero__stat">
+              <dt>Participation</dt>
+              <dd>{{ participationRate }}%</dd>
+            </div>
+            <div class="player-hero__stat">
+              <dt>L-Points</dt>
+              <dd class="player-hero__stat-value--lp">{{ fmtLooster(player.totalLPoints) }}</dd>
+            </div>
+          </dl>
+
+          <!-- ── Form: chart + prognosis, drawn straight onto the artwork ── -->
+          <section
+            v-if="leagueTimeline.length > 0 || (playerRatingDetail?.history.length ?? 0) > 0 || playerMatchTimeline.length > 0"
+            class="player-hero__form"
+            aria-label="Form"
+          >
+            <div class="player-hero__form-chart">
+              <div class="player-hero__form-head">
+                <h2 class="player-hero__form-title">Form</h2>
+                <div class="player-segmented" role="tablist" aria-label="Chart">
+                  <button
+                    v-for="chart in playerChartOptions"
+                    :key="chart.key"
+                    type="button"
+                    role="tab"
+                    class="player-segmented__option"
+                    :class="{ 'player-segmented__option--active': activePlayerChart === chart.key }"
+                    :aria-selected="activePlayerChart === chart.key"
+                    @click="activePlayerChart = chart.key"
+                  >
+                    {{ chart.label }}
+                  </button>
+                </div>
+              </div>
+
+              <div class="player-hero__form-canvas">
+                <ChartsLeagueRankTimeline
+                  v-if="activePlayerChart === 'league'"
+                  :points="leagueTimeline"
+                  @point-click="openGameModal"
+                />
+                <ChartsPlayerRatingTimeline
+                  v-else-if="activePlayerChart === 'rating'"
+                  :points="playerRatingDetail?.history ?? []"
+                  :average-ratings="playerAverageRatingComparison"
+                  @point-click="openGameModal"
+                />
+                <ChartsPlayerMatchTimeline
+                  v-else
+                  :points="playerMatchTimeline"
+                  @point-click="openGameModal"
+                />
+              </div>
+            </div>
+
+            <aside class="player-hero__prognosis">
+              <h2 class="player-hero__form-title">Prognosis</h2>
+              <template v-if="placementPrognosis.hasEnoughData && placementPrognosis.segments">
+                <span
+                  class="player-hero__prognosis-rank"
+                  @mouseenter="onPrognosisEnter($event)"
+                  @mousemove="onPrognosisMove($event)"
+                  @mouseleave="onPrognosisLeave"
+                >#{{ placementPrognosis.projectedRank }}</span>
+                <span class="player-hero__prognosis-caption">projected rank</span>
+                <dl class="player-hero__prognosis-list">
+                  <div><dt>Weighted</dt><dd>{{ fmt(placementPrognosis.weightedRating ?? 0) }}</dd></div>
+                  <div><dt>Last 10</dt><dd>{{ fmt(placementPrognosis.segments.last10.rating) }}</dd></div>
+                  <div><dt>Last 20</dt><dd>{{ fmt(placementPrognosis.segments.last20.rating) }}</dd></div>
+                  <div><dt>All time</dt><dd>{{ fmt(placementPrognosis.segments.overall.rating) }}</dd></div>
+                </dl>
+              </template>
+              <p v-else class="player-hero__prognosis-empty">Not enough games for a prognosis yet.</p>
+            </aside>
+          </section>
+          </div>
           </div>
         </div>
-      </div>
+      </header>
 
+      <!-- ── Panel switcher ──────────────────────────────────── -->
+      <nav class="player-tabs" aria-label="Player sections">
+        <div class="player-tabs__inner" role="tablist">
+          <button
+            v-for="tab in playerTabs"
+            :key="tab.key"
+            type="button"
+            role="tab"
+            class="player-tabs__tab"
+            :class="{ 'player-tabs__tab--active': activeTab === tab.key }"
+            :aria-selected="activeTab === tab.key"
+            @click="setActiveTab(tab.key)"
+          >
+            <svg class="player-tabs__icon" viewBox="0 0 32 32" aria-hidden="true">
+              <path :d="tab.icon" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" />
+            </svg>
+            <span class="player-tabs__label">{{ tab.label }}</span>
+            <span v-if="tab.count !== null" class="player-tabs__count">{{ tab.count }}</span>
+          </button>
+        </div>
+      </nav>
+
+      <div v-if="activeTab === 'commanders'" role="tabpanel">
       <!-- ── Commanders ──────────────────────────────────────── -->
       <div class="player__section">
         <div class="player__section-header">
@@ -269,291 +215,263 @@
               </span>
             </div>
           </div>
-          <div class="player__sort">
-            <button
-              v-for="s in sortOptions"
-              :key="s.key"
-              class="player__sort-btn"
-              :class="{ 'player__sort-btn--active': sortKey === s.key }"
-              @click="sortKey = s.key"
-            >{{ s.label }}</button>
+          <div class="player__sort" role="group" aria-label="Sort commanders">
+            <span class="player__sort-label">Sort</span>
+            <div class="player__sort-options">
+              <button
+                v-for="s in sortOptions"
+                :key="s.key"
+                type="button"
+                class="player__sort-btn"
+                :class="{ 'player__sort-btn--active': sortKey === s.key }"
+                :aria-pressed="sortKey === s.key"
+                @click="sortKey = s.key"
+              >{{ s.label }}</button>
+            </div>
           </div>
         </div>
 
         <div class="cmd-list">
-          <div
+          <article
             v-for="cmd in sortedCommanders"
             :key="cmd.name"
             :id="commanderAnchorId(cmd.name)"
             class="cmd-row"
-            :class="{ 'cmd-row--retired': isCommanderRetired(cmd.name) }"
+            :class="[
+              `cmd-row--tier-${cmd.mmrTier}`,
+              {
+                'cmd-row--retired': isCommanderRetired(cmd.name),
+                'cmd-row--counting': isCommanderCounting(cmd.name),
+              },
+            ]"
           >
-            <!-- Full card image + level under it -->
-            <div class="cmd-row__card-wrap">
-              <div
-                class="cmd-row__card"
-                :title="getCommanderIndicatorTitle(cmd)"
-                @mouseenter="onCardPreviewEnter(cmd.name, $event)"
-                @mousemove="onCardPreviewMove($event)"
-                @mouseleave="onCardPreviewLeave"
-              >
-                <div
-                  v-if="getCommanderIndicator(cmd)"
-                  class="cmd-row__indicator"
-                  :class="`cmd-row__indicator--${getCommanderIndicator(cmd)?.direction}`"
-                >
-                  <span
-                    v-for="n in getCommanderIndicator(cmd)?.strength ?? 0"
-                    :key="`${cmd.name}-${n}`"
-                    class="cmd-row__indicator-icon"
-                  >
-                    {{ getCommanderIndicator(cmd)?.direction === 'up' ? '▲' : '▼' }}
-                  </span>
-                </div>
-                <template v-if="artUrls.get(cmd.name)">
-                  <img
-                    loading="lazy"
-                    decoding="async"
-                    :src="artUrls.get(cmd.name)"
-                    alt=""
-                    aria-hidden="true"
-                    class="cmd-row__card-bg"
-                  />
-                  <div class="cmd-row__card-img-frame">
-                    <img
-                      loading="lazy"
-                      decoding="async"
-                      :src="artUrls.get(cmd.name)"
-                      :alt="cmd.name"
-                      class="cmd-row__card-img"
-                    />
-                  </div>
-                  <div v-if="isCommanderRetired(cmd.name)" class="cmd-row__retired-tag">RETIRED</div>
-                </template>
-                <div v-else class="cmd-row__card-placeholder" />
+            <!-- Faint art backdrop behind the chart, like the hero -->
+            <div class="cmd-row__backdrop" aria-hidden="true">
+              <img
+                v-if="artUrls.get(cmd.name)"
+                loading="lazy"
+                decoding="async"
+                :src="artUrls.get(cmd.name)"
+                alt=""
+                class="cmd-row__backdrop-art"
+              />
+            </div>
+
+            <!-- Commander art (full card on hover) with the tier banner along its bottom -->
+            <div
+              class="cmd-row__art"
+              @mouseenter="onCardPreviewEnter(cmd.name, $event)"
+              @mousemove="onCardPreviewMove($event)"
+              @mouseleave="onCardPreviewLeave"
+            >
+              <img
+                v-if="artUrls.get(cmd.name)"
+                loading="lazy"
+                decoding="async"
+                :src="artUrls.get(cmd.name)"
+                :alt="cmd.name"
+                class="cmd-row__art-img"
+              />
+              <div v-else class="cmd-row__art-placeholder" />
+              <div v-if="isCommanderRetired(cmd.name)" class="cmd-row__retired-tag">
+                <span class="cmd-row__retired-gem" aria-hidden="true" />
+                <span class="cmd-row__retired-word">Retired</span>
+                <span class="cmd-row__retired-gem" aria-hidden="true" />
               </div>
-              <div
-                class="cmd-row__card-xp"
-                :class="{
-                  'cmd-row__card-xp--near-levelup': !cmd.isMaxLevel && cmd.levelPct >= 80,
-                  'cmd-row__card-xp--max-level': cmd.isMaxLevel,
-                }"
-              >
-                <div class="cmd-row__level-row">
-                  <span class="cmd-row__level-label">Lv {{ cmd.level }}</span>
-                  <div class="cmd-row__bar-wrap">
-                    <div class="cmd-row__bar-fill" :style="{ width: `${cmd.levelPct}%` }" />
-                  </div>
-                  <span class="cmd-row__level-next">{{ cmd.isMaxLevel ? 'MAX' : `Lv ${cmd.level + 1}` }}</span>
-                </div>
-                <div class="cmd-row__xp-detail">
-                  <span class="cmd-row__xp-current">{{ fmtXp(cmd.currentLevelXP) }} / {{ fmtXp(cmd.levelSpanXP) }} XP</span>
-                  <span v-if="!cmd.isMaxLevel" class="cmd-row__xp-remaining">· {{ fmtXp(cmd.xpToNext) }} to next</span>
-                  <span class="cmd-row__xp-pts" title="Score points contributed by XP levels">+{{ cmd.xpScorePts }} pts</span>
-                </div>
-                <div class="cmd-row__rested-detail">
-                  Rested x{{ formatRestedMultiplier(cmd.restedMultiplier) }} · {{ fmtXp(cmd.rested) }} rest
+
+              <div class="cmd-row__art-foot">
+                <span
+                  v-if="isCommanderCounting(cmd.name)"
+                  class="cmd-row__counting-label"
+                  :title="getCommanderCountingTooltip(cmd.name)"
+                >
+                  <span class="cmd-row__counting-gem" aria-hidden="true" />
+                  Tribute
+                </span>
+
+                <div class="cmd-row__tier-banner">
+                  <span class="cmd-row__tier-emblem">
+                    <IconsTierIcon :tier="cmd.mmrTier" :size="58" />
+                  </span>
+                  <span class="cmd-row__tier-text">
+                    <span class="cmd-row__tier-eyebrow">Tier</span>
+                    <span class="cmd-row__tier-name">{{ cmd.mmrTierLabel }}</span>
+                  </span>
                 </div>
               </div>
             </div>
 
             <!-- Body -->
             <div class="cmd-row__body">
-
-              <!-- Name + tier -->
-              <div class="cmd-row__header">
+              <div class="cmd-row__head">
                 <NuxtLink class="cmd-row__name" :to="`/commanders/${encodeURIComponent(cmd.name)}`">{{ cmd.name }}</NuxtLink>
-                <span class="cmd-row__mmr"><IconsMmrIcon :size="11" />{{ formatCommanderMmr(cmd.mmr) }}</span>
-                <span class="cmd-row__tier">
-                  <IconsTierIcon :tier="cmd.mmrTier" :size="22" />
-                  <span class="cmd-row__tier-label" :class="`tier-text--${cmd.mmrTier}`">{{ cmd.mmrTierLabel }}</span>
+              </div>
+
+              <!-- Current MMR, plus the MMR counted toward the player rating -->
+              <div class="cmd-row__ratings">
+                <span class="cmd-row__rating" title="Current commander MMR">
+                  <IconsMmrIcon :size="20" />
+                  {{ formatCommanderMmr(cmd.mmr) }}
                 </span>
-                <div class="cmd-row__title-row">
-                  <button
-                    type="button"
-                    class="cmd-row__title-badge"
-                    @mouseenter="onTitleEnter(cmd.title, $event)"
-                    @mousemove="onTitleMove($event)"
-                    @mouseleave="onTitleLeave"
+                <span
+                  v-if="isCommanderCounting(cmd.name)"
+                  class="cmd-row__rating cmd-row__rating--counting"
+                  :title="getCommanderCountingTooltip(cmd.name)"
+                >
+                  <IconsPlayerRatingIcon :size="20" />
+                  {{ formatCommanderMmr(getAverageCommanderMmrInsight(cmd.name)?.usedMmr ?? 0) }}
+                </span>
+              </div>
+
+              <!-- Titles are hidden for now; flip showCommanderTitles to bring them back. -->
+              <div v-if="showCommanderTitles" class="cmd-row__title-row">
+                <button
+                  type="button"
+                  class="cmd-row__title-badge"
+                  @mouseenter="onTitleEnter(cmd.title, $event)"
+                  @mousemove="onTitleMove($event)"
+                  @mouseleave="onTitleLeave"
+                >
+                  {{ cmd.title.name }}
+                </button>
+                <label
+                  v-if="isOwnProfile && cmd.availableTitles.length > 1"
+                  class="cmd-row__title-select-wrap"
+                >
+                  <span class="cmd-row__title-select-label">Display Title</span>
+                  <select
+                    :value="getCommanderSelectedTitleValue(cmd)"
+                    class="cmd-row__title-select"
+                    :disabled="titleSaving[cmd.name]"
+                    @change="onCommanderTitleChange(cmd, $event)"
                   >
-                    {{ cmd.title.name }}
-                  </button>
-                  <label
-                    v-if="isOwnProfile && cmd.availableTitles.length > 1"
-                    class="cmd-row__title-select-wrap"
-                  >
-                    <span class="cmd-row__title-select-label">Display Title</span>
-                    <select
-                      :value="getCommanderSelectedTitleValue(cmd)"
-                      class="cmd-row__title-select"
-                      :disabled="titleSaving[cmd.name]"
-                      @change="onCommanderTitleChange(cmd, $event)"
+                    <option
+                      v-for="titleOption in cmd.availableTitles"
+                      :key="`${cmd.name}-${titleOption.id}`"
+                      :value="titleOption.id"
                     >
-                      <option
-                        v-for="titleOption in cmd.availableTitles"
-                        :key="`${cmd.name}-${titleOption.id}`"
-                        :value="titleOption.id"
-                      >
-                        {{ titleOption.name }}
-                      </option>
-                    </select>
-                  </label>
-                </div>
-                <button
-                  v-if="isOwnProfile || getCommanderDeckLink(cmd.name)"
-                  type="button"
-                  class="cmd-row__deck-trigger"
-                  :class="{
-                    'cmd-row__deck-trigger--linked': getCommanderDeckLink(cmd.name),
-                    'cmd-row__deck-trigger--open': deckPopoverOpen === cmd.name,
-                  }"
-                  @click.prevent="toggleDeckPopover(cmd.name)"
-                >
-                  {{ getCommanderDeckLink(cmd.name) ? 'deck ↗' : '+ deck' }}
-                </button>
-                <button
-                  v-if="getCommanderDeckLink(cmd.name)"
-                  type="button"
-                  class="cmd-row__deck-trigger cmd-row__deck-trigger--view"
-                  @click.prevent="openCommanderDeck(cmd)"
-                >
-                  View Deck
-                </button>
-                <button
-                  v-if="canEditCommanderSlots"
-                  type="button"
-                  class="cmd-row__deck-trigger"
-                  :class="{ 'cmd-row__deck-trigger--retired': isCommanderRetired(cmd.name) }"
-                  @click.prevent="setCommanderRetired(cmd.name, !isCommanderRetired(cmd.name))"
-                >
-                  {{ isCommanderRetired(cmd.name) ? 'Unretire' : 'Retire' }}
-                </button>
+                      {{ titleOption.name }}
+                    </option>
+                  </select>
+                </label>
               </div>
 
-              <div v-if="deckPopoverOpen === cmd.name" class="cmd-row__deck-popover">
-                <span v-if="titleErrors[cmd.name]" class="cmd-row__deck-error">
-                  {{ titleErrors[cmd.name] }}
-                </span>
-                <div v-if="isOwnProfile" class="cmd-row__deck-popover-row">
-                  <input
-                    v-model="commanderDeckInputs[cmd.name]"
-                    type="url"
-                    class="cmd-row__deck-input"
-                    placeholder="Paste Archidekt deck URL"
-                    @keydown.enter.prevent="saveCommanderDeckLink(cmd.name)"
-                  />
-                  <button
-                    type="button"
-                    class="cmd-row__deck-btn cmd-row__deck-btn--primary"
-                    :disabled="deckLinkSaving[cmd.name]"
-                    @click="saveCommanderDeckLink(cmd.name)"
-                  >
-                    {{ deckLinkSaving[cmd.name] ? 'Saving…' : getCommanderDeckLink(cmd.name) ? 'Update' : 'Save' }}
-                  </button>
-                  <button
-                    v-if="getCommanderDeckLink(cmd.name)"
-                    type="button"
-                    class="cmd-row__deck-btn"
-                    :disabled="deckLinkSaving[cmd.name]"
-                    @click="clearCommanderDeckLink(cmd.name)"
-                  >
-                    Remove
-                  </button>
+              <!-- Game changer / combo slots: display only (editing moves to the cardpool) -->
+              <div class="cmd-row__slots">
+                <div class="cmd-row__slots-head">
+                  <span class="cmd-row__section-label">Game Changer / Combo</span>
+                  <div class="cmd-row__actions">
+                    <button
+                      v-if="isOwnProfile || getCommanderDeckLink(cmd.name)"
+                      type="button"
+                      class="cmd-row__deck-trigger"
+                      :class="{
+                        'cmd-row__deck-trigger--linked': getCommanderDeckLink(cmd.name),
+                        'cmd-row__deck-trigger--open': deckPopoverOpen === cmd.name,
+                      }"
+                      @click.prevent="toggleDeckPopover(cmd.name)"
+                    >
+                      {{ getCommanderDeckLink(cmd.name) ? 'deck ↗' : '+ deck' }}
+                    </button>
+                    <button
+                      v-if="getCommanderDeckLink(cmd.name)"
+                      type="button"
+                      class="cmd-row__deck-trigger cmd-row__deck-trigger--view"
+                      @click.prevent="openCommanderDeck(cmd)"
+                    >
+                      View Deck
+                    </button>
+                    <button
+                      v-if="canEditCommanderSlots"
+                      type="button"
+                      class="cmd-row__deck-trigger"
+                      :class="{ 'cmd-row__deck-trigger--retired': isCommanderRetired(cmd.name) }"
+                      @click.prevent="setCommanderRetired(cmd.name, !isCommanderRetired(cmd.name))"
+                    >
+                      {{ isCommanderRetired(cmd.name) ? 'Unretire' : 'Retire' }}
+                    </button>
+                  </div>
                 </div>
 
-                <div v-if="getCommanderDeckLink(cmd.name)" class="cmd-row__deck-popover-actions">
-                  <button
-                    type="button"
-                    class="cmd-row__deck-btn cmd-row__deck-btn--primary"
-                    @click="openCommanderDeck(cmd)"
-                  >
-                    View Decklist
-                  </button>
-                  <a
-                    :href="getCommanderDeckLink(cmd.name)?.archidektUrl"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="cmd-row__deck-btn"
-                  >
-                    Open on Archidekt ↗
-                  </a>
-                </div>
+                <div v-if="deckPopoverOpen === cmd.name" class="cmd-row__deck-popover">
+                  <span v-if="titleErrors[cmd.name]" class="cmd-row__deck-error">
+                    {{ titleErrors[cmd.name] }}
+                  </span>
+                  <div v-if="isOwnProfile" class="cmd-row__deck-popover-row">
+                    <input
+                      v-model="commanderDeckInputs[cmd.name]"
+                      type="url"
+                      class="cmd-row__deck-input"
+                      placeholder="Paste Archidekt deck URL"
+                      @keydown.enter.prevent="saveCommanderDeckLink(cmd.name)"
+                    />
+                    <button
+                      type="button"
+                      class="cmd-row__deck-btn cmd-row__deck-btn--primary"
+                      :disabled="deckLinkSaving[cmd.name]"
+                      @click="saveCommanderDeckLink(cmd.name)"
+                    >
+                      {{ deckLinkSaving[cmd.name] ? 'Saving…' : getCommanderDeckLink(cmd.name) ? 'Update' : 'Save' }}
+                    </button>
+                    <button
+                      v-if="getCommanderDeckLink(cmd.name)"
+                      type="button"
+                      class="cmd-row__deck-btn"
+                      :disabled="deckLinkSaving[cmd.name]"
+                      @click="clearCommanderDeckLink(cmd.name)"
+                    >
+                      Remove
+                    </button>
+                  </div>
 
-                <span v-if="deckLinkErrors[cmd.name]" class="cmd-row__deck-error">
-                  {{ deckLinkErrors[cmd.name] }}
-                </span>
-              </div>
+                  <div v-if="getCommanderDeckLink(cmd.name)" class="cmd-row__deck-popover-actions">
+                    <button
+                      type="button"
+                      class="cmd-row__deck-btn cmd-row__deck-btn--primary"
+                      @click="openCommanderDeck(cmd)"
+                    >
+                      View Decklist
+                    </button>
+                    <a
+                      :href="getCommanderDeckLink(cmd.name)?.archidektUrl"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="cmd-row__deck-btn"
+                    >
+                      Open on Archidekt ↗
+                    </a>
+                  </div>
 
-              <div class="cmd-row__slot-section">
-                <div class="cmd-row__slot-section-head">
-                  <span class="cmd-row__slot-label">Game Changer / Combo</span>
-                  <span class="cmd-row__slot-count">{{ getCommanderSlotCapacity() }} slot{{ getCommanderSlotCapacity() === 1 ? '' : 's' }}</span>
+                  <span v-if="deckLinkErrors[cmd.name]" class="cmd-row__deck-error">
+                    {{ deckLinkErrors[cmd.name] }}
+                  </span>
                 </div>
 
                 <div class="cmd-row__slot-list">
-                  <button
+                  <div
                     v-for="slotNumber in getCommanderSlotCapacity()"
                     :key="`${cmd.name}-slot-${slotNumber}`"
-                    type="button"
                     class="cmd-row__slot"
                     :class="{
                       'cmd-row__slot--filled': getCommanderSlotCards(cmd.name, slotNumber - 1).length > 0,
-                      'cmd-row__slot--editable': canEditCommanderSlots,
-                      'cmd-row__slot--active': isCommanderSlotEditorOpen(cmd.name, slotNumber - 1),
+                      'cmd-row__slot--combo': getCommanderSlotCards(cmd.name, slotNumber - 1).length > 1,
                     }"
-                    :disabled="!canEditCommanderSlots"
-                    :data-slot-trigger-id="getCommanderSlotTriggerId(cmd.name, slotNumber - 1)"
-                    @click="openCommanderSlotEditor(cmd.name, slotNumber - 1, $event)"
+                    :title="getCommanderSlotValue(cmd.name, slotNumber - 1) || `Slot ${slotNumber}: empty`"
                   >
-                    <span class="cmd-row__slot-eyebrow">Slot {{ slotNumber }}</span>
-                    <div v-if="getCommanderSlotCards(cmd.name, slotNumber - 1).length > 0" class="cmd-row__slot-card-stack">
+                    <template v-if="getCommanderSlotCards(cmd.name, slotNumber - 1).length > 0">
                       <a
-                        v-for="(card, cardIndex) in getCommanderSlotCards(cmd.name, slotNumber - 1)"
+                        v-for="card in getCommanderSlotCards(cmd.name, slotNumber - 1)"
                         :key="`${cmd.name}-${slotNumber}-${card.name}`"
                         class="cmd-row__slot-card"
-                        :class="{ 'cmd-row__slot-card--combo': getCommanderSlotCards(cmd.name, slotNumber - 1).length > 1 }"
-                        :style="{ zIndex: String(cardIndex + 1) }"
                         :href="card.scryfallUrl || undefined"
                         target="_blank"
                         rel="noopener noreferrer"
                       >
                         <img :src="card.imageUrl" :alt="card.name" class="cmd-row__slot-card-image" loading="lazy" />
                       </a>
-                    </div>
-                    <span class="cmd-row__slot-text">
-                      {{ getCommanderSlotValue(cmd.name, slotNumber - 1) || (canEditCommanderSlots ? 'Add a card or combo' : 'Empty') }}
-                    </span>
-                  </button>
-                </div>
-
-                <div v-if="isCommanderSlotEditorOpen(cmd.name, commanderSlotEditor.slotIndex)" class="cmd-row__slot-editor">
-                  <input
-                    v-model="commanderSlotEditor.value"
-                    type="text"
-                    class="cmd-row__slot-input"
-                    placeholder="Card name or card one, card two"
-                    @keydown.enter.prevent="saveCommanderSlot(cmd.name, commanderSlotEditor.slotIndex)"
-                    @keydown.esc.prevent="closeCommanderSlotEditor()"
-                  />
-                  <button
-                    type="button"
-                    class="cmd-row__deck-btn cmd-row__deck-btn--primary"
-                    :disabled="commanderSlotEditor.saving"
-                    @click="saveCommanderSlot(cmd.name, commanderSlotEditor.slotIndex)"
-                  >
-                    {{ commanderSlotEditor.saving ? 'Saving…' : 'Save Slot' }}
-                  </button>
-                  <button
-                    type="button"
-                    class="cmd-row__deck-btn"
-                    :disabled="commanderSlotEditor.saving"
-                    @click="closeCommanderSlotEditor()"
-                  >
-                    Cancel
-                  </button>
-                  <span v-if="commanderSlotEditor.error" class="cmd-row__deck-error">
-                    {{ commanderSlotEditor.error }}
-                  </span>
+                    </template>
+                    <span v-else class="cmd-row__slot-empty">Slot {{ slotNumber }}</span>
+                  </div>
                 </div>
               </div>
 
@@ -566,187 +484,110 @@
                 >Clear</button>
               </div>
 
-              <div class="cmd-row__stats-band">
+              <!-- Stat strip, styled like the hero's -->
+              <dl class="cmd-row__stats">
+                <div class="cmd-row__stat" :class="{ 'cmd-row__stat--sorted': sortKey === 'plays' }">
+                  <dt>Plays</dt>
+                  <dd>{{ cmd.plays }}</dd>
+                </div>
+                <div class="cmd-row__stat" :class="{ 'cmd-row__stat--sorted': sortKey === 'winRate' }">
+                  <dt>Win %</dt>
+                  <dd>{{ cmd.winRate }}%</dd>
+                </div>
+                <div class="cmd-row__stat" :class="{ 'cmd-row__stat--sorted': sortKey === 'avgPoints' }">
+                  <dt>Avg Pts</dt>
+                  <dd>{{ fmt(cmd.avgPoints) }}</dd>
+                </div>
                 <div
-                  v-if="showAverageCommanderMmrHighlight && getAverageCommanderMmrInsight(cmd.name)"
-                  class="cmd-row__avg-mmr-card"
-                  :class="`cmd-row__avg-mmr-card--${getAverageCommanderMmrInsight(cmd.name)?.status}`"
+                  class="cmd-row__stat cmd-row__stat--hoverable"
+                  :class="{
+                    'cmd-row__stat--positive': cmd.edgeScore > 0,
+                    'cmd-row__stat--negative': cmd.edgeScore < 0,
+                  }"
+                  @mouseenter="onEdgeEnter(cmd, $event)"
+                  @mousemove="onEdgeMove($event)"
+                  @mouseleave="onEdgeLeave"
                 >
-                  <div class="cmd-row__avg-mmr-topline">
-                    <span class="cmd-row__avg-mmr-badge">{{ getAverageCommanderMmrInsightLabel(cmd.name) }}</span>
-                    <span class="cmd-row__avg-mmr-value">
-                      <IconsMmrIcon :size="11" />{{ formatCommanderMmr(getAverageCommanderMmrInsight(cmd.name)?.usedMmr ?? 0) }}
-                    </span>
-                  </div>
-                  <div class="cmd-row__avg-mmr-detail">{{ getAverageCommanderMmrInsightText(cmd.name) }}</div>
+                  <dt>Edge</dt>
+                  <dd>{{ formatSignedPercent(cmd.edgeScore) }}</dd>
                 </div>
-
-                <!-- Core stats row -->
-                <div class="cmd-row__stats">
-                  <div class="cmd-row__stat" :class="{ 'cmd-row__stat--sorted': sortKey === 'plays' }">
-                    <span class="cmd-row__stat-val">{{ cmd.plays }}</span>
-                    <span class="cmd-row__stat-lbl">Plays</span>
-                  </div>
-                  <div class="cmd-row__stat" :class="{ 'cmd-row__stat--sorted': sortKey === 'winRate' }">
-                    <span class="cmd-row__stat-val">{{ cmd.winRate }}%</span>
-                    <span class="cmd-row__stat-lbl">Win %</span>
-                  </div>
-                  <div class="cmd-row__stat" :class="{ 'cmd-row__stat--sorted': sortKey === 'avgPoints' }">
-                    <span class="cmd-row__stat-val cmd-row__stat-val--secondary">{{ fmt(cmd.avgPoints) }}</span>
-                    <span class="cmd-row__stat-lbl">Avg Pts</span>
-                  </div>
-                  <div
-                    class="cmd-row__stat"
-                    :class="{
-                      'cmd-row__stat--positive': cmd.edgeScore > 0,
-                      'cmd-row__stat--negative': cmd.edgeScore < 0,
-                    }"
-                    @mouseenter="onEdgeEnter(cmd, $event)"
-                    @mousemove="onEdgeMove($event)"
-                    @mouseleave="onEdgeLeave"
-                  >
-                    <span
-                      class="cmd-row__stat-val"
-                      :class="{
-                        'cmd-row__stat-val--positive': cmd.edgeScore > 0,
-                        'cmd-row__stat-val--negative': cmd.edgeScore < 0,
-                      }"
-                    >
-                      {{ formatSignedPercent(cmd.edgeScore) }}
-                    </span>
-                    <span class="cmd-row__stat-lbl">Edge</span>
-                  </div>
-                  <div class="cmd-row__stat cmd-row__stat--place cmd-row__stat--gold">
-                    <span class="cmd-row__stat-val">{{ cmd.first }}</span>
-                    <span class="cmd-row__stat-lbl">🥇 1st</span>
-                  </div>
-                  <div class="cmd-row__stat cmd-row__stat--place">
-                    <span class="cmd-row__stat-val">{{ cmd.second }}</span>
-                    <span class="cmd-row__stat-lbl">🥈 2nd</span>
-                  </div>
-                  <div class="cmd-row__stat cmd-row__stat--place cmd-row__stat--danger">
-                    <span class="cmd-row__stat-val">{{ cmd.last }}</span>
-                    <span class="cmd-row__stat-lbl">💀 Last</span>
-                  </div>
+                <div class="cmd-row__stat cmd-row__stat--gold">
+                  <dt>1st</dt>
+                  <dd>{{ cmd.first }}</dd>
                 </div>
-
-                <div class="cmd-row__meta-row">
-                  <div class="cmd-row__slot-section cmd-row__slot-section--inline">
-                    <div class="cmd-row__slot-section-head">
-                      <span class="cmd-row__slot-label">Game Changer / Combo</span>
-                      <span class="cmd-row__slot-count">{{ getCommanderSlotCapacity() }} slot{{ getCommanderSlotCapacity() === 1 ? '' : 's' }}</span>
-                    </div>
-
-                    <div class="cmd-row__slot-list">
-                      <div
-                        v-for="slotNumber in getCommanderSlotCapacity()"
-                        :key="`${cmd.name}-inline-slot-${slotNumber}`"
-                        class="cmd-row__slot cmd-row__slot--compact"
-                        :class="{
-                          'cmd-row__slot--filled': getCommanderSlotCards(cmd.name, slotNumber - 1).length > 0,
-                          'cmd-row__slot--editable': canEditCommanderSlots,
-                          'cmd-row__slot--active': isCommanderSlotEditorOpen(cmd.name, slotNumber - 1),
-                        }"
-                      >
-                        <button
-                          type="button"
-                          class="cmd-row__slot-btn"
-                          :disabled="!canEditCommanderSlots"
-                          :data-slot-trigger-id="getCommanderSlotTriggerId(cmd.name, slotNumber - 1)"
-                          @click="openCommanderSlotEditor(cmd.name, slotNumber - 1, $event)"
-                        >
-                          <div
-                            v-if="getCommanderSlotCards(cmd.name, slotNumber - 1).length > 0"
-                            class="cmd-row__slot-card-fill"
-                          >
-                            <a
-                              v-for="card in getCommanderSlotCards(cmd.name, slotNumber - 1)"
-                              :key="`${cmd.name}-${slotNumber}-${card.name}`"
-                              class="cmd-row__slot-card-fill-item"
-                              :href="card.scryfallUrl || undefined"
-                              target="_blank"
-                              rel="noopener noreferrer"
-                            >
-                              <img :src="card.imageUrl" :alt="card.name" class="cmd-row__slot-card-image" loading="lazy" />
-                            </a>
-                          </div>
-                          <span class="cmd-row__slot-eyebrow">Slot {{ slotNumber }}</span>
-                          <span class="cmd-row__slot-text">
-                            {{ getCommanderSlotValue(cmd.name, slotNumber - 1) || (canEditCommanderSlots ? 'Add a card or combo' : 'Empty') }}
-                          </span>
-                        </button>
-                        <button
-                          v-if="canEditCommanderSlots && getCommanderSlotCards(cmd.name, slotNumber - 1).length > 0"
-                          type="button"
-                          class="cmd-row__slot-clear"
-                          title="Clear slot"
-                          aria-label="Clear slot"
-                          @click="clearCommanderSlot(cmd.name, slotNumber - 1, $event)"
-                        >
-                          ✕
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div v-if="cmd.timeline.length > 0 || cmd.mmrTimeline.length > 0" class="cmd-row__timeline-wrap">
-                    <div class="cmd-row__timeline-switcher">
-                      <button
-                        type="button"
-                        class="cmd-row__timeline-switch"
-                        :class="{ 'cmd-row__timeline-switch--active': activeCommanderTimeline === 'mmr' }"
-                        @click="activeCommanderTimeline = 'mmr'"
-                      >
-                        MMR Rating
-                      </button>
-                      <button
-                        type="button"
-                        class="cmd-row__timeline-switch"
-                        :class="{ 'cmd-row__timeline-switch--active': activeCommanderTimeline === 'placement' }"
-                        @click="activeCommanderTimeline = 'placement'"
-                      >
-                        Placement
-                      </button>
-                    </div>
-                    <ChartsPlacementTimeline
-                      :points="activeCommanderTimeline === 'mmr' ? cmd.mmrTimeline : cmd.timeline"
-                      :mode="activeCommanderTimeline"
-                      :title="activeCommanderTimeline === 'mmr' ? 'MMR Rating Over Time' : 'Placements Over Time'"
-                      :active-range="cmd.timeframe"
-                      :seasons="leagueSeasons"
-                      class="cmd-row__timeline"
-                      compact
-                      @point-click="openGameModal"
-                      @range-change="(range) => onCommanderRangeChange(cmd.name, range)"
-                    />
-                  </div>
+                <div class="cmd-row__stat cmd-row__stat--danger">
+                  <dt>Last</dt>
+                  <dd>{{ cmd.last }}</dd>
                 </div>
-              </div>
-
-              <!-- Commander-scoped achievements -->
-              <div v-if="cmd.achievements.length > 0" class="cmd-row__achievements">
-                <button
-                  v-for="ach in cmd.achievements"
-                  :key="ach.id"
-                  type="button"
-                  class="mini-ach"
-                  :class="`mini-ach--rarity-${getAchievementRarityClass(ach.id)}`"
-                  @mouseenter="onAchievementEnter(ach.id, $event)"
-                  @mousemove="onAchievementMove($event)"
-                  @mouseleave="onAchievementLeave"
-                >
-                  <span class="mini-ach__icon">{{ ach.icon }}</span>
-                  <span class="mini-ach__name">{{ ach.name }}</span>
-                  <div class="mini-ach__footer">
-                    <span class="mini-ach__pts">+{{ fmtAchPts(ach.points) }} pts</span>
-                  </div>
-                </button>
-              </div>
-
+              </dl>
             </div>
-          </div>
+
+            <!-- Chart: full height on the right, drawn onto the artwork like the hero's Form chart -->
+            <section
+              v-if="cmd.timeline.length > 0 || cmd.mmrTimeline.length > 0"
+              class="cmd-row__chart"
+              aria-label="Commander form"
+            >
+              <div class="cmd-row__chart-head">
+                <h3 class="cmd-row__chart-title">Form</h3>
+                <div class="player-segmented" role="tablist" aria-label="Commander chart">
+                  <button
+                    type="button"
+                    role="tab"
+                    class="player-segmented__option"
+                    :class="{ 'player-segmented__option--active': activeCommanderTimeline === 'mmr' }"
+                    :aria-selected="activeCommanderTimeline === 'mmr'"
+                    @click="activeCommanderTimeline = 'mmr'"
+                  >
+                    MMR
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    class="player-segmented__option"
+                    :class="{ 'player-segmented__option--active': activeCommanderTimeline === 'placement' }"
+                    :aria-selected="activeCommanderTimeline === 'placement'"
+                    @click="activeCommanderTimeline = 'placement'"
+                  >
+                    Placement
+                  </button>
+                </div>
+              </div>
+              <div class="cmd-row__chart-canvas">
+                <ChartsPlacementTimeline
+                  :points="activeCommanderTimeline === 'mmr' ? cmd.mmrTimeline : cmd.timeline"
+                  :mode="activeCommanderTimeline"
+                  :title="activeCommanderTimeline === 'mmr' ? 'MMR Rating Over Time' : 'Placements Over Time'"
+                  :active-range="cmd.timeframe"
+                  :seasons="leagueSeasons"
+                  :reference-value="getCommanderPeakReference(cmd)"
+                  reference-label="Peak"
+                  compact
+                  @point-click="openGameModal"
+                  @range-change="(range) => onCommanderRangeChange(cmd.name, range)"
+                />
+              </div>
+            </section>
+          </article>
         </div>
       </div>
+      </div>
+
+      <PlayersCardpoolPanel
+        v-else-if="activeTab === 'cardpool'"
+        role="tabpanel"
+        :player-name="displayPlayerName"
+        :data="playerCardpoolData"
+        :commander-names="isOwnProfile ? cardpoolCommanderNames : []"
+        :loading="playerCardpoolPending"
+      />
+
+      <PlayersShopHistoryPanel
+        v-else
+        role="tabpanel"
+        :player-name="displayPlayerName"
+        :purchases="playerShopHistory"
+      />
     </template>
 
     <div v-else class="player__not-found">
@@ -776,16 +617,6 @@
 
   <Teleport to="body">
     <div
-      v-if="achievementPreview.visible"
-      class="floating-panel"
-      :style="{ top: `${achievementPreview.y}px`, left: `${achievementPreview.x}px` }"
-    >
-      <AchievementsAchievementMetaInformation :achievement-id="achievementPreview.id" />
-    </div>
-  </Teleport>
-
-  <Teleport to="body">
-    <div
       v-if="titlePreview.visible && titlePreview.title"
       class="floating-panel"
       :style="{ top: `${titlePreview.y}px`, left: `${titlePreview.x}px` }"
@@ -812,20 +643,6 @@
 
   <Teleport to="body">
     <div
-      v-if="placementPickPreview.visible && placementPickPreview.suggestion"
-      class="floating-panel"
-      :style="{ top: `${placementPickPreview.y}px`, left: `${placementPickPreview.x}px` }"
-    >
-      <div class="prognosis-pick-tooltip">
-        <div class="prognosis-pick-tooltip__name">{{ placementPickPreview.suggestion.commander }}</div>
-        <div class="prognosis-pick-tooltip__focus">{{ placementPickPreview.suggestion.title }}</div>
-        <p class="prognosis-pick-tooltip__summary">{{ placementPickPreview.suggestion.summary }}</p>
-      </div>
-    </div>
-  </Teleport>
-
-  <Teleport to="body">
-    <div
       v-if="edgePreview.visible && edgePreview.commander"
       class="floating-panel"
       :style="{ top: `${edgePreview.y}px`, left: `${edgePreview.x}px` }"
@@ -837,48 +654,6 @@
         </p>
         <p class="dependency-tooltip__line dependency-tooltip__line--muted">
           Positive = better than this player's usual pool. Negative = worse.
-        </p>
-      </div>
-    </div>
-  </Teleport>
-
-  <Teleport to="body">
-    <div
-      v-if="consistencyPreview.visible"
-      class="floating-panel"
-      :style="{ top: `${consistencyPreview.y}px`, left: `${consistencyPreview.x}px` }"
-    >
-      <div class="dependency-tooltip">
-        <div class="dependency-tooltip__title">Consistency</div>
-        <p class="dependency-tooltip__line">
-          Measures how tightly this player's finishes cluster around their usual level.
-        </p>
-        <p class="dependency-tooltip__line">
-          We normalize placements across 3-, 4-, and 5-player games, calculate the standard deviation, then invert it.
-        </p>
-        <p class="dependency-tooltip__line dependency-tooltip__line--muted">
-          Higher = steadier results. Lower = more swingy results, from spikes and slumps alike.
-        </p>
-      </div>
-    </div>
-  </Teleport>
-
-  <Teleport to="body">
-    <div
-      v-if="clutchPreview.visible"
-      class="floating-panel"
-      :style="{ top: `${clutchPreview.y}px`, left: `${clutchPreview.x}px` }"
-    >
-      <div class="dependency-tooltip">
-        <div class="dependency-tooltip__title">Clutch</div>
-        <p class="dependency-tooltip__line">
-          Measures how often this player converts a podium appearance into a win.
-        </p>
-        <p class="dependency-tooltip__line">
-          Formula: 1st places ÷ (top-2 finishes + 1), expressed as a percentage.
-        </p>
-        <p class="dependency-tooltip__line dependency-tooltip__line--muted">
-          Higher = wins flow from top finishes. Lower = often 2nd but rarely 1st.
         </p>
       </div>
     </div>
@@ -1008,156 +783,14 @@
     </div>
   </Teleport>
 
-  <Teleport to="body">
-  <div
-    v-if="commanderSlotEditor.slotIndex >= 0"
-    ref="commanderSlotPopupRef"
-    class="cmd-row__slot-popup"
-    :style="{
-      left: `${commanderSlotEditor.popupX}px`,
-      top: `${commanderSlotEditor.popupY}px`,
-    }"
-  >
-    <div class="cmd-row__slot-entry-toggle">
-      <button type="button" :class="{ 'is-active': commanderSlotEntryMode === 'manual' }" @click="setCommanderSlotEntryMode('manual')">Add cards</button>
-      <button type="button" :class="{ 'is-active': commanderSlotEntryMode === 'list' }" @click="setCommanderSlotEntryMode('list')">Comma list</button>
-    </div>
-    <textarea
-      v-if="commanderSlotEntryMode === 'list'"
-      v-model="commanderSlotEditor.value"
-      class="cmd-row__slot-input cmd-row__slot-textarea"
-      placeholder="Card one, card two"
-      @keydown.esc.prevent="closeCommanderSlotEditor()"
-    />
-    <div v-else class="cmd-row__slot-manual-list">
-      <div
-        v-for="(cardName, index) in commanderSlotManualNames"
-        :key="index"
-        class="cmd-row__slot-manual-row"
-      >
-        <input
-          :value="cardName"
-          type="text"
-          class="cmd-row__slot-input"
-          placeholder="Card name"
-          @input="updateCommanderSlotManualName(index, ($event.target as HTMLInputElement).value)"
-          @keydown.esc.prevent="closeCommanderSlotEditor()"
-        />
-        <button
-          v-if="cardName.trim()"
-          type="button"
-          class="cmd-row__slot-manual-card"
-          :class="{ 'is-missing': !getCommanderSlotManualPreview(cardName, index) }"
-          :disabled="commanderSlotPrintingChoices.loading"
-          :title="getCommanderSlotManualPreview(cardName, index) ? 'Choose another printing' : 'Choose a printing'"
-          @click="openCommanderSlotPrintingChoices(index)"
-        >
-          <img
-            loading="lazy"
-            decoding="async"
-            v-if="getCommanderSlotManualPreview(cardName, index)"
-            :src="getCommanderSlotManualPreview(cardName, index)?.imageUrl"
-            :alt="getCommanderSlotManualPreview(cardName, index)?.name"
-          />
-          <span v-else>Choose<br>printing</span>
-        </button>
-      </div>
-    </div>
-    <div v-if="commanderSlotEditor.previewLoading" class="cmd-row__slot-preview-status">
-      Checking Scryfall…
-    </div>
-    <div
-      v-else-if="commanderSlotEntryMode === 'list' && commanderSlotEditor.previewCards.length > 0"
-      class="cmd-row__slot-preview"
-    >
-      <div
-        class="cmd-row__slot-card-stack"
-        :class="{ 'cmd-row__slot-card-stack--compact': commanderSlotEditor.previewCards.length > 1 }"
-      >
-        <a
-          v-for="card in commanderSlotEditor.previewCards"
-          :key="card.name"
-          class="cmd-row__slot-card"
-          :class="{ 'cmd-row__slot-card--combo': commanderSlotEditor.previewCards.length > 1 }"
-          :href="card.scryfallUrl"
-          target="_blank"
-          rel="noreferrer"
-        >
-          <img
-            loading="lazy"
-            decoding="async"
-            :src="card.imageUrl"
-            :alt="card.name"
-            class="cmd-row__slot-card-image"
-          />
-        </a>
-      </div>
-      <div class="cmd-row__slot-preview-names">
-        {{ commanderSlotEditor.previewCards.map((card) => card.name).join(' + ') }}
-      </div>
-    </div>
-    <div v-if="commanderSlotPrintingChoices.open" class="cmd-row__slot-printings">
-      <div class="cmd-row__slot-printings-header">
-        <span>Choose printing</span>
-        <button type="button" aria-label="Close printing picker" @click="closeCommanderSlotPrintingChoices()">×</button>
-      </div>
-      <div v-if="commanderSlotPrintingChoices.loading" class="cmd-row__slot-preview-status">Loading printings…</div>
-      <div v-else-if="commanderSlotPrintingChoices.cards.length" class="cmd-row__slot-printings-grid">
-        <button
-          v-for="card in commanderSlotPrintingChoices.cards"
-          :key="card.id"
-          type="button"
-          class="cmd-row__slot-printing"
-          @click="selectCommanderSlotPrinting(card)"
-        >
-          <img
-            loading="lazy"
-            decoding="async"
-            v-if="getCardImageUrl(card, 'small') || getCardImageUrl(card, 'normal')"
-            :src="getCardImageUrl(card, 'small') || getCardImageUrl(card, 'normal')"
-            :alt="card.name"
-          />
-          <span>{{ card.set_name || card.set?.toUpperCase() }}</span>
-        </button>
-      </div>
-      <div v-else class="cmd-row__slot-preview-status">No printings found for this card.</div>
-    </div>
-    <span v-if="commanderSlotEditor.previewError" class="cmd-row__deck-error">
-      {{ commanderSlotEditor.previewError }}
-    </span>
-    <div class="cmd-row__slot-popup-actions">
-      <button
-        type="button"
-        class="cmd-row__deck-btn cmd-row__deck-btn--primary"
-        :disabled="isCommanderSlotSaveDisabled()"
-        @click="saveCommanderSlot(commanderSlotEditor.commanderName, commanderSlotEditor.slotIndex)"
-      >
-        {{ commanderSlotEditor.saving ? 'Saving…' : 'Save Slot' }}
-      </button>
-      <button
-        type="button"
-        class="cmd-row__deck-btn"
-        :disabled="commanderSlotEditor.saving"
-        @click="closeCommanderSlotEditor()"
-      >
-        Cancel
-      </button>
-    </div>
-    <span v-if="commanderSlotEditor.error" class="cmd-row__deck-error">
-      {{ commanderSlotEditor.error }}
-    </span>
-  </div>
-</Teleport>
-
 <GamesGameModal :game-id="openGameModalId" @close="closeGameModal" />
 </template>
 
 <script setup lang="ts">
+import { RATING_FACTOR_COLORS } from '~/utils/ratingFactorColors'
 import { compareGamesChronological, getPlayerCommanderPerformanceEdgeMetrics, getPlayerCommanderMetrics } from '~/composables/useLeagueState'
 import { useAuth } from '~/composables/useAuth'
-import { fetchCardPrintingsByName, fetchCardsByName, getCardImageUrl, type ScryfallCard } from '~/services/scryfallService'
-import { xpToLevel, getCommanderLevelProgress, getRestedXpMultiplier } from '~/utils/commanderExperience'
-import { getArchEnemySummary } from '~/utils/archEnemy'
+import { fetchCardsByName, getCardImageUrl, type ScryfallCard } from '~/services/scryfallService'
 import { extractArchidektDeckId } from '~/utils/archidekt'
 import { buildCommanderMMRTimeline, buildCommanderPlacementTimeline, type CommanderMMRTimelinePoint, type PlacementTimelinePoint, type PlacementTimelineRange } from '~/utils/commanderTimeline'
 import { buildPlayerLeagueTimeline } from '~/utils/playerLeagueTimeline'
@@ -1166,7 +799,6 @@ import {
   buildPlayerRatingDetail,
   calculateCommanderSlotReduction,
   type PlayerRatingBreakdownKey,
-  type PlayerRatingDetail,
 } from '~/composables/usePlayerRating'
 import { buildAveragePlayerRatingSeries } from '~/utils/playerRatingTimeline'
 import { buildPlacementPrognosis } from '~/utils/placementPrognosis'
@@ -1174,13 +806,11 @@ import { formatPlayerName } from '~/utils/playerNames'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { buildLeagueSeasonRanges, getResolvedLeagueSettings } from '~/utils/leagueSettings'
 import { formatLoosterPoints } from '~/utils/loosterPoints'
-import { buildPlayerSuggestion, type PlayerCommanderPickSuggestion } from '~/utils/playerSuggestions'
-import { getAchievementDefinition } from '~/utils/achievements'
+import type { CardpoolResponse } from '~/utils/cardpool'
+import type { LoosterCardPrinting, LoosterPurchaseRecord } from '~/utils/loosterPurchases'
 import type { CommanderTitleId } from '~/utils/titles'
 import { getCommanderTierFromMMR, type CommanderMMRTier } from '~/composables/useCommanderMMR'
-import type { LoosterPurchaseRecord } from '~/utils/loosterPurchases'
 
-const RARITY_ORDER: Record<string, number> = { common: 0, uncommon: 1, rare: 2, mythic: 3 }
 import { getCommanderTitleSummary, type CommanderTitleResult } from '~/utils/titles'
 
 const route = useRoute()
@@ -1188,7 +818,7 @@ const leagueSettings = computed(() => getResolvedLeagueSettings())
 // Uses the reactive settings composable (not the getResolvedLeagueSettings() cache above) because
 // that cache is only populated by a full client boot flow and can still be empty here on a direct navigation.
 const { settings: reactiveLeagueSettings } = useLeagueSettings()
-const leagueSeasons = computed(() => buildLeagueSeasonRanges(reactiveLeagueSettings.value.standings.seasonalRanking))
+const leagueSeasons = computed(() => buildLeagueSeasonRanges(reactiveLeagueSettings.value.seasons))
 const playerId = computed(() => route.params.playerId as string)
 const displayPlayerName = computed(() => formatPlayerName(playerId.value))
 const { user, isAdmin, ensureSession } = useAuth()
@@ -1204,12 +834,8 @@ const playerPortraits = Object.fromEntries(
   }),
 )
 const playerPortraitUrl = computed(() => playerPortraits[playerId.value.toLowerCase()] ?? '')
-const playerRankingSystem = computed(() => leagueSettings.value.playerRankingSystem)
-const totalScoreLabel = computed(() => playerRankingSystem.value === 'player_rating_based' ? 'Player Rating' : 'Total Score')
-const leagueStandingLabel = computed(() => playerRankingSystem.value === 'player_rating_based' ? 'Rating Standing' : 'League Standing')
-const leagueChartLabel = computed(() => playerRankingSystem.value === 'player_rating_based' ? 'Rating Placement' : 'League Placement')
 const ratingSidebarOpen = ref(false)
-const detailSidebarMode = ref<'rating' | 'achievements' | 'xp'>('rating')
+const detailSidebarMode = ref<'rating' | 'compare'>('rating')
 
 const openGameModalId = ref<string | null>(null)
 
@@ -1252,21 +878,10 @@ const playerRatingDetail = computed(() => {
     games: chronologicalGames.value,
   })
 })
-const profileRatingFactorColors: Partial<Record<PlayerRatingBreakdownKey, string>> = {
-  recentPerformance: '#9b6ee8',
-  allTimePerformance: '#6c3fc5',
-  seasonPoints: '#e8a030',
-  winRate: '#ffd36a',
-  commanderMMRContext: '#72b7ff',
-  averageCommanderMMR: '#4a8edb',
-  activityPoints: '#3cb87a',
-  achievements: '#d2a8ff',
-  clutch: '#e05050',
-  commanderDiversity: '#c27be8',
-}
+const profileRatingFactorColors: Partial<Record<PlayerRatingBreakdownKey, string>> = RATING_FACTOR_COLORS
 const profileRatingPieRows = computed(() => {
   const factors = playerRatingDetail.value?.current?.factors
-  if (!factors || leagueSettings.value.playerRating.simpleMmr.enabled) return []
+  if (!factors) return []
   const totalWeight = Object.values(leagueSettings.value.playerRating.weights).reduce((sum, value) => sum + value, 0) || 1
   const confidence = Math.min(1, Math.max(0.45, (player.value?.gamesPlayed ?? 0) / 12))
   const span = leagueSettings.value.playerRating.maxRating - leagueSettings.value.playerRating.minRating
@@ -1289,15 +904,13 @@ const profileRatingPieBackground = computed(() => {
     const segment = row.value / profileRatingPieTotal.value * 360
     const gap = Math.min(3.5, segment * .38)
     const end = angle + Math.max(0, segment - gap)
-    const value = row.color + ' ' + angle + 'deg ' + end + 'deg, rgba(12,8,21,.98) ' + end + 'deg ' + (angle + segment) + 'deg'
+    const value = row.color + ' ' + angle + 'deg ' + end + 'deg, rgba(12, 10, 9,.98) ' + end + 'deg ' + (angle + segment) + 'deg'
     angle += segment
     return value
   }).join(',') + ')'
 })
 
 const allPlayerRatingDetails = computed(() => {
-  if (playerRankingSystem.value !== 'player_rating_based') return []
-
   return Object.values(players.value)
     .filter((playerState) => playerState.gamesPlayed > 0)
     .map((playerState) => buildPlayerRatingDetail({
@@ -1310,8 +923,6 @@ const allPlayerRatingDetails = computed(() => {
 })
 
 const playerAverageRatingComparison = computed(() => {
-  if (playerRankingSystem.value !== 'player_rating_based') return []
-
   const playerHistory = playerRatingDetail.value?.history ?? []
   if (playerHistory.length === 0) return []
 
@@ -1321,13 +932,30 @@ const playerAverageRatingComparison = computed(() => {
 
   return playerHistory.map((snapshot) => averageByGameId.get(snapshot.gameId) ?? null)
 })
-const playerArchEnemy = computed(() =>
-  getArchEnemySummary(playerId.value, chronologicalGames.value, gameRecords.value),
-)
 const currentLeagueRank = computed(() =>
   standings.value.find((entry) => entry.name === playerId.value)?.rank ?? standings.value.length,
 )
 const activePlayerChart = ref<'league' | 'rating' | 'results'>('league')
+const playerChartOptions = [
+  { key: 'league', label: 'Placement' },
+  { key: 'rating', label: 'Rating' },
+  { key: 'results', label: 'Results' },
+] as const
+
+// ── Panel tabs (synced to ?tab= so a panel can be linked directly) ───────────
+type PlayerTabKey = 'commanders' | 'cardpool' | 'shop'
+const PLAYER_TAB_KEYS: PlayerTabKey[] = ['commanders', 'cardpool', 'shop']
+const activeTab = computed<PlayerTabKey>(() => {
+  const tab = route.query.tab
+  return PLAYER_TAB_KEYS.includes(tab as PlayerTabKey) ? tab as PlayerTabKey : 'commanders'
+})
+// The cardpool panel needs the vertical room: fold the hero's stats + Form chart away.
+const heroDetailsCollapsed = computed(() => activeTab.value === 'cardpool')
+function setActiveTab(tab: PlayerTabKey) {
+  if (tab === activeTab.value) return
+  navigateTo({ query: { ...route.query, tab: tab === 'commanders' ? undefined : tab }, hash: '' }, { replace: true })
+}
+
 const activeCommanderTimeline = ref<"mmr" | "placement">("mmr")
 const placementPrognosis = computed(() => {
   const prognosis = buildPlacementPrognosis(playerId.value, chronologicalGames.value, gameRecords.value, players.value, commanders.value)
@@ -1336,116 +964,17 @@ const placementPrognosis = computed(() => {
     commanderSuggestions: prognosis.commanderSuggestions.filter((suggestion) => !isCommanderRetired(suggestion.commander)),
   }
 })
-const playerSuggestion = computed(() =>
-  playerRankingSystem.value === 'player_rating_based' && !leagueSettings.value.playerRating.simpleMmr.enabled
-    ? buildRatingFocusSuggestion(playerRatingDetail.value, allPlayerRatingDetails.value)
-    : buildPlayerSuggestion(playerId.value, chronologicalGames.value, gameRecords.value, players.value),
-)
-const playerAchievements = computed(() => {
-  const counts = new Map<string, number>()
-  for (const achievement of player.value?.earnedAchievements ?? []) {
-    const def = getAchievementDefinition(achievement.id)
-    if (!def || def.scope !== 'player') continue
-    counts.set(def.id, (counts.get(def.id) ?? 0) + 1)
-  }
-
-  return [...counts.entries()]
-    .map(([id, count]) => {
-      const def = getAchievementDefinition(id)
-      if (!def) return null
-      return {
-        id: def.id,
-        name: def.name,
-        icon: def.icon,
-        description: def.description,
-        points: def.points,
-        count,
-      }
-    })
-    .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry))
-    .sort((a, b) => {
-      const ra = RARITY_ORDER[getAchievementDefinition(a.id)?.rarity ?? 'common'] ?? 0
-      const rb = RARITY_ORDER[getAchievementDefinition(b.id)?.rarity ?? 'common'] ?? 0
-      return ra - rb || a.name.localeCompare(b.name)
-    })
-})
 
 // ── Player-level stats ────────────────────────────────────────────────────────
-
-function xpPoints(playerName: string): number {
-  const xpMap = players.value[playerName]?.commanderXP ?? {}
-  return Object.values(xpMap).reduce((s, xp) => s + xpToLevel(xp), 0)
-}
-
-const xpPts = computed(() => xpPoints(playerId.value))
 
 const totalScore = computed(() => {
   return playerStanding.value?.totalScore ?? 0
 })
 
 function openRatingSidebar() {
-  if (playerRankingSystem.value !== 'player_rating_based') return
   detailSidebarMode.value = 'rating'
   ratingSidebarOpen.value = true
 }
-
-function openAchievementSidebar() {
-  detailSidebarMode.value = 'achievements'
-  ratingSidebarOpen.value = true
-}
-
-function openXpSidebar() {
-  detailSidebarMode.value = 'xp'
-  ratingSidebarOpen.value = true
-}
-
-const playerRatingTooltip = computed(() => {
-  if (playerRankingSystem.value !== 'player_rating_based') {
-    return 'Points + Achievement Points + XP Points'
-  }
-
-  if (leagueSettings.value.playerRating.simpleMmr.enabled) {
-    const lines = [
-      'Player MMR is a simple results-only ladder.',
-      'Each pod is treated as head-to-head MMR matchups against the other players in that game.',
-      'Achievements, commander XP, and weighted subfactors are not part of this rating.',
-    ]
-
-    if (playerStanding.value?.provisional) {
-      lines.push('')
-      lines.push('This rating is provisional because the minimum game sample has not been reached yet.')
-    }
-
-    return lines.join('\n')
-  }
-
-  const breakdown = playerStanding.value?.ratingBreakdown
-  const provisional = playerStanding.value?.provisional
-  const lines = [
-    'Player Rating blends recent form, long-term performance, win rate, commander MMR context, commander points, achievements, clutch play, and commander diversity.',
-    'Recent games matter more than older ones, and low sample sizes reduce confidence.',
-  ]
-
-  if (breakdown) {
-    lines.push('')
-    lines.push('Current weighted factors:')
-    lines.push(`Recent form: ${fmt(breakdown.recentPerformance.weightedContribution)} (${Math.round(breakdown.recentPerformance.weight * 100)}% weight)`)
-    lines.push(`All-time performance: ${fmt(breakdown.allTimePerformance.weightedContribution)} (${Math.round(breakdown.allTimePerformance.weight * 100)}% weight)`)
-    lines.push(`Win rate: ${fmt(breakdown.winRate.weightedContribution)} (${Math.round(breakdown.winRate.weight * 100)}% weight)`)
-    lines.push(`Commander MMR context: ${fmt(breakdown.commanderMMRContext.weightedContribution)} (${Math.round(breakdown.commanderMMRContext.weight * 100)}% weight)`)
-    lines.push(`Total points / activity: ${fmt(breakdown.activityPoints.weightedContribution)} (${Math.round(breakdown.activityPoints.weight * 100)}% weight)`)
-    lines.push(`Achievements: ${fmt(breakdown.achievements.weightedContribution)} (${Math.round(breakdown.achievements.weight * 100)}% weight)`)
-    lines.push(`Clutch: ${fmt(breakdown.clutch.weightedContribution)} (${Math.round(breakdown.clutch.weight * 100)}% weight)`)
-    lines.push(`Diversity: ${fmt(breakdown.commanderDiversity.weightedContribution)} (${Math.round(breakdown.commanderDiversity.weight * 100)}% weight)`)
-  }
-
-  if (provisional) {
-    lines.push('')
-    lines.push('This rating is provisional because the minimum game sample has not been reached yet.')
-  }
-
-  return lines.join('\n')
-})
 
 const winRate = computed(() => {
   if (!player.value || player.value.gamesPlayed === 0) return 0
@@ -1458,10 +987,7 @@ const avgPerGame = computed(() => {
 })
 
 const allRecords = computed(() => Object.values(gameRecords.value[playerId.value] ?? {}))
-const showAverageCommanderMmrHighlight = computed(() =>
-  playerRankingSystem.value === 'player_rating_based'
-  && !leagueSettings.value.playerRating.simpleMmr.enabled,
-)
+const showAverageCommanderMmrHighlight = computed(() => true)
 
 type CommanderAverageMmrInsight = {
   commander: string
@@ -1558,114 +1084,11 @@ const averageCommanderMmrInsight = computed(() => {
   }
 })
 
-function buildRatingFocusSuggestion(
-  detail: PlayerRatingDetail | null,
-  leagueDetails: PlayerRatingDetail[],
-) {
-  const current = detail?.current
-  if (!detail || !current) return null
-
-  const leagueAverage = (key: PlayerRatingBreakdownKey, field: 'normalizedScore' | 'rawValue') => {
-    const values = leagueDetails
-      .map((leagueDetail) => leagueDetail.current?.factors[key]?.[field])
-      .filter((value): value is number => typeof value === 'number')
-    return values.length > 0 ? values.reduce((sum, value) => sum + value, 0) / values.length : 0
-  }
-  const factorGap = (key: PlayerRatingBreakdownKey) =>
-    leagueAverage(key, 'normalizedScore') - current.factors[key].normalizedScore
-  const avgMmrInsight = averageCommanderMmrInsight.value
-
-  if (avgMmrInsight && avgMmrInsight.fallbackSlots > 0) {
-    const needed = avgMmrInsight.fallbackSlots
-    return {
-      title: 'Make more commanders eligible for your rating',
-      summary: `Your Avg Commander MMR still has ${needed} fallback slot${needed === 1 ? '' : 's'}. Reaching the minimum play count with stronger commanders replaces those fallback values in the rating calculation.`,
-      reasons: [
-        `${avgMmrInsight.countedCommanders}/${avgMmrInsight.topCount} counted commander slots are currently filled.`,
-        `A commander becomes eligible after ${avgMmrInsight.minimumGames} games.`,
-        `Your counted commander average is ${fmt(avgMmrInsight.averageCommanderMmr)} MMR versus the league average of ${fmt(leagueAverage('averageCommanderMMR', 'rawValue'))}.`,
-      ],
-    }
-  }
-
-  if (factorGap('averageCommanderMMR') > 8) {
-    const eligibleOutsideTop = avgMmrInsight
-      ? Object.values(avgMmrInsight.entries).find((entry) => entry.status === 'eligible')
-      : null
-    return {
-      title: 'Raise the strength of your counted commander pool',
-      summary: 'Your regular commander pool is below the league average. Prioritize commanders that can improve the top eligible MMR slots rather than adding low-MMR reps that do not help this factor.',
-      reasons: [
-        `Your Avg Commander MMR is ${fmt(current.factors.averageCommanderMMR.rawValue)} versus the league average of ${fmt(leagueAverage('averageCommanderMMR', 'rawValue'))}.`,
-        `Only the best ${avgMmrInsight?.topCount ?? 0} eligible commanders are counted in this rating factor.`,
-        eligibleOutsideTop
-          ? `${eligibleOutsideTop.commander} is eligible at ${fmt(eligibleOutsideTop.usedMmr)} MMR but is currently outside the counted slots.`
-          : 'Build results with commanders that can enter the counted slots at a higher MMR.',
-      ],
-    }
-  }
-
-  if (factorGap('commanderMMRContext') > 8) {
-    return {
-      title: 'Convert high-MMR picks into stronger finishes',
-      summary: 'Your results are falling below the placement expectation created by your commander MMR. High-MMR commanders help only when you keep pace with the tougher pods they create.',
-      reasons: [
-        `Your average result versus commander-MMR expectation is ${fmt(current.factors.commanderMMRContext.rawValue)}; the league average is ${fmt(leagueAverage('commanderMMRContext', 'rawValue'))}.`,
-        'Repeatedly bringing a strong commander into weaker pods and finishing below expectation drags this factor down.',
-        'Choose your high-MMR picks when you can reliably convert their expected advantage into top-half finishes.',
-      ],
-    }
-  }
-
-  const lowestWeightedFactor = (['recentPerformance', 'allTimePerformance', 'seasonPoints', 'winRate', 'commanderDiversity'] as PlayerRatingBreakdownKey[])
-    .map((key) => ({ key, gap: factorGap(key) * current.factors[key].weight }))
-    .sort((left, right) => right.gap - left.gap)[0]
-
-  if (lowestWeightedFactor?.key === 'commanderDiversity' && lowestWeightedFactor.gap > 0) {
-    return {
-      title: 'Broaden your viable commander pool',
-      summary: 'Your commander diversity factor trails the league. Add commanders that can become eligible and competitive, instead of repeatedly leaning on one line that is no longer improving your rating profile.',
-      reasons: [
-        `Your diversity score is ${fmt(current.factors.commanderDiversity.normalizedScore)} versus the league average of ${fmt(leagueAverage('commanderDiversity', 'normalizedScore'))}.`,
-        'New commanders are most valuable when they can reach eligibility and maintain a useful MMR.',
-      ],
-    }
-  }
-
-  return {
-    title: 'Target your weakest weighted rating factor',
-    summary: 'Your rating improves most efficiently by lifting the factor that currently trails the league after its configured weight is applied.',
-    reasons: [
-      `Recent form: ${fmt(current.factors.recentPerformance.normalizedScore)} versus league ${fmt(leagueAverage('recentPerformance', 'normalizedScore'))}.`,
-      `Win rate: ${fmt(current.factors.winRate.normalizedScore)} versus league ${fmt(leagueAverage('winRate', 'normalizedScore'))}.`,
-      `Season points: ${fmt(current.factors.seasonPoints.normalizedScore)} versus league ${fmt(leagueAverage('seasonPoints', 'normalizedScore'))}.`,
-    ],
-  }
-}
-
-const clutchRating = computed(() => {
-  const recs = allRecords.value
-  const firstPlaces = recs.filter((r) => r.placement === 1).length
-  const top2Places = recs.filter((r) => r.placement <= 2).length
-  return Math.round((firstPlaces / (top2Places + 1)) * 100)
-})
-
 const participationRate = computed(() => {
   if (!player.value) return 0
   const totalLeagueGames = games.value.length
   if (totalLeagueGames === 0) return 0
   return Math.round((player.value.gamesPlayed / totalLeagueGames) * 100)
-})
-
-const consistencyFactor = computed(() => {
-  const recs = allRecords.value
-  if (recs.length < 2) return 0
-
-  const normalizedPlacements = recs.map((record) => normalizePlacement(record.placement, record.playerCount))
-  const normalizedStdDev = standardDeviation(normalizedPlacements)
-  const normalizedVarianceShare = Math.min(1, normalizedStdDev / 0.5)
-
-  return Math.round((1 - normalizedVarianceShare) * 100)
 })
 
 function getAverageCommanderMmrInsight(commanderName: string) {
@@ -1676,10 +1099,18 @@ function getAverageCommanderMmrInsightLabel(commanderName: string) {
   const insight = getAverageCommanderMmrInsight(commanderName)
   if (!insight) return ''
   if (insight.status === 'counted') {
-    return insight.rank ? `Counting (#${insight.rank})` : 'Counting'
+    return insight.rank ? `Tribute (#${insight.rank})` : 'Tribute'
   }
   if (insight.status === 'eligible') return 'Eligible'
   return 'Not Eligible'
+}
+
+function isCommanderCounting(commanderName: string) {
+  return getAverageCommanderMmrInsight(commanderName)?.status === 'counted'
+}
+
+function getCommanderCountingTooltip(commanderName: string) {
+  return `${getAverageCommanderMmrInsightLabel(commanderName)} toward player rating. ${getAverageCommanderMmrInsightText(commanderName)}`
 }
 
 function getAverageCommanderMmrInsightText(commanderName: string) {
@@ -1713,16 +1144,6 @@ interface CommanderRow {
   winRate: number
   avgPoints: number
   avgPlacement: number
-  level: number
-  levelPct: number
-  xp: number
-  currentLevelXP: number
-  levelSpanXP: number
-  xpToNext: number
-  isMaxLevel: boolean
-  xpScorePts: number
-  rested: number
-  restedMultiplier: number
   edgeScore: number
   edgeWithGames: number
   edgeWithoutGames: number
@@ -1737,23 +1158,18 @@ interface CommanderRow {
   edgeReliable: boolean
   timeline: PlacementTimelinePoint[]
   mmr: number
+  peakMmr: number
   mmrTier: CommanderMMRTier
   mmrTierLabel: string
   mmrTimeline: CommanderMMRTimelinePoint[]
   currentTitle: CommanderTitleResult
   title: CommanderTitleResult
   availableTitles: CommanderTitleResult[]
-  achievements: Array<{ id: string; name: string; description: string; icon: string; points: number }>
   timeframe: PlacementTimelineRange | null
 }
 
-type CommanderIndicatorDirection = 'up' | 'down'
-type CommanderIndicator = {
-  direction: CommanderIndicatorDirection
-  strength: 1 | 2
-  metricLabel: string
-  deltaRatio: number
-}
+// Commander titles are hidden on the profile for now; the markup and save logic stay in place.
+const showCommanderTitles = false
 
 type CommanderDeckLinkRecord = {
   playerName: string
@@ -1821,46 +1237,15 @@ const titleSaving = reactive<Record<string, boolean>>({})
 const deckPopoverOpen = ref<string | null>(null)
 const deckLinkErrors = reactive<Record<string, string>>({})
 const titleErrors = reactive<Record<string, string>>({})
-const playerPurchases = ref<LoosterPurchaseRecord[]>([])
+const playerPurchases = ref<Array<LoosterPurchaseRecord & { cardPrintings?: LoosterCardPrinting[] }>>([])
+// Forwards the session cookie during SSR, so the purchases route sees the signed-in user.
+const purchaseFetch = import.meta.server ? useRequestFetch() : $fetch
+// Shop history tab: this player's purchases, newest first (the endpoint already sorts them).
+const playerShopHistory = computed(() =>
+  playerPurchases.value.filter((purchase) => purchase.playerName === displayPlayerName.value),
+)
+// Game changer / combo slots are shown read-only here; editing will live in the cardpool.
 const commanderSlotCards = ref<Record<string, CommanderSlotCard[]>>({})
-const commanderSlotEditor = reactive({
-  commanderName: '',
-  slotIndex: -1,
-  value: '',
-  saving: false,
-  error: '',
-  previewLoading: false,
-  previewError: '',
-  previewCards: [] as CommanderSlotCard[],
-  popupX: 0,
-  popupY: 0,
-})
-const commanderSlotPopupRef = ref<HTMLElement | null>(null)
-const commanderSlotEntryMode = ref<'manual' | 'list'>('manual')
-const commanderSlotManualNames = ref<string[]>([''])
-const commanderSlotPrintingChoices = reactive({
-  open: false,
-  index: -1,
-  loading: false,
-  cards: [] as ScryfallCard[],
-})
-const commanderSlotSelectedPrintings = reactive<Record<number, ScryfallCard | undefined>>({})
-let commanderSlotPreviewTimer: ReturnType<typeof setTimeout> | null = null
-let commanderSlotPreviewToken = 0
-let commanderSlotPopupResizeObserver: ResizeObserver | null = null
-
-function clampCommanderSlotPopupPosition() {
-  if (!import.meta.client) return
-  const el = commanderSlotPopupRef.value
-  if (!el) return
-
-  const margin = 12
-  const rect = el.getBoundingClientRect()
-  const maxLeft = Math.max(margin, window.innerWidth - rect.width - margin)
-  const maxTop = Math.max(margin, window.innerHeight - rect.height - margin)
-  commanderSlotEditor.popupX = Math.min(Math.max(commanderSlotEditor.popupX, margin), maxLeft)
-  commanderSlotEditor.popupY = Math.min(Math.max(commanderSlotEditor.popupY, margin), maxTop)
-}
 
 function getCommanderDeckLink(commanderName: string) {
   const normalizedCommanderName = normalizeDeckIdentityKey(commanderName)
@@ -1886,10 +1271,6 @@ function getCommanderSlotKey(commanderName: string, slotIndex: number) {
   return `${normalizeDeckIdentityKey(commanderName)}::${slotIndex}`
 }
 
-function getCommanderSlotTriggerId(commanderName: string, slotIndex: number) {
-  return `slot-trigger:${getCommanderSlotKey(commanderName, slotIndex)}`
-}
-
 function getCommanderSlotCapacity() {
   const ownedUpgradeTypes = new Set(
     playerPurchases.value
@@ -1908,71 +1289,6 @@ function getCommanderSlotValue(commanderName: string, slotIndex: number) {
 
 function getCommanderSlotCards(commanderName: string, slotIndex: number) {
   return commanderSlotCards.value[getCommanderSlotKey(commanderName, slotIndex)] ?? []
-}
-
-function parseCommanderSlotNames(rawValue: string) {
-  return rawValue
-    .split(',')
-    .map((name) => name.trim())
-    .filter(Boolean)
-    .slice(0, 2)
-}
-
-function isCommanderSlotEditorOpen(commanderName: string, slotIndex: number) {
-  return commanderSlotEditor.commanderName === commanderName && commanderSlotEditor.slotIndex === slotIndex
-}
-
-function openCommanderSlotEditor(commanderName: string, slotIndex: number, event: MouseEvent) {
-  if (!canEditCommanderSlots.value) return
-
-  const trigger = event.currentTarget as HTMLElement | null
-  if (trigger && import.meta.client) {
-    const rect = trigger.getBoundingClientRect()
-    const popupWidth = 390
-    const popupHeight = 360
-    commanderSlotEditor.popupX = Math.max(12, Math.min(rect.left + 10, window.innerWidth - popupWidth - 12))
-    commanderSlotEditor.popupY = Math.max(12, Math.min(rect.top + 10, window.innerHeight - popupHeight - 12))
-  }
-
-  commanderSlotEditor.commanderName = commanderName
-  commanderSlotEditor.slotIndex = slotIndex
-  commanderSlotEditor.value = getCommanderSlotValue(commanderName, slotIndex)
-  commanderSlotEntryMode.value = 'manual'
-  commanderSlotManualNames.value = [
-    ...parseCommanderSlotNames(commanderSlotEditor.value),
-    '',
-  ]
-  commanderSlotEditor.error = ''
-  commanderSlotEditor.previewError = ''
-  commanderSlotEditor.previewCards = []
-  closeCommanderSlotPrintingChoices()
-  for (const key of Object.keys(commanderSlotSelectedPrintings)) delete commanderSlotSelectedPrintings[Number(key)]
-  void updateCommanderSlotPreview(commanderSlotEditor.value)
-}
-
-function closeCommanderSlotEditor() {
-  if (commanderSlotPreviewTimer) {
-    clearTimeout(commanderSlotPreviewTimer)
-    commanderSlotPreviewTimer = null
-  }
-  commanderSlotEditor.commanderName = ''
-  commanderSlotEditor.slotIndex = -1
-  commanderSlotEditor.value = ''
-  commanderSlotEditor.error = ''
-  commanderSlotEditor.previewLoading = false
-  commanderSlotEditor.previewError = ''
-  commanderSlotEditor.previewCards = []
-  commanderSlotManualNames.value = ['']
-  closeCommanderSlotPrintingChoices()
-  for (const key of Object.keys(commanderSlotSelectedPrintings)) delete commanderSlotSelectedPrintings[Number(key)]
-  commanderSlotEditor.popupX = 0
-  commanderSlotEditor.popupY = 0
-}
-
-function isCommanderSlotSaveDisabled() {
-  return commanderSlotEditor.saving
-    || commanderSlotEditor.previewLoading
-    || (parseCommanderSlotNames(commanderSlotEditor.value).length > 0 && Boolean(commanderSlotEditor.previewError))
 }
 
 async function hydrateCommanderSlotCards() {
@@ -2039,7 +1355,9 @@ function toggleDeckPopover(commanderName: string) {
 }
 
 async function loadPlayerPurchases() {
-  const response = await $fetch<{ purchases: LoosterPurchaseRecord[] }>('/api/purchases').catch(() => ({ purchases: [] }))
+  const response = await purchaseFetch<{ purchases: LoosterPurchaseRecord[] }>(
+    `/api/players/${encodeURIComponent(displayPlayerName.value)}/purchases`,
+  ).catch(() => ({ purchases: [] }))
   playerPurchases.value = response.purchases ?? []
   return playerPurchases.value
 }
@@ -2117,40 +1435,19 @@ const commanderRows = computed((): CommanderRow[] => {
     byCommander[r.commander].push(r)
   }
 
-  // Build a set of earned achievement ids per commander for this player
-  const earnedByCommander: Record<string, Set<string>> = {}
-  for (const a of player.value?.earnedAchievements ?? []) {
-    if (a.commander) {
-      if (!earnedByCommander[a.commander]) earnedByCommander[a.commander] = new Set()
-      earnedByCommander[a.commander].add(a.id)
-    }
-  }
-
   return Object.entries(byCommander).map(([name, records]) => {
     const timeframe: PlacementTimelineRange | null = commanderTimeframes[name] ?? null
     const effectiveGameRecords = timeframe
       ? getTimeframeFilteredGameRecords(playerId.value, timeframe)
       : gameRecords.value
-    const metrics = getPlayerCommanderMetrics(playerId.value, name, effectiveGameRecords, players.value)
+    const metrics = getPlayerCommanderMetrics(playerId.value, name, effectiveGameRecords)
     if (!metrics) return null
     const edgeMetrics = getPlayerCommanderPerformanceEdgeMetrics(playerId.value, name, effectiveGameRecords)
-    const xp = player.value?.commanderXP?.[name] ?? 0
-    const rested = player.value?.commanderRested?.[name] ?? 0
-    const {
-      level,
-      isMaxLevel,
-      currentLevelXP,
-      levelSpanXP,
-      progressPct,
-      xpToNext,
-    } = getCommanderLevelProgress(xp)
-
-    const xpScorePts = level * leagueSettings.value.level.pointsPerLevel
-    const restedMultiplier = getRestedXpMultiplier(rested)
     const mmr = records[records.length - 1]?.commanderMMRAfter ?? 0
     const mmrTier = getCommanderTierFromMMR(mmr)
     const mmrTierLabel = commanderMmrTierLabel(mmrTier)
     const { timeline, mmrTimeline } = commanderChartTimelines.value[name] ?? { timeline: [], mmrTimeline: [] }
+    const peakMmr = mmrTimeline.reduce((peak, point) => Math.max(peak, point.mmr), mmr)
     const titleSummary = getCommanderTitleSummary({
       playerName: playerId.value,
       commanderName: name,
@@ -2161,14 +1458,6 @@ const commanderRows = computed((): CommanderRow[] => {
       standings: standings.value,
     }, getCommanderSelectedTitleId(name))
 
-    // Commander-scoped achievements (deduplicated by id)
-    const cmdAchIds = earnedByCommander[name] ?? new Set()
-    const achievements = [...cmdAchIds]
-      .map((id) => getAchievementDefinition(id))
-      .filter(Boolean)
-      .sort((a, b) => (RARITY_ORDER[a.rarity] ?? 0) - (RARITY_ORDER[b.rarity] ?? 0) || a.name.localeCompare(b.name))
-      .map((def) => ({ id: def.id, name: def.name, description: def.description, icon: def.icon, points: def.points }))
-
     return {
       name,
       plays: metrics.plays,
@@ -2178,16 +1467,6 @@ const commanderRows = computed((): CommanderRow[] => {
       winRate: metrics.winRate,
       avgPoints: metrics.avgBasePoints,
       avgPlacement: metrics.avgPlacement,
-      level,
-      levelPct: progressPct,
-      xp,
-      currentLevelXP,
-      levelSpanXP,
-      xpToNext,
-      isMaxLevel,
-      xpScorePts,
-      rested,
-      restedMultiplier,
       edgeScore: edgeMetrics?.weightedEdge ?? 0,
       edgeWithGames: edgeMetrics?.withGames ?? 0,
       edgeWithoutGames: edgeMetrics?.withoutGames ?? 0,
@@ -2202,24 +1481,26 @@ const commanderRows = computed((): CommanderRow[] => {
       edgeReliable: edgeMetrics?.isReliable ?? false,
       timeline,
       mmr,
+      peakMmr,
       mmrTier,
       mmrTierLabel,
       mmrTimeline,
       currentTitle: titleSummary.currentTitle,
       title: titleSummary.displayTitle,
       availableTitles: titleSummary.earnedTitles,
-      achievements,
       timeframe,
     }
   }).filter((row): row is CommanderRow => !!row)
 })
 
-function formatRestedMultiplier(multiplier: number) {
-  return Number.isInteger(multiplier) ? multiplier.toFixed(0) : multiplier.toFixed(1)
-}
-
 function formatCommanderMmr(value: number) {
   return `${Math.round(value)} MMR`
+}
+
+// Peak MMR reference line for the chart, only while the commander sits below its peak.
+function getCommanderPeakReference(cmd: CommanderRow) {
+  if (activeCommanderTimeline.value !== 'mmr') return null
+  return Math.round(cmd.peakMmr) > Math.round(cmd.mmr) ? cmd.peakMmr : null
 }
 
 function commanderMmrTierLabel(tier: ReturnType<typeof getCommanderTierFromMMR>) {
@@ -2231,13 +1512,39 @@ function commanderMmrTierLabel(tier: ReturnType<typeof getCommanderTierFromMMR>)
 const artUrls = ref(new Map<string, string>())
 const previewUrls = ref(new Map<string, string>())
 
+// Most-played commander: shown in the hero and used as its backdrop art.
+const signatureCommander = computed(() =>
+  [...commanderRows.value].sort((left, right) => right.plays - left.plays || right.mmr - left.mmr)[0] ?? null,
+)
+const heroArtUrl = computed(() =>
+  signatureCommander.value ? artUrls.value.get(signatureCommander.value.name) ?? '' : '',
+)
+
+const playerTabs = computed(() => [
+  {
+    key: 'commanders' as const,
+    label: 'Commanders',
+    count: commanderRows.value.length,
+    icon: 'M6 6 L20 20 M17 23 L23 17 M20 20 L24 24 M26 6 L12 20 M9 17 L15 23 M12 20 L8 24 M6 6 L6 10 M6 6 L10 6 M26 6 L22 6 M26 6 L26 10',
+  },
+  {
+    key: 'cardpool' as const,
+    label: 'Cardpool',
+    count: playerCardpoolCount.value,
+    icon: 'M11 9 H26 V28 H11 Z M7 5 H22 V9 M7 5 V24 H11 M15 15 L18.5 19 L15 23 L11.5 19 Z',
+  },
+  {
+    key: 'shop' as const,
+    label: 'Shop history',
+    count: playerShopHistory.value.length,
+    icon: 'M6 11 H26 L24 28 H8 Z M11 11 C11 4 21 4 21 11 M16 15 L19 19.5 L16 24 L13 19.5 Z',
+  },
+])
+
 watch(
   [commanderRows, placementPrognosis],
   async ([rows, prognosis]) => {
-    const names = [
-      ...rows.map((row) => row.name),
-      ...prognosis.commanderSuggestions.map((suggestion) => suggestion.commander),
-    ]
+    const names = rows.map((row) => row.name)
     await preloadCommanderImages(names, ['art_crop', 'normal'])
 
     const nextArtUrls = new Map<string, string>()
@@ -2274,12 +1581,6 @@ const cardPreview = reactive({
   x: 0,
   y: 0,
 })
-const achievementPreview = reactive({
-  visible: false,
-  id: '',
-  x: 0,
-  y: 0,
-})
 const titlePreview = reactive<{
   visible: boolean
   title: CommanderTitleResult | null
@@ -2293,17 +1594,6 @@ const titlePreview = reactive<{
 })
 const prognosisPreview = reactive({
   visible: false,
-  x: 0,
-  y: 0,
-})
-const placementPickPreview = reactive<{
-  visible: boolean
-  suggestion: PlayerCommanderPickSuggestion | null
-  x: number
-  y: number
-}>({
-  visible: false,
-  suggestion: null,
   x: 0,
   y: 0,
 })
@@ -2359,75 +1649,6 @@ function isCommanderRetired(commanderName: string) {
   return Boolean(getCommanderDeckEntry(commanderName)?.retired)
 }
 
-function setCommanderSlotEntryMode(mode: 'manual' | 'list') {
-  if (commanderSlotEntryMode.value === mode) return
-  if (mode === 'manual') {
-    commanderSlotManualNames.value = [...parseCommanderSlotNames(commanderSlotEditor.value), '']
-  } else {
-    commanderSlotEditor.value = commanderSlotManualNames.value.filter(Boolean).join(', ')
-  }
-  commanderSlotEntryMode.value = mode
-}
-
-function updateCommanderSlotManualName(index: number, value: string) {
-  delete commanderSlotSelectedPrintings[index]
-  commanderSlotManualNames.value[index] = value
-  if (
-    index === commanderSlotManualNames.value.length - 1
-    && value.trim()
-    && commanderSlotManualNames.value.filter((name) => name.trim()).length < 2
-  ) {
-    commanderSlotManualNames.value.push('')
-  }
-  commanderSlotEditor.value = commanderSlotManualNames.value.filter((name) => name.trim()).join(', ')
-}
-
-function getCommanderSlotManualPreview(cardName: string, index: number) {
-  const selectedPrinting = commanderSlotSelectedPrintings[index]
-  if (selectedPrinting) {
-    return {
-      name: selectedPrinting.name,
-      imageUrl: getCardImageUrl(selectedPrinting, 'small') ?? getCardImageUrl(selectedPrinting, 'normal') ?? '',
-    }
-  }
-
-  const normalizedName = cardName.trim().toLocaleLowerCase()
-  return commanderSlotEditor.previewCards.find((card) => card.name.trim().toLocaleLowerCase() === normalizedName)
-}
-
-function closeCommanderSlotPrintingChoices() {
-  commanderSlotPrintingChoices.open = false
-  commanderSlotPrintingChoices.index = -1
-  commanderSlotPrintingChoices.loading = false
-  commanderSlotPrintingChoices.cards = []
-}
-
-async function openCommanderSlotPrintingChoices(index: number) {
-  const name = commanderSlotManualNames.value[index]?.trim()
-  if (!name) return
-
-  commanderSlotPrintingChoices.open = true
-  commanderSlotPrintingChoices.index = index
-  commanderSlotPrintingChoices.loading = true
-  commanderSlotPrintingChoices.cards = []
-
-  const cards = await fetchCardPrintingsByName(name)
-  if (!commanderSlotPrintingChoices.open || commanderSlotPrintingChoices.index !== index) return
-
-  commanderSlotPrintingChoices.cards = cards
-  commanderSlotPrintingChoices.loading = false
-}
-
-function selectCommanderSlotPrinting(card: ScryfallCard) {
-  const index = commanderSlotPrintingChoices.index
-  if (index < 0) return
-
-  commanderSlotSelectedPrintings[index] = card
-  commanderSlotManualNames.value[index] = card.name
-  commanderSlotEditor.value = commanderSlotManualNames.value.filter((name) => name.trim()).join(', ')
-  closeCommanderSlotPrintingChoices()
-}
-
 async function setCommanderRetired(commanderName: string, retired: boolean) {
   try {
     await $fetch('/api/commander-retirement', {
@@ -2471,16 +1692,19 @@ await useAsyncData(
   () => loadPlayerPurchases(),
   { watch: [displayPlayerName] },
 )
-const consistencyPreview = reactive({
-  visible: false,
-  x: 0,
-  y: 0,
-})
-const clutchPreview = reactive({
-  visible: false,
-  x: 0,
-  y: 0,
-})
+// Cards owned by this player. The route decides what this viewer may see:
+// the owner gets every copy and their decks, others only the free copies.
+const {
+  data: playerCardpoolData,
+  pending: playerCardpoolPending,
+} = await useAsyncData(
+  () => `player-cardpool:${displayPlayerName.value}`,
+  () => purchaseFetch<CardpoolResponse>(`/api/players/${encodeURIComponent(displayPlayerName.value)}/cardpool`)
+    .catch(() => null),
+  { watch: [displayPlayerName] },
+)
+const playerCardpoolCount = computed(() => playerCardpoolData.value?.cards.length ?? 0)
+const cardpoolCommanderNames = computed(() => commanderRows.value.map((row) => row.name))
 const deckCardPreview = reactive<{
   visible: boolean
   hoverImageUrl: string | null
@@ -2520,25 +1744,6 @@ function onCardPreviewLeave() {
   cardPreview.visible = false
 }
 
-function onAchievementEnter(id: string, e: MouseEvent) {
-  achievementPreview.id = id
-  achievementPreview.visible = true
-  const pos = calcPreviewPosition(e, 240, 220)
-  achievementPreview.x = pos.x
-  achievementPreview.y = pos.y
-}
-
-function onAchievementMove(e: MouseEvent) {
-  if (!achievementPreview.visible) return
-  const pos = calcPreviewPosition(e, 240, 220)
-  achievementPreview.x = pos.x
-  achievementPreview.y = pos.y
-}
-
-function onAchievementLeave() {
-  achievementPreview.visible = false
-}
-
 function onTitleEnter(title: CommanderTitleResult, e: MouseEvent) {
   titlePreview.title = title
   titlePreview.visible = true
@@ -2567,7 +1772,6 @@ function onPrognosisEnter(e: MouseEvent) {
 
 function onPrognosisMove(e: MouseEvent) {
   if (!prognosisPreview.visible) return
-  if (placementPickPreview.visible) return
   const pos = calcPreviewPosition(e, 320, 190)
   prognosisPreview.x = pos.x
   prognosisPreview.y = pos.y
@@ -2575,27 +1779,6 @@ function onPrognosisMove(e: MouseEvent) {
 
 function onPrognosisLeave() {
   prognosisPreview.visible = false
-}
-
-function onPlacementPickEnter(suggestion: PlayerCommanderPickSuggestion, e: MouseEvent) {
-  prognosisPreview.visible = false
-  placementPickPreview.visible = true
-  placementPickPreview.suggestion = suggestion
-  const pos = calcPreviewPosition(e, 280, 150)
-  placementPickPreview.x = pos.x
-  placementPickPreview.y = pos.y
-}
-
-function onPlacementPickMove(e: MouseEvent) {
-  if (!placementPickPreview.visible) return
-  const pos = calcPreviewPosition(e, 280, 150)
-  placementPickPreview.x = pos.x
-  placementPickPreview.y = pos.y
-}
-
-function onPlacementPickLeave() {
-  placementPickPreview.visible = false
-  placementPickPreview.suggestion = null
 }
 
 function onEdgeEnter(commander: CommanderRow, e: MouseEvent) {
@@ -2616,42 +1799,6 @@ function onEdgeMove(e: MouseEvent) {
 function onEdgeLeave() {
   edgePreview.visible = false
   edgePreview.commander = null
-}
-
-function onConsistencyEnter(e: MouseEvent) {
-  consistencyPreview.visible = true
-  const pos = calcPreviewPosition(e, 340, 170)
-  consistencyPreview.x = pos.x
-  consistencyPreview.y = pos.y
-}
-
-function onConsistencyMove(e: MouseEvent) {
-  if (!consistencyPreview.visible) return
-  const pos = calcPreviewPosition(e, 340, 170)
-  consistencyPreview.x = pos.x
-  consistencyPreview.y = pos.y
-}
-
-function onConsistencyLeave() {
-  consistencyPreview.visible = false
-}
-
-function onClutchEnter(e: MouseEvent) {
-  clutchPreview.visible = true
-  const pos = calcPreviewPosition(e, 340, 150)
-  clutchPreview.x = pos.x
-  clutchPreview.y = pos.y
-}
-
-function onClutchMove(e: MouseEvent) {
-  if (!clutchPreview.visible) return
-  const pos = calcPreviewPosition(e, 340, 150)
-  clutchPreview.x = pos.x
-  clutchPreview.y = pos.y
-}
-
-function onClutchLeave() {
-  clutchPreview.visible = false
 }
 
 function onDeckCardEnter(hoverImageUrl: string | null, e: MouseEvent) {
@@ -2692,17 +1839,6 @@ watch(
 )
 
 watch(
-  () => commanderSlotEditor.value,
-  (value) => {
-    if (!import.meta.client || commanderSlotEditor.slotIndex < 0) return
-    if (commanderSlotPreviewTimer) clearTimeout(commanderSlotPreviewTimer)
-    commanderSlotPreviewTimer = setTimeout(() => {
-      void updateCommanderSlotPreview(value)
-    }, 220)
-  },
-)
-
-watch(
   () => deckPanel.open,
   (open) => {
     if (!import.meta.client) return
@@ -2712,50 +1848,14 @@ watch(
 
 if (import.meta.client) {
   const onKeydown = (event: KeyboardEvent) => {
-    if (event.key === 'Escape' && commanderSlotEditor.slotIndex >= 0) {
-      closeCommanderSlotEditor()
-      return
-    }
     if (event.key === 'Escape' && deckPanel.open) closeDeckPanel()
   }
 
-  const onPointerDown = (event: PointerEvent) => {
-    if (commanderSlotEditor.slotIndex < 0) return
-
-    const target = event.target as HTMLElement | null
-    if (!target) return
-
-    if (commanderSlotPopupRef.value?.contains(target)) return
-
-    const triggerId = getCommanderSlotTriggerId(commanderSlotEditor.commanderName, commanderSlotEditor.slotIndex)
-    const trigger = document.querySelector<HTMLElement>(`[data-slot-trigger-id="${triggerId}"]`)
-    if (trigger?.contains(target)) return
-
-    closeCommanderSlotEditor()
-  }
-
-  const onWindowResize = () => clampCommanderSlotPopupPosition()
-
-  // Re-clamp whenever the popup's own size changes (preview cards loading in,
-  // error text wrapping, etc.) so it never drifts outside the viewport.
-  commanderSlotPopupResizeObserver = new ResizeObserver(() => {
-    clampCommanderSlotPopupPosition()
-  })
-  watch(commanderSlotPopupRef, (el, previousEl) => {
-    if (previousEl) commanderSlotPopupResizeObserver?.unobserve(previousEl)
-    if (el) commanderSlotPopupResizeObserver?.observe(el)
-  })
-
   onMounted(() => {
     window.addEventListener('keydown', onKeydown)
-    window.addEventListener('pointerdown', onPointerDown)
-    window.addEventListener('resize', onWindowResize)
   })
   onBeforeUnmount(() => {
     window.removeEventListener('keydown', onKeydown)
-    window.removeEventListener('pointerdown', onPointerDown)
-    window.removeEventListener('resize', onWindowResize)
-    commanderSlotPopupResizeObserver?.disconnect()
     document.body.style.overflow = ''
   })
 }
@@ -2792,115 +1892,6 @@ async function saveCommanderDeckLink(commanderName: string) {
     deckLinkErrors[commanderName] = error?.data?.statusMessage ?? 'Could not save deck link.'
   } finally {
     deckLinkSaving[commanderName] = false
-  }
-}
-
-async function saveCommanderSlot(commanderName: string, slotIndex: number) {
-  commanderSlotEditor.saving = true
-  commanderSlotEditor.error = ''
-
-  try {
-    const names = parseCommanderSlotNames(commanderSlotEditor.value)
-
-    const result = await $fetch<{ ok: boolean; entry: CommanderDeckLinkRecord | null }>('/api/commander-slots', {
-      method: 'PUT',
-      body: {
-        playerName: displayPlayerName.value,
-        commanderName,
-        slotIndex,
-        cardNames: names.join(', '),
-      },
-    })
-
-    if (!result.entry) {
-      commanderSlotEditor.error = 'Could not save this slot.'
-      return
-    }
-
-    const commanderKey = result.entry.commanderNameKey ?? normalizeDeckIdentityKey(commanderName)
-    commanderDeckLinks.value = {
-      ...commanderDeckLinks.value,
-      [commanderKey]: result.entry,
-    }
-    await hydrateCommanderSlotCards()
-    closeCommanderSlotEditor()
-  } catch (error: any) {
-    commanderSlotEditor.error = error?.data?.statusMessage ?? 'Could not save this slot.'
-  } finally {
-    commanderSlotEditor.saving = false
-  }
-}
-
-async function clearCommanderSlot(commanderName: string, slotIndex: number, event: MouseEvent) {
-  event.stopPropagation()
-  if (!canEditCommanderSlots.value) return
-
-  try {
-    const result = await $fetch<{ ok: boolean; entry: CommanderDeckLinkRecord | null }>('/api/commander-slots', {
-      method: 'PUT',
-      body: {
-        playerName: displayPlayerName.value,
-        commanderName,
-        slotIndex,
-        cardNames: '',
-      },
-    })
-
-    if (!result.entry) return
-
-    const commanderKey = result.entry.commanderNameKey ?? normalizeDeckIdentityKey(commanderName)
-    commanderDeckLinks.value = {
-      ...commanderDeckLinks.value,
-      [commanderKey]: result.entry,
-    }
-    await hydrateCommanderSlotCards()
-    if (isCommanderSlotEditorOpen(commanderName, slotIndex)) closeCommanderSlotEditor()
-  } catch (error: any) {
-    console.error('Failed to clear commander slot', error)
-  }
-}
-
-async function updateCommanderSlotPreview(rawValue: string) {
-  const token = ++commanderSlotPreviewToken
-  const names = parseCommanderSlotNames(rawValue)
-
-  commanderSlotEditor.previewError = ''
-  commanderSlotEditor.previewCards = []
-
-  if (names.length === 0) {
-    commanderSlotEditor.previewLoading = false
-    return
-  }
-
-  commanderSlotEditor.previewLoading = true
-
-  try {
-    const scryfallCards = await fetchCardsByName(names)
-    if (token !== commanderSlotPreviewToken) return
-
-    const cards = names.map((name) => scryfallCards.get(name) ?? null)
-    const missingNames = names.filter((name, index) => !cards[index])
-    commanderSlotEditor.previewCards = cards
-      .map((card, index) => {
-        if (!card) return null
-
-        return {
-          name: names[index],
-          imageUrl: getCardImageUrl(card, 'small') ?? getCardImageUrl(card, 'normal') ?? '',
-          previewUrl: getCardImageUrl(card, 'normal') ?? getCardImageUrl(card, 'large') ?? '',
-          scryfallUrl: card.scryfall_uri ?? '',
-        } satisfies CommanderSlotCard
-      })
-      .filter((card): card is CommanderSlotCard => Boolean(card?.imageUrl))
-
-    commanderSlotEditor.previewError = missingNames.length > 0
-      ? `Could not find: ${missingNames.join(', ')}.`
-      : ''
-  } catch {
-    if (token !== commanderSlotPreviewToken) return
-    commanderSlotEditor.previewError = 'Could not verify these cards on Scryfall right now.'
-  } finally {
-    if (token === commanderSlotPreviewToken) commanderSlotEditor.previewLoading = false
   }
 }
 
@@ -3072,10 +2063,6 @@ const sortOptions = [
 ]
 
 const sortKey = ref<string>('tier')
-
-const activeIndicatorMetric = computed<'avgPoints' | 'winRate'>(() =>
-  sortKey.value === 'winRate' ? 'winRate' : 'avgPoints',
-)
 
 const sortedCommanders = computed(() => {
   const rows = [...commanderRows.value]
@@ -3295,39 +2282,6 @@ function fmtLooster(n: number): string {
   return formatLoosterPoints(n)
 }
 
-function fmtXp(value: number): string {
-  return value % 1 === 0 ? String(value) : value.toFixed(1)
-}
-
-function getRelativeDelta(value: number, baseline: number) {
-  if (baseline <= 0) return value > 0 ? 1 : 0
-  return (value - baseline) / baseline
-}
-
-function getCommanderIndicator(cmd: CommanderRow): CommanderIndicator | null {
-  const metric = activeIndicatorMetric.value
-  const baseline = metric === 'winRate' ? winRate.value : avgPerGame.value
-  const value = metric === 'winRate' ? cmd.winRate : cmd.avgPoints
-  const deltaRatio = getRelativeDelta(value, baseline)
-
-  if (Math.abs(deltaRatio) < 0.1) return null
-
-  return {
-    direction: deltaRatio > 0 ? 'up' : 'down',
-    strength: Math.abs(deltaRatio) >= 0.3 ? 2 : 1,
-    metricLabel: metric === 'winRate' ? 'player win rate' : 'player avg points',
-    deltaRatio,
-  }
-}
-
-function getCommanderIndicatorTitle(cmd: CommanderRow) {
-  const indicator = getCommanderIndicator(cmd)
-  if (!indicator) return ''
-  const pct = Math.round(Math.abs(indicator.deltaRatio) * 100)
-  const relation = indicator.direction === 'up' ? 'above' : 'below'
-  return `${pct}% ${relation} ${indicator.metricLabel}`
-}
-
 function formatSignedPercent(value: number) {
   const rounded = Math.round(value * 1000) / 10
   const prefix = rounded > 0 ? '+' : ''
@@ -3336,13 +2290,6 @@ function formatSignedPercent(value: number) {
   return `${prefix}${rounded < 0 ? '-' : ''}${display}%`
 }
 
-function getAchievementRarityClass(id: string): string {
-  return getAchievementDefinition(id)?.rarity ?? 'common'
-}
-
-function fmtAchPts(value: number): string {
-  return value % 1 === 0 ? String(value) : value.toFixed(2).replace(/\.?0+$/, '')
-}
 
 function getEdgeTooltipText(cmd: CommanderRow) {
   if (!cmd.edgeReliable) {
@@ -3359,392 +2306,10 @@ function getEdgeTooltipText(cmd: CommanderRow) {
 
 <style lang="scss" scoped>
 .player {
-  &__back {
-    display: inline-block;
-    font-size: $font-size-sm;
-    color: $color-text-muted;
-    margin-bottom: $spacing-6;
-    transition: color $transition-fast;
 
-    &:hover { color: $color-primary-light; }
-  }
-
-  &__title {
-    font-size: $font-size-3xl;
-    font-weight: $font-weight-bold;
-    color: $color-text;
-    margin-bottom: $spacing-6;
-  }
-
-  &__stats {
-    display: flex;
-    flex-wrap: wrap;
-    gap: $spacing-3;
-    margin-bottom: $spacing-8;
-  }
-
-  &__stat {
-    background: rgba(0,0,0,0.35);
-    border: 1px solid $border-color;
-    border-radius: $border-radius-md;
-    padding: $spacing-3 $spacing-4;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: $spacing-1;
-    min-width: 90px;
-
-    &--hoverable {
-      cursor: pointer;
-      transition: background $transition-fast, border-color $transition-fast;
-
-      &:hover {
-        background: rgba($color-primary, 0.1);
-        border-color: rgba($color-primary-light, 0.3);
-      }
-    }
-  }
-
-  &__stat-val {
-    display: inline-flex;
-    align-items: center;
-    font-size: $font-size-xl;
-    font-weight: $font-weight-bold;
-    color: $color-text;
-    font-variant-numeric: tabular-nums;
-
-    &--total   { color: $color-secondary; }
-    &--achv    { color: $color-accent; }
-    &--xp      { color: $color-primary-light; }
-    &--lp      { color: $color-danger; }
-    &--muted   { color: $color-text-muted; }
-  }
-
-  &__stat-lbl {
-    font-size: $font-size-xs;
-    color: $color-text-muted;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    white-space: nowrap;
-  }
-
+  // The tab bar above provides the spacing.
   &__section {
-    margin-top: 3.5rem;
-  }
-
-  &__placement-overview {
-    display: flex;
-    flex-direction: column;
-    margin-bottom: $spacing-6;
-    border-radius: $border-radius-lg;
-    border: 1px solid $border-color;
-    background: rgba(30,10,45,0.5);
-    overflow: hidden;
-  }
-
-  &__placement-cards {
-    display: flex;
-    align-items: flex-end;
-    gap: $spacing-8;
-    padding: $spacing-4 $spacing-6;
-  }
-
-  &__placement-portrait {
-    width: 80px;
-    aspect-ratio: 1 / 1;
-    object-fit: cover;
-    object-position: center top;
-    border-radius: $border-radius-lg;
-    flex-shrink: 0;
-    align-self: center;
-  }
-
-  &__placement-card {
-    display: flex;
-    flex-direction: column;
-    justify-content: flex-end;
-    min-width: 0;
-
-  }
-
-  &__placement-card--current {
-    .player__placement-label {
-      color: rgba($color-accent, 0.6);
-    }
-    .player__placement-rank {
-      font-size: clamp(2.8rem, 4.5vw, 4.5rem);
-      color: $color-accent;
-      text-shadow: 0 0 24px rgba($color-accent, 0.25);
-    }
-    .player__placement-meta {
-      color: $color-text-muted;
-    }
-  }
-
-  &__placement-card--prognosis {
-    cursor: help;
-
-    .player__placement-label {
-      color: rgba($color-primary-light, 0.5);
-    }
-    .player__placement-rank {
-      font-size: clamp(1.4rem, 2vw, 2rem);
-      color: $color-primary-light;
-    }
-  }
-
-  &__placement-label {
-    font-size: $font-size-xs;
-    color: $color-text-muted;
-    text-transform: uppercase;
-    letter-spacing: 0.07em;
-    margin-bottom: 2px;
-  }
-
-  &__placement-rank {
-    font-weight: $font-weight-bold;
-    color: $color-text;
-    line-height: 1;
-    font-variant-numeric: tabular-nums;
-  }
-
-  &__placement-meta {
-    font-size: $font-size-sm;
-    color: $color-text-muted;
-    line-height: 1.4;
-    margin-top: 4px;
-  }
-
-  &__placement-breakdown {
-    display: flex;
-    flex-wrap: wrap;
-    gap: $spacing-1;
-    margin-top: 4px;
-    font-size: $font-size-xs;
-    font-variant-numeric: tabular-nums;
-  }
-
-  &__placement-breakdown-chip {
-    padding: 2px 7px;
-    border-radius: $border-radius-full;
-    background: rgba($color-primary, 0.1);
-    border: 1px solid rgba($color-primary-light, 0.14);
-    color: rgba($color-primary-light, 0.5);
-    white-space: nowrap;
-
-    strong {
-      color: rgba($color-primary-light, 0.85);
-      font-weight: $font-weight-semibold;
-    }
-  }
-
-  &__placement-message {
-    font-size: $font-size-sm;
-    color: $color-text-muted;
-    font-style: italic;
-    line-height: 1.4;
-    margin-top: 4px;
-  }
-
-  &__placement-picks {
-    grid-column: 3;
-    grid-row: 1 / 4;
-    align-self: end;
-    display: flex;
-    flex-direction: column;
-    justify-content: flex-end;
-    gap: $spacing-2;
-  }
-
-  &__placement-picks-label {
-    font-size: 10px;
-    font-weight: $font-weight-semibold;
-    color: rgba($color-primary-light, 0.5);
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-  }
-
-  &__placement-picks-list {
-    display: flex;
-    gap: $spacing-2;
-  }
-
-  &__placement-pick {
-    appearance: none;
-    padding: 0;
-    border: 1px solid rgba($color-primary-light, 0.14);
-    border-radius: $border-radius-sm;
-    background: rgba($color-primary, 0.08);
-    cursor: help;
-    overflow: hidden;
-    transition: transform $transition-fast, border-color $transition-fast, box-shadow $transition-fast;
-
-    &:hover {
-      transform: translateY(-2px);
-      border-color: rgba($color-primary-light, 0.35);
-      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.3);
-    }
-  }
-
-  &__placement-pick-art {
-    display: block;
-    width: 88px;
-    height: 88px;
-    object-fit: cover;
-    object-position: center top;
-    background: rgba($color-bg-elevated, 0.95);
-
-    &--empty {
-      border: 1px solid rgba($border-color, 0.8);
-    }
-  }
-
-  &__focus-tip {
-    border-top: 1px solid $border-color;
-    padding: $spacing-4 $spacing-6;
-    background: rgba(0,0,0, 0.35);
-    display: grid;
-    grid-template-columns: 56px 1fr auto;
-    grid-template-rows: auto auto auto;
-    column-gap: $spacing-4;
-    row-gap: $spacing-1;
-  }
-
-  &__focus-tip-label {
-    grid-column: 1;
-    grid-row: 1 / 4;
-    align-self: start;
-    padding-top: 3px;
-    font-size: 9px;
-    font-weight: $font-weight-semibold;
-    color: rgba($color-primary-light, 0.45);
-    text-transform: uppercase;
-    letter-spacing: 0.09em;
-    writing-mode: vertical-rl;
-    transform: rotate(180deg);
-    text-align: center;
-    white-space: nowrap;
-  }
-
-  &__focus-tip-title {
-    grid-column: 2;
-    grid-row: 1;
-    font-size: $font-size-base;
-    font-weight: $font-weight-semibold;
-    color: white;
-  }
-
-  &__focus-tip-summary {
-    grid-column: 2;
-    grid-row: 2;
-    margin: 0;
-    font-size: $font-size-sm;
-    line-height: 1.5;
-    color: $color-secondary;
-  }
-
-  &__focus-tip-reasons {
-    grid-column: 2;
-    grid-row: 3;
-    display: flex;
-    flex-wrap: wrap;
-    gap: $spacing-1 $spacing-3;
-    margin: $spacing-1 0 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  &__focus-tip-reason {
-    font-size: $font-size-xs;
-    color: rgba($color-text-muted, 0.75);
-
-    &::before {
-      content: '·';
-      margin-right: 4px;
-      color: rgba($color-primary-light, 0.4);
-    }
-  }
-
-  &__league-panel {
-    position: relative;
-    left: 50%;
-    transform: translateX(-50%);
-    width: 100vw;
-    padding: $spacing-8 max(#{$spacing-8}, calc(50vw - 720px));
-    background: rgba(0, 0, 0, 0.35);
-    box-shadow: inset 0 12px 28px rgba(0, 0, 0, 0.28), inset 0 -12px 28px rgba(0, 0, 0, 0.28);
-    margin-bottom: $spacing-8;
-    display: flex;
-    align-items: stretch;
-    gap: $spacing-3;
-    min-width: 0;
-  }
-
-  &__league-chart {
-    flex: 1 1 600px;
-    height: 340px;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: $spacing-2;
-    overflow: hidden;
-  }
-
-  &__league-chart-switcher {
-    display: inline-flex;
-    align-items: center;
-    gap: $spacing-2;
-    flex-wrap: wrap;
-  }
-
-  &__league-chart-switch {
-    padding: $spacing-1 $spacing-3;
-    font-size: $font-size-xs;
-    font-family: inherit;
-    color: $color-text-muted;
-    background: rgba(16,16,16,0.45);
-    border: 1px solid $border-color;
-    border-radius: 5px;
-    cursor: pointer;
-    transition: color $transition-fast, background $transition-fast, border-color $transition-fast;
-
-    &:hover {
-      color: $color-text;
-      border-color: rgba($color-primary, 0.55);
-    }
-
-    &--active {
-      color: $color-primary-light;
-      background: rgba($color-primary, 0.15);
-      border-color: rgba($color-primary, 0.5);
-    }
-  }
-
-  &__league-achievements {
-    width: 220px;
-    flex: 1 0 220px;
-    height: 340px;
-    display: flex;
-    flex-direction: column;
-    gap: $spacing-2;
-    background: $color-bg-card;
-    border-radius: $border-radius-lg;
-    padding: $spacing-3;
-  }
-
-  &__league-achievements-title {
-    font-size: 10px;
-    font-weight: $font-weight-semibold;
-    color: $color-text-muted;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-  }
-
-  &__league-achievements-list {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
-    gap: $spacing-2;
-    align-content: start;
+    margin-top: 0;
   }
 
   &__section-header {
@@ -3777,30 +2342,25 @@ function getEdgeTooltipText(cmd: CommanderRow) {
   }
 
   &__sort {
-    display: flex;
+    display: inline-flex;
+    align-items: center;
     gap: $spacing-2;
   }
 
-  &__sort-btn {
-    padding: $spacing-1 $spacing-3;
-    font-size: $font-size-xs;
-    font-family: inherit;
+  &__sort-label {
+    @include ui-label(0.66rem);
     color: $color-text-muted;
-    background: rgba(0,0,0,0.25);
-    border: 1px solid $border-color;
-    border-radius:4px;
-    cursor: pointer;
-    transition: color $transition-fast, background $transition-fast, border-color $transition-fast;
+  }
 
-    &:hover {
-      color: $color-text;
-      border-color: rgba($color-primary, 0.6);
-    }
+  &__sort-options {
+    @include sort-toggle-group;
+  }
+
+  &__sort-btn {
+    @include sort-toggle;
 
     &--active {
-      color: $color-primary-light;
-      background: rgba($color-primary, 0.15);
-      border-color: rgba($color-primary, 0.5);
+      @include sort-toggle-active;
     }
   }
 
@@ -3813,240 +2373,1117 @@ function getEdgeTooltipText(cmd: CommanderRow) {
 
 // ── Commander row list ────────────────────────────────────────────────────────
 
+// ── Hero (full viewport width) ────────────────────────────────────────────────
+// Bleeds out of .page: pulled up under the nav's bottom margin and widened to
+// the viewport. Its inner column re-applies the page's max width.
+.player-hero {
+  position: relative;
+  width: 100vw;
+  margin-left: calc(50% - 50vw);
+  margin-top: calc(-1 * (#{$spacing-8} + #{$spacing-6}));
+  // The tab bar sits flush underneath.
+  margin-bottom: 0;
+  border-bottom: 1px solid rgba($color-accent, 0.28);
+  background: #050404;
+  overflow: hidden;
+  isolation: isolate;
+
+  &::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba($color-accent, 0.75) 25%, rgba($color-accent, 0.75) 75%, transparent);
+  }
+
+  &__backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background:
+      radial-gradient(60% 90% at 85% 10%, rgba($color-primary-dark, 0.35), transparent 70%),
+      #050404;
+
+    &::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background:
+        linear-gradient(90deg, rgba(5, 4, 4, 0.96) 0%, rgba(5, 4, 4, 0.7) 40%, rgba(5, 4, 4, 0.5) 72%, rgba(5, 4, 4, 0.85) 100%),
+        linear-gradient(180deg, rgba(5, 4, 4, 0.1) 0%, rgba(5, 4, 4, 0.35) 45%, rgba(5, 4, 4, 0.6) 80%, rgba(5, 4, 4, 0.92) 100%);
+    }
+  }
+
+  &__backdrop-art {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 78%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center 25%;
+    filter: saturate(0.75) contrast(1.1) brightness(0.8);
+    mask-image: linear-gradient(90deg, transparent 0%, #000 45%);
+  }
+
+  &__inner {
+    max-width: 1445px;
+    margin: 0 auto;
+    padding: $spacing-6 $spacing-8 0;
+  }
+
+  &__back {
+    display: inline-block;
+    margin-bottom: $spacing-6;
+    @include ui-label(0.72rem);
+    color: $color-text-muted;
+
+    &:hover {
+      color: $color-accent;
+    }
+  }
+
+  &__main {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: $spacing-8;
+    padding-bottom: $spacing-8;
+  }
+
+  // Portrait in a double gilt frame, with a diamond rank seal on the corner.
+  &__portrait {
+    position: relative;
+    width: 168px;
+    height: 168px;
+    padding: 5px;
+    border: 1px solid rgba($color-accent, 0.7);
+    background: #050404;
+    box-shadow:
+      0 0 0 4px #050404,
+      0 0 0 5px rgba($color-accent, 0.25),
+      0 18px 40px -12px rgba(0, 0, 0, 0.9);
+  }
+
+  &__portrait-img,
+  &__portrait-fallback {
+    width: 100%;
+    height: 100%;
+  }
+
+  &__portrait-img {
+    display: block;
+    object-fit: cover;
+    object-position: center top;
+    filter: saturate(0.9) contrast(1.05);
+  }
+
+  &__portrait-fallback {
+    display: grid;
+    place-items: center;
+    background: linear-gradient(160deg, #1a1714, #080707);
+    font-family: $font-family-display;
+    font-size: 3rem;
+    font-weight: $font-weight-semibold;
+    color: $color-accent;
+  }
+
+  &__rank-seal {
+    position: absolute;
+    right: -16px;
+    bottom: -16px;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: 1px solid rgba($color-accent, 0.8);
+    background: linear-gradient(135deg, #1f1a14, #050404);
+    color: $color-accent;
+    font-family: $font-family-display;
+    font-size: 1.05rem;
+    font-weight: $font-weight-bold;
+    clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+
+    &--1 { background: linear-gradient(135deg, #f3cd8a, #8a6a28); color: #120d06; }
+    &--2 { background: linear-gradient(135deg, #f2f3f5, #6d7076); color: #0d0e10; }
+    &--3 { background: linear-gradient(135deg, #e9a774, #6b3c1d); color: #140a04; }
+  }
+
+  &__eyebrow {
+    @include ui-label(0.72rem);
+    letter-spacing: 0.28em;
+    color: $color-accent;
+    margin-bottom: $spacing-2;
+  }
+
+  &__name {
+    margin: 0;
+    font-size: clamp(2.4rem, 5vw, 4.4rem);
+    font-weight: $font-weight-semibold;
+    line-height: 0.95;
+    letter-spacing: 0.04em;
+    color: #f6eddc;
+    text-shadow: 0 3px 24px rgba(0, 0, 0, 0.9);
+    overflow-wrap: anywhere;
+  }
+
+  &__tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $spacing-2;
+    margin-top: $spacing-4;
+  }
+
+  &__tag {
+    display: inline-flex;
+    align-items: baseline;
+    gap: $spacing-2;
+    padding: 5px 10px;
+    background: rgba(5, 4, 4, 0.7);
+    color: $color-text;
+    font-size: $font-size-sm;
+    text-decoration: none;
+
+    a {
+      color: $color-text;
+    }
+
+    &:hover,
+    a:hover {
+      color: $color-accent-light;
+    }
+
+    &--warn {
+      border-color: rgba($color-warning, 0.5);
+      color: $color-warning;
+    }
+
+  }
+
+  &__tag-label {
+    @include ui-label(0.62rem);
+    color: $color-text-muted;
+  }
+
+  &__tag-meta {
+    font-size: $font-size-xs;
+    color: $color-text-muted;
+  }
+
+  &__rating {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+    padding: $spacing-4 $spacing-6;
+    background: linear-gradient(180deg, rgba(20, 17, 13, 0.85), rgba(5, 4, 4, 0.9));
+
+    &:hover .player-hero__rating-popover,
+    &:focus-within .player-hero__rating-popover {
+      opacity: 1;
+      transform: translateY(0);
+      pointer-events: auto;
+    }
+  }
+
+  &__rating-label {
+    @include ui-label(0.7rem);
+    letter-spacing: 0.24em;
+    color: $color-text-muted;
+  }
+
+  &__rating-value {
+    display: inline-flex;
+    align-items: center;
+    gap: $spacing-2;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: $color-accent;
+    font-family: $font-family-display;
+    font-size: 3.2rem;
+    font-weight: $font-weight-semibold;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    text-shadow: 0 0 24px rgba($color-accent, 0.25);
+
+    &:hover {
+      color: $color-accent-light;
+    }
+  }
+
+  &__rating-hint {
+    font-size: 0.68rem;
+    color: rgba($color-text-muted, 0.8);
+  }
+
+  &__rating-popover {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 300px;
+    padding: 12px;
+    border: 1px solid rgba($color-accent, 0.4);
+    background: rgba(5, 4, 4, 0.98);
+    box-shadow: $shadow-lg;
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(-4px);
+    transition: opacity $transition-fast, transform $transition-fast;
+  }
+
+  &__rating-pie {
+    position: relative;
+    display: grid;
+    place-items: center;
+    flex: 0 0 84px;
+    width: 84px;
+    aspect-ratio: 1;
+    border-radius: 50%;
+
+    &::after {
+      content: '';
+      position: absolute;
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background: #050404;
+    }
+
+    span {
+      position: relative;
+      z-index: 1;
+      font-size: 11px;
+      font-weight: $font-weight-bold;
+    }
+  }
+
+  &__rating-legend {
+    display: grid;
+    gap: 3px;
+    flex: 1;
+    font-size: 0.68rem;
+
+    > span {
+      display: grid;
+      grid-template-columns: 8px minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 6px;
+    }
+
+    i {
+      width: 8px;
+      height: 8px;
+    }
+  }
+
+  &__rating-legend-label {
+    text-transform: capitalize;
+    color: $color-text;
+  }
+
+  &__rating-legend-value {
+    color: $color-text-muted;
+    font-variant-numeric: tabular-nums;
+  }
+
+  // Wrapper around stats + Form; animates its height to zero when collapsed.
+  &__details {
+    display: grid;
+    grid-template-rows: 1fr;
+    opacity: 1;
+    transition: grid-template-rows 0.35s ease, opacity 0.25s ease;
+
+    &--collapsed {
+      grid-template-rows: 0fr;
+      opacity: 0;
+    }
+  }
+
+  &__details-inner {
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  // Stat strip along the bottom edge of the hero.
+  &__stats {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    border-top: 1px solid rgba($color-accent, 0.22);
+    background: rgba(5, 4, 4, 0.55);
+  }
+
+  &__stat {
+    padding: $spacing-3 $spacing-4;
+    border-left: 1px solid rgba($color-accent, 0.14);
+
+    &:first-child {
+      border-left: 0;
+    }
+
+    dt {
+      @include ui-label(0.64rem);
+      color: $color-text-muted;
+    }
+
+    dd {
+      font-family: $font-family-display;
+      font-size: 1.45rem;
+      font-weight: $font-weight-medium;
+      color: $color-text;
+      font-variant-numeric: tabular-nums;
+    }
+
+    &--hoverable {
+      cursor: help;
+
+      dd {
+        text-decoration: underline dotted rgba($color-accent, 0.6);
+        text-underline-offset: 4px;
+      }
+    }
+  }
+
+  &__stat-value--lp {
+    color: $color-primary-light !important;
+  }
+
+  // Form section: chart + prognosis drawn straight onto the commander art.
+  &__form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 220px;
+    gap: $spacing-8;
+    padding: $spacing-6 0 $spacing-8;
+  }
+
+  &__form-chart {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  &__form-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $spacing-4;
+    margin-bottom: $spacing-3;
+  }
+
+  &__form-title {
+    margin: 0;
+    @include ui-label(0.72rem);
+    color: $color-accent;
+  }
+
+  &__form-canvas {
+    height: 340px;
+    min-height: 0;
+
+    > * {
+      height: 100%;
+    }
+
+    :deep(.league-chart),
+    :deep(.rating-chart),
+    :deep(.match-chart) {
+      background: transparent;
+      padding: 0;
+      backdrop-filter: none;
+    }
+  }
+
+  &__prognosis {
+    display: flex;
+    flex-direction: column;
+    gap: $spacing-1;
+    padding-left: $spacing-6;
+    background: linear-gradient(180deg, rgba($color-accent, 0.35), rgba($color-accent, 0) 85%) left / 1px 100% no-repeat;
+  }
+
+  &__prognosis-rank {
+    margin-top: $spacing-3;
+    font-family: $font-family-display;
+    font-size: 3rem;
+    font-weight: $font-weight-semibold;
+    line-height: 1;
+    color: $color-accent;
+    text-shadow: 0 0 24px rgba($color-accent, 0.25);
+    cursor: help;
+    align-self: flex-start;
+  }
+
+  &__prognosis-caption {
+    @include ui-label(0.62rem);
+    color: $color-text-muted;
+  }
+
+  &__prognosis-list {
+    margin: $spacing-4 0 0;
+
+    div {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      padding: 6px 0;
+      border-bottom: 1px solid rgba($color-accent, 0.1);
+    }
+
+    dt {
+      font-size: $font-size-xs;
+      color: $color-text-muted;
+    }
+
+    dd {
+      margin: 0;
+      font-family: $font-family-ui;
+      font-size: $font-size-sm;
+      color: $color-text;
+      font-variant-numeric: tabular-nums;
+    }
+  }
+
+  &__prognosis-empty {
+    margin-top: $spacing-3;
+    font-size: $font-size-sm;
+    color: $color-text-muted;
+  }
+}
+
+.player-segmented {
+  display: inline-flex;
+  border: 1px solid $border-color-strong;
+  background: $color-bg;
+
+  &__option {
+    padding: 5px 12px;
+    border: 0;
+    border-left: 1px solid $border-color;
+    background: transparent;
+    color: $color-text-muted;
+    @include ui-label(0.68rem);
+    cursor: pointer;
+    transition: color $transition-fast, background $transition-fast;
+
+    &:first-child {
+      border-left: 0;
+    }
+
+    &:hover {
+      color: $color-text;
+    }
+
+    &--active {
+      color: $color-text-inverse;
+      background: $color-accent;
+
+      &:hover {
+        color: $color-text-inverse;
+      }
+    }
+  }
+}
+
+// ── Panel tabs (nav bar flush under the hero) ─────────────────────────────────
+// Full viewport width like the hero; the inner row re-applies the hero's
+// max width so the tabs line up with the hero content.
+
+.player-tabs {
+  position: relative;
+  width: 100vw;
+  margin-left: calc(50% - 50vw);
+  margin-bottom: $spacing-8;
+  border-bottom: 1px solid rgba($color-accent, 0.22);
+  background: #000;
+
+  &__inner {
+    display: flex;
+    max-width: 1445px;
+    margin: 0 auto;
+    padding: 0 $spacing-8;
+    overflow-x: auto;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+  }
+
+  &__tab {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: $spacing-2;
+    padding: $spacing-3 $spacing-6;
+    border: 0;
+    border-right: 1px solid rgba($color-accent, 0.1);
+    background: transparent;
+    color: $color-text-muted;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: color $transition-fast, background $transition-fast;
+
+    &:first-child {
+      border-left: 1px solid rgba($color-accent, 0.1);
+    }
+
+    // Gilt underline, grows in on the active tab.
+    &::after {
+      content: '';
+      position: absolute;
+      left: 0;
+      right: 0;
+      // Inside the tab: the scrolling row would clip anything below its edge.
+      bottom: 0;
+      height: 2px;
+      background: $color-accent;
+      box-shadow: 0 0 12px rgba($color-accent, 0.6);
+      transform: scaleX(0);
+      transition: transform $transition-fast;
+    }
+
+    &:hover {
+      color: $color-text;
+      background: rgba($color-accent, 0.05);
+    }
+
+    &--active {
+      color: $color-accent-light;
+      background: linear-gradient(180deg, rgba($color-accent, 0), rgba($color-accent, 0.08));
+
+      &::after {
+        transform: scaleX(1);
+      }
+    }
+  }
+
+  &__icon {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+  }
+
+  &__label {
+    @include ui-label(0.78rem);
+    letter-spacing: 0.16em;
+  }
+
+  // Same pill as the open-trades count in the top menu.
+  &__count {
+    display: inline-grid;
+    place-items: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: $border-radius-full;
+    background: $color-accent;
+    color: $color-text-inverse;
+    font-family: $font-family-ui;
+    font-size: 0.66rem;
+    font-weight: $font-weight-bold;
+    letter-spacing: 0;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.6);
+  }
+}
+
+@media (max-width: 1100px) {
+  .player-hero {
+    &__main {
+      grid-template-columns: auto minmax(0, 1fr);
+    }
+
+    &__rating {
+      grid-column: 1 / -1;
+      flex-direction: row;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+    }
+
+    &__rating-popover {
+      left: 0;
+      right: auto;
+    }
+
+    &__stats {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    &__stat:nth-child(4) {
+      border-left: 0;
+    }
+
+    &__form {
+      grid-template-columns: 1fr;
+      gap: $spacing-6;
+    }
+
+    &__prognosis {
+      padding-left: 0;
+      background: none;
+    }
+  }
+}
+
+@media (max-width: $breakpoint-md) {
+  .player-hero {
+    margin-top: calc(-1 * (#{$spacing-4} + #{$spacing-6}));
+
+    &__inner {
+      padding: $spacing-4 $spacing-4 0;
+    }
+
+    &__main {
+      grid-template-columns: 1fr;
+      justify-items: start;
+      gap: $spacing-6;
+    }
+
+    &__portrait {
+      width: 120px;
+      height: 120px;
+    }
+
+    &__rating {
+      width: 100%;
+    }
+
+    &__stats {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    &__stat {
+      border-left: 0;
+      border-top: 1px solid rgba($color-accent, 0.1);
+    }
+  }
+
+  .player-hero__form-head {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .player-hero__form-canvas {
+    height: 280px;
+  }
+
+  .player-tabs {
+    margin-bottom: $spacing-6;
+
+    &__inner {
+      padding: 0 $spacing-4;
+    }
+
+    &__tab {
+      padding: $spacing-3 $spacing-4;
+    }
+
+    &__label {
+      font-size: 0.7rem;
+    }
+  }
+}
+
+@media (max-width: $breakpoint-sm) {
+  .player-hero {
+    margin-top: calc(-1 * (#{$spacing-3} + #{$spacing-6}));
+
+    &__inner {
+      padding: $spacing-3 $spacing-3 0;
+    }
+  }
+}
+
+// ── Commander rows (styled after the hero) ────────────────────────────────────
+
+// Green used for commanders whose MMR counts toward the player rating.
+$cmd-counting-color: #72d6a2;
+
 .cmd-list {
   display: flex;
   flex-direction: column;
-  gap: $spacing-3;
+  gap: $spacing-4;
 }
 
 .cmd-row {
-  display: flex;
-  gap: $spacing-4;
-  background: $color-bg-card;
-  backdrop-filter:blur(3px);
-  border: 1px solid $border-color;
-  border-radius: $border-radius-lg;
+  --tier-color: #{$color-accent};
+  --tier-glow: #{rgba($color-accent, 0.5)};
+
+  position: relative;
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr) minmax(0, 1.05fr);
+  min-height: 290px;
+  background: #050404;
   overflow: hidden;
-  transition: border-color $transition-fast;
+  isolation: isolate;
 
-  &:hover {
-    border-color: rgba($color-primary, 0.4);
+  // Tier colour drives the banner, emblem aura and art glow.
+  @each $tier, $color in (
+    'god': $tier-god-color,
+    'legend': $tier-legend-color,
+    'diamond': $tier-diamond-color,
+    'platinum': $tier-platinum-color,
+    'gold': $tier-gold-color,
+    'silver': $tier-silver-color,
+    'bronze': $tier-bronze-color,
+    'trash': #d85b72,
+  ) {
+    &--tier-#{$tier} {
+      --tier-color: #{$color};
+      --tier-glow: #{rgba($color, 0.55)};
+    }
   }
 
-  // ── Full card image + XP under it ────────────────────────────────────────
-
-  &__card-wrap {
-    flex-shrink: 0;
-    width: 234px;
-    display: flex;
-    flex-direction: column;
-    padding: $spacing-3 0 $spacing-3 $spacing-3;
-    gap: 0;
-    filter: drop-shadow(0 10px 28px rgba(0, 0, 0, 0.72));
+  // Counts toward the player rating: a faint green frame with a bright
+  // shimmer travelling around it. Drawn as an overlay ring (masked to the
+  // edge) because the row's overflow: hidden would clip a real outer border.
+  &--counting::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    padding: 2px;
+    pointer-events: none;
+    background:
+      conic-gradient(
+        from var(--cmd-shimmer-angle),
+        transparent 0turn,
+        transparent 0.6turn,
+        rgba($cmd-counting-color, 0.9) 0.72turn,
+        #eafff3 0.76turn,
+        rgba($cmd-counting-color, 0.9) 0.8turn,
+        transparent 0.92turn
+      ),
+      rgba($cmd-counting-color, 0.35);
+    -webkit-mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask:
+      linear-gradient(#000 0 0) content-box exclude,
+      linear-gradient(#000 0 0);
+    animation: cmd-counting-shimmer 4s linear infinite;
   }
 
-  &__card {
+  // ── Backdrop: the commander art drawn faintly behind body + chart ─────────
+
+  &__backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background:
+      radial-gradient(60% 90% at 85% 10%, rgba($color-primary-dark, 0.3), transparent 70%),
+      #050404;
+
+    &::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background:
+        linear-gradient(90deg, rgba(5, 4, 4, 0.97) 0%, rgba(5, 4, 4, 0.84) 45%, rgba(5, 4, 4, 0.62) 75%, rgba(5, 4, 4, 0.85) 100%),
+        linear-gradient(180deg, rgba(5, 4, 4, 0.15) 0%, rgba(5, 4, 4, 0.45) 60%, rgba(5, 4, 4, 0.85) 100%);
+    }
+  }
+
+  &__backdrop-art {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 62%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center 25%;
+    filter: saturate(0.75) contrast(1.1) brightness(0.75);
+    opacity: 0.55;
+    mask-image: linear-gradient(90deg, transparent 0%, #000 50%);
+  }
+
+  // ── Commander art (left column) ──────────────────────────────────────────
+
+  &__art {
     position: relative;
-    border-radius: $border-radius-md $border-radius-md 0 0;
+    // Lets the tier name scale with the art column's width.
+    container-type: inline-size;
     overflow: hidden;
-    flex-shrink: 0;
-    flex-grow: 1;
+    background: #0b0908;
+    border-right: 1px solid rgba($color-accent, 0.18);
     cursor: zoom-in;
+
+    // Tier-coloured glow rising from the bottom edge.
+    &::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      background: radial-gradient(120% 55% at 30% 105%, var(--tier-glow), transparent 70%);
+      opacity: 0.55;
+    }
+
+    // Darken the lower part so the tier banner reads clearly.
+    &::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      background:
+        linear-gradient(180deg, rgba(5, 4, 4, 0) 40%, rgba(5, 4, 4, 0.6) 68%, rgba(5, 4, 4, 0.96) 100%),
+        linear-gradient(90deg, transparent 82%, rgba(5, 4, 4, 0.5));
+    }
   }
 
-  &__card-bg {
+  &__art-img {
     position: absolute;
     inset: 0;
     width: 100%;
     height: 100%;
     object-fit: cover;
-    object-position: center top;
-    display: block;
-    filter: saturate(0.1%) blur(3px);
+    object-position: center 20%;
+    filter: saturate(0.95) contrast(1.05);
+    transition: transform 0.6s ease;
   }
 
-  &__card-img {
-    width: 100%;
-    height: 100%;
-    object-fit: contain;
-    object-position: center;
-    display: block;
+  &:hover &__art-img {
+    transform: scale(1.04);
   }
 
-  &__card-img-frame {
-    position: relative;
-    z-index: 1;
-    width: 100%;
-    height: 100%;
-  }
-
-  &__card-placeholder {
-    width: 100%;
-    height: 192px;
-    background: $color-bg-elevated;
-    border-radius: $border-radius-md $border-radius-md 0 0;
-  }
-
-  &__indicator {
+  &__art-placeholder {
     position: absolute;
-    top: 8px;
-    left: 8px;
+    inset: 0;
+    background: linear-gradient(160deg, #1a1714, #080707);
+  }
+
+  // ── Tier banner along the bottom of the art ──────────────────────────────
+
+  // Bottom of the art: optional "Tribute" label stacked above the tier banner.
+  &__art-foot {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
     z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  &__counting-label {
     display: inline-flex;
     align-items: center;
-    gap: 2px;
-    padding: 4px 6px;
-    border-radius: $border-radius-full;
-    backdrop-filter: blur(6px);
-    box-shadow: 0 8px 18px rgba(0, 0, 0, 0.28);
-
-    &--up {
-      background: rgba(44, 156, 106, 0.82);
-      color: #f3fff8;
-    }
-
-    &--down {
-      background: rgba(176, 72, 72, 0.82);
-      color: #fff3f3;
-    }
+    gap: 7px;
+    margin: 0 0 $spacing-2 $spacing-4;
+    padding: 4px 10px 4px 9px;
+    border: 1px solid rgba($cmd-counting-color, 0.55);
+    background: rgba(5, 4, 4, 0.78);
+    color: $cmd-counting-color;
+    @include ui-label(0.62rem);
+    letter-spacing: 0.3em;
+    text-shadow: 0 0 10px rgba($cmd-counting-color, 0.45);
+    box-shadow: 0 0 14px -4px rgba($cmd-counting-color, 0.6);
+    cursor: help;
   }
 
-  &__indicator-icon {
-    font-size: 10px;
-    line-height: 1;
+  &__counting-gem {
+    width: 6px;
+    height: 6px;
+    background: $cmd-counting-color;
+    transform: rotate(45deg);
+    box-shadow: 0 0 6px rgba($cmd-counting-color, 0.9);
   }
 
-  &__card-xp {
-    display: flex;
-    flex-direction: column;
-    gap: 0;
-    background: linear-gradient(180deg, rgba(0, 0, 0, 0.45) 0%, rgba(14, 7, 0, 0.62) 100%);
-    border-radius: 0 0 $border-radius-md $border-radius-md;
-    border-top: 1px solid rgba(255, 130, 20, 0.2);
-
-    &--near-levelup {
-      .cmd-row__level-label {
-        color: #f5c842;
-        text-shadow: 0 0 12px rgba(245, 200, 66, 0.7);
-      }
-
-      .cmd-row__level-next {
-        color: #f5c842;
-        animation: xp-pulse-text 1.6s ease-in-out infinite;
-      }
-
-      .cmd-row__bar-fill {
-        box-shadow:
-          0 0 12px rgba(255, 100, 0, 0.9),
-          0 0 28px rgba(230, 60, 0, 0.55);
-        animation: xp-pulse-bar 1.6s ease-in-out infinite;
-      }
-    }
-
-    &--max-level {
-      .cmd-row__level-label {
-        color: #ffd966;
-        text-shadow: 0 0 14px rgba(255, 217, 102, 0.8);
-      }
-
-      .cmd-row__level-next {
-        color: #ffd966;
-        font-weight: $font-weight-bold;
-        letter-spacing: 0.08em;
-      }
-
-      .cmd-row__bar-fill {
-        box-shadow:
-          0 0 14px rgba(255, 120, 0, 0.95),
-          0 0 32px rgba(240, 70, 0, 0.6);
-      }
-    }
-  }
-
-  // ── Body ─────────────────────────────────────────────────────────────────
-
-  &__body {
-    flex: 1;
-    min-width: 0;
-    padding: $spacing-3 $spacing-4 $spacing-3 0;
-    background: rgba(0,0,0,0.15);
-    display: flex;
-    flex-direction: column;
-    gap: $spacing-2;
-  }
-
-  // ── Header ────────────────────────────────────────────────────────────────
-
-  &__header {
+  &__tier-banner {
+    position: relative;
+    align-self: stretch;
     display: flex;
     align-items: center;
     gap: $spacing-3;
-    flex-wrap: wrap;
+    padding: $spacing-3 $spacing-4 $spacing-4;
+    overflow: hidden;
+
+    &::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: $spacing-4;
+      right: $spacing-4;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, var(--tier-color) 25%, var(--tier-color) 75%, transparent);
+      opacity: 0.75;
+    }
   }
 
-  &__mmr {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-    font-size: $font-size-sm;
+  &__tier-emblem {
+    position: relative;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 66px;
+    height: 66px;
+
+    &::before {
+      content: '';
+      position: absolute;
+      inset: -8px;
+      border-radius: 50%;
+      background: radial-gradient(circle, var(--tier-glow) 0%, transparent 68%);
+      animation: cmd-tier-aura 3.2s ease-in-out infinite;
+    }
+
+    > img {
+      position: relative;
+      filter:
+        drop-shadow(0 0 10px var(--tier-glow))
+        drop-shadow(0 4px 8px rgba(0, 0, 0, 0.85));
+    }
+  }
+
+  &__tier-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1;
+  }
+
+  &__tier-eyebrow {
+    @include ui-label(0.58rem);
+    letter-spacing: 0.34em;
+    color: rgba($color-text, 0.7);
+  }
+
+  &__tier-name {
+    font-family: $font-family-display;
+    // Sized so the longest names (PLATINUM, DIAMOND) fit beside the emblem.
+    font-size: min(1.6rem, 8.5cqi);
     font-weight: $font-weight-bold;
-    color: $color-secondary;
-    font-variant-numeric: tabular-nums;
-  }
-
-  &__tier-label {
-    font-size: 10px;
-    font-weight: $font-weight-semibold;
+    line-height: 1;
     letter-spacing: 0.08em;
     text-transform: uppercase;
-    color: rgba($color-primary-light, 0.85);
+    white-space: nowrap;
+    color: var(--tier-color);
+    background: linear-gradient(180deg, #fff 0%, var(--tier-color) 55%, color-mix(in srgb, var(--tier-color) 55%, #000) 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    filter:
+      drop-shadow(0 0 12px var(--tier-glow))
+      drop-shadow(0 2px 2px rgba(0, 0, 0, 0.9));
+  }
+
+  // ── Body (middle column) ─────────────────────────────────────────────────
+
+  &__body {
+    position: relative;
+    container: cmd-body / inline-size;
+    display: flex;
+    flex-direction: column;
+    gap: $spacing-3;
+    min-width: 0;
+    padding: $spacing-6 $spacing-6 0;
+  }
+
+  &__head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: $spacing-3;
+  }
+
+  &__name {
+    font-family: $font-family-display;
+    font-size: clamp(1.35rem, 2vw, 1.9rem);
+    font-weight: $font-weight-semibold;
+    line-height: 1.05;
+    letter-spacing: 0.03em;
+    color: #f6eddc;
+    text-decoration: none;
+    text-shadow: 0 3px 18px rgba(0, 0, 0, 0.9);
+    overflow-wrap: anywhere;
+
+    &:hover {
+      color: $color-accent-light;
+    }
+  }
+
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  &__ratings {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: $spacing-2 $spacing-6;
+  }
+
+  &__rating {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: $font-family-display;
+    font-size: 1.35rem;
+    font-weight: $font-weight-semibold;
+    line-height: 1;
+    color: $color-accent;
+    font-variant-numeric: tabular-nums;
+    text-shadow: 0 0 18px rgba($color-accent, 0.2);
+
+    &--counting {
+      color: $cmd-counting-color;
+      text-shadow: 0 0 18px rgba($cmd-counting-color, 0.3);
+      cursor: help;
+
+      img {
+        filter: drop-shadow(0 0 6px rgba($cmd-counting-color, 0.8));
+      }
+    }
   }
 
   &__deck-trigger {
     appearance: none;
-    margin-left: auto;
-    padding: 2px 7px;
+    padding: 3px 8px;
+    white-space: nowrap;
     border: 1px solid transparent;
-    border-radius: $border-radius-sm;
     background: transparent;
-    color: rgba($color-text-muted, 0.45);
-    font: inherit;
-    font-size: 10px;
-    font-weight: $font-weight-semibold;
-    text-transform: uppercase;
-    letter-spacing: 0.07em;
+    color: rgba($color-text-muted, 0.6);
+    @include ui-label(0.6rem);
     cursor: pointer;
     transition: color $transition-fast, border-color $transition-fast, background $transition-fast;
 
     &:hover {
-      color: $color-text-muted;
-      border-color: rgba($border-color, 0.8);
-      background: rgba(0, 0, 0, 0.2);
+      color: $color-text;
+      border-color: rgba($color-accent, 0.35);
+      background: rgba(5, 4, 4, 0.6);
     }
 
-    &--linked {
-      color: rgba($color-primary-light, 0.55);
+    &--linked,
+    &--view {
+      color: rgba($color-accent, 0.8);
 
       &:hover {
-        color: $color-primary-light;
-        border-color: rgba($color-primary-light, 0.3);
+        color: $color-accent-light;
       }
     }
 
     &--open {
-      color: $color-primary-light;
-      border-color: rgba($color-primary-light, 0.35);
-      background: rgba($color-primary, 0.12);
-    }
-
-    &--view {
-      margin-left: 0;
-      color: rgba($color-primary-light, 0.75);
-
-      &:hover {
-        color: $color-primary-light;
-        border-color: rgba($color-primary-light, 0.35);
-      }
+      color: $color-accent-light;
+      border-color: rgba($color-accent, 0.45);
+      background: rgba($color-accent, 0.08);
     }
   }
 
@@ -4054,18 +3491,12 @@ function getEdgeTooltipText(cmd: CommanderRow) {
     display: flex;
     flex-direction: column;
     gap: $spacing-2;
-    padding: $spacing-3 $spacing-3;
-    border-top: 1px solid rgba($border-color, 0.6);
-    background: rgba(0, 0, 0, 0.18);
+    padding: $spacing-3;
+    border: 1px solid rgba($color-accent, 0.18);
+    background: rgba(5, 4, 4, 0.75);
   }
 
-  &__deck-popover-row {
-    display: flex;
-    align-items: center;
-    gap: $spacing-2;
-    flex-wrap: wrap;
-  }
-
+  &__deck-popover-row,
   &__deck-popover-actions {
     display: flex;
     align-items: center;
@@ -4074,12 +3505,11 @@ function getEdgeTooltipText(cmd: CommanderRow) {
   }
 
   &__deck-input {
-    flex: 1 1 280px;
-    min-width: 220px;
+    flex: 1 1 260px;
+    min-width: 200px;
     padding: $spacing-2 $spacing-3;
-    border-radius: $border-radius-md;
     border: 1px solid $border-color;
-    background: rgba(0, 0, 0, 0.28);
+    background: rgba(0, 0, 0, 0.35);
     color: $color-text;
     font: inherit;
 
@@ -4089,26 +3519,25 @@ function getEdgeTooltipText(cmd: CommanderRow) {
 
     &:focus {
       outline: none;
-      border-color: rgba($color-primary, 0.6);
-      box-shadow: 0 0 0 2px rgba($color-primary, 0.15);
+      border-color: rgba($color-accent, 0.6);
     }
   }
 
   &__deck-btn {
     appearance: none;
     border: 1px solid $border-color;
-    border-radius: $border-radius-md;
-    background: rgba(0, 0, 0, 0.24);
+    background: rgba(0, 0, 0, 0.3);
     color: $color-text;
     font: inherit;
     font-size: $font-size-xs;
     padding: $spacing-2 $spacing-3;
     cursor: pointer;
-    transition: border-color $transition-fast, background $transition-fast, color $transition-fast;
+    text-decoration: none;
+    transition: border-color $transition-fast, color $transition-fast;
 
     &:hover:not(:disabled) {
-      border-color: rgba($color-primary, 0.5);
-      color: $color-primary-light;
+      border-color: rgba($color-accent, 0.5);
+      color: $color-accent-light;
     }
 
     &:disabled {
@@ -4117,13 +3546,9 @@ function getEdgeTooltipText(cmd: CommanderRow) {
     }
 
     &--primary {
-      background: rgba($color-primary, 0.18);
-      border-color: rgba($color-primary, 0.45);
-      color: $color-primary-light;
-    }
-
-    &--ghost {
-      margin-left: auto;
+      background: rgba($color-accent, 0.12);
+      border-color: rgba($color-accent, 0.45);
+      color: $color-accent-light;
     }
   }
 
@@ -4132,82 +3557,43 @@ function getEdgeTooltipText(cmd: CommanderRow) {
     font-size: 11px;
   }
 
-  &__name {
-    font-size: $font-size-base;
-    font-weight: $font-weight-semibold;
-    color: $color-text;
-    text-decoration: none;
-
-    &:hover {
-      color: $color-primary-light;
-      text-decoration: underline dotted;
-    }
-  }
-
+  // Hidden for now (showCommanderTitles), kept styled for when titles return.
   &__title-row {
-    order: 2;
-    flex-basis: 100%;
     display: flex;
     align-items: center;
     gap: $spacing-2;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
   }
 
   &__title-badge {
     appearance: none;
-    border: 1px solid rgba(196, 148, 72, 0.38);
-    background:
-      linear-gradient(180deg, rgba(30, 22, 18, 0.98), rgba(14, 10, 8, 0.98));
     padding: 4px 11px;
-    font: inherit;
-    font-size: 10px;
-    font-weight: $font-weight-semibold;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    border: 0;
+    background: linear-gradient(180deg, rgba(30, 22, 18, 0.98), rgba(14, 10, 8, 0.98));
     color: #d8b06a;
+    @include ui-label(10px);
     cursor: help;
-    display: inline-flex;
-    align-items: center;
-    width: fit-content;
-    max-width: 100%;
-    text-align: left;
-    flex-shrink: 0;
-    border-radius: 3px;
-    box-shadow:
-      inset 0 0 0 1px rgba(255, 225, 155, 0.04),
-      0 6px 16px rgba(0, 0, 0, 0.22);
   }
 
   &__title-select-wrap {
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    padding: 2px 0;
   }
 
   &__title-select-label {
-    font-size: 10px;
-    font-weight: $font-weight-semibold;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    @include ui-label(10px);
     color: rgba($color-text-muted, 0.82);
   }
 
   &__title-select {
     min-width: 170px;
     padding: 6px 10px;
-    border: 1px solid rgba($color-primary-light, 0.22);
-    border-radius: $border-radius-sm;
-    background: rgba(11, 9, 16, 0.9);
+    border: 1px solid rgba($color-accent, 0.22);
+    background: rgba(5, 4, 4, 0.9);
     color: $color-text;
     font: inherit;
     font-size: 11px;
-
-    &:focus {
-      outline: none;
-      border-color: rgba($color-primary-light, 0.45);
-      box-shadow: 0 0 0 2px rgba($color-primary, 0.14);
-    }
 
     &:disabled {
       opacity: 0.7;
@@ -4215,625 +3601,402 @@ function getEdgeTooltipText(cmd: CommanderRow) {
     }
   }
 
-  &__tier {
-    display: flex;
-    align-items: center;
-    gap: 4px;
+  // ── Game changer / combo slots (display only) ────────────────────────────
 
-    &--projected {
-      padding-left: $spacing-1;
-      border-left: 1px solid rgba($border-color, 0.8);
+  &__slots {
+    display: flex;
+    flex-direction: column;
+    gap: $spacing-2;
+  }
+
+  // Section label on the left, deck / retire actions on the right.
+  // Never wraps: the buttons stay pinned right and the label truncates if space runs out.
+  &__slots-head {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: $spacing-3;
+    min-width: 0;
+
+    .cmd-row__section-label {
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .cmd-row__actions {
+      flex: 0 0 auto;
+      flex-wrap: nowrap;
+      margin-left: auto;
     }
   }
 
-  &__tier-prefix {
-    font-size: 10px;
+  &__section-label {
+    @include ui-label(0.62rem);
     color: $color-text-muted;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
   }
 
-  &__tier-label {
-    font-size: $font-size-xs;
-    font-weight: $font-weight-medium;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-
-    &.tier-text--god      { color: $tier-god-color; }
-    &.tier-text--legend   { color: $tier-legend-color; }
-    &.tier-text--diamond  { color: $tier-diamond-color; }
-    &.tier-text--platinum { color: $tier-platinum-color; }
-    &.tier-text--gold     { color: $tier-gold-color; }
-    &.tier-text--silver   { color: $tier-silver-color; }
-    &.tier-text--bronze   { color: $tier-bronze-color; }
-    &.tier-text--trash    { color: $tier-trash-color; }
-  }
-
-  // ── Stats row ─────────────────────────────────────────────────────────────
-
-  &__stats {
+  &__slot-list {
     display: flex;
-    gap: $spacing-1;
     flex-wrap: wrap;
-    flex: 0 1 100%;
-    align-content: flex-start;
-  }
-
-  &__stats-band {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
     gap: $spacing-3;
-    flex-wrap: wrap;
+  }
+
+  &__slot {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 62px;
+    height: 86px;
+    border: 1px dashed rgba($color-accent, 0.25);
+    background: rgba(5, 4, 4, 0.5);
+
+    &--filled {
+      border: 0;
+      background: none;
+      justify-content: flex-start;
+    }
+
+    &--combo {
+      width: 94px;
+    }
+  }
+
+  &__slot-card {
+    position: relative;
+    display: block;
+    flex-shrink: 0;
+    width: 62px;
+    height: 86px;
+    border-radius: 4px;
+    overflow: hidden;
+    box-shadow:
+      0 8px 18px rgba(0, 0, 0, 0.6),
+      0 0 0 1px rgba($color-accent, 0.25);
+    transition: transform $transition-fast;
+
+    & + & {
+      margin-left: -30px;
+    }
+
+    &:hover {
+      z-index: 2;
+      transform: translateY(-3px);
+    }
+  }
+
+  &__slot-card-image {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  &__slot-empty {
+    @include ui-label(0.56rem);
+    color: rgba($color-text-muted, 0.6);
   }
 
   &__timeframe-badge {
     display: flex;
     align-items: center;
     gap: $spacing-2;
+    width: fit-content;
     padding: 4px 10px;
-    border-radius: $border-radius-full;
-    border: 1px solid rgba($color-primary-light, 0.4);
-    background: rgba($color-primary, 0.12);
+    border: 1px solid rgba($color-accent, 0.3);
+    background: rgba($color-accent, 0.08);
     font-size: 11px;
     color: $color-text;
-    width: fit-content;
   }
 
   &__timeframe-clear {
     padding: 1px 8px;
-    border: 1px solid rgba($border-color, 0.7);
-    border-radius: $border-radius-full;
+    border: 1px solid rgba($color-accent, 0.25);
     background: transparent;
     color: $color-text-muted;
     font-size: 10px;
     cursor: pointer;
-    transition: border-color $transition-fast, color $transition-fast;
 
     &:hover {
-      border-color: rgba($color-primary-light, 0.5);
+      border-color: rgba($color-accent, 0.6);
       color: $color-text;
     }
   }
 
-  &__meta-row {
-    display: flex;
-    align-items: flex-start;
-    gap: $spacing-3;
-    flex: 1 1 520px;
-    flex-wrap: wrap;
-    min-width: 0;
+  // ── Stat strip (like the hero's), pinned to the bottom of the body ───────
+
+  &__stats {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    margin: auto (-$spacing-6) 0;
+    border-top: 1px solid rgba($color-accent, 0.22);
+    background: rgba(5, 4, 4, 0.55);
   }
 
-  &__avg-mmr-card {
+  // Always one row of six: sizes scale with the body width (cqi of the
+  // cmd-body container) and cap at the regular size on wide rows.
+  &__stat {
+    min-width: 0;
+    padding: $spacing-2 min(#{$spacing-2}, 1.4cqi);
+    border-left: 1px solid rgba($color-accent, 0.14);
+
+    &:first-child {
+      border-left: 0;
+    }
+
+    dt,
+    dd {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    dt {
+      @include ui-label(min(0.6rem, 2.2cqi));
+      color: $color-text-muted;
+    }
+
+    dd {
+      margin: 0;
+      font-family: $font-family-display;
+      font-size: min(1.1rem, 3.4cqi);
+      font-weight: $font-weight-medium;
+      color: $color-text;
+      font-variant-numeric: tabular-nums;
+    }
+
+    &--sorted {
+      box-shadow: inset 0 2px 0 $color-accent;
+
+      dt {
+        color: $color-accent;
+      }
+    }
+
+    &--gold dd { color: $color-accent; }
+    &--danger dd { color: $color-danger; }
+    &--positive dd { color: #72d6a2; }
+    &--negative dd { color: #f18a8a; }
+
+    &--hoverable {
+      cursor: help;
+
+      dd {
+        text-decoration: underline dotted rgba($color-accent, 0.6);
+        text-underline-offset: 4px;
+      }
+    }
+  }
+
+  // ── Chart (right column, full height, drawn onto the backdrop art) ───────
+
+  &__chart {
+    position: relative;
     display: flex;
     flex-direction: column;
-    gap: $spacing-1;
-    min-width: min(100%, 320px);
-    padding: $spacing-2 $spacing-3;
-    border-radius: $border-radius-md;
-    border: 1px solid rgba($border-color, 0.85);
-    background: rgba(0, 0, 0, 0.24);
-
-    &--counted {
-      border-color: rgba($color-primary-light, 0.42);
-      background: rgba($color-primary, 0.14);
-    }
-
-    &--eligible {
-      border-color: rgba($color-secondary, 0.32);
-      background: rgba($color-secondary, 0.08);
-    }
-
-    &--ineligible {
-      border-color: rgba($color-danger, 0.24);
-      background: rgba($color-danger, 0.08);
-    }
+    min-width: 0;
+    padding: $spacing-6 $spacing-6 $spacing-4;
+    background: linear-gradient(180deg, rgba($color-accent, 0.35), rgba($color-accent, 0) 85%) left / 1px 100% no-repeat;
   }
 
-  &__avg-mmr-topline {
+  &__chart-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: $spacing-2;
-    flex-wrap: wrap;
+    gap: $spacing-3;
+    margin-bottom: $spacing-2;
   }
 
-  &__avg-mmr-badge {
-    font-size: 10px;
-    font-weight: $font-weight-semibold;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: $color-text;
-  }
-
-  &__avg-mmr-value {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    font-size: $font-size-sm;
-    font-weight: $font-weight-bold;
-    color: $color-primary-light;
-    font-variant-numeric: tabular-nums;
-  }
-
-  &__avg-mmr-detail {
-    font-size: 0.65rem;
-    line-height: 1.45;
-    color: rgba($color-text-muted, 0.92);
-  }
-
-  &__stat {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    min-width: 56px;
-    padding: $spacing-2 $spacing-3;
-    background: rgba(0,0,0,0.25);
-    border: 1px solid $border-color;
-    border-radius: $border-radius-md;
-    transition: background $transition-fast, border-color $transition-fast;
-
-    &--sorted {
-      background: rgba($color-primary, 0.12);
-      border-color: rgba($color-primary, 0.4);
-
-      .cmd-row__stat-lbl { color: $color-primary-light; }
-    }
-
-    &--place { min-width: 44px; }
-    &--gold  .cmd-row__stat-val { color: $color-accent; }
-    &--danger .cmd-row__stat-val { color: $color-danger; }
-    &--positive {
-      border-color: rgba(44, 156, 106, 0.35);
-      background: rgba(44, 156, 106, 0.1);
-    }
-    &--negative {
-      border-color: rgba(176, 72, 72, 0.35);
-      background: rgba(176, 72, 72, 0.1);
-    }
-  }
-
-  &__stat-val {
-    font-size: $font-size-base;
-    font-weight: $font-weight-bold;
-    color: $color-text;
-    font-variant-numeric: tabular-nums;
-    line-height: 1.2;
-
-    &--secondary { color: $color-secondary; }
-    &--accent    { color: $color-primary-light; }
-    &--positive  { color: #72d6a2; }
-    &--negative  { color: #f18a8a; }
-  }
-
-  &__stat-lbl {
-    font-size: $font-size-xs;
-    color: $color-text-muted;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    white-space: nowrap;
-  }
-
-  // ── XP / Level ────────────────────────────────────────────────────────────
-
-  &__xp {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-  }
-
-  &__level-row {
-    display: flex;
-    align-items: center;
-    gap: $spacing-2;
-    padding: $spacing-2 $spacing-3 $spacing-1;
-  }
-
-  &__level-label {
-    font-size: $font-size-sm;
-    font-weight: $font-weight-bold;
-    color: rgba(255, 175, 60, 0.9);
-    white-space: nowrap;
-    min-width: 36px;
-    letter-spacing: 0.04em;
-    text-shadow: 0 0 8px rgba(255, 140, 20, 0.35);
-  }
-
-  &__level-next {
-    font-size: $font-size-xs;
-    font-weight: $font-weight-medium;
-    color: rgba($color-text-muted, 0.7);
-    white-space: nowrap;
-    min-width: 36px;
-    text-align: right;
-  }
-
-  &__bar-wrap {
-    flex: 1;
-    height: 8px;
-    background: rgba(10, 5, 0, 0.7);
-    border-radius: $border-radius-full;
-    overflow: hidden;
-    border: 1px solid rgba(255, 100, 0, 0.18);
-  }
-
-  &__bar-fill {
-    height: 100%;
-    background: linear-gradient(90deg, #a83200 0%, #e84800 30%, #ff7a00 65%, #ffb830 100%);
-    border-radius: $border-radius-full;
-    transition: width $transition-slow;
-    box-shadow: 0 0 6px rgba(255, 110, 0, 0.55);
-  }
-
-  &__xp-detail {
-    display: flex;
-    align-items: baseline;
-    gap: 5px;
-    flex-wrap: wrap;
-    padding: 2px $spacing-3 $spacing-1;
-  }
-
-  &__xp-current {
-    font-size: $font-size-xs;
-    color: rgba($color-text-muted, 0.9);
-    font-variant-numeric: tabular-nums;
-  }
-
-  &__xp-remaining {
-    font-size: 10px;
-    color: rgba($color-text-muted, 0.6);
-    flex: 1;
-    font-variant-numeric: tabular-nums;
-  }
-
-  &__xp-pts {
-    font-size: $font-size-xs;
-    font-weight: $font-weight-bold;
+  &__chart-title {
+    margin: 0;
+    @include ui-label(0.72rem);
     color: $color-accent;
-    letter-spacing: 0.04em;
   }
 
-  &__rested-detail {
-    padding: 0 $spacing-3 $spacing-2;
-    font-size: 10px;
-    color: rgba(130, 190, 255, 0.65);
-    letter-spacing: 0.02em;
-  }
+  &__chart-canvas {
+    position: relative;
+    flex: 1;
+    min-height: 180px;
 
-  // ── Achievements ──────────────────────────────────────────────────────────
+    // Absolutely positioned so the canvas never feeds back into the row height.
+    > * {
+      position: absolute;
+      inset: 0;
+    }
 
-  &__achievements {
-    display: flex;
-    flex-wrap: wrap;
-    gap: $spacing-2;
-    background: rgba(0, 0, 0, 0.2);
-    padding: 10px;
-    border-bottom-right-radius: 10px;
-    border-bottom-left-radius: 10px;
-  }
+    :deep(.placement-chart) {
+      padding: 0;
+      border-radius: 0;
+      background: transparent;
+    }
 
-  &__timeline {
-    width: min(100%, 400px);
-    min-width: 320px;
-    flex: 0 0 220px;
-    margin-left: auto;
-  }
-
-  &__timeline-wrap {
-    width: min(100%, 400px);
-    min-width: 320px;
-    flex: 0 0 400px;
-    margin-left: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  &__timeline-switcher {
-    display: flex;
-    justify-content: flex-end;
-    gap: 6px;
-  }
-
-  &__timeline-switch {
-    appearance: none;
-    padding: 3px 10px;
-    border: 1px solid rgba($border-color, 0.7);
-    border-radius: 6px;
-    background: rgba(0, 0, 0, 0.24);
-    color: $color-text-muted;
-    font: inherit;
-    font-size: 10px;
-    letter-spacing: 0.04em;
-    cursor: pointer;
-
-    &--active {
-      color: $color-text;
-      border-color: rgba($color-primary-light, 0.45);
-      background: rgba($color-primary, 0.14);
+    :deep(.placement-chart__frame) {
+      flex: 1;
+      min-height: 0;
     }
   }
 }
 
-.cmd-row--retired .cmd-row__card-bg {
-  filter: grayscale(1) saturate(0.15) brightness(0.46) blur(5px);
-}
-
-.cmd-row--retired .cmd-row__card-img-frame {
-  box-sizing: border-box;
-  border: 3px solid #d9363e;
-}
-
-.cmd-row--retired .cmd-row__card-img {
-  filter: grayscale(1) brightness(0.68);
-}
-
-.cmd-row__retired-tag {
-  position: absolute;
-  z-index: 2;
-  right: 0;
-  bottom: 4px;
-  left: 0;
-  justify-self: center;
-  width: max-content;
-  margin: auto;
-  padding: 2px 12px 3px;
-  border: 2px solid rgba(255, 255, 255, 0.72);
-  background: rgba(22, 4, 6, 0.92);
-  color: #e9e9e9;
-  font-family: Impact, Haettenschweiler, 'Arial Narrow Bold', sans-serif;
-  font-size: 19px;
-  font-style: italic;
-  font-weight: 900;
-  letter-spacing: 0.08em;
-  line-height: 1;
-  text-shadow:
-    1px 1px 0 #111,
-    -1px -1px 0 #111,
-    1px -1px 0 #111,
-    -1px 1px 0 #111;
-  transform: skewX(-8deg);
-}
-
-// ── Mini achievement card ─────────────────────────────────────────────────────
-
-.mini-ach {
-  appearance: none;
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: calc(#{$spacing-2} + 2px) $spacing-2 $spacing-2;
-  border-radius: 10px;
-  overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: linear-gradient(180deg, rgba(13, 16, 23, 0.97), rgba(10, 12, 18, 0.97));
-  cursor: default;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  transition: border-color 160ms ease, box-shadow 160ms ease;
-
-  --rarity-stripe: rgba(200, 195, 185, 0.25);
-
-  &::before {
+// Top tiers get a slow light sweep across the banner.
+.cmd-row--tier-god,
+.cmd-row--tier-legend,
+.cmd-row--tier-diamond {
+  .cmd-row__tier-banner::after {
     content: '';
     position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: 2px;
-    background: var(--rarity-stripe);
-    z-index: 2;
+    inset: 0;
     pointer-events: none;
-  }
-
-  &__icon {
-    font-size: 16px;
-    line-height: 1;
-  }
-
-  &__name {
-    font-size: 11px;
-    color: $color-text;
-    line-height: 1.25;
-  }
-
-  &__footer {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    margin-top: 1px;
-  }
-
-  &__pts {
-    font-size: 10px;
-    color: $color-accent;
-    font-weight: $font-weight-semibold;
-    line-height: 1;
-  }
-
-  &__count {
-    font-size: 10px;
-    color: rgba($color-text-muted, 0.75);
-    line-height: 1;
-  }
-
-  // ── Rarity tiers ────────────────────────────────────────────────────────
-
-  &--rarity-common {
-    --rarity-stripe: #9e9070;
-    border-color: rgba(158, 144, 112, 0.2);
-    background: linear-gradient(180deg, rgba(18, 16, 12, 0.97), rgba(12, 11, 10, 0.97));
-
-    &:hover { border-color: rgba(158, 144, 112, 0.38); }
-    .mini-ach__name { color: #c8b898; }
-  }
-
-  &--rarity-uncommon {
-    --rarity-stripe: #52c8a8;
-    border-color: rgba(82, 200, 168, 0.26);
-    background: linear-gradient(155deg, rgba(0, 30, 26, 0.18) 0%, transparent 60%),
-      linear-gradient(180deg, rgba(10, 15, 15, 0.97), rgba(9, 12, 12, 0.97));
-
-    &:hover { border-color: rgba(82, 200, 168, 0.44); box-shadow: 0 6px 14px rgba(0, 0, 0, 0.3), 0 0 10px rgba(82, 200, 168, 0.12); }
-    .mini-ach__name { color: #52c8a8; }
-    .mini-ach__pts  { color: #52c8a8; }
-  }
-
-  &--rarity-rare {
-    --rarity-stripe: #9b6ee8;
-    border-color: rgba(155, 110, 232, 0.32);
-    background: linear-gradient(155deg, rgba(30, 10, 55, 0.22) 0%, transparent 60%),
-      linear-gradient(180deg, rgba(12, 9, 20, 0.97), rgba(10, 8, 17, 0.97));
-
-    &:hover { border-color: rgba(155, 110, 232, 0.52); box-shadow: 0 6px 14px rgba(0, 0, 0, 0.3), 0 0 12px rgba(155, 110, 232, 0.18); }
-    .mini-ach__name { color: #9b6ee8; }
-    .mini-ach__pts  { color: #9b6ee8; }
-  }
-
-  &--rarity-mythic {
-    --rarity-stripe: #ff9030;
-    border-color: rgba(255, 148, 50, 0.4);
-    background: linear-gradient(150deg, rgba(55, 18, 0, 0.2) 0%, transparent 60%),
-      linear-gradient(180deg, rgba(15, 10, 7, 0.97), rgba(10, 8, 6, 0.97));
-
-    &::before { background: linear-gradient(90deg, #d04010, #ffb830, #ffe870, #ffb830, #d04010); }
-    &:hover { border-color: rgba(255, 148, 50, 0.6); box-shadow: 0 6px 14px rgba(0, 0, 0, 0.3), 0 0 14px rgba(255, 130, 40, 0.22); }
-    .mini-ach__name { font-size: 10px; color: #fff0d8; }
-    .mini-ach__pts { color: #ffb840; }
+    background: linear-gradient(105deg, transparent 38%, rgba(255, 255, 255, 0.16) 50%, transparent 62%);
+    background-size: 260% 100%;
+    animation: cmd-tier-shine 5s ease-in-out infinite;
   }
 }
 
-@media (max-width: 1180px) {
-  .player {
-    &__placement-overview {
-      grid-template-columns: 1fr;
-    }
+// Registered so the conic-gradient angle can be animated (browsers without
+// @property just show the ring with a static highlight).
+@property --cmd-shimmer-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
 
-    &__league-panel {
-      flex-direction: column;
-    }
+@keyframes cmd-counting-shimmer {
+  to { --cmd-shimmer-angle: 360deg; }
+}
 
-    &__league-chart {
-      height: 220px;
-    }
+@keyframes cmd-tier-aura {
+  0%, 100% { opacity: 0.55; transform: scale(0.94); }
+  50% { opacity: 1; transform: scale(1.06); }
+}
 
-    &__league-achievements {
-      width: 100%;
-      flex-basis: auto;
-      height: auto;
-    }
+@keyframes cmd-tier-shine {
+  0% { background-position: 130% 0; }
+  60%, 100% { background-position: -30% 0; }
+}
 
-    &__league-achievements-list {
-      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-    }
+@media (prefers-reduced-motion: reduce) {
+  .cmd-row__tier-emblem::before,
+  .cmd-row__tier-banner::after,
+  .cmd-row--counting::after {
+    animation: none;
+  }
+}
+
+// ── Retired ───────────────────────────────────────────────────────────────────
+
+.cmd-row--retired {
+  // Muted, desaturated art: the commander is resting, not gone.
+  .cmd-row__art-img,
+  .cmd-row__backdrop-art {
+    filter: grayscale(1) sepia(0.15) brightness(0.55);
   }
 
-  .cmd-row {
-    &__timeline {
-      width: 100%;
-      min-width: 0;
-      flex-basis: 100%;
-      margin-left: 0;
-    }
+  .cmd-row__art::before {
+    background: radial-gradient(80% 70% at 50% 45%, transparent 40%, rgba(5, 4, 4, 0.65) 100%);
+    opacity: 1;
+  }
 
-    &__timeline-wrap {
-      width: 100%;
-      min-width: 0;
-      flex-basis: 100%;
-      margin-left: 0;
+  .cmd-row__tier-banner {
+    filter: grayscale(0.8) brightness(0.85);
+  }
+}
+
+// Gilt plaque across the art: hairline rules, spaced display caps, diamond ornaments.
+.cmd-row__retired-tag {
+  position: absolute;
+  z-index: 3;
+  top: 40%;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.9em;
+  padding: 0.85em $spacing-4;
+  background: linear-gradient(90deg, rgba(5, 4, 4, 0) 0%, rgba(5, 4, 4, 0.82) 22%, rgba(5, 4, 4, 0.82) 78%, rgba(5, 4, 4, 0) 100%);
+  color: $color-accent-light;
+  font-family: $font-family-display;
+  font-size: min(1.15rem, 6.5cqi);
+  font-weight: $font-weight-semibold;
+  letter-spacing: 0.42em;
+  text-transform: uppercase;
+  line-height: 1;
+  white-space: nowrap;
+  text-shadow: 0 0 18px rgba($color-accent, 0.35), 0 2px 4px rgba(0, 0, 0, 0.9);
+  pointer-events: none;
+  transform: translateY(-50%);
+
+  // Gilt hairlines above and below, fading at the ends.
+  &::before,
+  &::after {
+    content: '';
+    position: absolute;
+    left: 12%;
+    right: 12%;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba($color-accent, 0.75) 25%, rgba($color-accent, 0.75) 75%, transparent);
+  }
+
+  &::before { top: 0; }
+  &::after { bottom: 0; }
+}
+
+// Letter-spacing leaves a gap after the last letter; pull it back so the word sits centred.
+.cmd-row__retired-word {
+  margin-right: -0.42em;
+}
+
+// Small diamond ornaments either side of the word, like the hero's rank seal.
+.cmd-row__retired-gem {
+  display: block;
+  flex-shrink: 0;
+  width: 0.42em;
+  height: 0.42em;
+  background: $color-accent;
+  transform: rotate(45deg);
+  box-shadow: 0 0 8px rgba($color-accent, 0.6);
+}
+
+// ── Responsive ────────────────────────────────────────────────────────────────
+
+// Narrower screens: art + body on top, chart drops to a full-width row below.
+@media (max-width: $breakpoint-xl) {
+  .cmd-row {
+    grid-template-columns: 260px minmax(0, 1fr);
+
+    &__chart {
+      grid-column: 1 / -1;
+      min-height: 240px;
+      border-top: 1px solid rgba($color-accent, 0.18);
+      background: none;
     }
   }
 }
 
 @media (max-width: $breakpoint-md) {
-  .player {
-    &__title {
-      font-size: $font-size-2xl;
-    }
-
-    &__placement-cards {
-      flex-wrap: wrap;
-      gap: $spacing-4;
-    }
-
-    &__focus-tip {
-      grid-template-columns: 1fr;
-      row-gap: $spacing-2;
-    }
-
-    &__focus-tip-label {
-      grid-column: 1;
-      grid-row: auto;
-      writing-mode: horizontal-tb;
-      transform: none;
-      padding-top: 0;
-    }
-
-    &__focus-tip-title,
-    &__focus-tip-summary,
-    &__focus-tip-reasons {
-      grid-column: 1;
-      grid-row: auto;
-    }
-
-    &__placement-picks {
-      grid-column: 1;
-      grid-row: auto;
-      align-self: auto;
-      align-items: flex-start;
-      justify-content: flex-start;
-    }
-  }
-
   .cmd-row {
-    flex-direction: column;
-    gap: 0;
+    grid-template-columns: 1fr;
+    min-height: 0;
 
-    &__card-wrap {
-      width: 100%;
-      flex-direction: row;
-      padding: $spacing-3;
-      gap: $spacing-3;
-      filter: none;
-    }
-
-    &__card {
-      width: 120px;
-      flex: 0 0 120px;
-      min-height: 120px;
-    }
-
-    &__card-xp {
-      flex: 1;
-      min-width: 0;
+    &__art {
+      height: 220px;
+      border-right: 0;
+      border-bottom: 1px solid rgba($color-accent, 0.18);
     }
 
     &__body {
-      padding: 0 $spacing-3 $spacing-3;
+      padding: $spacing-4 $spacing-4 0;
     }
-  }
-}
 
-@media (max-width: $breakpoint-sm) {
-  .player {
     &__stats {
-      gap: $spacing-2;
+      margin: $spacing-2 (-$spacing-4) 0;
     }
 
-    &__stat {
-      min-width: 76px;
-      padding: $spacing-2 $spacing-2;
-    }
-
-    &__placement-portrait {
-      width: 60px;
-    }
-
-    &__league-panel {
-      padding: $spacing-4 $spacing-3;
+    &__chart {
+      padding: $spacing-4;
     }
   }
 }
@@ -4846,24 +4009,6 @@ function getEdgeTooltipText(cmd: CommanderRow) {
   pointer-events: none;
 }
 
-.player__stat-val--button {
-  appearance: none;
-  border: 0;
-  padding: 0;
-  background: transparent;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  text-decoration: underline;
-  text-decoration-color: rgba($color-primary-light, 0.3);
-  text-underline-offset: 0.2em;
-
-  &:hover {
-    color: $color-primary-light;
-    text-decoration-color: rgba($color-primary-light, 0.7);
-  }
-}
-
 .card-preview__img {
   width: 260px;
   border-radius: 14px;
@@ -4874,10 +4019,10 @@ function getEdgeTooltipText(cmd: CommanderRow) {
 .prognosis-tooltip {
   width: min(320px, calc(100vw - 2rem));
   padding: 12px 14px;
-  border-radius: 12px;
+  border-radius: $border-radius-md;
   border: 1px solid rgba(123, 211, 255, 0.2);
   background:
-    linear-gradient(180deg, rgba(10, 17, 24, 0.96), rgba(7, 11, 17, 0.98));
+    linear-gradient(180deg, rgba(12, 10, 9, 0.96), rgba(8, 7, 6, 0.98));
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.4);
   color: $color-text;
 
@@ -4906,45 +4051,13 @@ function getEdgeTooltipText(cmd: CommanderRow) {
   }
 }
 
-.prognosis-pick-tooltip {
-  width: min(280px, calc(100vw - 2rem));
-  padding: 12px 14px;
-  border-radius: 12px;
-  border: 1px solid rgba(123, 211, 255, 0.2);
-  background:
-    linear-gradient(180deg, rgba(10, 17, 24, 0.96), rgba(7, 11, 17, 0.98));
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.4);
-  color: $color-text;
-
-  &__name {
-    font-size: 13px;
-    font-weight: $font-weight-semibold;
-    color: $color-text;
-  }
-
-  &__focus {
-    margin-top: 4px;
-    font-size: 10px;
-    color: rgba($color-primary-light, 0.78);
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-  }
-
-  &__summary {
-    margin: 8px 0 0;
-    font-size: 12px;
-    line-height: 1.45;
-    color: rgba($color-text, 0.9);
-  }
-}
-
 .dependency-tooltip {
   width: min(340px, calc(100vw - 2rem));
   padding: 12px 14px;
-  border-radius: 12px;
+  border-radius: $border-radius-md;
   border: 1px solid rgba(123, 211, 255, 0.2);
   background:
-    linear-gradient(180deg, rgba(10, 17, 24, 0.96), rgba(7, 11, 17, 0.98));
+    linear-gradient(180deg, rgba(12, 10, 9, 0.96), rgba(8, 7, 6, 0.98));
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.4);
   color: $color-text;
 
@@ -5071,7 +4184,6 @@ function getEdgeTooltipText(cmd: CommanderRow) {
 
 .deck-drawer__state {
   padding: 32px 20px;
-  border: 1px solid rgba($color-primary, 0.12);
   border-radius: $border-radius-lg;
   background: rgba(0, 0, 0, 0.18);
   color: $color-text-muted;
@@ -5121,7 +4233,6 @@ function getEdgeTooltipText(cmd: CommanderRow) {
   font-size: 11px;
   font-weight: $font-weight-semibold;
   background: rgba($color-primary, 0.12);
-  border: 1px solid rgba($color-primary, 0.25);
   border-radius: $border-radius-full;
   padding: 1px 8px;
 }
@@ -5139,7 +4250,6 @@ function getEdgeTooltipText(cmd: CommanderRow) {
   align-items: start;
   padding: 9px;
   border-radius: $border-radius-md;
-  border: 1px solid rgba(255, 255, 255, 0.05);
   background: rgba(0, 0, 0, 0.2);
   transition: border-color $transition-fast, background $transition-fast, box-shadow $transition-fast;
 
@@ -5154,7 +4264,7 @@ function getEdgeTooltipText(cmd: CommanderRow) {
   width: 68px;
   height: 95px;
   object-fit: cover;
-  border-radius: 8px;
+  border-radius: $border-radius-md;
   background: rgba(255, 255, 255, 0.04);
   cursor: zoom-in;
   transition: filter $transition-fast, transform $transition-fast;
@@ -5203,7 +4313,6 @@ function getEdgeTooltipText(cmd: CommanderRow) {
   font-weight: $font-weight-bold;
   font-variant-numeric: tabular-nums;
   background: rgba($color-primary, 0.14);
-  border: 1px solid rgba($color-primary, 0.25);
   border-radius: 4px;
   padding: 1px 5px;
   line-height: 1.4;
@@ -5243,470 +4352,12 @@ function getEdgeTooltipText(cmd: CommanderRow) {
   font-size: 10px;
   color: rgba($color-text-muted, 0.85);
   background: rgba($color-primary, 0.07);
-  border: 1px solid rgba($color-primary-light, 0.1);
   border-radius: 4px;
   padding: 1px 6px;
   white-space: nowrap;
 }
 
-.cmd-row__slot-section {
-  margin-bottom: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.cmd-row__body > .cmd-row__slot-section:not(.cmd-row__slot-section--inline) {
-  display: none;
-}
-
-.cmd-row__slot-section--inline {
-  margin-bottom: 0;
-  flex: 0 0 auto;
-  align-self: flex-start;
-  min-width: 0;
-}
-
-.cmd-row__slot-section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.cmd-row__slot-label,
-.cmd-row__slot-count {
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: $color-text-muted;
-}
-
-.cmd-row__slot-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.cmd-row__slot {
-  position: relative;
-  width: 154px;
-  min-height: 146px;
-  border-radius: 14px;
-  overflow: hidden;
-  border: 1px solid rgba($border-color, 0.95);
-  background: linear-gradient(180deg, rgba($color-bg-elevated, 0.96), rgba(0, 0, 0, 0.55));
-  transition: transform $transition-fast, border-color $transition-fast, box-shadow $transition-fast;
-
-  &--editable:hover {
-    transform: translateY(-2px);
-    border-color: rgba($color-primary-light, 0.4);
-    box-shadow: 0 12px 26px rgba(0, 0, 0, 0.3);
-  }
-
-  &--active {
-    border-color: rgba($color-primary-light, 0.48);
-    box-shadow: 0 0 0 1px rgba($color-primary-light, 0.18) inset;
-  }
-}
-
-.cmd-row__slot--compact {
-  width: 144px;
-  min-height: 170px;
-}
-
-.cmd-row__slot-btn {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  padding: 8px;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 6px;
-  border: none;
-  background: none;
-  color: $color-text;
-  text-align: left;
-  cursor: default;
-
-  &:disabled {
-    cursor: default;
-  }
-}
-
-.cmd-row__slot--editable .cmd-row__slot-btn {
-  cursor: pointer;
-}
-
-.cmd-row__slot-card-fill {
-  position: absolute;
-  inset: 0;
-  display: flex;
-}
-
-.cmd-row__slot-card-fill-item {
-  flex: 1 1 0;
-  display: block;
-
-  & + & {
-    border-left: 1px solid rgba(0, 0, 0, 0.45);
-  }
-}
-
-.cmd-row__slot-clear {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  z-index: 2;
-  width: 22px;
-  height: 22px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  border: none;
-  background: rgba(220, 38, 38, 0.92);
-  color: #fff;
-  font-size: 11px;
-  line-height: 1;
-  cursor: pointer;
-  opacity: 0;
-  transform: scale(0.85);
-  pointer-events: none;
-  transition: opacity $transition-fast, transform $transition-fast, background $transition-fast;
-}
-
-.cmd-row__slot:hover .cmd-row__slot-clear {
-  opacity: 1;
-  transform: scale(1);
-  pointer-events: auto;
-}
-
-.cmd-row__slot-clear:hover {
-  background: rgb(239, 68, 68);
-}
-
-.cmd-row__slot-eyebrow {
-  position: relative;
-  z-index: 1;
-  align-self: flex-start;
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: rgba(255, 255, 255, 0.9);
-  background: rgba(0, 0, 0, 0.55);
-  padding: 2px 6px;
-  border-radius: 6px;
-}
-
-.cmd-row__slot-card-stack {
-  position: relative;
-  height: 74px;
-  width: 100%;
-}
-
-.cmd-row__slot-card-stack--compact {
-  height: 48px;
-}
-
-.cmd-row__slot-card {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 54px;
-  height: 74px;
-  border-radius: 10px;
-  overflow: hidden;
-  box-shadow: 0 12px 22px rgba(0, 0, 0, 0.28);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-
-  &--combo:nth-child(2) {
-    left: 34px;
-    top: 8px;
-  }
-}
-
-.cmd-row__slot--compact .cmd-row__slot-card {
-  width: 36px;
-  height: 48px;
-
-  &.cmd-row__slot-card--combo:nth-child(2) {
-    left: 22px;
-    top: 4px;
-  }
-}
-
-.cmd-row__slot-card-image {
-  width: 100%;
-  height: 100%;
-  display: block;
-  object-fit: cover;
-}
-
-.cmd-row__slot-text {
-  position: relative;
-  z-index: 1;
-  align-self: stretch;
-  margin: 0 -8px -8px;
-  padding: 18px 8px 8px;
-  font-size: 12px;
-  line-height: 1.35;
-  color: #fff;
-  background: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.82) 75%);
-}
-
-.cmd-row__slot--compact .cmd-row__slot-text {
-  font-size: 11px;
-  line-height: 1.3;
-}
-
-.cmd-row__slot-editor {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-  margin-top: 10px;
-}
-
-.cmd-row__slot-popup {
-  position: fixed;
-  z-index: 1200;
-  width: min(390px, calc(100vw - 24px));
-  max-height: min(620px, calc(100vh - 24px));
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 12px;
-  border-radius: 14px;
-  border: 1px solid rgba($color-primary-light, 0.28);
-  background: linear-gradient(180deg, rgba(18, 16, 30, 0.98), rgba(9, 8, 18, 0.98));
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.38);
-}
-
-.cmd-row__slot-popup-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.cmd-row__slot-preview-status {
-  font-size: 11px;
-  color: rgba($color-text-muted, 0.9);
-}
-
-.cmd-row__slot-preview {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 56px;
-}
-
-.cmd-row__slot-preview .cmd-row__slot-card-stack {
-  width: 62px;
-  flex: 0 0 62px;
-}
-
-.cmd-row__slot-preview-names {
-  font-size: 11px;
-  line-height: 1.35;
-  color: rgba($color-text, 0.95);
-}
-
-.cmd-row__meta-row .cmd-row__timeline-wrap {
-  flex: 1 1 320px;
-  min-width: 280px;
-}
-
-.cmd-row__slot-input {
-  min-width: min(320px, 100%);
-  flex: 1 1 260px;
-  border-radius: 10px;
-  border: 1px solid rgba($border-color, 0.95);
-  background: rgba(0, 0, 0, 0.28);
-  color: $color-text;
-  padding: 10px 12px;
-}
-
-.cmd-row__slot-entry-toggle {
-  display: inline-flex;
-  align-self: flex-start;
-  padding: 2px;
-  border: 1px solid rgba($color-primary-light, 0.22);
-  border-radius: 999px;
-
-  button {
-    border: 0;
-    border-radius: 999px;
-    padding: 4px 8px;
-    background: transparent;
-    color: $color-text-muted;
-    font: inherit;
-    font-size: 10px;
-    cursor: pointer;
-
-    &.is-active {
-      background: rgba($color-primary, 0.65);
-      color: $color-text;
-    }
-  }
-
-  &__stat--rating {
-    position: relative;
-
-    &:hover .player__rating-pie-popover {
-      opacity: 1;
-      transform: translate(-50%, calc(-100% - 10px));
-      pointer-events: auto;
-    }
-  }
-}
-
-.player__rating-pie-popover {
-  position: absolute;
-  left: 50%;
-  top: 0;
-  z-index: 20;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 250px;
-  padding: 10px;
-  border: 1px solid rgba($color-primary-light, .28);
-  border-radius: $border-radius-md;
-  background: rgba(12, 8, 21, .98);
-  box-shadow: $shadow-lg;
-  opacity: 0;
-  pointer-events: none;
-  transform: translate(-50%, calc(-100% - 4px));
-  transition: opacity $transition-fast, transform $transition-fast;
-}
-.player__rating-pie { position: relative; width: 80px; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; flex: 0 0 80px; }
-.player__rating-pie::after { content: ''; position: absolute; width: 38px; height: 38px; border-radius: 50%; background: rgba(12,8,21,.98); }
-.player__rating-pie span { position: relative; z-index: 1; font-size: 11px; font-weight: $font-weight-bold; }
-.player__rating-pie-legend { display: grid; gap: 3px; min-width: 180px; font-size: 9px; }
-.player__rating-pie-legend > span { display: grid; grid-template-columns: 7px minmax(0, 1fr) auto; align-items: center; gap: 5px; }
-.player__rating-pie-legend i { width: 7px; height: 7px; border-radius: 50%; }
-.player__rating-pie-value { display: grid; grid-template-columns: 4ch 1ch 4ch; column-gap: 4px; font-variant-numeric: tabular-nums; }
-.player__rating-pie-value span:first-child { text-align: right; }
-.player__rating-pie-value span:nth-child(2) { text-align: center; }
-.player__rating-pie-value span:last-child { text-align: left; }
-.player__estimated-mmr { color: #f0829e; }
-
-.cmd-row__slot-manual-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.cmd-row__slot-manual-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 66px;
-  gap: 8px;
-  align-items: stretch;
-}
-
-.cmd-row__slot-manual-row .cmd-row__slot-input {
-  min-width: 0;
-  min-height: 42px;
-  padding: 8px 10px;
-  line-height: 1.25;
-}
-
-.cmd-row__slot-manual-card {
-  min-width: 0;
-  min-height: 42px;
-  overflow: hidden;
-  padding: 0;
-  border: 1px solid rgba($color-primary-light, 0.32);
-  border-radius: 7px;
-  background: rgba(0, 0, 0, 0.3);
-  color: $color-text-muted;
-  cursor: pointer;
-
-  img {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
-
-  span {
-    display: block;
-    font-size: 9px;
-    line-height: 1.15;
-  }
-
-  &.is-missing {
-    border-style: dashed;
-  }
-
-  &:disabled {
-    cursor: wait;
-    opacity: 0.6;
-  }
-}
-
-.cmd-row__slot-printings {
-  display: grid;
-  gap: 8px;
-  padding-top: 2px;
-}
-
-.cmd-row__slot-printings-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  color: $color-text;
-  font-size: 11px;
-  font-weight: $font-weight-bold;
-
-  button {
-    border: 0;
-    background: transparent;
-    color: $color-text-muted;
-    font-size: 18px;
-    line-height: 1;
-    cursor: pointer;
-  }
-}
-
-.cmd-row__slot-printings-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(58px, 1fr));
-  gap: 6px;
-  max-height: 240px;
-  overflow-y: auto;
-}
-
-.cmd-row__slot-printing {
-  display: grid;
-  gap: 3px;
-  min-width: 0;
-  padding: 3px;
-  border: 1px solid rgba($color-primary-light, 0.22);
-  border-radius: 7px;
-  background: rgba(0, 0, 0, 0.28);
-  color: $color-text-muted;
-  font-size: 8px;
-  cursor: pointer;
-
-  img {
-    display: block;
-    width: 100%;
-    aspect-ratio: 0.714;
-    object-fit: cover;
-    border-radius: 4px;
-  }
-}
-
-.cmd-row__slot-textarea {
-  min-height: 72px;
-  resize: vertical;
-}
+.player__estimated-mmr { color: $color-alert; }
 
 @keyframes deck-drawer-spin {
   to {
@@ -5737,23 +4388,4 @@ function getEdgeTooltipText(cmd: CommanderRow) {
   }
 }
 
-@keyframes xp-pulse-bar {
-  0%, 100% {
-    box-shadow:
-      0 0 12px rgba(255, 100, 0, 0.9),
-      0 0 28px rgba(230, 60, 0, 0.55),
-      0 0 3px rgba(255, 160, 30, 0.5) inset;
-  }
-  50% {
-    box-shadow:
-      0 0 20px rgba(255, 130, 0, 1),
-      0 0 44px rgba(240, 70, 0, 0.8),
-      0 0 5px rgba(255, 200, 60, 0.6) inset;
-  }
-}
-
-@keyframes xp-pulse-text {
-  0%, 100% { opacity: 1; }
-  50%       { opacity: 0.6; }
-}
 </style>

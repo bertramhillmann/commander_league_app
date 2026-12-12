@@ -1,6 +1,8 @@
+import mongoose from 'mongoose'
 import { connectToDatabase } from '../../../utils/mongoose'
 import { Player } from '../../../models/Player'
-import { addCardsToPlayerCardpool, ensurePlayerExists } from '../../../utils/playerData'
+import { ensurePlayerExists } from '../../../utils/playerData'
+import { loadCardpoolCards, loosterCardPrinting, syncPurchaseCards } from '../../../utils/cardpoolCards'
 import { getPlayerSession, isAdminUser } from '../../../utils/playerAuth'
 import { flattenPlayerPurchases, normalizeCardPrintings, normalizeEuroPrice, parseCardListInput, parsePurchaseDate } from '../../../utils/purchases'
 import { normalizeCardNames } from '../../../utils/playerData'
@@ -87,11 +89,13 @@ export default defineEventHandler(async (event) => {
     }
   }
 
+  const purchaseId = new mongoose.Types.ObjectId()
   await Player.updateOne(
     { name: playerName },
     {
       $push: {
         purchases: {
+          _id: purchaseId,
           name: purchaseName,
           type,
           cost: shopItem.cost,
@@ -106,15 +110,17 @@ export default defineEventHandler(async (event) => {
     },
   )
 
+  // A looster's cards go straight into the cardpool, each as a copy of its own.
   if (cards.length > 0) {
-    await addCardsToPlayerCardpool(playerName, cards)
+    await syncPurchaseCards(playerName, purchaseId.toString(), cards, (name) => loosterCardPrinting(name, cardPrintings, set))
   }
 
   const player = await Player.findOne({ name: playerName }).lean()
+  const cardpool = player?.nameKey ? await loadCardpoolCards(player.nameKey) : []
   return {
     ok: true,
     playerName,
-    cardpool: player?.cardpool ?? [],
+    cardpool: cardpool.map((card) => card.name),
     purchases: flattenPlayerPurchases(playerName, player?.purchases ?? []),
   }
 })

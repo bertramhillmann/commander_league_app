@@ -1,5 +1,17 @@
 <template>
   <div class="game-card" :class="{ 'game-card--hidden': game.hidden, 'game-card--editing': isEditing, 'game-card--highlighted': highlight }">
+    <!-- Winner art drawn faintly behind the body, like the commander rows -->
+    <div class="game-card__backdrop" aria-hidden="true">
+      <img
+        v-if="artUrls.get(winnerCommander)"
+        :src="artUrls.get(winnerCommander)"
+        alt=""
+        class="game-card__backdrop-art"
+        loading="lazy"
+        decoding="async"
+      />
+    </div>
+
     <div class="game-card__art">
       <div class="game-card__art-winner">
         <img
@@ -35,10 +47,10 @@
     <div class="game-card__body">
       <div class="game-card__header">
         <div class="game-card__header-meta">
-          <span class="game-card__id">{{ game.gameId }}</span>
           <span class="game-card__date">{{ formattedDate }}</span>
-          <span class="game-card__week">W{{ game.week }}</span>
+          <span class="game-card__week">Week {{ game.week }}</span>
           <span v-if="game.hidden" class="game-card__hidden-pill">Hidden</span>
+          <span class="game-card__id">{{ game.gameId }}</span>
         </div>
 
         <div v-if="canManageGame" class="game-card__admin-actions">
@@ -95,10 +107,10 @@
           class="game-card__player"
           :class="[`game-card__player--place-${player.placement}`, { 'game-card__player--highlighted': props.highlightPlayer && player.name === props.highlightPlayer }]"
         >
-          <span class="game-card__placement">{{ placementLabel(player.placement) }}</span>
+          <span class="game-card__placement" :title="placementLabel(player.placement)">{{ player.placement }}</span>
           <span class="game-card__name-cell">
             <span
-              v-if="settings.playerRankingSystem === 'player_rating_based' && playerRatingAfter(player.name) !== null"
+              v-if="playerRatingAfter(player.name) !== null"
               class="game-card__player-rating"
               :title="`Player Rating after this game: ${Math.round(playerRatingAfter(player.name)!)}`"
             ><IconsPlayerRatingIcon :size="11" />{{ Math.round(playerRatingAfter(player.name)!) }}</span>
@@ -136,41 +148,11 @@
               @mousemove="onMouseMove($event)"
               @mouseleave="onCommanderLeave"
             >{{ player.commander }}</NuxtLink>
-            <span
-              v-for="ach in gameAchievements(player.name)"
-              :key="ach.id"
-              class="game-card__achievement"
-              @mouseenter="onAchievementEnter(ach, $event)"
-              @mousemove="onMouseMove($event)"
-              @mouseleave="onAchievementLeave"
-            >{{ ach.icon }}</span>
           </span>
         </div>
       </div>
 
-      <div v-if="showFreeGameAwards" class="game-card__free-games">
-        <div class="game-card__free-games-title">Missing players received free-game points</div>
-        <div class="game-card__free-games-list">
-          <div
-            v-for="entry in freeGameAwards"
-            :key="entry.playerName"
-            class="game-card__free-games-row"
-          >
-            <span class="game-card__free-games-player">{{ entry.playerName }}</span>
-            <span class="game-card__free-games-meta">
-              <span v-if="entry.isPreParticipation">pre-first-game baseline {{ fmt(entry.averagePointsAtTime) }}</span>
-              <span v-else-if="entry.inGracePeriod">grace period miss {{ entry.consecutiveMissesBefore + 1 }}/{{ freeGamesGraceMisses }}</span>
-              <span v-else>
-                avg {{ fmt(entry.averagePointsAtTime) }}
-                <span v-if="entry.penaltyPoints > 0">- {{ fmt(entry.penaltyPoints) }}</span>
-              </span>
-            </span>
-            <span class="game-card__free-games-points">{{ entry.awardedPoints > 0 ? '+' : '' }}{{ fmt(entry.awardedPoints) }}</span>
-          </div>
-        </div>
-      </div>
-
-        <div v-else-if="isEditing" class="game-card__editor">
+      <div v-else class="game-card__editor">
         <div class="game-card__editor-hint">Drag rows to reseed placements. Name, commander, and placement remain editable.</div>
         <div
           v-for="(player, index) in draftPlayers"
@@ -247,22 +229,6 @@
     </div>
   </Teleport>
 
-  <Teleport to="body">
-    <div
-      v-if="achievementHover.visible && achievementHover.achievement && !isEditing"
-      class="floating-panel"
-      :style="{ top: `${achievementHover.y}px`, left: `${achievementHover.x}px` }"
-    >
-      <div class="game-card__achievement-tooltip">
-        <span class="game-card__achievement-tooltip-icon">{{ achievementHover.achievement.icon }}</span>
-        <div>
-          <div class="game-card__achievement-tooltip-title">{{ achievementHover.achievement.name }}</div>
-          <div class="game-card__achievement-tooltip-description">{{ achievementHover.achievement.description }}</div>
-          <div class="game-card__achievement-tooltip-meta">+{{ fmt(achievementHover.achievement.points) }} points · {{ achievementHover.achievement.rarity }}</div>
-        </div>
-      </div>
-    </div>
-  </Teleport>
 </template>
 
 <script setup lang="ts">
@@ -270,8 +236,6 @@ import { computed, reactive, ref, watch } from 'vue'
 import type { ProcessedGame, ProcessedGamePlayer } from '~/composables/useLeagueState'
 import type { EditableGamePlayer, GameDocument } from '~/utils/gameTypes'
 import { TIER_META, type Tier } from '~/utils/tiers'
-import { getAchievementDefinition } from '~/utils/achievements'
-import type { AchievementDef } from '~/utils/scoringDefaults'
 import { getCommanderTierFromMMR } from '~/composables/useCommanderMMR'
 import { formatPlayerName } from '~/utils/playerNames'
 
@@ -295,8 +259,7 @@ const emit = defineEmits<{
 }>()
 
 const { preloadCommanderImages, getCachedCommanderImage } = useImageCache()
-const { gameRecords, freeGameAwardsByGame } = useLeagueState()
-const { settings } = useLeagueSettings()
+const { gameRecords } = useLeagueState()
 const { isAdmin } = useAuth()
 
 const canManageGame = computed(() => isAdmin.value && Boolean(props.adminRawGame))
@@ -336,7 +299,8 @@ const sortedPlayers = computed(() =>
 )
 
 function placementLabel(p: number) {
-  return ['🥇', '🥈', '🥉'][p - 1] ?? `${p}.`
+  const suffix = p === 1 ? 'st' : p === 2 ? 'nd' : p === 3 ? 'rd' : 'th'
+  return `${p}${suffix} place`
 }
 
 function goToPlayerCommander(playerName: string, commanderName: string) {
@@ -365,12 +329,6 @@ function playerRatingAfter(playerName: string): number | null {
   return gameRecords.value[playerName]?.[props.game.gameId]?.ratingAfter ?? null
 }
 
-function gameAchievements(playerName: string) {
-  return (gameRecords.value[playerName]?.[props.game.gameId]?.achievements ?? [])
-    .map((achievement) => getAchievementDefinition(achievement.id))
-    .filter(Boolean)
-}
-
 const winnerCommander = computed(
   () => (sortedPlayers.value[0] as ProcessedGamePlayer | undefined)?.commander ?? '',
 )
@@ -388,18 +346,6 @@ const otherCommanders = computed(() => {
 })
 
 const artUrls = ref(new Map<string, string>())
-
-// Computed once for all games, and only when the ranking system uses free games.
-const freeGameAwards = computed(() => freeGameAwardsByGame.value.get(props.game.gameId) ?? [])
-
-const showFreeGameAwards = computed(() =>
-  !isEditing.value
-  && settings.value.playerRankingSystem !== 'player_rating_based'
-  && settings.value.standings.adjustmentMode === 'freeGames'
-  && freeGameAwards.value.length > 0,
-)
-
-const freeGamesGraceMisses = computed(() => settings.value.standings.freeGamesGraceMisses)
 
 watch(
   () => [winnerCommander.value, ...otherCommanders.value],
@@ -439,11 +385,6 @@ function onMouseMove(e: MouseEvent) {
     commanderHover.x = pos.x
     commanderHover.y = pos.y
   }
-  if (achievementHover.visible) {
-    const pos = calcPosition(e, 250, 120)
-    achievementHover.x = pos.x
-    achievementHover.y = pos.y
-  }
 }
 
 const playerHover = reactive({ visible: false, name: '', x: 0, y: 0 })
@@ -479,30 +420,6 @@ function onCommanderEnter(playerName: string, commanderName: string, e: MouseEve
 
 function onCommanderLeave() {
   commanderHover.visible = false
-}
-
-const achievementHover = reactive<{
-  visible: boolean
-  achievement: AchievementDef | null
-  x: number
-  y: number
-}>({
-  visible: false,
-  achievement: null,
-  x: 0,
-  y: 0,
-})
-
-function onAchievementEnter(achievement: AchievementDef, e: MouseEvent) {
-  achievementHover.achievement = achievement
-  achievementHover.visible = true
-  const pos = calcPosition(e, 250, 120)
-  achievementHover.x = pos.x
-  achievementHover.y = pos.y
-}
-
-function onAchievementLeave() {
-  achievementHover.visible = false
 }
 
 function rankBefore(playerName: string): number {
@@ -631,172 +548,253 @@ function fmt(n: number): string {
 
 <style lang="scss" scoped>
 .game-card {
+  position: relative;
   display: flex;
-  background: rgba(16, 16, 16, 0.25);
-  backdrop-filter: blur(3px);
-  border: 1px solid $border-color;
-  border-radius: $border-radius-lg;
+  min-height: 190px;
+  background: #050404;
+  box-shadow: $shadow-md;
   overflow: hidden;
-  transition: border-color $transition-fast, transform $transition-fast;
+  isolation: isolate;
+  transition: box-shadow $transition-base;
+
+  // Gilt strip along the top edge, shown on hover / highlight.
+  &::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 4;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, rgba($color-accent, 0.75) 20%, $color-accent-light 50%, rgba($color-accent, 0.75) 80%, transparent);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity $transition-base;
+  }
 
   &:hover {
-    border-color: $color-primary;
-    transform: scale(1.03);
-    @include dropshadow();
+    box-shadow: 0 20px 40px -18px rgba(0, 0, 0, 0.95);
+
+    &::before {
+      opacity: 1;
+    }
   }
 
   &--hidden {
-    opacity: 0.72;
-    border-style: dashed;
+    opacity: 0.62;
+
+    .game-card__art {
+      filter: grayscale(0.7);
+    }
+  }
+
+  &--editing::before,
+  &--highlighted::before {
+    opacity: 1;
   }
 
   &--editing {
-    border-color: rgba($color-primary-light, 0.55);
+    box-shadow: 0 0 0 1px rgba($color-primary-light, 0.5), $shadow-md;
   }
 
   &--highlighted {
-    border-color: rgba(255, 210, 50, 0.75);
-    box-shadow: 0 0 0 2px rgba(255, 210, 50, 0.18), $shadow-lg;
+    box-shadow: 0 0 0 1px rgba($color-accent, 0.7), 0 0 26px -6px rgba($color-accent, 0.5);
   }
 
+  // ── Backdrop: winner art drawn faintly behind the body ──────────────────
+  &__backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background:
+      radial-gradient(60% 90% at 85% 10%, rgba($color-primary-dark, 0.28), transparent 70%),
+      #050404;
+
+    &::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background:
+        linear-gradient(90deg, rgba(5, 4, 4, 0.98) 0%, rgba(5, 4, 4, 0.88) 45%, rgba(5, 4, 4, 0.7) 75%, rgba(5, 4, 4, 0.88) 100%),
+        linear-gradient(180deg, rgba(5, 4, 4, 0.2) 0%, rgba(5, 4, 4, 0.85) 100%);
+    }
+  }
+
+  &__backdrop-art {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 55%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center 25%;
+    filter: saturate(0.7) contrast(1.1) brightness(0.75);
+    opacity: 0.5;
+    mask-image: linear-gradient(90deg, transparent 0%, #000 55%);
+  }
+
+  // ── Commander art (left column) ─────────────────────────────────────────
   &__art {
     flex-shrink: 0;
-    width: 140px;
+    width: 150px;
     display: flex;
     flex-direction: column;
+    background: #0b0908;
+    border-right: 1px solid rgba($color-accent, 0.18);
   }
 
   &__art-winner {
+    position: relative;
     flex: 1;
-    padding: 10px;
-    max-height:200px;
+    min-height: 120px;
     overflow: hidden;
+
+    // Darken the lower edge so it melts into the strip below.
+    &::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background:
+        radial-gradient(120% 55% at 30% 105%, rgba($color-accent, 0.22), transparent 70%),
+        linear-gradient(180deg, transparent 55%, rgba(5, 4, 4, 0.75) 100%);
+    }
+
+    .game-card__art-img {
+      position: absolute;
+      inset: 0;
+      transition: transform 0.6s ease;
+    }
+  }
+
+  &:hover &__art-winner .game-card__art-img {
+    transform: scale(1.05);
   }
 
   &__art-others {
     display: flex;
-    padding: 5px;
-    height: 58px;
-    border-top: 1px solid $border-color;
+    gap: 1px;
+    height: 46px;
+    border-top: 1px solid rgba($color-accent, 0.25);
+    background: rgba($color-accent, 0.12);
   }
 
   &__art-other {
     flex: 1;
-    margin: 3px;
+    min-width: 0;
     overflow: hidden;
-
-    & + & {
-      border-left: 1px solid $border-color;
-    }
+    background: #0b0908;
   }
 
   &__art-img {
+    display: block;
     width: 100%;
     height: 100%;
-    border-radius: 3px;
     object-fit: cover;
-    object-position: center top;
-    display: block;
+    object-position: center 20%;
+    filter: saturate(0.95) contrast(1.05);
 
     &--gray {
-      filter: grayscale(80%) brightness(0.75);
+      filter: grayscale(85%) brightness(0.6);
+      transition: filter $transition-base;
     }
+  }
+
+  &:hover &__art-img--gray {
+    filter: grayscale(40%) brightness(0.8);
   }
 
   &__art-placeholder {
     width: 100%;
     height: 100%;
-    background: $color-bg-elevated;
+    background: linear-gradient(160deg, #1a1714, #080707);
   }
 
+  // ── Body ────────────────────────────────────────────────────────────────
   &__body {
     flex: 1;
-    padding: $spacing-4 $spacing-6;
     min-width: 0;
+    padding: $spacing-3 $spacing-4 $spacing-4;
   }
 
   &__header {
     display: flex;
     justify-content: space-between;
-    align-items: flex-start;
+    align-items: center;
     gap: $spacing-3;
     margin-bottom: $spacing-2;
-    padding: $spacing-2 $spacing-4;
-    background: rgba(0, 0, 0, 0.25);
+    padding-bottom: $spacing-2;
+    border-bottom: 1px solid rgba($color-accent, 0.16);
   }
 
   &__header-meta {
     display: flex;
     align-items: center;
-    gap: $spacing-2;
+    gap: $spacing-2 $spacing-3;
     flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  &__date {
+    font-family: $font-family-display;
+    font-size: 1rem;
+    font-weight: $font-weight-semibold;
+    letter-spacing: 0.06em;
+    font-variant-numeric: tabular-nums;
+    color: $color-accent;
+  }
+
+  &__week,
+  &__hidden-pill {
+    padding: 2px 7px;
+    border: 1px solid rgba($color-accent, 0.28);
+    background: rgba(5, 4, 4, 0.7);
+    @include ui-label(0.58rem);
+    letter-spacing: 0.18em;
+    color: $color-text-muted;
+  }
+
+  // Blood-red plate with gilt lettering, like the major buttons.
+  &__week {
+    border-color: rgba($color-primary-light, 0.45);
+    background: linear-gradient(180deg, #7a0b0b, #4a0606);
+    color: $color-accent;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  }
+
+  &__hidden-pill {
+    border-color: rgba($color-danger, 0.5);
+    color: #f18a8a;
+  }
+
+  &__id {
+    font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+    font-size: 0.66rem;
+    color: rgba($color-text-muted, 0.6);
   }
 
   &__admin-actions {
     display: flex;
     align-items: center;
-    gap: $spacing-2;
+    gap: 4px;
     flex-wrap: wrap;
     justify-content: flex-end;
-  }
-
-  &__id {
-    font-size: $font-size-xs;
-    color: $color-text-muted;
-    font-family: monospace;
-  }
-
-  &__date {
-    font-size: $font-size-sm;
-    color: $color-text-muted;
-  }
-
-  &__week,
-  &__hidden-pill {
-    font-size: $font-size-xs;
-    color: $color-text-muted;
-    background: $color-bg-elevated;
-    border: 1px solid $border-color;
-    border-radius: $border-radius-sm;
-    padding: 1px 5px;
-  }
-
-  &__hidden-pill {
-    color: $color-danger;
-    border-color: rgba($color-danger, 0.35);
-  }
-
-  &__date-input,
-  &__editor-input {
-    appearance: none;
-    background: rgba($color-bg-elevated, 0.7);
-    border: 1px solid rgba($border-color, 0.75);
-    border-radius: $border-radius-md;
-    color: $color-text;
-    font: inherit;
-    font-size: $font-size-sm;
-    padding: 7px 9px;
-  }
-
-  &__date-input {
-    width: 142px;
+    flex-shrink: 0;
   }
 
   &__admin-btn {
-    appearance: none;
-    border: 1px solid rgba($border-color, 0.8);
-    background: rgba($color-bg-elevated, 0.75);
+    padding: 5px 10px;
+    border: 1px solid $border-color-strong;
+    border-radius: 0;
+    background: $color-bg-sunken;
     color: $color-text-muted;
-    border-radius: $border-radius-md;
-    padding: 7px 10px;
-    font: inherit;
-    font-size: $font-size-xs;
-    font-weight: $font-weight-semibold;
+    @include ui-label(0.6rem);
     cursor: pointer;
+    transition: color $transition-fast, border-color $transition-fast;
 
     &:hover:not(:disabled) {
-      color: $color-text;
-      border-color: rgba($color-primary-light, 0.4);
+      color: $color-accent-light;
+      border-color: $color-accent;
     }
 
     &:disabled {
@@ -805,140 +803,132 @@ function fmt(n: number): string {
     }
 
     &--primary {
-      color: $color-text;
-      border-color: rgba($color-primary-light, 0.35);
-      background: rgba($color-primary, 0.18);
+      @include button-minor(0.6rem);
+      padding: 5px 12px;
     }
+  }
+
+  &__date-input,
+  &__editor-input {
+    appearance: none;
+    min-width: 0;
+    padding: 6px 9px;
+    border: 1px solid rgba($color-accent, 0.22);
+    border-radius: 0;
+    background: rgba(5, 4, 4, 0.9);
+    color: $color-text;
+    font: inherit;
+    font-size: $font-size-sm;
+    transition: border-color $transition-fast;
+
+    &:focus-visible {
+      outline: none;
+      border-color: rgba($color-accent, 0.6);
+    }
+  }
+
+  &__date-input {
+    width: 150px;
+    padding-block: 4px;
+    color-scheme: dark;
   }
 
   &__error {
     margin: 0 0 $spacing-3;
-    color: $color-danger;
+    padding: $spacing-1 $spacing-3;
+    box-shadow: inset 3px 0 0 $color-danger;
+    color: #f18a8a;
     font-size: $font-size-xs;
     font-weight: $font-weight-semibold;
   }
 
+  // ── Player rows ─────────────────────────────────────────────────────────
   &__players {
     display: flex;
     flex-direction: column;
-    gap: $spacing-2;
-  }
-
-  &__free-games {
-    margin-top: $spacing-3;
-    padding-top: $spacing-3;
-    border-top: 1px solid rgba($border-color, 0.55);
-  }
-
-  &__free-games-title {
-    margin-bottom: $spacing-2;
-    font-size: $font-size-xs;
-    font-weight: $font-weight-semibold;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: $color-text-muted;
-  }
-
-  &__free-games-list {
-    display: flex;
-    flex-direction: column;
-    gap: $spacing-1;
-  }
-
-  &__free-games-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
-    gap: $spacing-2;
-    align-items: center;
-    font-size: $font-size-xs;
-    padding: 6px 8px;
-    background: rgba($color-primary, 0.08);
-    border: 1px solid rgba($color-primary-light, 0.12);
-    border-radius: $border-radius-sm;
-  }
-
-  &__free-games-player {
-    color: $color-text;
-    font-weight: $font-weight-medium;
-    min-width: 0;
-  }
-
-  &__free-games-meta {
-    color: $color-text-muted;
-    white-space: nowrap;
-  }
-
-  &__free-games-points {
-    color: $color-secondary;
-    font-weight: $font-weight-semibold;
-    white-space: nowrap;
   }
 
   &__player {
+    --metal: transparent;
+
     display: grid;
-    grid-template-columns: 2rem 7rem 1fr;
+    grid-template-columns: 1.75rem minmax(9rem, 14rem) minmax(0, 1fr);
     align-items: center;
     gap: $spacing-3;
+    padding: 5px $spacing-2;
+    border-bottom: 1px solid rgba($border-color, 0.7);
     font-size: $font-size-sm;
+    transition: background $transition-fast;
 
-    &:nth-child(even) {
-      background: rgba(0, 0, 0, 0.15);
+    &:last-child {
+      border-bottom: 0;
     }
 
-    &--place-1 .game-card__name {
-      color: $color-accent;
-      font-weight: $font-weight-semibold;
+    &:hover {
+      background: linear-gradient(90deg, rgba($color-accent, 0.08), rgba($color-accent, 0.01));
     }
 
+    &--place-1 {
+      --metal: #f3cd8a;
+      background: linear-gradient(90deg, rgba($color-accent, 0.1), transparent 70%);
+
+      .game-card__name {
+        color: $color-accent-light;
+      }
+    }
+
+    &--place-2 { --metal: #e6e8ec; }
+    &--place-3 { --metal: #e9a774; }
+
+    // Player picked in the page filter: gilt bar on the left.
     &--highlighted,
-    &--highlighted:nth-child(even) {
-      background: rgba($color-primary, 0.3);
+    &--highlighted:hover {
+      background: linear-gradient(90deg, rgba($color-accent, 0.16), rgba($color-accent, 0.02));
+      box-shadow: inset 3px 0 0 $color-accent;
     }
   }
 
   &__placement {
-    font-size: $font-size-base;
+    font-family: $font-family-display;
+    font-size: 1.05rem;
+    font-weight: $font-weight-semibold;
+    line-height: 1;
     text-align: center;
+    font-variant-numeric: tabular-nums;
+    color: $color-text-muted;
+  }
+
+  &__player--place-1 &__placement,
+  &__player--place-2 &__placement,
+  &__player--place-3 &__placement {
+    color: var(--metal);
   }
 
   &__name-cell {
     display: flex;
     align-items: center;
-    gap: 5px;
+    gap: 6px;
     min-width: 0;
     overflow: hidden;
   }
 
   &__name {
-    font-weight: $font-weight-medium;
-    white-space: nowrap;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: $font-family-display;
+    font-size: 0.88rem;
+    font-weight: $font-weight-semibold;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
     color: $color-text;
     text-decoration: none;
+    transition: color $transition-fast;
 
     &:hover {
-      color: $color-primary-light;
-      text-decoration: underline dotted;
+      color: $color-accent-light;
     }
-  }
-
-  &__commander-cell {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    min-width: 0;
-  }
-
-  &__commander-mmr {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    font-size: $font-size-xs;
-    color: $color-success;
-    font-variant-numeric: tabular-nums;
-    flex-shrink: 0;
-    opacity: 0.8;
   }
 
   &__player-rating {
@@ -946,115 +936,97 @@ function fmt(n: number): string {
     align-items: center;
     gap: 2px;
     flex-shrink: 0;
+    min-width: 2.6rem;
     color: $color-primary-light;
     font-size: $font-size-xs;
+    font-weight: $font-weight-semibold;
     font-variant-numeric: tabular-nums;
-    opacity: 0.9;
-  }
-
-  &__commander {
-    color: $color-text;
-    font-size: $font-size-sm;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    text-decoration: none;
-
-    &:hover {
-      color: $color-primary-light;
-    }
   }
 
   &__rank-delta {
-    font-size: 10px;
+    flex-shrink: 0;
+    font-size: 0.62rem;
     font-weight: $font-weight-semibold;
     line-height: 1;
-    flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
 
-    &--up { color: $color-success; }
-    &--down { color: $color-danger; }
+    &--up { color: #72d6a2; }
+    &--down { color: #f18a8a; }
   }
 
-  &__achievement {
-    font-size: 11px;
-    line-height: 1;
-    flex-shrink: 0;
-    cursor: help;
-  }
-
-  &__achievement-tooltip {
+  &__commander-cell {
     display: flex;
-    gap: $spacing-2;
-    width: 250px;
-    padding: $spacing-2 $spacing-3;
-    border: 1px solid rgba($color-accent, 0.45);
-    border-radius: $border-radius-md;
-    background: $color-bg-elevated;
-    box-shadow: $shadow-lg;
-    color: $color-text;
-    font-size: $font-size-xs;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
   }
 
-  &__achievement-tooltip-icon {
-    flex: 0 0 auto;
-    font-size: $font-size-base;
-    line-height: 1.2;
-  }
-
-  &__achievement-tooltip-title {
-    color: $color-accent;
-    font-weight: $font-weight-bold;
-  }
-
-  &__achievement-tooltip-description {
-    margin-top: 2px;
-    color: $color-text-muted;
-    line-height: 1.35;
-  }
-
-  &__achievement-tooltip-meta {
-    margin-top: 4px;
-    color: $color-secondary;
-    font-size: 10px;
+  &__commander-mmr {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    flex-shrink: 0;
+    color: $color-mmr;
+    font-size: 0.68rem;
     font-weight: $font-weight-semibold;
-    text-transform: capitalize;
+    letter-spacing: 0.04em;
+    font-variant-numeric: tabular-nums;
   }
 
+  &__commander {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: rgba($color-text, 0.88);
+    font-size: $font-size-sm;
+    text-decoration: none;
+    transition: color $transition-fast;
+
+    &:hover {
+      color: $color-accent-light;
+      text-decoration: underline dotted rgba($color-accent, 0.6);
+      text-underline-offset: 0.2em;
+    }
+  }
+
+  // ── Editor ──────────────────────────────────────────────────────────────
   &__editor {
     display: flex;
     flex-direction: column;
-    gap: $spacing-2;
+    gap: 1px;
   }
 
   &__editor-hint {
-    font-size: $font-size-xs;
+    margin-bottom: $spacing-2;
+    @include ui-label(0.6rem);
+    letter-spacing: 0.14em;
     color: $color-text-muted;
   }
 
   &__editor-row {
     display: grid;
-    grid-template-columns: 38px minmax(120px, 1fr) minmax(180px, 1.4fr) 76px;
+    grid-template-columns: 34px minmax(120px, 1fr) minmax(180px, 1.4fr) 70px;
     gap: $spacing-2;
     align-items: center;
     padding: $spacing-2;
-    border: 1px solid rgba($border-color, 0.55);
-    background: rgba(0, 0, 0, 0.18);
+    background: rgba(255, 255, 255, 0.015);
   }
 
   &__drag-handle {
     appearance: none;
-    border: 1px dashed rgba($border-color, 0.75);
-    background: rgba($color-bg-elevated, 0.55);
-    color: $color-text-muted;
-    border-radius: $border-radius-md;
-    height: 34px;
-    cursor: grab;
-    font-size: 16px;
+    height: 32px;
+    border: 1px dashed rgba($color-accent, 0.3);
+    border-radius: 0;
+    background: transparent;
+    color: $color-accent;
+    font-size: 15px;
     line-height: 1;
-  }
+    cursor: grab;
 
-  &__editor-input--wide {
-    min-width: 0;
+    &:hover {
+      border-color: rgba($color-accent, 0.7);
+    }
   }
 
   &__editor-input--placement {
@@ -1064,30 +1036,31 @@ function fmt(n: number): string {
 
 @media (max-width: $breakpoint-sm) {
   .game-card {
-    &:hover {
-      transform: none;
-    }
-
     &__art {
-      width: 90px;
+      width: 92px;
     }
 
     &__art-others {
-      height: 44px;
+      height: 36px;
     }
 
     &__body {
-      padding: $spacing-3;
+      padding: $spacing-2 $spacing-3 $spacing-3;
     }
 
     &__player {
-      grid-template-columns: 1.8rem 6rem 1fr;
-      gap: $spacing-2;
+      grid-template-columns: 1.4rem minmax(0, 1fr);
+      gap: 2px $spacing-2;
+    }
+
+    // Commander moves under the name on narrow screens.
+    &__commander-cell {
+      grid-column: 2;
     }
 
     &__header {
-      padding: $spacing-1 $spacing-2;
       flex-direction: column;
+      align-items: flex-start;
     }
 
     &__admin-actions {
@@ -1114,11 +1087,12 @@ function fmt(n: number): string {
       width: 100%;
       flex-direction: row;
       height: 80px;
+      border-right: 0;
+      border-bottom: 1px solid rgba($color-accent, 0.18);
     }
 
     &__art-winner {
-      flex: 1;
-      padding: 6px;
+      min-height: 0;
     }
 
     &__art-others {
@@ -1126,17 +1100,7 @@ function fmt(n: number): string {
       width: 60px;
       height: 100%;
       border-top: 0;
-      border-left: 1px solid $border-color;
-    }
-
-    &__art-other {
-      flex: 1;
-      margin: 2px;
-
-      & + & {
-        border-left: 0;
-        border-top: 1px solid $border-color;
-      }
+      border-left: 1px solid rgba($color-accent, 0.25);
     }
   }
 }

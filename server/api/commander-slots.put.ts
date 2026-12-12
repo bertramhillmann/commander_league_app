@@ -1,8 +1,9 @@
 import { connectToDatabase } from '../utils/mongoose'
-import { Player } from '../models/Player'
-import { buildPlayerLookup, ensurePlayerExists } from '../utils/playerData'
+import { Decklist } from '../models/Decklist'
+import { decklistIdentity, formatDeckLink } from '../utils/decklists'
+import { ensurePlayerExists } from '../utils/playerData'
 import { getPlayerSession, isAdminUser } from '../utils/playerAuth'
-import { fetchCardsByName } from '~/services/scryfallService'
+import { resolveCatalogCards } from '../utils/cardCatalog'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 
 type CommanderSlotBody = {
@@ -33,7 +34,6 @@ export default defineEventHandler(async (event) => {
   const slotIndex = Number(body.slotIndex ?? -1)
   const cardNames = typeof body.cardNames === 'string' ? body.cardNames.trim() : ''
   const playerNameKey = normalizeDeckIdentityKey(playerName)
-  const commanderNameKey = normalizeDeckIdentityKey(commanderName)
 
   if (!playerName || !commanderName) {
     throw createError({ statusCode: 400, statusMessage: 'playerName and commanderName are required' })
@@ -55,8 +55,11 @@ export default defineEventHandler(async (event) => {
   }
 
   if (normalizedNames.length > 0) {
-    const lookup = await fetchCardsByName(normalizedNames)
-    const missingNames = normalizedNames.filter((name) => !lookup.get(name))
+    const lookup = await resolveCatalogCards(normalizedNames.map(name => ({ name })), true)
+    if (lookup.pending.some(Boolean)) {
+      throw createError({ statusCode: 503, statusMessage: 'Card lookup is still pending. Please try again shortly.' })
+    }
+    const missingNames = normalizedNames.filter((_, index) => !lookup.cards[index])
     if (missingNames.length > 0) {
       throw createError({
         statusCode: 400,
@@ -66,89 +69,30 @@ export default defineEventHandler(async (event) => {
   }
 
   await connectToDatabase()
-  const ensuredPlayer = await ensurePlayerExists(playerName)
-  const { query: playerLookup } = buildPlayerLookup(playerName)
-  const player = await Player.findOne(playerLookup)
-  if (!player) {
-    throw createError({ statusCode: 500, statusMessage: 'Could not load player record' })
+  const player = await ensurePlayerExists(playerName)
+  const identity = decklistIdentity(player, commanderName)
+
+  // Compare the stored array before saving so simultaneous edits to different slots are preserved.
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const entry = await Decklist.findOneAndUpdate(
+      identity,
+      { $setOnInsert: { playerName: player.name, commanderName } },
+      { upsert: true, new: true, timestamps: false },
+    ).lean()
+
+    const previousSlots = entry.gameChangerSlots
+    const nextSlots = (previousSlots ?? []).map((slot) => typeof slot === 'string' ? slot : '')
+    while (nextSlots.length <= slotIndex) nextSlots.push('')
+    nextSlots[slotIndex] = normalizedNames.join(', ')
+    while (nextSlots.length && !nextSlots[nextSlots.length - 1]?.trim()) nextSlots.pop()
+
+    const updated = await Decklist.findOneAndUpdate(
+      { _id: entry._id, gameChangerSlots: previousSlots ?? { $exists: false } },
+      { $set: { playerName: player.name, gameChangerSlots: nextSlots } },
+      { new: true },
+    ).lean()
+    if (updated) return { ok: true, entry: formatDeckLink(updated) }
   }
 
-  const commanderDecks = (player.commanderDecks ?? []).map((entry) => ({
-    commanderName: entry.commanderName,
-    commanderNameKey: entry.commanderNameKey,
-    archidektUrl: entry.archidektUrl ?? '',
-    archidektDeckId: entry.archidektDeckId ?? '',
-    selectedTitle: entry.selectedTitle ?? '',
-    gameChangerSlots: Array.isArray(entry.gameChangerSlots)
-      ? entry.gameChangerSlots.map((slot) => typeof slot === 'string' ? slot : '')
-      : [],
-    retired: Boolean(entry.retired),
-  }))
-  const existingEntry = commanderDecks.find((entry) =>
-    entry.commanderNameKey === commanderNameKey || entry.commanderName === commanderName,
-  )
-
-  const nextSlots = [...(existingEntry?.gameChangerSlots ?? [])]
-
-  // A second or third slot may be filled before the preceding one. Avoid sparse
-  // JavaScript arrays here: JSON/Mongoose can serialise their empty positions as
-  // null, which makes later slot lookups unreliable.
-  while (nextSlots.length <= slotIndex) nextSlots.push('')
-  nextSlots[slotIndex] = normalizedNames.join(', ')
-
-  while (nextSlots.length > 0 && !nextSlots[nextSlots.length - 1]?.trim()) {
-    nextSlots.pop()
-  }
-
-  const nextCommanderDecks = commanderDecks.filter((entry) => (
-    entry.commanderNameKey !== commanderNameKey && entry.commanderName !== commanderName
-  ))
-  nextCommanderDecks.push({
-    commanderName: existingEntry?.commanderName ?? commanderName,
-    commanderNameKey,
-    archidektUrl: existingEntry?.archidektUrl ?? '',
-    archidektDeckId: existingEntry?.archidektDeckId ?? '',
-    selectedTitle: existingEntry?.selectedTitle ?? '',
-    gameChangerSlots: nextSlots,
-    retired: Boolean(existingEntry?.retired),
-  })
-
-  const updatedPlayer = await Player.findOneAndUpdate(
-    playerLookup,
-    {
-      $set: {
-        name: ensuredPlayer.name,
-        nameKey: ensuredPlayer.nameKey,
-        commanderDecks: nextCommanderDecks,
-      },
-    },
-    // Do not re-validate unrelated legacy purchase entries while updating a
-    // commander slot. The slot payload itself was validated above.
-    { new: true },
-  )
-  if (!updatedPlayer) {
-    throw createError({ statusCode: 500, statusMessage: 'Could not update commander slots' })
-  }
-
-  const entry = (updatedPlayer.commanderDecks ?? []).find((item) =>
-    item.commanderNameKey === commanderNameKey || item.commanderName === commanderName,
-  )
-
-  return {
-    ok: true,
-    entry: entry
-      ? {
-          playerName: updatedPlayer.name ?? ensuredPlayer.name,
-          playerNameKey: updatedPlayer.nameKey ?? ensuredPlayer.nameKey,
-          commanderName: entry.commanderName,
-          commanderNameKey: entry.commanderNameKey,
-          archidektUrl: entry.archidektUrl ?? '',
-          archidektDeckId: entry.archidektDeckId ?? '',
-          selectedTitle: entry.selectedTitle || undefined,
-          gameChangerSlots: Array.isArray(entry.gameChangerSlots) ? entry.gameChangerSlots : [],
-          retired: Boolean(entry.retired),
-          updatedAt: entry.updatedAt,
-        }
-      : null,
-  }
+  throw createError({ statusCode: 409, statusMessage: 'Commander slots changed concurrently. Please retry.' })
 })

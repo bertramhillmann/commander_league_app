@@ -1,0 +1,300 @@
+<template>
+  <li
+    class="card-tile"
+    :class="[
+      highlight ? `card-tile--${highlight}` : '',
+      {
+        'card-tile--foil': entry.foil,
+        'card-tile--stacked': stackDepth > 0,
+        'card-tile--colored': Boolean(accentColor),
+      },
+    ]"
+    :style="accentColor ? { '--deck-color': accentColor } : undefined"
+    :data-card-key="entry.id"
+    :title="title"
+  >
+    <!-- Copies: darker cards fanned out behind the face -->
+    <span
+      v-for="layer in stackLayers"
+      :key="layer"
+      class="card-tile__stack"
+      :class="`card-tile__stack--${layer}`"
+      :style="entry.imageUrl ? { backgroundImage: `url(${entry.imageUrl})` } : undefined"
+      aria-hidden="true"
+    />
+
+    <div class="card-tile__face">
+      <img
+        v-if="entry.imageUrl"
+        :src="entry.imageUrl"
+        :alt="entry.name"
+        loading="lazy"
+        decoding="async"
+        draggable="false"
+        class="card-tile__img"
+      />
+      <div v-else class="card-tile__plate">
+        <span class="card-tile__name">{{ entry.name }}</span>
+        <span v-if="entry.typeLine" class="card-tile__type">{{ entry.typeLine }}</span>
+      </div>
+
+      <span v-if="label" class="card-tile__label">{{ label }}</span>
+      <span v-if="entry.setCode && !$slots.actions" class="card-tile__set">{{ entry.setCode.toUpperCase() }}</span>
+
+      <span v-if="dots.length" class="card-tile__dots">
+        <span
+          v-for="dot in dots"
+          :key="dot.label"
+          class="card-tile__dot"
+          :class="{ 'card-tile__dot--maybe': dot.maybe }"
+          :style="{ '--dot-color': dot.color }"
+          :title="dot.maybe ? `${dot.label} (Maybeboard)` : dot.label"
+        />
+      </span>
+
+      <div v-if="$slots.actions" class="card-tile__actions">
+        <slot name="actions" />
+      </div>
+    </div>
+
+    <span v-if="showQuantity && entry.quantity > 1" class="card-tile__qty">{{ entry.quantity }}x</span>
+  </li>
+</template>
+
+<script setup lang="ts">
+import type { CardpoolEntry, CardTileDot, CardTileHighlight } from '~/utils/cardpool'
+
+const props = withDefaults(defineProps<{
+  entry: CardpoolEntry
+  highlight?: CardTileHighlight
+  /** Border colour for an in-deck card (the deck's colour when it is in just one deck). */
+  accentColor?: string
+  dots?: CardTileDot[]
+  label?: string
+  title?: string
+  showQuantity?: boolean
+}>(), {
+  highlight: null,
+  accentColor: undefined,
+  dots: () => [],
+  label: '',
+  title: undefined,
+  showQuantity: true,
+})
+
+// Two layers at most: enough to read as a stack, the badge carries the number.
+const stackDepth = computed(() => (props.showQuantity ? Math.min(Math.max(props.entry.quantity - 1, 0), 2) : 0))
+// Farthest layer first, so the nearer one paints over it.
+const stackLayers = computed(() => Array.from({ length: stackDepth.value }, (_, index) => stackDepth.value - index))
+</script>
+
+<style lang="scss" scoped>
+$maybe-color: #6fa8d6;
+$faulty-color: #e0605a;
+$card-radius: 4.5% / 3.2%;
+
+.card-tile {
+  --deck-color: #{$color-accent};
+
+  position: relative;
+  aspect-ratio: 63 / 88;
+  transition: transform $transition-fast;
+
+  &:hover {
+    transform: translateY(-1px);
+  }
+
+  &:hover .card-tile__actions,
+  &:focus-within .card-tile__actions {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.card-tile__face {
+  position: relative;
+  z-index: 1;
+  height: 100%;
+  background: $color-bg-elevated;
+  border-radius: $card-radius;
+  overflow: hidden;
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  box-shadow: 0 6px 14px -8px rgba(0, 0, 0, 0.9);
+  transition: outline-color $transition-fast, box-shadow $transition-fast;
+
+  .card-tile--foil &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(125deg, transparent 30%, rgba(255, 255, 255, 0.14) 45%, transparent 60%);
+    pointer-events: none;
+  }
+
+  .card-tile--in-deck & {
+    outline-color: color-mix(in srgb, var(--deck-color) 80%, transparent);
+  }
+
+  .card-tile--maybe &,
+  .card-tile--reserved & {
+    outline: 2px dashed rgba($maybe-color, 0.9);
+  }
+
+  .card-tile--faulty & {
+    outline: 2px solid rgba($faulty-color, 0.9);
+  }
+}
+
+.card-tile--faulty .card-tile__img {
+  filter: saturate(0.5) brightness(0.75);
+}
+
+.card-tile__stack {
+  position: absolute;
+  inset: 0;
+  border-radius: $card-radius;
+  border: 1px solid rgba(0, 0, 0, 0.8);
+  background: $color-bg-elevated center / cover no-repeat;
+  box-shadow: 0 4px 10px -6px rgba(0, 0, 0, 0.9);
+
+  &--1 {
+    transform: translate(5px, -5px) rotate(2deg);
+    filter: brightness(0.5);
+  }
+
+  &--2 {
+    transform: translate(10px, -9px) rotate(4deg);
+    filter: brightness(0.32);
+  }
+}
+
+.card-tile--reserved .card-tile__img {
+  filter: saturate(0.6) brightness(0.85);
+}
+
+.card-tile__img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  user-select: none;
+}
+
+.card-tile__plate {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 4px;
+  height: 100%;
+  padding: $spacing-3;
+}
+
+.card-tile__name {
+  font-family: $font-family-ui;
+  font-weight: $font-weight-semibold;
+  color: $color-text;
+}
+
+.card-tile__type {
+  font-size: $font-size-xs;
+  color: $color-text-muted;
+}
+
+.card-tile__qty,
+.card-tile__set,
+.card-tile__label {
+  position: absolute;
+  padding: 1px 6px;
+  background: rgba(3, 3, 3, 0.85);
+  font-family: $font-family-ui;
+  font-size: 0.7rem;
+  font-weight: $font-weight-bold;
+}
+
+// Sits on the li, above the face and the stack.
+.card-tile__qty {
+  z-index: 2;
+  top: -6px;
+  right: -6px;
+  padding: 2px 7px;
+  border: 1px solid rgba($color-accent, 0.35);
+  border-radius: $border-radius-full;
+  background: #0d0b09;
+  color: $color-text;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+}
+
+.card-tile__set {
+  bottom: 6px;
+  right: 6px;
+  color: $color-text-muted;
+  letter-spacing: 0.08em;
+}
+
+.card-tile__label {
+  top: 6px;
+  left: 6px;
+  max-width: calc(100% - 20px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--deck-color);
+
+  .card-tile--maybe &,
+  .card-tile--reserved & {
+    color: $maybe-color;
+  }
+
+  .card-tile--faulty & {
+    color: $faulty-color;
+  }
+}
+
+.card-tile__dots {
+  position: absolute;
+  left: 7px;
+  bottom: 7px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  max-width: 60%;
+  padding: 3px;
+  border-radius: $border-radius-full;
+  background: rgba(3, 3, 3, 0.7);
+}
+
+.card-tile__dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--dot-color);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.9);
+
+  &--maybe {
+    background: transparent;
+    border: 2px solid var(--dot-color);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.9);
+  }
+}
+
+.card-tile__actions {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  gap: 4px;
+  padding: 6px;
+  background: linear-gradient(180deg, transparent, rgba(3, 3, 3, 0.92) 35%);
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity $transition-fast, transform $transition-fast;
+
+  @media (hover: none) {
+    opacity: 1;
+    transform: none;
+  }
+}
+</style>

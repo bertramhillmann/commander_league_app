@@ -2,13 +2,13 @@
   <div class="arch-enemy-card">
     <template v-if="summary.enemyName">
       <div class="arch-enemy-card__body">
-        <img
-          v-if="enemyImageUrl"
+        <PlayersPlayerPortrait
+          :name="summary.enemyName"
           :src="enemyImageUrl"
           :alt="enemyLabel"
-          class="arch-enemy-card__portrait"
+          :size="64"
+          tone="danger"
         />
-        <div v-else class="arch-enemy-card__portrait arch-enemy-card__portrait--empty" />
 
         <div class="arch-enemy-card__text">
           <div class="arch-enemy-card__headline">
@@ -76,20 +76,6 @@ function formatMmr(value: number | null | undefined) {
     flex-direction: column;
     align-items: flex-start;
     gap: $spacing-2;
-  }
-
-  &__portrait {
-    flex-shrink: 0;
-    width: 64px;
-    height: 64px;
-    border-radius: $border-radius-sm;
-    object-fit: cover;
-    object-position: center top;
-    border: 1px solid rgba($color-danger, 0.3);
-
-    &--empty {
-      background: rgba($color-danger, 0.06);
-    }
   }
 
   &__text {

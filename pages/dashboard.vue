@@ -1,16 +1,42 @@
 <template>
   <div class="page page--dashboard">
     <div class="dashboard__heading">
-      <h1 class="dashboard__title">Standings</h1>
+      <h1 class="dashboard__title">{{ activeTable === 'looster' ? 'Looster Points' : 'Standings' }}</h1>
       <div class="dashboard__simulation-actions">
+        <!-- Hidden for now: "Check new games" and simulation mode controls.
         <button type="button" class="dashboard__simulation-button" :disabled="checkingNewGames" @click="checkForNewGames">
           {{ checkingNewGames ? 'Checking…' : 'Check new games' }}
         </button>
-        <button v-if="isAdmin && isPlayerRatingMode" type="button" class="dashboard__simulation-button" @click="simulationMode = !simulationMode">
+        <button v-if="isAdmin" type="button" class="dashboard__simulation-button" @click="simulationMode = !simulationMode">
           {{ simulationMode ? 'Exit simulation' : 'Simulation mode' }}
         </button>
         <button v-if="isAdmin && simulationMode" type="button" class="dashboard__simulation-button" @click="resetSimulation">Reset</button>
         <span v-if="newGameCheckMessage" class="dashboard__new-game-status">{{ newGameCheckMessage }}</span>
+        -->
+        <button
+          v-if="isAdmin && activeTable === 'looster'"
+          type="button"
+          class="dashboard__simulation-button"
+          @click="openPrizePoolModal"
+        >
+          Add prize-pool item
+        </button>
+        <div class="dashboard__view-toggle" role="group" aria-label="Switch table">
+          <span class="dashboard__view-toggle-label">Table</span>
+          <div class="dashboard__view-toggle-options">
+            <button
+              v-for="option in tableOptions"
+              :key="option.key"
+              type="button"
+              class="dashboard__view-toggle-option"
+              :class="{ 'dashboard__view-toggle-option--active': activeTable === option.key }"
+              :aria-pressed="activeTable === option.key"
+              @click="activeTable = option.key"
+            >
+              {{ option.label }}
+            </button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -25,7 +51,7 @@
     </div>
 
     <template v-else>
-    <div class="standings-wrap">
+    <div v-if="activeTable === 'standings'" class="standings-wrap">
     <table class="standings">
       <thead>
         <tr>
@@ -42,60 +68,14 @@
               <span class="standings__sort-indicator">{{ sortIndicator('totalScore') }}</span>
             </button>
           </th>
-          <th
-            v-if="!isPlayerRatingMode && settings.standings.usePerformanceModifier"
-            class="standings__th standings__th--num standings__th--mult"
-            title="Performance multiplier applied to base score&#10;1.0 = league average · &gt;1.0 = above average · &lt;1.0 = below average"
-          >×Mult</th>
-          <th v-if="!isPlayerRatingMode" class="standings__th standings__th--num" :title="adjustmentColumnTitle">{{ adjustmentColumnLabel }}</th>
-          <th v-if="!isPlayerRatingMode" class="standings__th standings__th--num" :title="adjustedPointsColumnTitle">
-            <button
-              type="button"
-              class="standings__sort-button standings__sort-button--num"
-              @click="toggleSort('adjustedTotalPoints')"
-            >
-              <span>{{ adjustedPointsColumnLabel }}</span>
-              <span class="standings__sort-indicator">{{ sortIndicator('adjustedTotalPoints') }}</span>
-            </button>
-          </th>
-          <th v-if="!isPlayerRatingMode" class="standings__th standings__th--num">
-            <button
-              type="button"
-              class="standings__sort-button standings__sort-button--num"
-              @click="toggleSort('totalPoints')"
-            >
-              <span>Points</span>
-              <span class="standings__sort-indicator">{{ sortIndicator('totalPoints') }}</span>
-            </button>
-          </th>
-          <th v-show="showStandingsDetailColumns && settings.standings.includeAchievementPoints" class="standings__th standings__th--num">
-            <button
-              type="button"
-              class="standings__sort-button standings__sort-button--num"
-              @click="toggleSort('achievementPoints')"
-            >
-              <span>Achv. Pts</span>
-              <span class="standings__sort-indicator">{{ sortIndicator('achievementPoints') }}</span>
-            </button>
-          </th>
-          <th v-show="showStandingsDetailColumns && settings.standings.includeCommanderXp" class="standings__th standings__th--num">
-            <button
-              type="button"
-              class="standings__sort-button standings__sort-button--num"
-              @click="toggleSort('xpPoints')"
-            >
-              <span>XP Pts</span>
-              <span class="standings__sort-indicator">{{ sortIndicator('xpPoints') }}</span>
-            </button>
-          </th>
           <th class="standings__th standings__th--num">
             <button
               type="button"
               class="standings__sort-button standings__sort-button--num"
-              @click="toggleSort(isPlayerRatingMode ? 'participationRate' : 'gamesPlayed')"
+              @click="toggleSort('participationRate')"
             >
-              <span>{{ isPlayerRatingMode ? 'Participation' : 'Games' }}</span>
-              <span class="standings__sort-indicator">{{ sortIndicator(isPlayerRatingMode ? 'participationRate' : 'gamesPlayed') }}</span>
+              <span>Participation</span>
+              <span class="standings__sort-indicator">{{ sortIndicator('participationRate') }}</span>
             </button>
           </th>
           <th class="standings__th standings__th--num">
@@ -161,18 +141,21 @@
         >
           <td class="standings__td standings__td--rank">
             <span class="standings__rank" :class="`standings__rank--${row.rank}`">
-              {{ rankLabel(row.rank) }}
+              {{ row.rank }}
             </span>
           </td>
           <td class="standings__td standings__td--name">
-            <NuxtLink
-              class="standings__player-link"
-              :to="`/players/${encodeURIComponent(row.name)}`"
-              @mouseenter="onPlayerEnter(row, $event)"
-              @mousemove="onMouseMove($event)"
-              @mouseleave="onPlayerLeave"
-              @contextmenu.prevent="onPlayerContextMenu(row, $event)"
-            >{{ row.name }}</NuxtLink>
+            <span class="standings__player">
+              <PlayersPlayerPortrait :name="row.name" :size="34" :tone="rankTone(row.rank)" />
+              <NuxtLink
+                class="standings__player-link"
+                :to="`/players/${encodeURIComponent(row.name)}`"
+                @mouseenter="onPlayerEnter(row, $event)"
+                @mousemove="onMouseMove($event)"
+                @mouseleave="onPlayerLeave"
+                @contextmenu.prevent="onPlayerContextMenu(row, $event)"
+              >{{ row.name }}</NuxtLink>
+            </span>
           </td>
           <td
             class="standings__td standings__td--num standings__td--total"
@@ -181,7 +164,6 @@
             @mouseleave="onRatingLeave"
           >
             <button
-              v-if="row.rankingSystem === 'player_rating_based'"
               type="button"
               class="standings__rating-button"
               @click="openRatingSidebar(row.name)"
@@ -189,66 +171,16 @@
               <IconsPlayerRatingIcon :size="20" style="margin-right: 3px" />
               {{ Math.round(row.totalScore) }}
             </button>
-            <template v-else>
-              {{ fmt(row.totalScore) }}
-            </template>
           </td>
           <td
-            v-if="!isPlayerRatingMode && settings.standings.usePerformanceModifier"
-            class="standings__td standings__td--num standings__td--mult standings__td--hoverable-mult"
-            @mouseenter="onMultEnter(row, $event)"
-            @mousemove="onMouseMove($event)"
-            @mouseleave="onMultLeave"
-          >{{ fmt(row.perfMult) }}</td>
-          <td
-            v-if="!isPlayerRatingMode"
-            class="standings__td standings__td--num standings__td--comp standings__td--hoverable-comp"
-            @mouseenter="onCompEnter(row, $event)"
-            @mousemove="onMouseMove($event)"
-            @mouseleave="onCompLeave"
-          >{{ fmt(row.adjustmentDisplayPoints) }}</td>
-          <td v-if="!isPlayerRatingMode" class="standings__td standings__td--num">{{ fmt(row.adjustedTotalPoints) }}</td>
-          <td v-if="!isPlayerRatingMode" class="standings__td standings__td--num">{{ fmt(row.totalPoints) }}</td>
-          <td
-            v-show="showStandingsDetailColumns && settings.standings.includeAchievementPoints"
-            class="standings__td standings__td--num standings__td--achv standings__td--hoverable"
-            @mouseenter="onAchvEnter(row.name, $event)"
-            @mousemove="onMouseMove($event)"
-            @mouseleave="onAchvLeave"
-          >
-            <button
-              type="button"
-              class="standings__detail-button"
-              @click="openDetailSidebar(row.name, 'achievements')"
-            >
-              {{ fmt(row.achievementPoints) }}
-            </button>
-          </td>
-          <td
-            v-show="showStandingsDetailColumns && settings.standings.includeCommanderXp"
-            class="standings__td standings__td--num standings__td--xp standings__td--hoverable-xp"
-            @mouseenter="onXpEnter(row.name, $event)"
-            @mousemove="onMouseMove($event)"
-            @mouseleave="onXpLeave"
-          >
-            <button
-              type="button"
-              class="standings__detail-button"
-              @click="openDetailSidebar(row.name, 'xp')"
-            >
-              {{ fmt(row.xpPoints) }}
-            </button>
-          </td>
-          <td
-            class="standings__td standings__td--num"
-            :class="{ 'standings__td--hoverable': isPlayerRatingMode }"
+            class="standings__td standings__td--num standings__td--hoverable"
             @mouseenter="onParticipationEnter(row, $event)"
             @mousemove="onMouseMove($event)"
             @mouseleave="onParticipationLeave"
-          >{{ isPlayerRatingMode ? `${row.participationRate}%` : row.gamesPlayed }}</td>
+          >{{ row.participationRate }}%</td>
           <td class="standings__td standings__td--num">
             <input
-              v-if="simulationMode && isPlayerRatingMode"
+              v-if="simulationMode"
               class="standings__simulation-input"
               type="number"
               min="0"
@@ -268,7 +200,7 @@
             @mouseleave="onAverageCommanderMmrLeave"
           >
             <input
-              v-if="simulationMode && isPlayerRatingMode"
+              v-if="simulationMode"
               class="standings__simulation-input"
               type="number"
               :value="simulatedAverageCommanderMmr(row)"
@@ -318,17 +250,7 @@
     </table>
     </div>
 
-    <section class="dashboard__looster-section">
-      <header class="dashboard__looster-header">
-        <div>
-          <h2 class="dashboard__looster-title">Looster Points</h2>
-          <p class="dashboard__looster-subtitle">Availability, spending, and set trends per player.</p>
-        </div>
-        <button v-if="isAdmin" type="button" class="dashboard__simulation-button" @click="openPrizePoolModal">
-          Add prize-pool item
-        </button>
-      </header>
-
+    <section v-else class="dashboard__looster-section">
       <div class="dashboard__looster-wrap">
         <table class="looster-table">
           <thead>
@@ -348,9 +270,12 @@
           <tbody>
             <tr v-for="row in loosterTable" :key="row.name" class="looster-table__row">
               <td class="looster-table__td looster-table__td--name">
-                <NuxtLink class="looster-table__player-link" :to="`/players/${encodeURIComponent(row.name)}`">
-                  {{ row.name }}
-                </NuxtLink>
+                <span class="looster-table__player">
+                  <PlayersPlayerPortrait :name="row.name" :size="34" />
+                  <NuxtLink class="looster-table__player-link" :to="`/players/${encodeURIComponent(row.name)}`">
+                    {{ row.name }}
+                  </NuxtLink>
+                </span>
               </td>
               <td
                 class="looster-table__td looster-table__td--num looster-table__td--available"
@@ -515,16 +440,7 @@
         >
           <div class="dashboard__spotlight-stat-label">{{ tile.label }}</div>
           <div class="dashboard__spotlight-stat-player">
-            <img
-              v-if="tile.imageUrl"
-              :src="tile.imageUrl"
-              :alt="tile.name"
-              class="dashboard__spotlight-stat-avatar"
-            />
-            <span
-              v-else
-              class="dashboard__spotlight-stat-avatar dashboard__spotlight-stat-avatar--fallback"
-            >{{ tile.initials }}</span>
+            <PlayersPlayerPortrait :name="tile.name" :src="tile.imageUrl || null" :size="42" />
             <span class="dashboard__spotlight-stat-name">{{ tile.name }}</span>
           </div>
           <div class="dashboard__spotlight-stat-value">{{ tile.value }}</div>
@@ -534,51 +450,51 @@
     </section>
 
     <section v-if="fullPerformanceChartData.series.length > 0" class="dashboard__perf-section">
-      <div class="dashboard__perf-switcher">
-        <button
-          type="button"
-          class="dashboard__perf-switch"
-          :class="{ 'dashboard__perf-switch--active': activeChart === 'total' }"
-          @click="activeChart = 'total'"
-        >{{ secondaryChartLabel }}</button>
-        <button
-          type="button"
-          class="dashboard__perf-switch"
-          :class="{ 'dashboard__perf-switch--active': activeChart === 'performance' }"
-          @click="activeChart = 'performance'"
-        >Performance</button>
-        <button
-          type="button"
-          class="dashboard__perf-switch"
-          :class="{ 'dashboard__perf-switch--active': activeChart === 'participation' }"
-          @click="activeChart = 'participation'"
-        >Participation</button>
-        <button
-          type="button"
-          class="dashboard__perf-switch"
-          :class="{ 'dashboard__perf-switch--active': activeChart === 'averageCommanderMmr' }"
-          @click="activeChart = 'averageCommanderMmr'"
-        >Avg Commander MMR</button>
-      </div>
-      <div
-        v-if="chartSeasonOptions.length > 0"
-        class="dashboard__perf-season-switcher"
-      >
-        <button
-          type="button"
-          class="dashboard__perf-season-switch"
-          :class="{ 'dashboard__perf-season-switch--active': selectedChartSeason === 'all' }"
-          @click="selectedChartSeason = 'all'"
-        >All</button>
-        <button
-          v-for="season in chartSeasonOptions"
-          :key="season.index"
-          type="button"
-          class="dashboard__perf-season-switch"
-          :class="{ 'dashboard__perf-season-switch--active': selectedChartSeason === season.index }"
-          @click="toggleChartSeason(season.index)"
-        >{{ season.label }}</button>
-      </div>
+      <header class="dash-section-head">
+        <h2 class="dash-section-head__title">League Timeline</h2>
+        <div class="dash-section-head__controls">
+          <div class="dash-toggle" role="tablist" aria-label="Chart">
+            <button
+              v-for="option in chartOptions"
+              :key="option.key"
+              type="button"
+              role="tab"
+              class="dash-toggle__option"
+              :class="{ 'dash-toggle__option--active': activeChart === option.key }"
+              :aria-selected="activeChart === option.key"
+              @click="activeChart = option.key"
+            >{{ option.label }}</button>
+          </div>
+        </div>
+      </header>
+
+      <div class="dashboard__perf-panel">
+        <div
+          v-if="chartSeasonOptions.length > 0"
+          class="dashboard__perf-season-switcher"
+          role="group"
+          aria-label="Season"
+        >
+          <span class="dashboard__perf-season-label">Season</span>
+          <div class="dash-toggle dash-toggle--sm">
+            <button
+              type="button"
+              class="dash-toggle__option"
+              :class="{ 'dash-toggle__option--active': selectedChartSeason === 'all' }"
+              :aria-pressed="selectedChartSeason === 'all'"
+              @click="selectedChartSeason = 'all'"
+            >All</button>
+            <button
+              v-for="season in chartSeasonOptions"
+              :key="season.index"
+              type="button"
+              class="dash-toggle__option"
+              :class="{ 'dash-toggle__option--active': selectedChartSeason === season.index }"
+              :aria-pressed="selectedChartSeason === season.index"
+              @click="toggleChartSeason(season.index)"
+            >{{ season.label }}</button>
+          </div>
+        </div>
       <ChartsPerformanceTimeline
         v-if="activeChart === 'performance'"
         :labels="activePerformanceChartData.labels"
@@ -626,19 +542,16 @@
           v-for="player in currentChartStandings"
           :key="`${activeChart}-${player.name}`"
           class="dashboard__perf-player"
+          :class="player.rank <= 3 ? `dashboard__perf-player--rank-${player.rank}` : ''"
           :to="`/players/${encodeURIComponent(player.name)}`"
         >
-          <span class="dashboard__perf-player-rank">{{ rankLabel(player.rank) }}</span>
-          <img
-            v-if="player.imageUrl"
-            :src="player.imageUrl"
-            :alt="player.name"
-            class="dashboard__perf-player-icon"
+          <span class="dashboard__perf-player-rank" :aria-label="`Rank ${player.rank}`">{{ player.rank }}</span>
+          <PlayersPlayerPortrait
+            :name="player.name"
+            :src="player.imageUrl || null"
+            :size="36"
+            :tone="rankTone(player.rank)"
           />
-          <span
-            v-else
-            class="dashboard__perf-player-icon dashboard__perf-player-icon--fallback"
-          >{{ player.initials }}</span>
           <span class="dashboard__perf-player-name">{{ player.name }}</span>
           <span
             class="dashboard__perf-player-points"
@@ -646,30 +559,39 @@
           >{{ fmt(player.points) }}</span>
         </NuxtLink>
       </div>
+      </div>
     </section>
 
     <CommandersTopCommander @open-game="openGameModal" />
 
     <section v-if="commanderMmrChartData.series.length > 0" class="dashboard__perf-section">
-      <div class="dashboard__mmr-filter">
-        <span class="dashboard__mmr-filter-label">Players</span>
-        <button
-          v-for="row in table"
-          :key="row.name"
-          type="button"
-          class="dashboard__mmr-filter-btn"
-          :class="{ 'dashboard__mmr-filter-btn--hidden': commanderHiddenPlayers.has(row.name) }"
-          @click="toggleCommanderPlayer(row.name)"
-        >{{ row.name }}</button>
+      <header class="dash-section-head">
+        <h2 class="dash-section-head__title">Commander MMR</h2>
+      </header>
+      <div class="dashboard__perf-panel">
+        <div class="dashboard__mmr-filter" role="group" aria-label="Filter by player">
+          <span class="dashboard__perf-season-label">Players</span>
+          <div class="dash-toggle dash-toggle--sm dash-toggle--wrap">
+            <button
+              v-for="row in table"
+              :key="row.name"
+              type="button"
+              class="dash-toggle__option"
+              :class="{ 'dash-toggle__option--active': !commanderHiddenPlayers.has(row.name) }"
+              :aria-pressed="!commanderHiddenPlayers.has(row.name)"
+              @click="toggleCommanderPlayer(row.name)"
+            >{{ row.name }}</button>
+          </div>
+        </div>
+        <ChartsPerformanceTimeline
+          :labels="commanderMmrChartData.labels"
+          :series="filteredCommanderMmrSeries"
+          title="Commander MMR Timeline"
+          subtitle="All commanders in the league, carrying forward their latest recorded MMR after each game."
+          :game-ids="chronologicalGameIds"
+          @point-click="openGameModal"
+        />
       </div>
-      <ChartsPerformanceTimeline
-        :labels="commanderMmrChartData.labels"
-        :series="filteredCommanderMmrSeries"
-        title="Commander MMR Timeline"
-        subtitle="All commanders in the league, carrying forward their latest recorded MMR after each game."
-        :game-ids="chronologicalGameIds"
-        @point-click="openGameModal"
-      />
     </section>
     </template>
 
@@ -679,7 +601,7 @@
         class="floating-panel mult-tooltip"
         :style="{ top: `${catchupHover.y}px`, left: `${catchupHover.x}px` }"
       >
-        <template v-if="catchupHover.mode === 'rating_compare'">
+        <template v-if="catchupHover.targetName">
           <div class="mult-tooltip__title">Rating Matchup</div>
           <div class="mult-tooltip__summary">
             {{ catchupHover.summary }}
@@ -739,49 +661,6 @@
             </ul>
           </div>
         </template>
-        <template v-else>
-          <div class="mult-tooltip__title">Catch-Up</div>
-          <table class="mult-tooltip__table">
-            <tbody>
-            <tr>
-              <td class="mult-tooltip__label">Target</td>
-              <td class="mult-tooltip__op"></td>
-              <td class="mult-tooltip__detail"></td>
-              <td class="mult-tooltip__value">{{ catchupHover.targetName }}</td>
-            </tr>
-            <tr>
-              <td class="mult-tooltip__label">Gap</td>
-              <td class="mult-tooltip__op"></td>
-              <td class="mult-tooltip__detail">their total - your total</td>
-              <td class="mult-tooltip__value">{{ fmt(catchupHover.gap) }}</td>
-            </tr>
-            <tr>
-              <td class="mult-tooltip__label">Your avg</td>
-              <td class="mult-tooltip__op"></td>
-              <td class="mult-tooltip__detail">points per game</td>
-              <td class="mult-tooltip__value">{{ fmt(catchupHover.avgPerGame) }}</td>
-            </tr>
-            <tr>
-              <td class="mult-tooltip__label">Comp swing</td>
-              <td class="mult-tooltip__op"></td>
-              <td class="mult-tooltip__detail">next game vs compensation</td>
-              <td class="mult-tooltip__value">{{ fmt(catchupHover.nextCompDelta) }}</td>
-            </tr>
-            <tr>
-              <td class="mult-tooltip__label">Net gain</td>
-              <td class="mult-tooltip__op"></td>
-              <td class="mult-tooltip__detail">expected total next game</td>
-              <td class="mult-tooltip__value">{{ fmt(catchupHover.nextNetGain) }}</td>
-            </tr>
-            <tr class="mult-tooltip__row--sep">
-              <td class="mult-tooltip__label">Catch up</td>
-              <td class="mult-tooltip__op">=</td>
-              <td class="mult-tooltip__detail">{{ catchupHover.message }}</td>
-              <td class="mult-tooltip__value">{{ catchupHover.gamesNeededLabel }}</td>
-            </tr>
-            </tbody>
-          </table>
-        </template>
       </div>
     </Teleport>
 
@@ -822,29 +701,6 @@
           :player-name="hover.playerName"
           :commander-name="hover.commanderName"
         />
-      </div>
-    </Teleport>
-
-    <Teleport to="body">
-      <div
-        v-if="achvHover.visible"
-        class="floating-panel"
-        :style="{ top: `${achvHover.y}px`, left: `${achvHover.x}px` }"
-      >
-        <AchievementsAchievementList
-          :player-name="achvHover.playerName"
-          :commander-name="achvHover.commanderName || undefined"
-        />
-      </div>
-    </Teleport>
-
-    <Teleport to="body">
-      <div
-        v-if="xpHover.visible"
-        class="floating-panel"
-        :style="{ top: `${xpHover.y}px`, left: `${xpHover.x}px` }"
-      >
-        <CommandersCommanderXPList :player-name="xpHover.playerName" />
       </div>
     </Teleport>
 
@@ -955,148 +811,6 @@
       </div>
     </Teleport>
 
-    <Teleport to="body">
-      <div
-        v-if="multHover.visible"
-        class="floating-panel mult-tooltip"
-        :style="{ top: `${multHover.y}px`, left: `${multHover.x}px` }"
-      >
-        <div class="mult-tooltip__title">Performance ×Mult</div>
-        <table class="mult-tooltip__table">
-          <tbody>
-          <tr>
-            <td class="mult-tooltip__label">Base</td>
-            <td class="mult-tooltip__op"></td>
-            <td class="mult-tooltip__detail"></td>
-            <td class="mult-tooltip__value">{{ fmt(0.70) }}</td>
-          </tr>
-          <tr>
-            <td class="mult-tooltip__label">Win rate</td>
-            <td class="mult-tooltip__op">+</td>
-            <td class="mult-tooltip__detail">0.15 × ({{ multHover.winRate }}% / 25%)</td>
-            <td class="mult-tooltip__value">{{ fmt(multHover.winRateTerm) }}</td>
-          </tr>
-          <tr>
-            <td class="mult-tooltip__label">Avg / game</td>
-            <td class="mult-tooltip__op">+</td>
-            <td class="mult-tooltip__detail">0.15 × ({{ fmt(multHover.avgPerGame) }} / {{ fmt(multHover.leagueAvgPerGame) }})</td>
-            <td class="mult-tooltip__value">{{ fmt(multHover.avgTerm) }}</td>
-          </tr>
-          <tr class="mult-tooltip__row--sep">
-            <td class="mult-tooltip__label">Raw</td>
-            <td class="mult-tooltip__op">=</td>
-            <td class="mult-tooltip__detail"></td>
-            <td class="mult-tooltip__value">{{ fmt(multHover.perfMultRaw) }}</td>
-          </tr>
-          <tr v-if="multHover.perfMultRaw !== multHover.perfMult">
-            <td class="mult-tooltip__label mult-tooltip__label--clamped">Clamped</td>
-            <td class="mult-tooltip__op">→</td>
-            <td class="mult-tooltip__detail mult-tooltip__label--clamped">range [0.5 – 1.5]</td>
-            <td class="mult-tooltip__value mult-tooltip__label--clamped">{{ fmt(multHover.perfMult) }}</td>
-          </tr>
-          </tbody>
-        </table>
-      </div>
-    </Teleport>
-
-    <Teleport to="body">
-      <div
-        v-if="compHover.visible"
-        class="floating-panel mult-tooltip"
-        :style="{ top: `${compHover.y}px`, left: `${compHover.x}px` }"
-      >
-        <div class="mult-tooltip__title">{{ compHover.title }}</div>
-        <table class="mult-tooltip__table">
-          <tbody>
-          <tr v-if="compHover.mode === 'compensation'">
-            <td class="mult-tooltip__label">Games</td>
-            <td class="mult-tooltip__op"></td>
-            <td class="mult-tooltip__detail">{{ compHover.gamesPlayed }} played / {{ compHover.maxGamesPlayed }} max</td>
-            <td class="mult-tooltip__value">{{ compHover.missingGames }}</td>
-          </tr>
-          <tr v-if="compHover.mode === 'compensation'">
-            <td class="mult-tooltip__label">Projected</td>
-            <td class="mult-tooltip__op">=</td>
-            <td class="mult-tooltip__detail">min(missing, max(30, {{ compHover.gamesPlayed }}))</td>
-            <td class="mult-tooltip__value">{{ compHover.cappedMissingGames }}</td>
-          </tr>
-          <tr v-if="compHover.mode === 'compensation'">
-            <td class="mult-tooltip__label">Optimistic</td>
-            <td class="mult-tooltip__op"></td>
-            <td class="mult-tooltip__detail">player avg / game</td>
-            <td class="mult-tooltip__value">{{ fmt(compHover.averageScore) }}</td>
-          </tr>
-          <tr v-if="compHover.mode === 'compensation'">
-            <td class="mult-tooltip__label">Floor</td>
-            <td class="mult-tooltip__op"></td>
-            <td class="mult-tooltip__detail">league worst avg / game</td>
-            <td class="mult-tooltip__value">{{ fmt(compHover.leagueFloorScore) }}</td>
-          </tr>
-          <tr v-if="compHover.mode === 'compensation'">
-            <td class="mult-tooltip__label">Decay</td>
-            <td class="mult-tooltip__op"></td>
-            <td class="mult-tooltip__detail">exp(-i / {{ fmt(compHover.decayFactor) }}) per game</td>
-            <td class="mult-tooltip__value">decay</td>
-          </tr>
-          <tr v-if="compHover.mode === 'compensation'">
-            <td class="mult-tooltip__label">Discounts</td>
-            <td class="mult-tooltip__op">×</td>
-            <td class="mult-tooltip__detail">{{ fmt(compHover.gameValueFactor) }} value × {{ fmt(compHover.sampleFactor) }} sample</td>
-            <td class="mult-tooltip__value">{{ fmt(compHover.gameValueFactor * compHover.sampleFactor) }}</td>
-          </tr>
-          <tr v-if="compHover.mode === 'compensation'" class="mult-tooltip__row--sep">
-            <td class="mult-tooltip__label">Sample</td>
-            <td class="mult-tooltip__op"></td>
-            <td class="mult-tooltip__detail">{{ compHover.gamesPlayed }} / ({{ compHover.gamesPlayed }} + {{ fmt(compHover.sampleSmoothingGames) }})</td>
-            <td class="mult-tooltip__value">{{ fmt(compHover.sampleFactor) }}</td>
-          </tr>
-          <tr v-if="compHover.mode === 'freeGames'">
-            <td class="mult-tooltip__label">Starting avg</td>
-            <td class="mult-tooltip__op"></td>
-            <td class="mult-tooltip__detail">before first played game</td>
-            <td class="mult-tooltip__value">{{ fmt(compHover.baselineAvgPoints) }}</td>
-          </tr>
-          <tr v-if="compHover.mode === 'freeGames'">
-            <td class="mult-tooltip__label">Miss reduction</td>
-            <td class="mult-tooltip__op">-</td>
-            <td class="mult-tooltip__detail">per consecutive missed game</td>
-            <td class="mult-tooltip__value">{{ fmt(compHover.consecutiveMissPenalty) }}</td>
-          </tr>
-          <tr v-if="compHover.mode === 'freeGames'">
-            <td class="mult-tooltip__label">Avg floor</td>
-            <td class="mult-tooltip__op"></td>
-            <td class="mult-tooltip__detail">minimum free-game value</td>
-            <td class="mult-tooltip__value">{{ fmt(compHover.minimumAvgPoints) }}</td>
-          </tr>
-          <tr v-if="compHover.mode === 'penaltyGames'">
-            <td class="mult-tooltip__label">Baseline games</td>
-            <td class="mult-tooltip__op"></td>
-            <td class="mult-tooltip__detail">lowest player sample with at least 30 games</td>
-            <td class="mult-tooltip__value">{{ compHover.lowestGamesPlayed }}</td>
-          </tr>
-          <tr v-if="compHover.mode === 'penaltyGames'">
-            <td class="mult-tooltip__label">Game gap</td>
-            <td class="mult-tooltip__op"></td>
-            <td class="mult-tooltip__detail">your games above the baseline</td>
-            <td class="mult-tooltip__value">{{ compHover.gameGap }}</td>
-          </tr>
-          <tr v-if="compHover.mode === 'penaltyGames'">
-            <td class="mult-tooltip__label">Factor</td>
-            <td class="mult-tooltip__op">×</td>
-            <td class="mult-tooltip__detail">penalty multiplier</td>
-            <td class="mult-tooltip__value">{{ fmt(compHover.penaltyFactor) }}</td>
-          </tr>
-          <tr>
-            <td class="mult-tooltip__label">{{ compHover.totalLabel }}</td>
-            <td class="mult-tooltip__op">=</td>
-            <td class="mult-tooltip__detail">{{ compHover.totalDetail }}</td>
-            <td class="mult-tooltip__value">{{ fmt(compHover.displayPoints) }}</td>
-          </tr>
-          </tbody>
-        </table>
-      </div>
-    </Teleport>
-
     <Sidebar
       v-model="ratingSidebarOpen"
       :player-name="ratingSidebarPlayer"
@@ -1189,14 +903,9 @@
 </template>
 
 <script setup lang="ts">
+import { RATING_FACTOR_COLORS } from '~/utils/ratingFactorColors'
 import { computed, reactive, ref, watch } from 'vue'
-import {
-  calculatePlayerSeasonAverages,
-  calculateStandingsAdjustment,
-  compareGamesChronological,
-  type PlayerGameRecord,
-  type StandingsAdjustmentResult,
-} from '~/composables/useLeagueState'
+import { compareGamesChronological, type PlayerGameRecord } from '~/composables/useLeagueState'
 import { calculateAverageCommanderMMRScore, calculateCommanderSlotReduction, calculatePlayerRatingValues } from '~/composables/usePlayerRating'
 import { getCommanderTierFromMMR, getInitialCommanderMMR, type CommanderMMRTier } from '~/composables/useCommanderMMR'
 import type { PerformancePlayerSeries } from '~/components/charts/PerformanceTimeline.vue'
@@ -1206,20 +915,10 @@ import { getFeaturedPlayers, type FeaturedPlayerCandidate } from '~/utils/featur
 import type { PlayerRatingBreakdownKey, RatingBreakdownEntry } from '~/composables/usePlayerRating'
 import {
   buildLeagueSeasonRanges,
-  hasActiveSeasonalRanking,
-  MIN_GAMES_FOR_PENALTY_MODE,
-  type StandingsAdjustmentMode,
+  hasActiveSeasons,
 } from '~/utils/leagueSettings'
 import { formatLoosterPoints, roundLoosterPoints } from '~/utils/loosterPoints'
 import { formatPlayerName } from '~/utils/playerNames'
-import {
-  EXPECTED_WIN_RATE,
-  PERF_BASE_WEIGHT,
-  PERF_WIN_RATE_WEIGHT,
-  PERF_AVG_WEIGHT,
-  PERF_MULT_MAX,
-  PERF_MULT_MIN,
-} from '~/utils/placements'
 import type { LoosterPurchaseRecord } from '~/utils/loosterPurchases'
 import type { PrizePoolItemRecord } from '~/utils/prizePoolItems'
 
@@ -1227,6 +926,12 @@ const { gameRecords, games, leagueSnapshots, players, standings, loading, loaded
 const { settings } = useLeagueSettings()
 const { user, isAdmin, ensureSession } = useAuth()
 const simulationMode = ref(false)
+type DashboardTable = 'standings' | 'looster'
+const tableOptions: Array<{ key: DashboardTable, label: string }> = [
+  { key: 'standings', label: 'Standings' },
+  { key: 'looster', label: 'Looster Points' }
+]
+const activeTable = ref<DashboardTable>('standings')
 const checkingNewGames = ref(false)
 const newGameCheckMessage = ref('')
 const simulatedAverageCommanderMmrs = reactive<Record<string, number>>({})
@@ -1234,11 +939,7 @@ const simulatedWinRates = reactive<Record<string, number>>({})
 
 type SortKey =
   | 'totalScore'
-  | 'adjustedTotalPoints'
-  | 'adjustmentDisplayPoints'
   | 'totalPoints'
-  | 'achievementPoints'
-  | 'xpPoints'
   | 'gamesPlayed'
   | 'participationRate'
   | 'totalLosses'
@@ -1350,14 +1051,9 @@ const loggedInArchEnemy = computed(() => {
   return getArchEnemySummary(playerName, chronologicalGames.value, gameRecords.value)
 })
 const loggedInPlayerName = computed(() => (user.value ? formatPlayerName(user.value) : ''))
-const adjustmentMode = computed(() => settings.value.standings.adjustmentMode)
-const playerRankingSystem = computed(() => settings.value.playerRankingSystem)
-const isPlayerRatingMode = computed(() => playerRankingSystem.value === 'player_rating_based')
-const seasonalRankingEnabled = computed(() =>
-  hasActiveSeasonalRanking(settings.value.standings.seasonalRanking),
-)
+const seasonalRankingEnabled = computed(() => hasActiveSeasons(settings.value.seasons))
 const showSeasonScoresInTable = computed(() => seasonalRankingEnabled.value)
-const generatedLeagueSeasons = computed(() => buildLeagueSeasonRanges(settings.value.standings.seasonalRanking))
+const generatedLeagueSeasons = computed(() => buildLeagueSeasonRanges(settings.value.seasons))
 const displayedLeagueSeasons = computed(() => showSeasonScoresInTable.value ? generatedLeagueSeasons.value : [])
 const chartSeasonOptions = computed(() => {
   const now = Date.now()
@@ -1375,8 +1071,8 @@ function toggleChartSeason(index: number) {
 }
 const showStandingsDetailColumns = false
 const showAveragePerGameColumn = false
-const totalScoreColumnLabel = computed(() => playerRankingSystem.value === 'player_rating_based' ? 'Rating' : 'Total')
-const secondaryChartLabel = computed(() => playerRankingSystem.value === 'player_rating_based' ? 'Player Rating' : 'Total Score')
+const totalScoreColumnLabel = 'Rating'
+const secondaryChartLabel = computed(() => 'Player Rating')
 const activePerfChartTitle = computed(() => {
   const selectedSeason = getSelectedChartSeason()
   if (activeChart.value === 'performance') {
@@ -1399,7 +1095,7 @@ const activePerfChartSubtitle = computed(() => {
     return 'League performance trend after each recorded game.'
   }
   if (activeChart.value === 'total') {
-    const base = playerRankingSystem.value === 'player_rating_based' ? 'Player rating' : 'Total score'
+    const base = 'Player rating'
     return selectedSeason
       ? `${base} within ${selectedSeason.label} only.`
       : `${base} across the full league timeline.`
@@ -1413,87 +1109,20 @@ const activePerfChartSubtitle = computed(() => {
     ? `Games played per week for each player during ${selectedSeason.label}.`
     : 'Games played per week for each player.'
 })
-const adjustmentColumnLabel = computed(() => {
-  if (adjustmentMode.value === 'freeGames') return 'Free Games'
-  if (adjustmentMode.value === 'penaltyGames') return 'Penalty'
-  return 'Comp.'
-})
-const adjustedPointsColumnLabel = computed(() => {
-  if (adjustmentMode.value === 'freeGames') return 'Pts + Free Games'
-  if (adjustmentMode.value === 'penaltyGames') return 'Pts - Penalty'
-  return 'Pts + Comp'
-})
-const adjustmentColumnTitle = computed(() => {
-  if (adjustmentMode.value === 'freeGames') {
-    return 'Points earned for missed games based on the player average at that time, reduced by consecutive misses and never added to the player average'
-  }
-  if (adjustmentMode.value === 'penaltyGames') {
-    return `Penalty deducted from players above the lowest player sample once the baseline reaches at least ${MIN_GAMES_FOR_PENALTY_MODE} games`
-  }
-  return 'Projected compensation for missed games compared to the most active player. Always discounted and not affected by the multiplier.'
-})
-const adjustedPointsColumnTitle = computed(() => {
-  if (adjustmentMode.value === 'freeGames') return 'Base points plus earned free-game points. Does not include achievements or commander XP.'
-  if (adjustmentMode.value === 'penaltyGames') return 'Base points minus the excess-games penalty. Does not include achievements or commander XP.'
-  return 'Base points plus missed-game compensation. Does not include achievements or commander XP.'
-})
-const totalScoreColumnTitle = computed(() => {
-  if (playerRankingSystem.value === 'player_rating_based') {
-    if (settings.value.playerRating.simpleMmr.enabled) {
-      return [
-        'Player MMR is a simple results-only ladder.',
-        'Each pod is treated as head-to-head MMR matchups against the other players in that game.',
-        'Achievements, commander XP, and weighted subfactors are not part of this rating.',
-      ].join('\n')
-    }
-    return [
-        'Player Rating combines recent form, long-term performance, season points, win rate, commander MMR context, commander points, achievements, clutch play, and commander diversity.',
-      'Total points only play a small activity role and missed-game compensation is not part of the rating formula.',
-      'Recent games count more than old ones.',
-      'Low sample sizes are confidence-adjusted, so provisional players move more as they build a history.',
-      'Commander MMR context rewards strong results into stronger pods and softens results farmed only in easier ones.',
-    ].join('\n')
-  }
-  if (seasonalRankingEnabled.value) {
-    return [
-      'Season ranking averages each started league season separately, then averages those season scores together.',
-      'Only seasons in which a player has recorded a game count toward that player’s season average.',
-      'Future seasons stay hidden as - until their start date is reached.',
-    ].join('\n')
-  }
-  if (adjustmentMode.value === 'freeGames') {
-    return '((Points + Free Games) + Achievement Points + Commander XP Points) × Performance Multiplier'
-  }
-  if (adjustmentMode.value === 'penaltyGames') {
-    return '((Points - Penalty) + Achievement Points + Commander XP Points) × Performance Multiplier'
-  }
-  return '((Points + Missed-Game Compensation) + Achievement Points + Commander XP Points) × Performance Multiplier'
-})
+const totalScoreColumnTitle = [
+  'Player Rating combines recent form, long-term performance, season points, win rate, commander MMR context, commander points, clutch play, and commander diversity.',
+  'Recent games count more than old ones.',
+  'Low sample sizes are confidence-adjusted, so provisional players move more as they build a history.',
+  'Commander MMR context rewards strong results into stronger pods and softens results farmed only in easier ones.',
+].join('\n')
 
 function playerRatingTooltip(row: {
-  rankingSystem?: string
   provisional?: boolean
   ratingBreakdown?: any
 }) {
-  if (row.rankingSystem !== 'player_rating_based') return totalScoreColumnTitle.value
-
-  if (settings.value.playerRating.simpleMmr.enabled) {
-    const lines = [
-      'Player MMR is a simple results-only ladder.',
-      'Each pod is treated as head-to-head MMR matchups against the other players in that game.',
-    ]
-
-    if (row.provisional) {
-      lines.push('')
-      lines.push('This rating is provisional until enough games have been played.')
-    }
-
-    return lines.join('\n')
-  }
-
   const lines = [
-        'Player Rating combines recent form, long-term performance, season points, win rate, commander MMR context, total points as a small activity signal, achievements, clutch play, and commander diversity.',
-    'Missed-game/free-game points are not part of this rating.',
+    'Player Rating combines recent form, long-term performance, season points, win rate, commander MMR context, total points as a small activity signal, clutch play, and commander diversity.',
+    'Missed games never count against this rating.',
   ]
 
   const breakdown = row.ratingBreakdown
@@ -1507,7 +1136,6 @@ function playerRatingTooltip(row: {
     lines.push(`Finishes vs stronger opponents: ${fmt(breakdown.commanderMMRContext?.weightedContribution ?? 0)}`)
     lines.push(`Average commander MMR: ${fmt(breakdown.averageCommanderMMR?.weightedContribution ?? 0)}`)
     lines.push(`Total points / activity: ${fmt(breakdown.activityPoints?.weightedContribution ?? 0)}`)
-    lines.push(`Achievements: ${fmt(breakdown.achievements?.weightedContribution ?? 0)}`)
     lines.push(`Clutch: ${fmt(breakdown.clutch?.weightedContribution ?? 0)}`)
     lines.push(`Diversity: ${fmt(breakdown.commanderDiversity?.weightedContribution ?? 0)}`)
   }
@@ -1767,44 +1395,6 @@ async function loadLoosterSetMeta() {
   loosterSetMeta.value = nextMeta
 }
 
-type MultRow = {
-  winRate: number
-  winRateFraction: number
-  winRateTerm: number
-  avgPerGame: number
-  leagueAvgPerGame: number
-  avgFraction: number
-  avgTerm: number
-  perfMultRaw: number
-  perfMult: number
-}
-
-type CompensationRow = {
-  adjustmentMode: StandingsAdjustmentMode
-  adjustmentPoints: number
-  adjustmentDisplayPoints: number
-  adjustedTotalPoints: number
-  gamesPlayed: number
-  projectionMissingGames: number
-  projectionCappedMissingGames: number
-  projectionMaxGamesPlayed: number
-  projectionLeagueFloorScore: number
-  projectionAverageScore: number
-  projectionSampleFactor: number
-  projectionDecayFactor: number
-  projectionGameValueFactor: number
-  projectionMaxProjectedGames: number
-  projectionSampleSmoothingGames: number
-  freeGamesBaselineAvg: number
-  freeGamesConsecutivePenalty: number
-  freeGamesMinimumAvg: number
-  penaltyLowestGamesPlayed: number
-  penaltyGameGap: number
-  penaltyFactor: number
-}
-
-// ── Commander XP points: 1 pt per level per commander ────────────────────────
-
 // ── Most played commander ─────────────────────────────────────────────────────
 
 // function topCommander(playerName: string): string | null {
@@ -1907,72 +1497,18 @@ function averageCommanderMmr(playerName: string) {
   }
 }
 
-function buildPerformanceMetrics(
-  totalPoints: number,
-  gamesPlayed: number,
-  baseWins: number,
-  leagueAvgPerGame: number,
-  usePerformanceModifier: boolean,
-) {
-  const avgPerGame = gamesPlayed > 0 ? r3(totalPoints / gamesPlayed) : 0
-  const winRate = gamesPlayed > 0 ? Math.round((baseWins / gamesPlayed) * 100) : 0
-  const winRateFraction = gamesPlayed > 0 ? baseWins / gamesPlayed : EXPECTED_WIN_RATE
-  const avgFraction = leagueAvgPerGame > 0 ? avgPerGame / leagueAvgPerGame : 1
-  const winRateTerm = r3(PERF_WIN_RATE_WEIGHT * (winRateFraction / EXPECTED_WIN_RATE))
-  const avgTerm = r3(PERF_AVG_WEIGHT * avgFraction)
-  const perfMultRaw = r3(PERF_BASE_WEIGHT + winRateTerm + avgTerm)
-  const perfMult = usePerformanceModifier && gamesPlayed > 0
-    ? r3(Math.min(PERF_MULT_MAX, Math.max(PERF_MULT_MIN, perfMultRaw)))
-    : 1
-
-  return {
-    avgPerGame,
-    winRate,
-    winRateFraction: r3(winRateFraction),
-    avgFraction: r3(avgFraction),
-    winRateTerm,
-    avgTerm,
-    perfMultRaw,
-    perfMult,
-    leagueAvgPerGame: r3(leagueAvgPerGame),
-  }
-}
-
-function xpToLevelFromThresholds(xp: number, thresholds: number[]) {
-  let level = 1
-  for (let index = 1; index < thresholds.length; index++) {
-    if (xp >= thresholds[index]) level = index + 1
-    else break
-  }
-  return Math.min(level, 20)
-}
-
 // ── Table rows ────────────────────────────────────────────────────────────────
 
 const table = computed(() => {
-  const xpThresholds = settings.value.level.thresholds
-  const xpPointsPerLevel = settings.value.level.pointsPerLevel
-  const includeCommanderXp = settings.value.standings.includeCommanderXp
-  const includeAchievementPoints = settings.value.standings.includeAchievementPoints
   const playerSummaries = Object.values(players.value).map((player) => {
     const records = Object.values(gameRecords.value[player.name] ?? {})
     const totalPoints = r3(records.reduce((sum, record) => sum + record.finalPoints, 0))
     const gamesPlayed = records.length
     const baseWins = records.filter((record) => record.placement === 1).length
     const totalLPoints = player.totalLPoints
-    const xpPoints = includeCommanderXp
-      ? r3(
-        Object.values(player.commanderXP).reduce(
-          (sum, xp) => sum + (xpToLevelFromThresholds(xp, xpThresholds) * xpPointsPerLevel),
-          0,
-        ),
-      )
-      : 0
 
     return {
       name: player.name,
-      achievementPoints: includeAchievementPoints ? player.achievementPoints : 0,
-      xpPoints,
       totalPoints,
       gamesPlayed,
       baseWins,
@@ -1980,39 +1516,15 @@ const table = computed(() => {
     }
   })
 
-  const playerTotalsMap = Object.fromEntries(
-    playerSummaries.map((player) => [
-      player.name,
-      { name: player.name, totalPoints: player.totalPoints, gamesPlayed: player.gamesPlayed },
-    ]),
-  )
   const standingsMap = new Map(standings.value.map((standing) => [standing.name, standing]))
-  const usePerformanceModifier = settings.value.standings.usePerformanceModifier
-
-  // League average points per game (used to normalise avgPerGame in the multiplier)
-  const totalGames  = playerSummaries.reduce((sum, player) => sum + player.gamesPlayed, 0)
-  const totalPoints = playerSummaries.reduce((sum, player) => sum + player.totalPoints, 0)
-  const leagueAvgPerGame = totalGames > 0 ? totalPoints / totalGames : 1
 
   const rows = playerSummaries.map((player) => {
-    const performance = buildPerformanceMetrics(
-      player.totalPoints,
-      player.gamesPlayed,
-      player.baseWins,
-      leagueAvgPerGame,
-      usePerformanceModifier,
-    )
-    const adjustment = calculateStandingsAdjustment(
-      { name: player.name, totalPoints: player.totalPoints, gamesPlayed: player.gamesPlayed },
-      playerTotalsMap,
-      settings.value,
-      { games: chronologicalGames.value, gameRecords: gameRecords.value },
-    )
+    const avgPerGame = player.gamesPlayed > 0 ? r3(player.totalPoints / player.gamesPlayed) : 0
+    const winRate = player.gamesPlayed > 0 ? Math.round((player.baseWins / player.gamesPlayed) * 100) : 0
     const standing = standingsMap.get(player.name)
     const topCommanderEntry = topCommanderByMmr(player.name)
     const averageCommanderMmrResult = averageCommanderMmr(player.name)
     const averageCommanderMmrValue = averageCommanderMmrResult.value
-    const seasonAverages = calculatePlayerSeasonAverages(player.name, chronologicalGames.value, gameRecords.value, settings.value)
     const firstGame = chronologicalGames.value.find((game) => Boolean(gameRecords.value[player.name]?.[game.gameId]))
     const firstGameTimestamp = firstGame ? new Date(firstGame.date).getTime() : null
     const firstGameDate = firstGame ? fmtGameDate(firstGame.date) : ''
@@ -2032,55 +1544,23 @@ const table = computed(() => {
       rank: standing?.rank ?? 0,
       name: player.name,
       totalScore: standing?.totalScore ?? 0,
-      rankingSystem: standing?.rankingSystem ?? 'classic',
       playerRating: standing?.playerRating ?? null,
       provisional: standing?.provisional ?? false,
       ratingBreakdown: standing?.ratingBreakdown ?? null,
-      adjustmentMode: adjustment.adjustmentMode,
-      adjustmentPoints: adjustment.adjustmentPoints,
-      adjustmentDisplayPoints: adjustment.adjustmentDisplayPoints,
-      adjustedTotalPoints: adjustment.adjustedTotalPoints,
-      projectedPoints: adjustment.adjustmentPoints,
-      compensatedTotalPoints: adjustment.adjustedTotalPoints,
-      projectionMissingGames: adjustment.missingGames,
-      projectionCappedMissingGames: adjustment.cappedMissingGames,
-      projectionMaxGamesPlayed: adjustment.maxGamesPlayed,
-      projectionLeagueFloorScore: adjustment.leagueFloorScore,
-      projectionAverageScore: adjustment.averageScore,
-      projectionSampleFactor: adjustment.sampleFactor,
-      projectionDecayFactor: adjustment.decayFactor,
-      projectionGameValueFactor: adjustment.projectedGameValueFactor,
-      projectionMaxProjectedGames: adjustment.maxProjectedGames,
-      projectionSampleSmoothingGames: adjustment.sampleSmoothingGames,
-      freeGamesBaselineAvg: adjustment.baselineAvgPoints,
-      freeGamesConsecutivePenalty: adjustment.consecutiveMissPenalty,
-      freeGamesMinimumAvg: adjustment.minimumAvgPoints,
-      penaltyLowestGamesPlayed: adjustment.lowestGamesPlayed,
-      penaltyGameGap: adjustment.gameGap,
-      penaltyFactor: adjustment.penaltyFactor,
       totalPoints: player.totalPoints,
-      achievementPoints: player.achievementPoints,
-      xpPoints: player.xpPoints,
       gamesPlayed: player.gamesPlayed,
       gamesPlayedBySeason,
       firstGameTimestamp,
       firstGameDate,
       participationRate,
-      winRate: performance.winRate,
-      avgPerGame: performance.avgPerGame,
+      winRate,
+      avgPerGame,
       averageCommanderMmr: averageCommanderMmrValue,
       averageCommanderMmrEstimated: averageCommanderMmrResult.estimated,
       averageCommanderMmrEntries: averageCommanderMmrResult.entries,
       averageCommanderMmrSlotCount: averageCommanderMmrResult.slotCount,
       averageCommanderMmrSum: averageCommanderMmrResult.mmrSum,
-      seasonScores: seasonAverages.seasonScores,
-      leagueAvgPerGame: performance.leagueAvgPerGame,
-      perfMult: performance.perfMult,
-      perfMultRaw: performance.perfMultRaw,
-      winRateFraction: performance.winRateFraction,
-      winRateTerm: performance.winRateTerm,
-      avgFraction: performance.avgFraction,
-      avgTerm: performance.avgTerm,
+      seasonScores: standing?.seasonScores ?? generatedLeagueSeasons.value.map(() => null),
       topCommander: topCommanderEntry?.commander ?? null,
       topCommanderMmr: topCommanderEntry?.mmr ?? 0,
       topCommanderTier: topCommanderEntry?.tier ?? null,
@@ -2313,9 +1793,9 @@ function applyRatingSimulation<T extends { name: string, averageCommanderMmr: nu
 
 const PERF_CHART_LAMBDA = 0.1
 const PERF_CHART_COLORS = [
-  '#f0c24b', '#7ab8ff', '#2c9c6a', '#cf5c73',
-  '#b97cf3', '#f97316', '#22d3ee', '#a78bfa',
-  '#fb923c', '#34d399',
+  '#e3c47a', '#6fa3b8', '#34d399', '#d4533f',
+  '#9c7bb0', '#d08a2e', '#5eead4', '#b5485e',
+  '#c98a5a', '#8f9a5b',
 ]
 
 function computeWeightedScore(records: PlayerGameRecord[]): number {
@@ -2331,7 +1811,14 @@ function computeWeightedScore(records: PlayerGameRecord[]): number {
   return totalWeight > 0 ? r3(weightedSum / totalWeight) : 0
 }
 
-const activeChart = ref<'performance' | 'total' | 'participation' | 'averageCommanderMmr'>('total')
+type DashboardChart = 'performance' | 'total' | 'participation' | 'averageCommanderMmr'
+const activeChart = ref<DashboardChart>('total')
+const chartOptions = computed<Array<{ key: DashboardChart, label: string }>>(() => [
+  { key: 'total', label: secondaryChartLabel.value },
+  { key: 'performance', label: 'Performance' },
+  { key: 'participation', label: 'Participation' },
+  { key: 'averageCommanderMmr', label: 'Avg Commander MMR' }
+])
 
 // Called for every chart point; one shared formatter avoids building a new one per call.
 const gameDateFormatter = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit' })
@@ -2421,7 +1908,7 @@ const scoreChartData = computed<{ labels: string[], series: PerformancePlayerSer
   const labels = games.map((game) => fmtGameDate(game.date))
   const playerNames = standings.value.map((s) => s.name)
 
-  if (isPlayerRatingMode.value) {
+  {
     const partialRecordMap: Record<string, Record<string, PlayerGameRecord>> = Object.fromEntries(
       playerNames.map((playerName) => [playerName, {}]),
     )
@@ -2441,14 +1928,11 @@ const scoreChartData = computed<{ labels: string[], series: PerformancePlayerSer
       const partialPlayers = Object.fromEntries(
         playerNames.map((playerName) => {
           const records = Object.values(partialRecordMap[playerName] ?? {})
-          const earnedAchievements = records.flatMap((record) => record.achievements ?? [])
           return [playerName, {
             name: playerName,
             gamesPlayed: records.length,
             baseWins: records.filter((record) => record.placement === 1).length,
             totalPoints: r3(records.reduce((sum, record) => sum + record.finalPoints, 0)),
-            achievementPoints: r3(earnedAchievements.reduce((sum, achievement) => sum + achievement.points, 0)),
-            earnedAchievements,
           }]
         }),
       )
@@ -2470,29 +1954,6 @@ const scoreChartData = computed<{ labels: string[], series: PerformancePlayerSer
 
     return { labels, series }
   }
-
-  const series: PerformancePlayerSeries[] = playerNames
-    .map((playerName, index) => {
-      const data: number[] = []
-      let lastScore = 0
-
-      for (const game of games) {
-        const snapshot = leagueSnapshots.value[game.gameId]?.[playerName]
-        if (snapshot) {
-          lastScore = snapshot.totalScore
-        }
-        data.push(lastScore)
-      }
-
-      return {
-        name: playerName,
-        color: PERF_CHART_COLORS[index % PERF_CHART_COLORS.length],
-        data,
-      }
-    })
-    .filter((s) => s.data.some((v) => v > 0))
-
-  return { labels, series }
 })
 
 const participationChartData = computed<{ labels: string[], series: PerformancePlayerSeries[] }>(() => {
@@ -2784,8 +2245,8 @@ function commanderMmrTierLabel(tier: CommanderMMRTier) {
 }
 
 
-function rankLabel(rank: number) {
-  return ['🥇', '🥈', '🥉'][rank - 1] ?? `${rank}.`
+function rankTone(rank: number): 'gold' | 'silver' | 'bronze' | 'default' {
+  return rank === 1 ? 'gold' : rank === 2 ? 'silver' : rank === 3 ? 'bronze' : 'default'
 }
 
 function fmt(n: number | null | undefined): string {
@@ -2896,16 +2357,6 @@ function onMouseMove(e: MouseEvent) {
     loosterHover.x = pos.x
     loosterHover.y = pos.y
   }
-  if (achvHover.visible) {
-    const pos = calcAchvPosition(e)
-    achvHover.x = pos.x
-    achvHover.y = pos.y
-  }
-  if (xpHover.visible) {
-    const pos = calcXpPosition(e)
-    xpHover.x = pos.x
-    xpHover.y = pos.y
-  }
   if (ratingHover.visible) {
     const pos = calcRatingPosition(e)
     ratingHover.x = pos.x
@@ -2925,16 +2376,6 @@ function onMouseMove(e: MouseEvent) {
     const pos = calcMultPosition(e)
     seasonGamesHover.x = pos.x
     seasonGamesHover.y = pos.y
-  }
-  if (multHover.visible) {
-    const pos = calcMultPosition(e)
-    multHover.x = pos.x
-    multHover.y = pos.y
-  }
-  if (compHover.visible) {
-    const pos = calcCompPosition(e)
-    compHover.x = pos.x
-    compHover.y = pos.y
   }
 }
 
@@ -2963,56 +2404,6 @@ function onLoosterLeave() {
   loosterHover.entries = []
 }
 
-// ── Achievement tooltip ───────────────────────────────────────────────────────
-
-const achvHover = reactive({ visible: false, playerName: '', commanderName: '', x: 0, y: 0 })
-
-function calcAchvPosition(e: MouseEvent) {
-  let x = e.clientX + OFFSET_X
-  let y = e.clientY + OFFSET_Y
-  if (x + 240 > window.innerWidth) x = e.clientX - 240 - OFFSET_X
-  if (y + 260 > window.innerHeight) y = e.clientY - 260 - OFFSET_Y
-  return { x: x + window.scrollX, y: y + window.scrollY }
-}
-
-function onAchvEnter(playerName: string, e: MouseEvent, commanderName = '') {
-  achvHover.playerName = playerName
-  achvHover.commanderName = commanderName
-  achvHover.visible = true
-  const pos = calcAchvPosition(e)
-  achvHover.x = pos.x
-  achvHover.y = pos.y
-}
-
-function onAchvLeave() {
-  achvHover.visible = false
-  achvHover.commanderName = ''
-}
-
-// ── XP tooltip ────────────────────────────────────────────────────────────────
-
-const xpHover = reactive({ visible: false, playerName: '', x: 0, y: 0 })
-
-function calcXpPosition(e: MouseEvent) {
-  let x = e.clientX + OFFSET_X
-  let y = e.clientY + OFFSET_Y
-  if (x + 270 > window.innerWidth) x = e.clientX - 270 - OFFSET_X
-  if (y + 310 > window.innerHeight) y = e.clientY - 310 - OFFSET_Y
-  return { x: x + window.scrollX, y: y + window.scrollY }
-}
-
-function onXpEnter(playerName: string, e: MouseEvent) {
-  xpHover.playerName = playerName
-  xpHover.visible = true
-  const pos = calcXpPosition(e)
-  xpHover.x = pos.x
-  xpHover.y = pos.y
-}
-
-function onXpLeave() {
-  xpHover.visible = false
-}
-
 const ratingHover = reactive<{
   visible: boolean
   playerName: string
@@ -3034,7 +2425,7 @@ const ratingHover = reactive<{
 const ratingSidebarOpen = ref(false)
 const ratingSidebarPlayer = ref('')
 const ratingSidebarComparePlayer = ref('')
-const detailSidebarMode = ref<'rating' | 'achievements' | 'xp' | 'compare'>('rating')
+const detailSidebarMode = ref<'rating' | 'compare'>('rating')
 
 function calcRatingPosition(e: MouseEvent) {
   let x = e.clientX + OFFSET_X
@@ -3044,8 +2435,7 @@ function calcRatingPosition(e: MouseEvent) {
   return { x: x + window.scrollX, y: y + window.scrollY }
 }
 
-function onRatingEnter(row: { rankingSystem?: string, name: string, provisional?: boolean, gamesPlayed: number, ratingBreakdown?: any }, e: MouseEvent) {
-  if (row.rankingSystem !== 'player_rating_based') return
+function onRatingEnter(row: { name: string, provisional?: boolean, gamesPlayed: number, ratingBreakdown?: any }, e: MouseEvent) {
   ratingHover.playerName = row.name
   ratingHover.provisional = Boolean(row.provisional)
   ratingHover.gamesPlayed = row.gamesPlayed
@@ -3130,7 +2520,6 @@ function onParticipationEnter(
   row: { name: string, gamesPlayed: number, gamesPlayedBySeason?: Array<{ index: number, gamesPlayed: number }> },
   e: MouseEvent,
 ) {
-  if (!isPlayerRatingMode.value) return
   const counts = new Map((row.gamesPlayedBySeason ?? []).map((season) => [season.index, season.gamesPlayed]))
   participationHover.playerName = row.name
   participationHover.gamesPlayed = row.gamesPlayed
@@ -3201,15 +2590,7 @@ function onAverageCommanderMmrLeave() {
 }
 
 function openRatingSidebar(playerName: string) {
-  if (!isPlayerRatingMode.value) return
   detailSidebarMode.value = 'rating'
-  ratingSidebarPlayer.value = playerName
-  ratingSidebarComparePlayer.value = ''
-  ratingSidebarOpen.value = true
-}
-
-function openDetailSidebar(playerName: string, mode: 'achievements' | 'xp') {
-  detailSidebarMode.value = mode
   ratingSidebarPlayer.value = playerName
   ratingSidebarComparePlayer.value = ''
   ratingSidebarOpen.value = true
@@ -3222,74 +2603,10 @@ function openCompareSidebar(targetPlayerName: string, comparePlayerName: string)
   ratingSidebarOpen.value = true
 }
 
-// ── Mult tooltip ──────────────────────────────────────────────────────────────
-
-type MultHoverData = {
-  visible: boolean
-  x: number
-  y: number
-  winRate: number
-  winRateFraction: number
-  winRateTerm: number
-  avgPerGame: number
-  leagueAvgPerGame: number
-  avgFraction: number
-  avgTerm: number
-  perfMultRaw: number
-  perfMult: number
-}
-
-const multHover = reactive<MultHoverData>({
-  visible: false,
-  x: 0, y: 0,
-  winRate: 0,
-  winRateFraction: 0,
-  winRateTerm: 0,
-  avgPerGame: 0,
-  leagueAvgPerGame: 0,
-  avgFraction: 0,
-  avgTerm: 0,
-  perfMultRaw: 0,
-  perfMult: 1,
-})
-
-type CompensationHoverData = {
-  visible: boolean
-  x: number
-  y: number
-  mode: StandingsAdjustmentMode
-  title: string
-  totalLabel: string
-  totalDetail: string
-  displayPoints: number
-  gamesPlayed: number
-  missingGames: number
-  cappedMissingGames: number
-  maxGamesPlayed: number
-  leagueFloorScore: number
-  averageScore: number
-  sampleFactor: number
-  decayFactor: number
-  gameValueFactor: number
-  maxProjectedGames: number
-  sampleSmoothingGames: number
-  baselineAvgPoints: number
-  consecutiveMissPenalty: number
-  minimumAvgPoints: number
-  lowestGamesPlayed: number
-  gameGap: number
-  penaltyFactor: number
-}
-
 type CatchupRow = {
   name: string
   totalScore: number
-  totalPoints: number
-  adjustmentPoints: number
-  adjustedTotalPoints: number
   gamesPlayed: number
-  avgPerGame: number
-  rankingSystem?: string
   ratingBreakdown?: Record<PlayerRatingBreakdownKey, RatingBreakdownEntry> | null
 }
 
@@ -3311,23 +2628,11 @@ const dashboardRatingFactorRows: Array<{
   { key: 'commanderMMRContext', label: 'Finishes vs stronger commanders' },
   { key: 'averageCommanderMMR', label: 'Average commander MMR' },
   { key: 'activityPoints', label: 'Activity' },
-  { key: 'achievements', label: 'Achv.' },
   { key: 'clutch', label: 'Finishes vs stronger players' },
   { key: 'commanderDiversity', label: 'Diversity' },
 ]
 
-const ratingFactorColors: Record<PlayerRatingBreakdownKey, string> = {
-  recentPerformance: '#9b6ee8',
-  allTimePerformance: '#6c3fc5',
-  seasonPoints: '#9b6ee8',
-  winRate: '#e8a030',
-  commanderMMRContext: '#ffd36a',
-  averageCommanderMMR: '#2c9c6a',
-  activityPoints: '#c27be8',
-  achievements: '#e05050',
-  clutch: '#e05050',
-  commanderDiversity: '#c27be8',
-}
+const ratingFactorColors = RATING_FACTOR_COLORS
 
 function dashboardRatingFactorWeight(key: PlayerRatingBreakdownKey) {
   return key === 'activityPoints'
@@ -3377,54 +2682,19 @@ const ratingHoverPieBackground = computed(() => {
     const gapAngle = Math.min(3.5, segmentAngle * 0.38)
     const endAngle = startAngle + Math.max(0, segmentAngle - gapAngle)
     currentAngle += segmentAngle
-    return `${entry.color} ${startAngle}deg ${endAngle}deg, rgba(12, 8, 21, 0.98) ${endAngle}deg ${currentAngle}deg`
+    return `${entry.color} ${startAngle}deg ${endAngle}deg, rgba(12, 10, 9, 0.98) ${endAngle}deg ${currentAngle}deg`
   })
   return `conic-gradient(${segments.join(', ')})`
-})
-
-const compHover = reactive<CompensationHoverData>({
-  visible: false,
-  x: 0,
-  y: 0,
-  mode: 'compensation',
-  title: 'Compensation',
-  totalLabel: 'Total Comp.',
-  totalDetail: 'added after ×Mult',
-  displayPoints: 0,
-  gamesPlayed: 0,
-  missingGames: 0,
-  cappedMissingGames: 0,
-  maxGamesPlayed: 0,
-  leagueFloorScore: 0,
-  averageScore: 0,
-  sampleFactor: 0,
-  decayFactor: 0,
-  gameValueFactor: 0,
-  maxProjectedGames: 0,
-  sampleSmoothingGames: 0,
-  baselineAvgPoints: 0,
-  consecutiveMissPenalty: 0,
-  minimumAvgPoints: 0,
-  lowestGamesPlayed: 0,
-  gameGap: 0,
-  penaltyFactor: 0,
 })
 
 type CatchupHoverData = {
   visible: boolean
   x: number
   y: number
-  mode: 'catchup' | 'rating_compare'
   targetName: string
   viewerName: string
   targetRating: number
   viewerRating: number
-  gap: number
-  avgPerGame: number
-  nextCompDelta: number
-  nextNetGain: number
-  gamesNeededLabel: string
-  message: string
   summary: string
   strongerFactors: PlayerRatingComparisonEntry[]
   weakerFactors: PlayerRatingComparisonEntry[]
@@ -3435,17 +2705,10 @@ const catchupHover = reactive<CatchupHoverData>({
   visible: false,
   x: 0,
   y: 0,
-  mode: 'catchup',
   targetName: '',
   viewerName: '',
   targetRating: 0,
   viewerRating: 0,
-  gap: 0,
-  avgPerGame: 0,
-  nextCompDelta: 0,
-  nextNetGain: 0,
-  gamesNeededLabel: '',
-  message: '',
   summary: '',
   strongerFactors: [],
   weakerFactors: [],
@@ -3492,11 +2755,6 @@ const PLAYER_RATING_FACTOR_META: Record<PlayerRatingBreakdownKey, {
     note: 'more rewarded play volume',
     tip: 'This is the easiest lever: simply playing more league games will nudge your rating upward here.',
   },
-  achievements: {
-    label: 'Achievements',
-    note: 'more valuable achievement unlocks',
-    tip: 'Farm a few realistic achievement lines with your main decks to pick up efficient rating value here.',
-  },
   clutch: {
     label: 'Clutch',
     note: 'better conversion of strong spots into wins',
@@ -3517,14 +2775,6 @@ function calcMultPosition(e: MouseEvent) {
   return { x: x + window.scrollX, y: y + window.scrollY }
 }
 
-function calcCompPosition(e: MouseEvent) {
-  let x = e.clientX + OFFSET_X
-  let y = e.clientY + OFFSET_Y
-  if (x + 320 > window.innerWidth) x = e.clientX - 320 - OFFSET_X
-  if (y + 320 > window.innerHeight) y = e.clientY - 320 - OFFSET_Y
-  return { x: x + window.scrollX, y: y + window.scrollY }
-}
-
 function calcCatchupPosition(e: MouseEvent) {
   let x = e.clientX + OFFSET_X
   let y = e.clientY + OFFSET_Y
@@ -3533,99 +2783,12 @@ function calcCatchupPosition(e: MouseEvent) {
   return { x: x + window.scrollX, y: y + window.scrollY }
 }
 
-function onMultEnter(row: MultRow, e: MouseEvent) {
-  multHover.visible = true
-  multHover.winRate = row.winRate
-  multHover.winRateFraction = row.winRateFraction
-  multHover.winRateTerm = row.winRateTerm
-  multHover.avgPerGame = row.avgPerGame
-  multHover.leagueAvgPerGame = row.leagueAvgPerGame
-  multHover.avgFraction = row.avgFraction
-  multHover.avgTerm = row.avgTerm
-  multHover.perfMultRaw = row.perfMultRaw
-  multHover.perfMult = row.perfMult
-  const pos = calcMultPosition(e)
-  multHover.x = pos.x
-  multHover.y = pos.y
-}
-
-function onMultLeave() {
-  multHover.visible = false
-}
-
-function estimateCatchup(target: CatchupRow) {
+function buildPlayerRatingComparison(target: CatchupRow) {
   const viewerName = loggedInPlayerName.value
   if (!viewerName || target.name === viewerName) return null
 
   const viewer = table.value.find((row) => row.name === viewerName)
   if (!viewer) return null
-
-  const gap = r3(target.adjustedTotalPoints - viewer.adjustedTotalPoints)
-  const avgPerGame = viewer.avgPerGame
-  const currentAdjustmentPoints = viewer.adjustmentPoints
-
-  if (gap <= 0) {
-    return {
-      gap,
-      avgPerGame,
-      nextCompDelta: 0,
-      nextNetGain: 0,
-      gamesNeededLabel: '0',
-      message: 'already ahead',
-    }
-  }
-
-  let nextCompDelta = 0
-  let nextNetGain = 0
-  let gamesNeeded: number | null = null
-
-  for (let games = 1; games <= 250; games++) {
-    const totalPoints = r3(viewer.totalPoints + (avgPerGame * games))
-    const gamesPlayed = viewer.gamesPlayed + games
-    const simulatedPlayerMap = {
-      ...players.value,
-      [viewerName]: {
-        name: viewerName,
-        totalPoints,
-        gamesPlayed,
-      },
-    }
-    const adjustment = calculateStandingsAdjustment(
-      { name: viewerName, totalPoints, gamesPlayed },
-      simulatedPlayerMap,
-      settings.value,
-      { games: chronologicalGames.value, gameRecords: gameRecords.value },
-    )
-    const adjustedTotalPoints = r3(totalPoints + adjustment.adjustmentPoints)
-
-    if (games === 1) {
-      nextCompDelta = r3(adjustment.adjustmentPoints - currentAdjustmentPoints)
-      nextNetGain = r3(adjustedTotalPoints - viewer.adjustedTotalPoints)
-    }
-
-    if (adjustedTotalPoints >= target.adjustedTotalPoints) {
-      gamesNeeded = games
-      break
-    }
-  }
-
-  return {
-    gap,
-    avgPerGame,
-    nextCompDelta,
-    nextNetGain,
-    gamesNeededLabel: gamesNeeded === null ? '—' : String(gamesNeeded),
-    message: gamesNeeded === null ? 'not reachable at current pace' : 'games at your current pace',
-  }
-}
-
-function buildPlayerRatingComparison(target: CatchupRow) {
-  const viewerName = loggedInPlayerName.value
-  if (!viewerName || target.name === viewerName) return null
-  if (target.rankingSystem !== 'player_rating_based') return null
-
-  const viewer = table.value.find((row) => row.name === viewerName)
-  if (!viewer || viewer.rankingSystem !== 'player_rating_based') return null
   if (!target.ratingBreakdown || !viewer.ratingBreakdown) return null
 
   const factorEntries = enabledDashboardRatingFactorRows.value
@@ -3679,42 +2842,17 @@ function buildPlayerRatingComparison(target: CatchupRow) {
 
 function onPlayerEnter(row: CatchupRow, e: MouseEvent) {
   const ratingComparison = buildPlayerRatingComparison(row)
-  if (ratingComparison) {
-    catchupHover.visible = true
-    catchupHover.mode = 'rating_compare'
-    catchupHover.targetName = row.name
-    catchupHover.viewerName = ratingComparison.viewerName
-    catchupHover.targetRating = ratingComparison.targetRating
-    catchupHover.viewerRating = ratingComparison.viewerRating
-    catchupHover.summary = ratingComparison.summary
-    catchupHover.strongerFactors = ratingComparison.strongerFactors
-    catchupHover.weakerFactors = ratingComparison.weakerFactors
-    catchupHover.improvementIdeas = ratingComparison.improvementIdeas
-    const pos = calcCatchupPosition(e)
-    catchupHover.x = pos.x
-    catchupHover.y = pos.y
-    return
-  }
-
-  const estimate = estimateCatchup(row)
-  if (!estimate) return
+  if (!ratingComparison) return
 
   catchupHover.visible = true
-  catchupHover.mode = 'catchup'
   catchupHover.targetName = row.name
-  catchupHover.viewerName = ''
-  catchupHover.targetRating = 0
-  catchupHover.viewerRating = 0
-  catchupHover.gap = estimate.gap
-  catchupHover.avgPerGame = estimate.avgPerGame
-  catchupHover.nextCompDelta = estimate.nextCompDelta
-  catchupHover.nextNetGain = estimate.nextNetGain
-  catchupHover.gamesNeededLabel = estimate.gamesNeededLabel
-  catchupHover.message = estimate.message
-  catchupHover.summary = ''
-  catchupHover.strongerFactors = []
-  catchupHover.weakerFactors = []
-  catchupHover.improvementIdeas = []
+  catchupHover.viewerName = ratingComparison.viewerName
+  catchupHover.targetRating = ratingComparison.targetRating
+  catchupHover.viewerRating = ratingComparison.viewerRating
+  catchupHover.summary = ratingComparison.summary
+  catchupHover.strongerFactors = ratingComparison.strongerFactors
+  catchupHover.weakerFactors = ratingComparison.weakerFactors
+  catchupHover.improvementIdeas = ratingComparison.improvementIdeas
   const pos = calcCatchupPosition(e)
   catchupHover.x = pos.x
   catchupHover.y = pos.y
@@ -3723,7 +2861,6 @@ function onPlayerEnter(row: CatchupRow, e: MouseEvent) {
 function onPlayerContextMenu(row: CatchupRow, event: MouseEvent) {
   const viewerName = loggedInPlayerName.value
   const shouldSkipSidebar =
-    !isPlayerRatingMode.value ||
     !viewerName ||
     row.name === viewerName
 
@@ -3734,47 +2871,6 @@ function onPlayerContextMenu(row: CatchupRow, event: MouseEvent) {
 function onPlayerLeave() {
   catchupHover.visible = false
 }
-
-function onCompEnter(row: CompensationRow, e: MouseEvent) {
-  compHover.visible = true
-  compHover.mode = row.adjustmentMode
-  compHover.title = row.adjustmentMode === 'freeGames'
-    ? 'Free Games'
-    : row.adjustmentMode === 'penaltyGames'
-      ? 'Penalty'
-      : 'Compensation'
-  compHover.totalLabel = row.adjustmentMode === 'penaltyGames' ? 'Total Penalty' : row.adjustmentMode === 'freeGames' ? 'Total Free Games' : 'Total Comp.'
-  compHover.totalDetail = row.adjustmentMode === 'penaltyGames'
-    ? 'subtracted after ×Mult'
-    : row.adjustmentMode === 'freeGames'
-      ? 'kept permanently outside avg / game'
-      : 'added after ×Mult'
-  compHover.displayPoints = row.adjustmentDisplayPoints
-  compHover.gamesPlayed = row.gamesPlayed
-  compHover.missingGames = row.projectionMissingGames
-  compHover.cappedMissingGames = row.projectionCappedMissingGames
-  compHover.maxGamesPlayed = row.projectionMaxGamesPlayed
-  compHover.leagueFloorScore = row.projectionLeagueFloorScore
-  compHover.averageScore = row.projectionAverageScore
-  compHover.sampleFactor = row.projectionSampleFactor
-  compHover.decayFactor = row.projectionDecayFactor
-  compHover.gameValueFactor = row.projectionGameValueFactor
-  compHover.maxProjectedGames = row.projectionMaxProjectedGames
-  compHover.sampleSmoothingGames = row.projectionSampleSmoothingGames
-  compHover.baselineAvgPoints = row.freeGamesBaselineAvg
-  compHover.consecutiveMissPenalty = row.freeGamesConsecutivePenalty
-  compHover.minimumAvgPoints = row.freeGamesMinimumAvg
-  compHover.lowestGamesPlayed = row.penaltyLowestGamesPlayed
-  compHover.gameGap = row.penaltyGameGap
-  compHover.penaltyFactor = row.penaltyFactor
-  const pos = calcCompPosition(e)
-  compHover.x = pos.x
-  compHover.y = pos.y
-}
-
-function onCompLeave() {
-  compHover.visible = false
-}
 </script>
 
 <style lang="scss" scoped>
@@ -3782,7 +2878,7 @@ function onCompLeave() {
 // line up visually. This is the standings table's natural (content-driven)
 // row height; the Looster table pins to it explicitly since its cells alone
 // don't produce the same height.
-$table-row-height: 47.8px;
+$table-row-height: 52px;
 
 .dash-loader {
   position: fixed;
@@ -3836,100 +2932,179 @@ $table-row-height: 47.8px;
   }
 }
 
+// ── Shared building blocks (mirrors /players and /players/[id]) ──────────────
+
+// Gold metal strip along the top edge of a panel, like the podium cards.
+@mixin gilt-top-edge {
+  &::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 2px;
+    z-index: 1;
+    background: linear-gradient(90deg, transparent, rgba($color-accent, 0.75) 20%, $color-accent-light 50%, rgba($color-accent, 0.75) 80%, transparent);
+    pointer-events: none;
+  }
+}
+
+// Section header: gold condensed label, a fading hairline, controls on the right.
+.dash-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $spacing-3 $spacing-4;
+  margin-bottom: $spacing-3;
+
+  &__title {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: $spacing-3;
+    margin: 0;
+    @include ui-label(0.78rem);
+    letter-spacing: 0.22em;
+    color: $color-accent;
+
+    &::after {
+      content: '';
+      flex: 1;
+      min-width: 2rem;
+      height: 1px;
+      background: linear-gradient(90deg, rgba($color-accent, 0.4), transparent);
+    }
+  }
+
+  &__controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: $spacing-3;
+  }
+}
+
+// Segmented toggle, same look as the roster sort on /players.
+.dash-toggle {
+  @include sort-toggle-group;
+
+  &--wrap {
+    flex-wrap: wrap;
+
+    // The joining bar only reads well on a single row.
+    &::after {
+      display: none;
+    }
+  }
+
+  &__option {
+    @include sort-toggle;
+    white-space: nowrap;
+
+    &--active {
+      @include sort-toggle-active;
+    }
+  }
+
+  &--sm &__option {
+    padding: 4px 10px;
+    font-size: 0.62rem;
+  }
+}
+
 .dashboard__title {
-  font-size: $font-size-xl;
-  font-weight: $font-weight-bold;
-  color: $color-text;
-  margin-bottom: $spacing-6;
+  margin: 0;
+  font-family: $font-family-display;
+  font-size: clamp(1.5rem, 2.4vw, 2.1rem);
+  font-weight: $font-weight-semibold;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: $color-accent;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.9);
+
+  &::before {
+    content: 'Season 2027';
+    display: block;
+    margin-bottom: 4px;
+    @include ui-label(0.68rem);
+    letter-spacing: 0.3em;
+    color: $color-text-muted;
+    text-shadow: none;
+  }
 }
 
 .dashboard__prize-pool {
-  margin-top: $spacing-4;
+  position: relative;
+  margin-top: $spacing-3;
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: $spacing-3;
+  gap: $spacing-4;
   padding: $spacing-3 $spacing-4;
-  border: 1px solid rgba($color-primary-light, 0.16);
-  border-radius: $border-radius-lg;
-  background:
-    linear-gradient(180deg, rgba($color-primary, 0.08), rgba(255, 255, 255, 0.02)),
-    rgba(7, 10, 16, 0.72);
+  background: #050404;
+  box-shadow: $shadow-md;
 
   &-label {
+    @include ui-label(0.66rem);
     color: $color-text-muted;
-    font-size: $font-size-xs;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    font-weight: $font-weight-semibold;
   }
 
   &-link {
     padding: 0;
     border: 0;
     background: transparent;
-    color: $color-primary-light;
-    font: inherit;
-    font-size: $font-size-xs;
-    font-weight: $font-weight-semibold;
-    letter-spacing: 0.08em;
-    text-decoration: underline;
-    text-underline-offset: 0.22em;
-    text-transform: uppercase;
+    @include ui-label(0.66rem);
+    color: $color-accent;
+    text-decoration: underline dotted rgba($color-accent, 0.6);
+    text-underline-offset: 0.3em;
     cursor: pointer;
+    transition: color $transition-fast;
 
-    &:hover { color: $color-secondary; }
+    &:hover { color: $color-accent-light; }
   }
 
   &-divider {
     align-self: stretch;
     width: 1px;
-    background: rgba($color-primary-light, 0.2);
+    background: $border-color;
   }
 
   &-value {
-    color: $color-secondary;
-    font-size: $font-size-lg;
-    font-weight: $font-weight-bold;
+    font-family: $font-family-display;
+    font-size: 1.25rem;
+    font-weight: $font-weight-semibold;
+    font-variant-numeric: tabular-nums;
+    color: $color-accent;
   }
 }
 
-.dashboard__looster-section {
-  margin-top: $spacing-4;
+.dashboard__view-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: $spacing-2;
 }
 
-.dashboard__looster-header {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: $spacing-3;
-  margin-bottom: $spacing-3;
-}
-
-.dashboard__looster-header > div {
-  min-width: 0;
-}
-
-.dashboard__looster-title {
-  margin: 0;
-  color: $color-text;
-  font-size: $font-size-lg;
-  font-weight: $font-weight-bold;
-}
-
-.dashboard__looster-subtitle {
-  margin: 0;
+.dashboard__view-toggle-label {
+  @include ui-label(0.66rem);
   color: $color-text-muted;
-  font-size: $font-size-sm;
+}
+
+.dashboard__view-toggle-options {
+  @include sort-toggle-group;
+}
+
+.dashboard__view-toggle-option {
+  @include sort-toggle;
+
+  &--active {
+    @include sort-toggle-active;
+  }
 }
 
 .dashboard__looster-wrap {
   overflow-x: auto;
-  border: 1px solid rgba($color-primary-light, 0.16);
-  border-radius: $border-radius-lg;
-  background:
-    linear-gradient(180deg, rgba($color-primary, 0.06), rgba(255, 255, 255, 0.02)),
-    rgba(7, 10, 16, 0.72);
+  background: $color-bg-card;
+  box-shadow: $shadow-lg;
 }
 
 .looster-table {
@@ -3942,18 +3117,17 @@ $table-row-height: 47.8px;
     // Keep rows aligned with the standings table.
     height: $table-row-height;
     padding: $spacing-2 $spacing-3;
-    border-bottom: 1px solid rgba($border-color, 0.42);
+    border-bottom: 1px solid rgba($border-color, 0.7);
     text-align: left;
     vertical-align: middle;
   }
 
   &__th {
+    height: auto;
+    padding-block: $spacing-2;
+    @include ui-label(0.66rem);
     color: $color-text-muted;
-    font-size: $font-size-xs;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    font-weight: $font-weight-semibold;
-    background: rgba(0, 0, 0, 0.14);
+    background: rgba(3, 3, 3, 0.7);
     white-space: nowrap;
   }
 
@@ -3965,8 +3139,11 @@ $table-row-height: 47.8px;
     transition: background $transition-fast;
 
     &:hover {
-      background: rgba(16, 16, 16, 0.35);
-      backdrop-filter: blur(3px);
+      background: linear-gradient(90deg, rgba($color-accent, 0.08), rgba($color-accent, 0.01));
+
+      .looster-table__player-link {
+        color: $color-accent-light;
+      }
     }
   }
 
@@ -3977,12 +3154,12 @@ $table-row-height: 47.8px;
 
   &__td--hoverable {
     cursor: default;
-    text-decoration: underline dotted rgba($color-primary-light, 0.45);
+    text-decoration: underline dotted rgba($color-accent, 0.45);
     text-underline-offset: 0.16em;
   }
 
   &__td--balance-positive {
-    color: $color-secondary;
+    color: $color-info;
     font-weight: $font-weight-semibold;
   }
 
@@ -4001,13 +3178,25 @@ $table-row-height: 47.8px;
     text-align: center;
   }
 
+  &__player {
+    display: inline-flex;
+    align-items: center;
+    gap: $spacing-3;
+    white-space: nowrap;
+  }
+
   &__player-link {
+    font-family: $font-family-display;
+    font-size: 0.95rem;
+    font-weight: $font-weight-semibold;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
     color: $color-text;
     text-decoration: none;
-    font-weight: $font-weight-semibold;
+    transition: color $transition-fast;
 
     &:hover {
-      color: $color-primary-light;
+      color: $color-accent-light;
     }
   }
 
@@ -4021,7 +3210,7 @@ $table-row-height: 47.8px;
     font-weight: $font-weight-semibold;
 
     &:hover {
-      color: $color-primary-light;
+      color: $color-accent-light;
     }
   }
 
@@ -4064,17 +3253,14 @@ $table-row-height: 47.8px;
 
 
 .dashboard__spotlight {
+  position: relative;
   display: grid;
-  grid-template-columns: 180px minmax(0, 1fr);
+  grid-template-columns: 200px minmax(0, 1fr);
   margin: $spacing-8 0;
-  border: 1px solid rgba($color-primary-light, 0.18);
-  border-radius: $border-radius-xl;
   overflow: hidden;
-  backdrop-filter: blur(3px);
-  background: linear-gradient(45deg, black, rgba(100, 24, 140, 0.1));
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 240, 214, 0.03),
-    $shadow-lg;
+  background: #050404;
+  box-shadow: 0 20px 40px -18px rgba(0, 0, 0, 0.95);
+  @include gilt-top-edge;
 
   &--no-art {
     grid-template-columns: 1fr;
@@ -4085,45 +3271,43 @@ $table-row-height: 47.8px;
     display: flex;
     align-items: stretch;
     justify-content: center;
-    padding: $spacing-3;
+    overflow: hidden;
   }
 
   &-art-img {
     width: 100%;
+    height: 100%;
     display: block;
     object-fit: cover;
     object-position: center top;
-    border-radius: $border-radius-lg;
+    filter: saturate(0.9) contrast(1.05);
   }
 
   &-art-placeholder {
     width: 100%;
-    aspect-ratio: 1 / 1;
+    min-height: 200px;
     display: grid;
     place-items: center;
-    font-size: 1.8rem;
-    font-weight: $font-weight-bold;
-    letter-spacing: 0.08em;
-    color: rgba($color-text, 0.9);
-    border-radius: $border-radius-lg;
-    background:
-      radial-gradient(circle at top, rgba($color-primary-light, 0.18), transparent 55%),
-      linear-gradient(180deg, rgba(22, 28, 38, 0.92), rgba(8, 11, 17, 0.96));
+    font-family: $font-family-display;
+    font-size: 3rem;
+    color: $color-accent;
+    background: linear-gradient(160deg, #1a1714, #080707);
   }
 
+  // Portrait fades into the card body, like the podium portraits.
   &-art-overlay {
     position: absolute;
     inset: 0;
     background:
-      linear-gradient(180deg, rgba(11, 8, 6, 0.02), rgba(11, 8, 6, 0.45)),
-      linear-gradient(90deg, rgba(11, 8, 6, 0), rgba(11, 8, 6, 0.25));
+      linear-gradient(90deg, transparent 55%, #050404 100%),
+      linear-gradient(180deg, transparent 60%, rgba(5, 4, 4, 0.7) 100%);
   }
 
   &-body {
-    padding: $spacing-4;
+    padding: $spacing-6;
     display: flex;
     flex-direction: row;
-    gap: $spacing-4;
+    gap: $spacing-6;
     align-items: flex-start;
   }
 
@@ -4136,32 +3320,30 @@ $table-row-height: 47.8px;
   }
 
   &-eyebrow {
-    color: $color-primary-light;
-    font-size: 10px;
-    text-transform: uppercase;
-    letter-spacing: 0.12em;
-    font-weight: $font-weight-semibold;
+    @include ui-label(0.66rem);
+    letter-spacing: 0.24em;
+    color: $color-accent;
   }
 
   &-name {
-    font-size: $font-size-xl;
     font-family: $font-family-display;
-    font-weight: $font-weight-bold;
+    font-size: 1.7rem;
+    font-weight: $font-weight-semibold;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
     line-height: 1;
-    color: $color-text;
+    color: #f6eddc;
     text-decoration: none;
+    transition: color $transition-fast;
 
     &:hover {
-      color: $color-primary-light;
+      color: $color-accent-light;
     }
   }
 
   &-player-title {
     font-size: $font-size-xs;
-    font-weight: $font-weight-semibold;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: rgba($color-secondary, 0.88);
+    color: $color-primary-light;
   }
 
   &-summary {
@@ -4172,12 +3354,13 @@ $table-row-height: 47.8px;
   }
 
   &-reasons {
-    margin: 0;
+    margin: $spacing-1 0 0;
     padding: 0;
     list-style: none;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: $spacing-3;
+    gap: 1px;
+    background: $border-color;
   }
 
   &-reason {
@@ -4185,12 +3368,9 @@ $table-row-height: 47.8px;
     flex-direction: column;
     gap: 4px;
     padding: $spacing-3;
-    border-radius: $border-radius-lg;
-    background: rgba(10, 0, 30, 0.25);
-    border: 1px solid rgba($border-color, 0.72);
+    background: #070606;
     font-size: $font-size-sm;
     color: $color-text;
-    font-weight: $font-weight-semibold;
     line-height: 1.4;
   }
 
@@ -4203,23 +3383,21 @@ $table-row-height: 47.8px;
 
   &-game-chip {
     appearance: none;
-    font: inherit;
-    font-size: 11px;
-    color: $color-primary-light;
-    background: rgba($color-primary, 0.1);
-    border: 1px solid rgba($color-primary-light, 0.3);
-    border-radius: $border-radius-full;
-    padding: 3px 10px;
+    border: 1px solid $border-color;
+    background: $color-bg-sunken;
+    color: $color-text-muted;
+    @include ui-label(0.62rem);
+    padding: 4px 10px;
     cursor: pointer;
-    transition: background $transition-fast, border-color $transition-fast;
+    transition: color $transition-fast, border-color $transition-fast;
 
     &:hover {
-      background: rgba($color-primary, 0.22);
-      border-color: rgba($color-primary-light, 0.55);
+      color: $color-accent-light;
+      border-color: $color-accent-dark;
     }
 
     &--sm {
-      font-size: 10px;
+      font-size: 0.58rem;
       padding: 2px 8px;
     }
   }
@@ -4232,12 +3410,11 @@ $table-row-height: 47.8px;
     gap: $spacing-2;
   }
 
-  &-honorable-label {
-    font-size: 10px;
-    text-transform: uppercase;
-    letter-spacing: 0.12em;
-    font-weight: $font-weight-semibold;
-    color: rgba($color-secondary, 0.8);
+  &-honorable-label,
+  &-aside-label {
+    @include ui-label(0.66rem);
+    letter-spacing: 0.24em;
+    color: $color-text-muted;
   }
 
   &-honorable-list {
@@ -4252,66 +3429,58 @@ $table-row-height: 47.8px;
     flex-direction: column;
     gap: 8px;
     padding: $spacing-3;
-    border-radius: $border-radius-lg;
-    border: 1px solid rgba($color-primary-light, 0.16);
-    background:
-      linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.02)),
-      rgba(7, 10, 16, 0.72);
-    box-shadow:
-      inset 0 0 0 1px rgba(255, 255, 255, 0.02),
-      0 8px 24px rgba(0, 0, 0, 0.18);
+    border-left: 2px solid $color-accent-dark;
+    background: rgba(255, 255, 255, 0.02);
     color: inherit;
     text-decoration: none;
-    transition: border-color $transition-fast, transform $transition-fast, background $transition-fast, box-shadow $transition-fast;
+    transition: background $transition-fast, border-color $transition-fast;
 
     &:hover {
-      transform: translateY(-2px);
-      border-color: rgba($color-primary-light, 0.34);
-      background:
-        linear-gradient(180deg, rgba($color-primary, 0.08), rgba(255, 255, 255, 0.03)),
-        rgba(7, 10, 16, 0.78);
-      box-shadow:
-        inset 0 0 0 1px rgba(255, 255, 255, 0.03),
-        0 12px 28px rgba(0, 0, 0, 0.24);
+      border-left-color: $color-accent;
+      background: linear-gradient(90deg, rgba($color-accent, 0.08), rgba($color-accent, 0.01));
+
+      .dashboard__spotlight-mention-name {
+        color: $color-accent-light;
+      }
     }
   }
 
   &-mention-rank {
-    align-self: flex-start;
-    font-size: 10px;
-    font-weight: $font-weight-bold;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: rgba($color-primary-light, 0.88);
-    background: rgba($color-primary, 0.14);
-    border: 1px solid rgba($color-primary, 0.24);
-    border-radius: $border-radius-full;
-    padding: 3px 8px;
+    position: absolute;
+    top: $spacing-3;
+    right: $spacing-3;
+    font-family: $font-family-display;
+    font-size: 0.95rem;
+    font-weight: $font-weight-semibold;
     line-height: 1;
+    color: $color-accent;
   }
 
   &-mention-header {
     display: flex;
     flex-direction: column;
     gap: 2px;
+    padding-right: 2.5rem;
   }
 
   &-mention-name {
-    color: $color-text;
+    font-family: $font-family-display;
     font-weight: $font-weight-semibold;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
     line-height: 1.1;
+    color: $color-text;
+    transition: color $transition-fast;
   }
 
   &-mention-title {
-    font-size: 10px;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: rgba($color-primary-light, 0.78);
+    font-size: $font-size-xs;
+    color: $color-primary-light;
   }
 
   &-mention-summary {
     margin: 0;
-    color: rgba($color-text-muted, 0.95);
+    color: $color-text-muted;
     font-size: $font-size-xs;
     line-height: 1.45;
   }
@@ -4319,15 +3488,15 @@ $table-row-height: 47.8px;
   &-mention-stats {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 1px;
+    align-self: flex-start;
+    background: $border-color;
 
     span {
-      font-size: 10px;
+      padding: 3px 8px;
+      background: #070606;
+      @include ui-label(0.58rem);
       color: rgba($color-text, 0.86);
-      background: rgba($color-primary, 0.08);
-      border: 1px solid rgba($color-primary-light, 0.14);
-      border-radius: $border-radius-full;
-      padding: 2px 8px;
       white-space: nowrap;
     }
   }
@@ -4337,19 +3506,15 @@ $table-row-height: 47.8px;
     display: flex;
     flex-direction: column;
     align-items: flex-end;
-    gap: $spacing-1;
+    gap: $spacing-2;
   }
 
   &-aside-label {
-    font-size: 10px;
-    text-transform: uppercase;
-    letter-spacing: 0.12em;
-    font-weight: $font-weight-semibold;
-    color: rgba($color-danger, 0.65);
+    color: rgba($color-danger, 0.8);
   }
 
   :deep(.arch-enemy-card) {
-    background: rgba(0, 0, 0, 0.25);
+    background: rgba(255, 255, 255, 0.02);
     align-items: flex-end;
   }
 
@@ -4360,41 +3525,48 @@ $table-row-height: 47.8px;
   }
 
   &-stat {
-    aspect-ratio: 1 / 1;
-    min-height: 0;
+    position: relative;
+    min-height: 180px;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    gap: $spacing-2;
-    padding: $spacing-3;
-    border-radius: $border-radius-lg;
-    border: 1px solid rgba($color-primary-light, 0.18);
-    background:
-      linear-gradient(180deg, rgba($color-primary, 0.08), rgba(255, 255, 255, 0.02)),
-      rgba(7, 10, 16, 0.72);
-    box-shadow:
-      inset 0 0 0 1px rgba(255, 255, 255, 0.02),
-      0 10px 24px rgba(0, 0, 0, 0.16);
+    gap: $spacing-3;
+    padding: $spacing-4;
+    background: #050404;
+    box-shadow: 0 20px 40px -18px rgba(0, 0, 0, 0.95);
     color: inherit;
     text-decoration: none;
-    transition: transform $transition-fast, border-color $transition-fast, background $transition-fast;
+    transition: transform $transition-base;
+
+    &::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background: linear-gradient(90deg, $color-accent-dark, $color-accent 50%, $color-accent-dark);
+      opacity: 0.45;
+      transition: opacity $transition-base;
+    }
 
     &:hover {
-      transform: translateY(-2px);
-      border-color: rgba($color-primary-light, 0.34);
-      background:
-        linear-gradient(180deg, rgba($color-primary, 0.14), rgba(255, 255, 255, 0.03)),
-        rgba(7, 10, 16, 0.8);
+      transform: translateY(-3px);
+
+      &::before {
+        opacity: 1;
+      }
+
+      .dashboard__spotlight-stat-name {
+        color: $color-accent-light;
+      }
     }
   }
 
   &-stat-label {
-    font-size: 10px;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-    font-weight: $font-weight-semibold;
-    color: rgba($color-primary-light, 0.82);
-    line-height: 1.35;
+    @include ui-label(0.62rem);
+    color: $color-text-muted;
+    line-height: 1.4;
   }
 
   &-stat-player {
@@ -4404,207 +3576,158 @@ $table-row-height: 47.8px;
     min-width: 0;
   }
 
-  &-stat-avatar {
-    width: 42px;
-    height: 42px;
-    border-radius: $border-radius-md;
-    object-fit: cover;
-    object-position: center top;
-    border: 1px solid rgba($color-primary-light, 0.26);
-    flex-shrink: 0;
-
-    &--fallback {
-      display: inline-grid;
-      place-items: center;
-      background:
-        radial-gradient(circle at top, rgba($color-primary-light, 0.18), transparent 60%),
-        rgba(18, 22, 30, 0.95);
-      color: $color-text;
-      font-size: 11px;
-      font-weight: $font-weight-bold;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-    }
-  }
-
   &-stat-name {
     min-width: 0;
-    font-size: $font-size-sm;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: $font-family-display;
+    font-size: 0.95rem;
     font-weight: $font-weight-semibold;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
     line-height: 1.2;
     color: $color-text;
+    transition: color $transition-fast;
   }
 
   &-stat-value {
-    font-size: clamp(1.4rem, 2vw, 1.8rem);
-    font-weight: $font-weight-bold;
+    font-family: $font-family-display;
+    font-size: clamp(1.5rem, 2vw, 1.9rem);
+    font-weight: $font-weight-semibold;
     line-height: 1;
-    color: $color-secondary;
+    font-variant-numeric: tabular-nums;
+    color: $color-accent;
   }
 
   &-stat-detail {
-    font-size: 10px;
+    font-size: $font-size-xs;
     line-height: 1.4;
-    color: rgba($color-text-muted, 0.95);
+    color: $color-text-muted;
   }
 }
 
 .dashboard__perf-section {
-  margin: $spacing-8 0;
-  display: flex;
-  flex-direction: column;
-  gap: $spacing-3;
+  margin: $spacing-12 0;
 }
 
 .dashboard__spotlight-stats-section {
   margin: 0 0 $spacing-8;
 }
 
+// Chart panel: a single dark plate with a gilt top edge holding the filters,
+// the chart and the ranking strip, like the "Form" block on player pages.
+.dashboard__perf-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-4;
+  padding: $spacing-6;
+  background:
+    radial-gradient(120% 60% at 50% 0%, rgba($color-accent, 0.05), transparent 60%),
+    #050404;
+  box-shadow: 0 20px 40px -18px rgba(0, 0, 0, 0.95);
+  @include gilt-top-edge;
+
+  :deep(.perf-chart) {
+    padding: 0;
+    background: transparent;
+    border-radius: 0;
+  }
+
+  :deep(.perf-chart__frame) {
+    height: 340px;
+  }
+}
+
+.dashboard__perf-season-switcher,
 .dashboard__mmr-filter {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: $spacing-2;
+  gap: $spacing-2 $spacing-3;
+  padding-bottom: $spacing-4;
+  border-bottom: 1px solid rgba($border-color, 0.7);
 }
 
-.dashboard__mmr-filter-label {
-  font-size: $font-size-xs;
+.dashboard__perf-season-label {
+  @include ui-label(0.62rem);
   color: $color-text-muted;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  margin-right: $spacing-1;
 }
 
-.dashboard__mmr-filter-btn {
-  padding: 3px 10px;
-  border-radius: $border-radius-full;
-  border: 1px solid rgba($border-color, 0.6);
-  background: transparent;
-  color: $color-text;
-  font-size: 11px;
-  cursor: pointer;
-  transition: opacity $transition-fast, border-color $transition-fast;
-
-  &:hover {
-    border-color: rgba($color-primary-light, 0.4);
-  }
-
-  &--hidden {
-    opacity: 0.35;
-  }
-}
-
-.dashboard__perf-switcher {
-  display: flex;
-  flex-wrap: wrap;
-  gap: $spacing-2;
-}
-
-.dashboard__perf-switch {
-  padding: 4px 14px;
-  border-radius: $border-radius-full;
-  border: 1px solid rgba($border-color, 0.6);
-  background: transparent;
-  color: $color-text-muted;
-  font-size: $font-size-xs;
-  font-weight: $font-weight-medium;
-  cursor: pointer;
-  transition: color $transition-fast, border-color $transition-fast, background $transition-fast;
-
-  &:hover {
-    color: $color-text;
-    border-color: rgba($color-primary-light, 0.4);
-  }
-
-  &--active {
-    color: $color-text;
-    border-color: rgba($color-primary-light, 0.5);
-    background: rgba($color-primary, 0.12);
-  }
-}
-
-.dashboard__perf-season-switcher {
-  display: flex;
-  flex-wrap: wrap;
-  gap: $spacing-2;
-}
-
-.dashboard__perf-season-switch {
-  padding: 3px 12px;
-  border-radius: $border-radius-full;
-  border: 1px solid rgba($border-color, 0.5);
-  background: rgba(255, 255, 255, 0.02);
-  color: $color-text-muted;
-  font-size: 11px;
-  font-weight: $font-weight-medium;
-  cursor: pointer;
-  transition: color $transition-fast, border-color $transition-fast, background $transition-fast;
-
-  &:hover {
-    color: $color-text;
-    border-color: rgba($color-primary-light, 0.36);
-  }
-
-  &--active {
-    color: $color-text;
-    border-color: rgba($color-primary-light, 0.5);
-    background: rgba($color-primary, 0.14);
-  }
-}
-
+// ── Ranking strip ─────────────────────────────────────────────────────────────
+// Compact player cards under the chart. Same language as the podium on
+// /players: dark plate, portrait with a gilt hairline, a metal strip for the
+// top three.
 .dashboard__perf-ranking {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: $spacing-2;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 1px;
+  padding-top: $spacing-4;
+  border-top: 1px solid rgba($border-color, 0.7);
 }
 
 .dashboard__perf-player {
+  --metal: transparent;
+  --metal-dark: transparent;
+
+  position: relative;
   display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  grid-template-columns: 1.6rem 36px minmax(0, 1fr) auto;
   align-items: center;
   gap: $spacing-2;
   padding: $spacing-2 $spacing-3;
-  border-radius: $border-radius-lg;
-  border: 1px solid rgba($border-color, 0.7);
-  background: rgba(0, 0, 0, 0.22);
+  background: rgba(255, 255, 255, 0.015);
   color: $color-text;
   text-decoration: none;
-  transition: border-color $transition-fast, background $transition-fast, transform $transition-fast;
+  transition: background $transition-fast;
+
+  &::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: linear-gradient(90deg, var(--metal-dark), var(--metal) 50%, var(--metal-dark));
+  }
 
   &:hover {
-    border-color: rgba($color-primary-light, 0.38);
-    background: rgba($color-primary, 0.08);
-    transform: translateY(-1px);
+    background: linear-gradient(90deg, rgba($color-accent, 0.1), rgba($color-accent, 0.02));
+
+    .dashboard__perf-player-name {
+      color: $color-accent-light;
+    }
+  }
+
+  &--rank-1 {
+    --metal: #f3cd8a;
+    --metal-dark: #8a6a28;
+  }
+
+  &--rank-2 {
+    --metal: #e6e8ec;
+    --metal-dark: #6d7076;
+  }
+
+  &--rank-3 {
+    --metal: #e9a774;
+    --metal-dark: #6b3c1d;
   }
 
   &-rank {
-    min-width: 1.8rem;
-    color: $color-primary-light;
-    font-size: $font-size-sm;
+    font-family: $font-family-display;
+    font-size: 0.9rem;
+    font-weight: $font-weight-semibold;
+    line-height: 1;
+    color: $color-text-muted;
     text-align: center;
   }
 
-  &-icon {
-    width: 32px;
-    height: 32px;
-    border-radius: 50%;
-    object-fit: cover;
-    object-position: center top;
-    border: 1px solid rgba($color-primary-light, 0.28);
-    flex-shrink: 0;
-
-    &--fallback {
-      display: inline-grid;
-      place-items: center;
-      background:
-        radial-gradient(circle at top, rgba($color-primary-light, 0.18), transparent 60%),
-        rgba(18, 22, 30, 0.95);
-      color: $color-text;
-      font-size: 10px;
-      font-weight: $font-weight-bold;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-    }
+  &--rank-1 &-rank,
+  &--rank-2 &-rank,
+  &--rank-3 &-rank {
+    color: var(--metal);
   }
 
   &-name {
@@ -4612,41 +3735,58 @@ $table-row-height: 47.8px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-weight: $font-weight-medium;
+    font-family: $font-family-display;
+    font-size: 0.88rem;
+    font-weight: $font-weight-semibold;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    transition: color $transition-fast;
   }
 
   &-points {
-    font-variant-numeric: tabular-nums;
-    color: $color-secondary;
+    font-family: $font-family-display;
+    font-size: 1rem;
     font-weight: $font-weight-semibold;
+    font-variant-numeric: tabular-nums;
+    color: $color-accent;
   }
 }
 
 .standings-wrap {
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
-  border: 1px solid $border-color;
-  border-radius: $border-radius-lg;
+  background: $color-bg-card;
+  box-shadow: $shadow-lg;
 }
 
 .dashboard__heading {
   display: flex;
-  align-items: center;
+  flex-wrap: wrap;
+  align-items: flex-end;
   justify-content: space-between;
-  gap: $spacing-3;
+  gap: $spacing-3 $spacing-4;
+  margin-bottom: $spacing-4;
 }
 
-.dashboard__simulation-actions { display: inline-flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: $spacing-2; }
+.dashboard__simulation-actions { display: inline-flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: $spacing-3; }
 .dashboard__simulation-button {
-  padding: $spacing-2 $spacing-3;
-  border: 1px solid rgba($color-primary-light, .5);
-  border-radius: $border-radius-md;
-  background: rgba($color-primary, .14);
-  color: $color-text;
-  font: inherit;
-  font-size: $font-size-xs;
-  font-weight: $font-weight-semibold;
+  padding: 6px $spacing-3;
+  border: 1px solid $border-color-strong;
+  background: $color-bg-sunken;
+  color: $color-text-muted;
+  @include ui-label(0.66rem);
   cursor: pointer;
+  transition: color $transition-fast, border-color $transition-fast, background $transition-fast;
+
+  &:hover:not(:disabled) {
+    color: $color-accent-light;
+    border-color: $color-accent;
+  }
+
+  &:disabled {
+    opacity: 0.55;
+    cursor: progress;
+  }
 }
 .dashboard__new-game-status { color: $color-text-muted; font-size: $font-size-xs; }
 .standings__simulation-input {
@@ -4663,30 +3803,25 @@ $table-row-height: 47.8px;
 
 .standings {
   width: 100%;
-  background: rgba(0, 0, 0, 0.25);
   border-collapse: collapse;
   font-size: $font-size-sm;
 
   &__th {
-    height: $table-row-height;
     text-align: center;
     padding: $spacing-2 $spacing-3;
     color: $color-text-muted;
-    font-size: $font-size-xs;
-    text-transform: uppercase;
-    letter-spacing: 0.07em;
-    font-weight: $font-weight-medium;
-    border-bottom: 1px solid $border-color;
+    @include ui-label(0.66rem);
+    background: rgba(3, 3, 3, 0.7);
     white-space: nowrap;
 
     &--num  { text-align: center; }
     &--rank { width: 2.5rem; text-align: center; }
+    &--name { text-align: left; }
     &--commander {
       text-align: left;
       white-space: nowrap;
       width: 1%;
     }
-    &--mult { color: $color-text-muted; font-size: $font-size-xs; }
   }
 
   &__sort-button {
@@ -4714,35 +3849,28 @@ $table-row-height: 47.8px;
 
   &__sort-indicator {
     min-width: 10px;
-    color: $color-primary-light;
+    color: $color-accent;
     text-align: center;
   }
 
   &__row {
-    border-bottom: 1px solid rgba($border-color, 0.5);
+    border-bottom: 1px solid rgba($border-color, 0.7);
     transition: background $transition-fast;
 
+    &:last-child {
+      border-bottom: 0;
+    }
+
     &:hover {
-      background: rgba(16, 16, 16, 0.35);
-      backdrop-filter: blur(3px);
-    }
+      background: linear-gradient(90deg, rgba($color-accent, 0.08), rgba($color-accent, 0.01));
 
-    &--top3 {
-      background: rgba($color-primary, 0.05);
-    }
-
-    &--top2 {
-      background: rgba($color-primary, 0.1);
-    }
-
-    &--top1 {
-      background: rgba($color-primary, 0.15);
+      .standings__player-link {
+        color: $color-accent-light;
+      }
     }
 
     &--self {
-      background:
-        linear-gradient(90deg, rgba(214, 170, 74, 0.16), rgba(214, 170, 74, 0.04)),
-        rgba(16, 16, 16, 0.22);
+      background: linear-gradient(90deg, rgba($color-accent, 0.12), rgba($color-accent, 0.02));
     }
   }
 
@@ -4755,46 +3883,39 @@ $table-row-height: 47.8px;
 
     &--num { text-align: center; font-variant-numeric: tabular-nums; }
     &--rank { text-align: center; }
+    &--name { text-align: left; }
     &--commander { text-align: left; }
-    &--total { font-weight: $font-weight-bold; color: $color-secondary; }
+    &--total { font-weight: $font-weight-bold; color: $color-accent; }
     &--avg-mmr { white-space: nowrap; }
-    &--achv  { color: $color-accent; }
     &--hoverable { cursor: default; text-decoration: underline dotted $color-accent; }
-    &--hoverable-xp { cursor: default; text-decoration: underline dotted $color-primary-light; }
-    &--xp    { color: $color-primary-light; }
-    &--comp  { color: #f08bb4; }
-    &--hoverable-comp { cursor: default; text-decoration: underline dotted #f08bb4; }
     &--lp    { color: $color-danger; }
-    &--mult  { color: $color-text-muted; font-size: $font-size-xs; }
-    &--hoverable-mult { cursor: default; text-decoration: underline dotted $color-text-muted; }
   }
 
-  &__row--self &__td {
-    border-top: 2px solid rgba(214, 170, 74, 0.95);
-    border-bottom: 2px solid rgba(214, 170, 74, 0.95);
-  }
-
+  // Your own row: a gilt bar on the left instead of a full outline.
   &__row--self &__td:first-child {
-    border-left: 2px solid rgba(214, 170, 74, 0.95);
-  }
-
-  &__row--self &__td:last-child {
-    border-right: 2px solid rgba(214, 170, 74, 0.95);
+    box-shadow: inset 3px 0 0 $color-accent;
   }
 
   &__avg-mmr {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    color: $color-primary-light;
+    color: $color-mmr;
+    font-weight: $font-weight-semibold;
     font-size: $font-size-xs;
     white-space: nowrap;
   }
 
   &__rank {
-    font-size: $font-size-base;
+    font-family: $font-family-display;
+    font-size: 1.05rem;
+    font-weight: $font-weight-semibold;
+    font-variant-numeric: tabular-nums;
+    color: $color-text-muted;
 
-    &--1, &--2, &--3 { font-size: $font-size-base; }
+    &--1 { color: #f3cd8a; }
+    &--2 { color: #e6e8ec; }
+    &--3 { color: #e9a774; }
   }
 
   &__commander-name {
@@ -4807,7 +3928,7 @@ $table-row-height: 47.8px;
 
     &:hover {
       cursor:pointer;
-      color: $color-primary-light;
+      color: $color-accent-light;
       text-decoration: underline dotted;
     }
   }
@@ -4818,7 +3939,7 @@ $table-row-height: 47.8px;
     gap: 3px;
     font-size: 10px;
     font-weight: $font-weight-semibold;
-    color: $color-secondary;
+    color: $color-mmr;
     letter-spacing: 0.04em;
     width: 100%;
     text-align: center;
@@ -4840,13 +3961,25 @@ $table-row-height: 47.8px;
     color: $color-text-muted;
   }
 
+  &__player {
+    display: inline-flex;
+    align-items: center;
+    gap: $spacing-3;
+    white-space: nowrap;
+  }
+
   &__player-link {
+    font-family: $font-family-display;
+    font-size: 0.95rem;
+    font-weight: $font-weight-semibold;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
     color: $color-text;
     text-decoration: none;
+    transition: color $transition-fast;
 
     &:hover {
-      color: $color-primary-light;
-      text-decoration: underline dotted;
+      color: $color-accent-light;
     }
   }
 }
@@ -4856,19 +3989,16 @@ $table-row-height: 47.8px;
     grid-template-columns: 1fr;
 
     &-art {
-      max-height: 120px;
-      padding: $spacing-2 $spacing-3;
+      max-height: 180px;
     }
 
-    &-art-img {
-      max-height: 100px;
-      width: auto;
-      max-width: 100%;
-      margin: 0 auto;
+    &-art-overlay {
+      background: linear-gradient(180deg, transparent 40%, #050404 100%);
     }
 
     &-body {
       flex-direction: column;
+      padding: $spacing-4;
     }
 
     &-honorable {
@@ -4881,6 +4011,14 @@ $table-row-height: 47.8px;
 
     &-stats {
       grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  .dashboard__perf-panel {
+    padding: $spacing-4;
+
+    :deep(.perf-chart__frame) {
+      height: 240px;
     }
   }
 }
@@ -4896,11 +4034,7 @@ $table-row-height: 47.8px;
 
   .dashboard__spotlight {
     &-art {
-      max-height: 90px;
-    }
-
-    &-art-img {
-      max-height: 74px;
+      max-height: 140px;
     }
 
     &-body {
@@ -4920,9 +4054,12 @@ $table-row-height: 47.8px;
     }
 
     &-stat {
-      aspect-ratio: auto;
       min-height: 150px;
     }
+  }
+
+  .dashboard__perf-panel :deep(.perf-chart__frame) {
+    height: 180px;
   }
 }
 .prize-pool-modal-overlay {
@@ -4945,7 +4082,7 @@ $table-row-height: 47.8px;
     position: absolute;
     inset: 0;
     border: 0;
-    background: rgba(6, 8, 14, 0.7);
+    background: rgba(7, 6, 5, 0.7);
     backdrop-filter: blur(3px);
   }
 
@@ -4957,7 +4094,7 @@ $table-row-height: 47.8px;
     height: 100%;
     overflow-y: auto;
     border-left: 1px solid rgba($border-color, 0.85);
-    background: linear-gradient(180deg, rgba(20, 24, 38, 0.99), rgba(12, 16, 28, 0.99));
+    background: linear-gradient(180deg, rgba(15, 14, 12, 0.99), rgba(13, 11, 10, 0.99));
     box-shadow: -22px 0 50px rgba(0, 0, 0, 0.38);
   }
 
@@ -4971,7 +4108,7 @@ $table-row-height: 47.8px;
     gap: $spacing-4;
     padding: $spacing-4 $spacing-6;
     border-bottom: 1px solid rgba($border-color, 0.8);
-    background: rgba(12, 16, 28, 0.96);
+    background: rgba(13, 11, 10, 0.96);
     backdrop-filter: blur(10px);
 
     h2 { margin: $spacing-1 0; color: $color-text; font-size: $font-size-2xl; }
@@ -5018,7 +4155,7 @@ $table-row-height: 47.8px;
   padding: $spacing-6;
   border: 1px solid rgba($color-primary-light, 0.32);
   border-radius: $border-radius-xl;
-  background: linear-gradient(180deg, rgba(20, 10, 42, 0.99), rgba(8, 4, 18, 0.99));
+  background: linear-gradient(180deg, rgba(26, 12, 10, 0.99), rgba(9, 7, 6, 0.99));
   box-shadow: 0 32px 80px rgba(0, 0, 0, 0.75);
 
   &__close {
@@ -5128,13 +4265,17 @@ $table-row-height: 47.8px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  text-decoration: underline;
-  text-decoration-color: rgba($color-primary-light, 0.3);
-  text-underline-offset: 0.18em;
+  font-family: $font-family-display;
+  font-size: 1.05rem;
+  font-weight: $font-weight-semibold;
+  text-decoration: underline dotted;
+  text-decoration-color: rgba($color-accent, 0.35);
+  text-underline-offset: 0.22em;
+  transition: color $transition-fast, text-decoration-color $transition-fast;
 
   &:hover {
-    color: $color-primary-light;
-    text-decoration-color: rgba($color-primary-light, 0.75);
+    color: $color-accent-light;
+    text-decoration-color: rgba($color-accent-light, 0.8);
   }
 }
 
@@ -5155,12 +4296,12 @@ $table-row-height: 47.8px;
   font: inherit;
   cursor: pointer;
   text-decoration: underline;
-  text-decoration-color: rgba($color-primary-light, 0.25);
+  text-decoration-color: rgba($color-accent, 0.3);
   text-underline-offset: 0.16em;
 
   &:hover {
-    color: $color-primary-light;
-    text-decoration-color: rgba($color-primary-light, 0.65);
+    color: $color-accent-light;
+    text-decoration-color: rgba($color-accent-light, 0.75);
   }
 }
 
@@ -5185,7 +4326,7 @@ $table-row-height: 47.8px;
     position: absolute;
     inset: 24px;
     border-radius: 50%;
-    background: rgba(12, 8, 21, 0.98);
+    background: rgba(12, 10, 9, 0.98);
   }
 }
 
@@ -5243,7 +4384,7 @@ $table-row-height: 47.8px;
 
 .standings__avg-mmr--estimated,
 .player__estimated-mmr {
-  color: #f0829e;
+  color: $color-alert;
 }
 
 .standings__avg-mmr-warning {
@@ -5254,16 +4395,16 @@ $table-row-height: 47.8px;
   margin-right: 2px;
   font-size: 10px;
   line-height: 1;
-  color: #f0829e;
+  color: $color-alert;
 }
 
 .standings__td--insufficient {
-  color: #f0829e;
+  color: $color-alert;
 
   .standings__season-score,
   .standings__avg-mmr,
   .standings__simulation-input {
-    color: #f0829e;
+    color: $color-alert;
   }
 }
 
@@ -5283,7 +4424,7 @@ $table-row-height: 47.8px;
 .rating-hover__status {
   margin-top: $spacing-3;
   padding-top: $spacing-2;
-  border-top: 1px solid rgba($color-primary-light, 0.2);
+  border-top: 1px solid rgba($color-accent, 0.18);
   color: $color-text-muted;
   font-size: 10px;
   text-align: center;
@@ -5292,11 +4433,11 @@ $table-row-height: 47.8px;
 }
 
 .participation-tooltip__row--qualified td {
-  color: $color-success;
+  color: $color-info;
 }
 
 .participation-tooltip__row--active-insufficient td {
-  color: #f0829e;
+  color: $color-alert;
 }
 
 .participation-tooltip__row--missed {
@@ -5311,13 +4452,13 @@ $table-row-height: 47.8px;
   opacity: 0.85;
 
   td {
-    color: #f0829e;
+    color: $color-alert;
   }
 }
 
 .season-games-tooltip__value {
   margin-bottom: 0;
-  color: #f0829e;
+  color: $color-alert;
   font-weight: $font-weight-bold;
   font-variant-numeric: tabular-nums;
 }
@@ -5326,27 +4467,38 @@ $table-row-height: 47.8px;
   color: $color-text-muted;
 }
 
+// Frosted-glass tooltip, same treatment as the commander hover card.
 .mult-tooltip {
-  background: linear-gradient(155deg, rgba(18, 12, 30, 0.97), rgba(7, 5, 13, 0.98));
-  border: 1px solid rgba($color-primary-light, 0.3);
-  border-radius: $border-radius-lg;
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(180deg, rgba(14, 12, 10, 0.62), rgba(5, 4, 4, 0.78));
+  backdrop-filter: blur(14px) saturate(1.2);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
   padding: $spacing-4;
   min-width: 260px;
   max-width: 500px;
   box-shadow:
-    0 24px 64px rgba(0, 0, 0, 0.72),
-    0 0 0 1px rgba($color-primary-light, 0.04),
-    inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    inset 0 1px 0 rgba(255, 240, 214, 0.06),
+    0 0 0 1px rgba($color-accent, 0.22),
+    0 20px 40px -14px rgba(0, 0, 0, 0.9);
+
+  &::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: linear-gradient(90deg, $color-accent-dark, $color-accent-light 50%, $color-accent-dark);
+  }
 
   &__title {
-    font-size: 10px;
-    font-weight: $font-weight-bold;
-    color: $color-primary-light;
-    text-transform: uppercase;
-    letter-spacing: 0.14em;
+    @include ui-label(0.66rem);
+    letter-spacing: 0.2em;
+    color: $color-accent;
     margin-bottom: $spacing-3;
     padding-bottom: $spacing-2;
-    border-bottom: 1px solid rgba($color-primary-light, 0.2);
+    border-bottom: 1px solid rgba($color-accent, 0.18);
   }
 
   &__summary {
@@ -5371,7 +4523,7 @@ $table-row-height: 47.8px;
   }
 
   &__op {
-    color: rgba($color-primary-light, 0.55);
+    color: rgba($color-accent, 0.6);
     text-align: center;
     padding: 0 $spacing-1;
   }
@@ -5397,42 +4549,40 @@ $table-row-height: 47.8px;
   }
 
   &__row--sep td {
-    border-top: 1px solid rgba($color-primary-light, 0.18);
+    border-top: 1px solid rgba($color-accent, 0.18);
     padding-top: $spacing-2;
-    color: $color-secondary;
+    color: $color-info;
     font-weight: $font-weight-bold;
   }
 
   &__row--stronger td {
-    color: rgba(#f0829e, 0.88);
+    color: rgba($color-alert, 0.88);
   }
 
   &__row--stronger .mult-tooltip__value {
-    color: #f0829e;
+    color: $color-alert;
     font-weight: $font-weight-bold;
   }
 
   &__row--weaker td {
-    color: rgba($color-success, 0.82);
+    color: rgba($color-info, 0.85);
   }
 
   &__row--weaker .mult-tooltip__value {
-    color: $color-success;
+    color: $color-info;
     font-weight: $font-weight-bold;
   }
 
   &__ideas {
     margin-top: $spacing-3;
     max-width: 440px;
-    border-top: 1px solid rgba($color-primary-light, 0.18);
+    border-top: 1px solid rgba($color-accent, 0.18);
     padding-top: $spacing-2;
   }
 
   &__ideas-title {
-    font-size: 10px;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: rgba($color-primary-light, 0.72);
+    @include ui-label(0.6rem);
+    color: rgba($color-accent, 0.8);
     margin-bottom: $spacing-1;
   }
 

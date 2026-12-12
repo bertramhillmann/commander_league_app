@@ -440,7 +440,6 @@ async function submitGame() {
   position: relative;
   z-index: 1;
   background: rgba($color-bg-card, 0.5);
-  border: 1px solid rgba($border-color, 0.55);
   overflow: visible;
   backdrop-filter: blur(3px);
   transition: border-color $transition-fast, box-shadow $transition-fast;
@@ -655,7 +654,6 @@ async function submitGame() {
   right: 0;
   z-index: 50;
   background: $color-bg-elevated;
-  border: 1px solid rgba($border-color, 0.9);
   border-radius: $border-radius-md;
   max-height: 160px;
   overflow-y: auto;

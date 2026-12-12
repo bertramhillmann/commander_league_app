@@ -1,4 +1,5 @@
-import { fetchCardsByName, getCardImageUrl } from '~/services/scryfallService'
+import { getCardImageUrl } from '~/services/scryfallService'
+import { resolveCatalogCards } from '../utils/cardCatalog'
 
 type CommanderSlotPreviewBody = {
   cardNames?: string
@@ -25,15 +26,18 @@ export default defineEventHandler(async (event) => {
     }
   }
 
-  const lookup = await fetchCardsByName(names)
-  const missingNames = names.filter((name) => !lookup.get(name))
+  const lookup = await resolveCatalogCards(names.map(name => ({ name })), true)
+  if (lookup.pending.some(Boolean)) {
+    throw createError({ statusCode: 503, statusMessage: 'Card lookup is still pending. Please try again shortly.' })
+  }
+  const missingNames = names.filter((_, index) => !lookup.cards[index])
 
   return {
     ok: missingNames.length === 0,
     names,
     missingNames,
-    cards: names.flatMap((name) => {
-      const card = lookup.get(name)
+    cards: names.flatMap((name, index) => {
+      const card = lookup.cards[index]
       if (!card) return []
 
       return [{

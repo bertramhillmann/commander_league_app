@@ -1,7 +1,6 @@
 import { computed } from 'vue'
 
 import {
-  getResolvedAchievementDefinitions,
   getResolvedLeagueSettings,
   setRuntimeLeagueSettings,
   type LeagueSettingsDocument,
@@ -29,7 +28,6 @@ export function useLeagueSettings() {
   }
 
   const settings = computed(() => getResolvedLeagueSettings(rawSettings.value))
-  const achievementDefs = computed(() => getResolvedAchievementDefinitions(rawSettings.value))
 
   async function init(force = false) {
     if (loaded.value && !force) {
@@ -74,7 +72,6 @@ export function useLeagueSettings() {
   return {
     rawSettings,
     settings,
-    achievementDefs,
     loaded,
     loading,
     error,

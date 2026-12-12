@@ -338,11 +338,31 @@ function sampleGames<T>(items: T[], count: number) {
 </script>
 
 <template>
-  <div class="page">
-    <header class="game-list__header">
-      <NuxtLink to="/" class="back-link">&larr; Home</NuxtLink>
-      <h1>Games</h1>
-    </header>
+  <div class="page page--games">
+    <div class="game-list__heading">
+      <h1 class="game-list__title">Games</h1>
+
+      <div v-if="!pageLoading && !pageError" class="game-list__filters" role="group" aria-label="Filter games">
+        <label class="game-list__filter">
+          <span class="game-list__filter-label">Player</span>
+          <select v-model="selectedPlayer" class="game-list__select">
+            <option :value="null">All players</option>
+            <option v-for="name in playerNames" :key="name" :value="name">{{ name }}</option>
+          </select>
+        </label>
+        <label class="game-list__filter">
+          <span class="game-list__filter-label">Commander</span>
+          <select v-model="selectedCommander" class="game-list__select" :disabled="!selectedPlayer">
+            <option :value="null">All commanders</option>
+            <option
+              v-for="commander in selectedPlayerCommanders"
+              :key="commander"
+              :value="commander"
+            >{{ commander }}</option>
+          </select>
+        </label>
+      </div>
+    </div>
 
     <div v-if="pageLoading" class="page-loader" aria-live="polite" aria-busy="true">
       <div class="page-loader__dots"><span /><span /><span /></div>
@@ -354,63 +374,49 @@ function sampleGames<T>(items: T[], count: number) {
     <div v-else-if="pageError" class="state-msg state-msg--error">Failed to load games.</div>
 
     <template v-else>
+      <div v-if="isAdmin" class="game-list__admin-tools">
+        <span class="game-list__admin-label">Admin</span>
+        <div class="game-list__tool-group">
+          <button type="button" class="game-list__tool-btn" :disabled="exportBusy || displayGames.length === 0" @click="exportGamesJson('all')">
+            Export all JSON
+          </button>
+          <span class="game-list__tool-divider" aria-hidden="true" />
+          <label class="game-list__random-export">
+            <span>Random</span>
+            <input v-model.number="randomExportCount" type="number" min="1" :max="displayGames.length || 1" class="game-list__random-input" />
+          </label>
+          <button type="button" class="game-list__tool-btn" :disabled="exportBusy || displayGames.length === 0" @click="exportGamesJson('random')">
+            Export random JSON
+          </button>
+        </div>
+
+        <div v-if="isTestEnvironment" class="game-list__tool-group game-list__tool-group--danger">
+          <button type="button" class="game-list__tool-btn" :disabled="testActionBusy" @click="addRandomGame">
+            Add random game
+          </button>
+          <button type="button" class="game-list__tool-btn game-list__tool-btn--danger" :disabled="testActionBusy" @click="clearAllGames">
+            Clear all games
+          </button>
+        </div>
+
+        <p v-if="isTestEnvironment" class="game-list__test-note">
+          Test mode is active (<code>environment=test</code>), so destructive tools are enabled.
+        </p>
+      </div>
+
+      <p v-if="actionSuccess" class="game-list__action-msg game-list__action-msg--success">{{ actionSuccess }}</p>
+      <p v-if="actionError" class="game-list__action-msg game-list__action-msg--error">{{ actionError }}</p>
+
       <div class="game-list__layout">
         <div class="game-list__grid">
-          <div class="game-list__filter-bar">
-            <span class="game-list__count">{{ filteredGames.length }} games</span>
-            <div class="game-list__filter-actions">
-              <select
-                v-model="selectedPlayer"
-                class="game-list__player-filter"
-              >
-                <option :value="null">All players</option>
-                <option v-for="name in playerNames" :key="name" :value="name">{{ name }}</option>
-              </select>
-              <select
-                v-model="selectedCommander"
-                class="game-list__player-filter"
-                :disabled="!selectedPlayer"
-              >
-                <option :value="null">All commanders</option>
-                <option
-                  v-for="commander in selectedPlayerCommanders"
-                  :key="commander"
-                  :value="commander"
-                >{{ commander }}</option>
-              </select>
-            </div>
+          <div class="game-list__section-head">
+            <h2 class="game-list__section-title">
+              <span class="game-list__section-text">{{ selectedPlayer ? `${selectedPlayer}${selectedCommander ? ` · ${selectedCommander}` : ''}` : 'All games' }}</span>
+            </h2>
+            <span class="game-list__count"><strong>{{ filteredGames.length }}</strong> {{ filteredGames.length === 1 ? 'game' : 'games' }}</span>
           </div>
 
-          <div v-if="isAdmin" class="game-list__admin-tools">
-            <div class="game-list__tool-group">
-              <button type="button" class="btn btn--muted btn--sm" :disabled="exportBusy || displayGames.length === 0" @click="exportGamesJson('all')">
-                Export All JSON
-              </button>
-              <label class="game-list__random-export">
-                <span>Random export</span>
-                <input v-model.number="randomExportCount" type="number" min="1" :max="displayGames.length || 1" class="game-list__random-input" />
-              </label>
-              <button type="button" class="btn btn--ghost btn--sm" :disabled="exportBusy || displayGames.length === 0" @click="exportGamesJson('random')">
-                Export Random JSON
-              </button>
-            </div>
-
-            <div v-if="isTestEnvironment" class="game-list__tool-group game-list__tool-group--danger">
-              <button type="button" class="btn btn--secondary btn--sm" :disabled="testActionBusy" @click="addRandomGame">
-                Add Random Game
-              </button>
-              <button type="button" class="btn btn--ghost btn--sm game-list__danger-button" :disabled="testActionBusy" @click="clearAllGames">
-                Clear All Games
-              </button>
-            </div>
-          </div>
-
-          <p v-if="actionSuccess" class="game-list__action-msg game-list__action-msg--success">{{ actionSuccess }}</p>
-          <p v-if="actionError" class="game-list__action-msg game-list__action-msg--error">{{ actionError }}</p>
-
-          <div v-if="isAdmin && isTestEnvironment" class="game-list__test-note">
-            Test mode is active via `environment=test`, so destructive game-list tools are enabled.
-          </div>
+          <p v-if="filteredGames.length === 0" class="state-msg">No games match this filter.</p>
 
           <div
             v-for="game in renderedGames"
@@ -432,7 +438,7 @@ function sampleGames<T>(items: T[], count: number) {
           </div>
 
           <div v-if="hasMoreGames" :key="renderLimit" ref="loadMoreSentinel" class="game-list__more">
-            <button type="button" class="btn btn--ghost btn--sm" @click="renderMoreGames">
+            <button type="button" class="game-list__tool-btn" @click="renderMoreGames">
               Show more games ({{ filteredGames.length - renderedGames.length }} left)
             </button>
           </div>
@@ -447,78 +453,178 @@ function sampleGames<T>(items: T[], count: number) {
 </template>
 
 <style lang="scss" scoped>
+// Gold metal strip along the top edge of a panel (same as dashboard / player page).
+@mixin gilt-top-edge {
+  &::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 2px;
+    z-index: 1;
+    background: linear-gradient(90deg, transparent, rgba($color-accent, 0.75) 20%, $color-accent-light 50%, rgba($color-accent, 0.75) 80%, transparent);
+    pointer-events: none;
+  }
+}
+
 .game-list {
-  &__header {
+  // ── Page heading: eyebrow + title on the left, filters on the right ───────
+  &__heading {
     display: flex;
-    align-items: center;
-    gap: $spacing-4;
-    margin-bottom: $spacing-8;
-  }
-
-  &__filter-bar {
-    display: flex;
-    align-items: center;
+    flex-wrap: wrap;
+    align-items: flex-end;
     justify-content: space-between;
-    margin-bottom: $spacing-2;
+    gap: $spacing-3 $spacing-4;
+    margin-bottom: $spacing-6;
   }
 
-  &__filter-actions {
+  &__title {
+    margin: 0;
+    font-family: $font-family-display;
+    font-size: clamp(1.5rem, 2.4vw, 2.1rem);
+    font-weight: $font-weight-semibold;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: $color-accent;
+    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.9);
+
+    &::before {
+      content: 'Season 2027';
+      display: block;
+      margin-bottom: 4px;
+      @include ui-label(0.68rem);
+      letter-spacing: 0.3em;
+      color: $color-text-muted;
+      text-shadow: none;
+    }
+  }
+
+  &__filters {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: $spacing-3;
+    gap: $spacing-3 $spacing-4;
   }
 
-  &__player-filter {
-    font-size: $font-size-sm;
-    background: $color-bg-elevated;
-    color: $color-text;
-    border: 1px solid rgba($color-primary-light, 0.3);
-    border-radius: $border-radius-sm;
-    padding: $spacing-1 $spacing-3;
-    cursor: pointer;
+  &__filter {
+    display: inline-flex;
+    align-items: center;
+    gap: $spacing-2;
+  }
 
-    &:focus {
+  &__filter-label {
+    @include ui-label(0.66rem);
+    color: $color-text-muted;
+  }
+
+  &__select {
+    appearance: none;
+    min-width: 180px;
+    max-width: 260px;
+    padding: 6px 30px 6px 10px;
+    border: 1px solid rgba($color-accent, 0.22);
+    border-radius: 0;
+    // Gilt chevron instead of the native arrow.
+    background:
+      linear-gradient(45deg, transparent 50%, $color-accent 50%) right 14px center / 5px 5px no-repeat,
+      linear-gradient(135deg, $color-accent 50%, transparent 50%) right 9px center / 5px 5px no-repeat,
+      rgba(5, 4, 4, 0.9);
+    color: $color-text;
+    font: inherit;
+    font-size: $font-size-sm;
+    text-overflow: ellipsis;
+    cursor: pointer;
+    transition: border-color $transition-fast;
+
+    &:hover:not(:disabled),
+    &:focus-visible {
+      border-color: rgba($color-accent, 0.6);
+    }
+
+    &:focus-visible {
       outline: none;
-      border-color: $color-primary-light;
     }
 
     &:disabled {
       cursor: not-allowed;
-      opacity: 0.5;
+      opacity: 0.45;
+    }
+
+    option {
+      background: $color-bg-elevated;
+      color: $color-text;
     }
   }
 
-  &__count {
-    font-size: $font-size-sm;
-    color: $color-text-muted;
-  }
-
+  // ── Admin tool strip ──────────────────────────────────────────────────────
   &__admin-tools {
+    position: relative;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: $spacing-3;
-    margin-bottom: $spacing-3;
+    gap: $spacing-3 $spacing-4;
+    margin-bottom: $spacing-4;
     padding: $spacing-3 $spacing-4;
-    border: 1px solid rgba($color-primary-light, 0.18);
-    border-radius: $border-radius-lg;
-    background:
-      linear-gradient(180deg, rgba($color-primary, 0.06), rgba(255, 255, 255, 0.01)),
-      rgba(7, 10, 16, 0.72);
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.02);
+    background: #050404;
+    box-shadow: $shadow-md;
+    @include gilt-top-edge;
+  }
+
+  &__admin-label {
+    @include ui-label(0.62rem);
+    letter-spacing: 0.3em;
+    color: $color-accent;
   }
 
   &__tool-group {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: $spacing-3;
+    gap: $spacing-2 $spacing-3;
 
     &--danger {
-      justify-content: flex-end;
+      margin-left: auto;
       padding-left: $spacing-4;
-      border-left: 1px solid rgba($color-danger, 0.18);
+      border-left: 1px solid rgba($color-danger, 0.3);
+    }
+  }
+
+  &__tool-divider {
+    align-self: stretch;
+    width: 1px;
+    background: $border-color;
+  }
+
+  &__tool-btn {
+    padding: 6px $spacing-3;
+    border: 1px solid $border-color-strong;
+    border-radius: 0;
+    background: $color-bg-sunken;
+    color: $color-text-muted;
+    @include ui-label(0.66rem);
+    cursor: pointer;
+    transition: color $transition-fast, border-color $transition-fast, background $transition-fast;
+
+    &:hover:not(:disabled) {
+      color: $color-accent-light;
+      border-color: $color-accent;
+    }
+
+    &:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    &--danger {
+      border-color: rgba($color-danger, 0.55);
+      color: #f18a8a;
+
+      &:hover:not(:disabled) {
+        color: #fff;
+        border-color: $color-danger;
+        background: rgba($color-danger, 0.2);
+      }
     }
   }
 
@@ -526,65 +632,66 @@ function sampleGames<T>(items: T[], count: number) {
     display: inline-flex;
     align-items: center;
     gap: $spacing-2;
+    @include ui-label(0.62rem);
     color: $color-text-muted;
-    font-size: $font-size-sm;
   }
 
   &__random-input {
     appearance: none;
-    width: 5rem;
-    padding: 4px 8px;
-    border-radius: $border-radius-sm;
-    border: 1px solid rgba($border-color, 0.75);
-    background: rgba($color-bg-elevated, 0.6);
+    width: 4.5rem;
+    padding: 5px 8px;
+    border: 1px solid rgba($color-accent, 0.22);
+    border-radius: 0;
+    background: rgba(5, 4, 4, 0.9);
     color: $color-text;
-    font: inherit;
+    font-family: $font-family-base;
     font-size: $font-size-sm;
+    letter-spacing: normal;
+    font-variant-numeric: tabular-nums;
     transition: border-color $transition-fast;
 
-    &:focus {
+    &:focus-visible {
       outline: none;
-      border-color: rgba($color-accent, 0.55);
-    }
-  }
-
-  &__danger-button {
-    border-color: rgba($color-danger, 0.4) !important;
-    color: $color-danger !important;
-  }
-
-  &__action-msg {
-    padding: $spacing-2 $spacing-3;
-    border-radius: $border-radius-md;
-    font-size: $font-size-sm;
-    font-weight: $font-weight-semibold;
-
-    &--success {
-      background: rgba($color-success, 0.12);
-      color: $color-success;
-      border: 1px solid rgba($color-success, 0.3);
-    }
-
-    &--error {
-      background: rgba($color-danger, 0.12);
-      color: $color-danger;
-      border: 1px solid rgba($color-danger, 0.3);
+      border-color: rgba($color-accent, 0.6);
     }
   }
 
   &__test-note {
-    margin-bottom: $spacing-3;
-    padding: $spacing-2 $spacing-3;
-    border-radius: $border-radius-sm;
-    border: 1px solid rgba($color-accent, 0.2);
-    background: rgba($color-accent, 0.08);
-    color: rgba($color-accent, 0.92);
-    font-size: $font-size-sm;
+    flex-basis: 100%;
+    margin: 0;
+    padding-top: $spacing-2;
+    border-top: 1px solid rgba($border-color, 0.7);
+    color: rgba($color-accent, 0.85);
+    font-size: $font-size-xs;
+
+    code {
+      font-size: 0.95em;
+      color: $color-accent-light;
+    }
   }
 
+  &__action-msg {
+    margin: 0 0 $spacing-4;
+    padding: $spacing-2 $spacing-3;
+    background: #050404;
+    font-size: $font-size-sm;
+    font-weight: $font-weight-semibold;
+
+    &--success {
+      box-shadow: inset 3px 0 0 #72d6a2;
+      color: #72d6a2;
+    }
+
+    &--error {
+      box-shadow: inset 3px 0 0 $color-danger;
+      color: #f18a8a;
+    }
+  }
+
+  // ── Layout: game list + sticky analysis sidebar ───────────────────────────
   &__layout {
     display: grid;
-    grid-template-columns: 1fr 380px;
+    grid-template-columns: minmax(0, 1fr) 380px;
     align-items: flex-start;
     gap: $spacing-6;
   }
@@ -592,8 +699,56 @@ function sampleGames<T>(items: T[], count: number) {
   &__grid {
     display: flex;
     flex-direction: column;
-    gap: $spacing-4;
+    gap: $spacing-3;
     min-width: 0;
+  }
+
+  // Section header: gold condensed label, a fading hairline, count on the right.
+  &__section-head {
+    display: flex;
+    align-items: center;
+    gap: $spacing-3 $spacing-4;
+    margin-bottom: $spacing-1;
+  }
+
+  &__section-title {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: $spacing-3;
+    min-width: 0;
+    margin: 0;
+    @include ui-label(0.78rem);
+    letter-spacing: 0.22em;
+    color: $color-accent;
+    white-space: nowrap;
+
+    &::after {
+      content: '';
+      flex: 1;
+      min-width: 2rem;
+      height: 1px;
+      background: linear-gradient(90deg, rgba($color-accent, 0.4), transparent);
+    }
+  }
+
+  &__section-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  &__count {
+    flex-shrink: 0;
+    @include ui-label(0.66rem);
+    color: $color-text-muted;
+
+    strong {
+      font-family: $font-family-display;
+      font-size: 0.95rem;
+      font-variant-numeric: tabular-nums;
+      color: $color-accent;
+    }
   }
 
   &__sidebar {
@@ -602,16 +757,27 @@ function sampleGames<T>(items: T[], count: number) {
     max-height: calc(100vh - #{$spacing-6} * 2);
     overflow-y: auto;
     scrollbar-width: thin;
-    scrollbar-color: rgba($color-primary-light, 0.2) transparent;
+    scrollbar-color: $border-color-strong transparent;
   }
 
   &__game-entry {
+    position: relative;
     cursor: pointer;
-    border-radius: $border-radius-lg;
-    transition: box-shadow $transition-fast;
 
-    &--selected {
-      box-shadow: 0 0 0 2px rgba($color-primary-light, .6);
+    // Selected game: gilt frame drawn above the card.
+    &::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: 3;
+      pointer-events: none;
+      border: 1px solid transparent;
+      transition: border-color $transition-fast, box-shadow $transition-fast;
+    }
+
+    &--selected::after {
+      border-color: rgba($color-accent, 0.75);
+      box-shadow: 0 0 22px -6px rgba($color-accent, 0.55), inset 3px 0 0 $color-accent;
     }
   }
 
@@ -622,81 +788,10 @@ function sampleGames<T>(items: T[], count: number) {
   }
 }
 
-// ── Buttons ───────────────────────────────────────────────────────────────────
-
-.btn {
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 9px 18px;
-  border-radius: $border-radius-md;
-  font: inherit;
-  font-size: $font-size-sm;
-  font-weight: $font-weight-semibold;
-  cursor: pointer;
-  transition: background $transition-fast, border-color $transition-fast, color $transition-fast;
-
-  &--primary {
-    background: $color-primary;
-    border: 1px solid rgba($color-primary-light, 0.5);
-    color: $color-text;
-
-    &:hover:not(:disabled) { background: $color-primary-light; }
-  }
-
-  &--secondary {
-    background: rgba($color-bg-elevated, 0.7);
-    border: 1px solid rgba($border-color, 0.8);
-    color: $color-text-muted;
-
-    &:hover:not(:disabled) {
-      color: $color-text;
-      border-color: rgba($color-accent, 0.4);
-    }
-  }
-
-  &--muted {
-    background: transparent;
-    border: 1px solid rgba($border-color, 0.6);
-    color: $color-text-muted;
-
-    &:hover:not(:disabled) { color: $color-text; border-color: rgba($border-color, 1); }
-  }
-
-  &--ghost {
-    background: transparent;
-    border: 1px solid rgba($color-danger, 0.4);
-    color: $color-danger;
-
-    &:hover:not(:disabled) { background: rgba($color-danger, 0.1); }
-  }
-
-  &--sm {
-    padding: 4px 10px;
-    font-size: $font-size-xs;
-  }
-
-  &:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-}
-
 @media (max-width: 1100px) {
   .game-list {
-    &__filter-bar,
-    &__admin-tools {
-      align-items: flex-start;
-      flex-direction: column;
-    }
-
-    &__tool-group {
-      width: 100%;
-    }
-
     &__layout {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
 
     &__sidebar {
@@ -704,16 +799,34 @@ function sampleGames<T>(items: T[], count: number) {
       max-height: none;
       overflow-y: visible;
     }
+
+    &__tool-group--danger {
+      margin-left: 0;
+    }
   }
 }
 
-.back-link {
-  font-size: $font-size-sm;
-  color: $color-text-muted;
-  white-space: nowrap;
+@media (max-width: $breakpoint-sm) {
+  .game-list {
+    &__filters,
+    &__filter {
+      width: 100%;
+    }
 
-  &:hover {
-    color: $color-text;
+    &__filter-label {
+      min-width: 5.5rem;
+    }
+
+    &__select {
+      flex: 1;
+      min-width: 0;
+      max-width: none;
+    }
+
+    &__tool-group--danger {
+      padding-left: 0;
+      border-left: 0;
+    }
   }
 }
 

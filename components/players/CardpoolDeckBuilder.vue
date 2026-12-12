@@ -1,0 +1,611 @@
+<template>
+  <aside class="builder" :style="{ '--deck-color': deckColor }" aria-label="Cards in deck">
+    <header class="builder__head">
+      <p class="builder__eyebrow">
+        {{ deck ? 'Deck building' : 'New deck' }}
+        <span v-if="deck" class="builder__save" :class="`builder__save--${saveState ?? 'idle'}`" aria-live="polite">{{ saveLabel }}</span>
+      </p>
+      <h2 class="builder__title">Cards in deck</h2>
+      <button type="button" class="builder__end" @click="emit('end')">
+        {{ deck ? 'End deck building' : 'Cancel new deck' }}
+      </button>
+    </header>
+
+    <!-- Step 1: the commander is picked in the main area. -->
+    <template v-if="!deck">
+      <section class="builder__group">
+        <h3 class="builder__group-title">Commander</h3>
+        <ul v-if="pendingCommanders.length" class="builder__rows">
+          <li v-for="entry in pendingCommanders" :key="entry.id" class="builder__row" :data-card-key="entry.id">
+            <span class="builder__name">{{ entry.name }}</span>
+            <span class="builder__cost">
+              <img v-for="(symbol, index) in manaCostSymbols(entry.manaCost)" :key="index" :src="manaSymbolUrl(symbol)" :alt="symbol" class="builder__symbol" />
+            </span>
+          </li>
+        </ul>
+        <p v-else class="builder__hint">Choose a commander from your cardpool first.</p>
+      </section>
+    </template>
+
+    <template v-else>
+      <div class="builder__status" :class="validation?.valid ? 'builder__status--legal' : 'builder__status--faulty'">
+        <span class="builder__count"><strong>{{ validation?.mainCount ?? 0 }}</strong> / {{ COMMANDER_DECK_SIZE }}</span>
+        <span v-if="identity" class="builder__identity" :title="`Colour identity: ${identity.join('') || 'colourless'}`">
+          <img v-for="color in identitySymbols" :key="color" :src="manaSymbolUrl(color)" :alt="color" class="builder__symbol" />
+        </span>
+        <span
+          class="builder__badge"
+          :title="validation?.issues.join('\n') || 'Legal commander deck'"
+        >{{ validation?.valid ? 'Legal' : 'Faulty' }}</span>
+      </div>
+
+      <!-- Add by name: cards of the cardpool within the commander's colours. -->
+      <div class="builder__search">
+        <input
+          ref="searchInput"
+          v-model="search"
+          type="search"
+          class="builder__input"
+          placeholder="Add a card by name…"
+          aria-label="Add a card by name"
+          autocomplete="off"
+          role="combobox"
+          :aria-expanded="suggestions.length > 0"
+          aria-controls="builder-suggestions"
+          @keydown.down.prevent="moveActive(1)"
+          @keydown.up.prevent="moveActive(-1)"
+          @keydown.enter.prevent="addSuggestion(activeIndex)"
+          @keydown.esc="search = ''"
+        />
+        <ul v-if="suggestions.length" id="builder-suggestions" class="builder__suggestions" role="listbox">
+          <li
+            v-for="(entry, index) in suggestions"
+            :key="entry.id"
+            role="option"
+            class="builder__suggestion"
+            :class="{ 'builder__suggestion--active': index === activeIndex }"
+            :aria-selected="index === activeIndex"
+            :data-card-key="entry.id"
+            @mousedown.prevent="addSuggestion(index)"
+            @mouseenter="activeIndex = index"
+          >
+            <span class="builder__name">{{ entry.name }}</span>
+            <span v-if="deckCards.has(entry.id)" class="builder__suggestion-note">+1</span>
+            <span class="builder__cost">
+              <img v-for="(symbol, symbolIndex) in manaCostSymbols(entry.manaCost)" :key="symbolIndex" :src="manaSymbolUrl(symbol)" :alt="symbol" class="builder__symbol" />
+            </span>
+          </li>
+        </ul>
+        <p v-else-if="search.trim()" class="builder__hint builder__hint--search">
+          No card in your cardpool matches “{{ search.trim() }}”<template v-if="identity"> within the commander's colours</template>.
+        </p>
+      </div>
+
+      <label class="builder__sort">
+        <span>Sort</span>
+        <select v-model="sortKey" class="builder__select">
+          <option value="color">Colour, then mana value</option>
+          <option value="manaValue">Mana value</option>
+          <option value="name">Name</option>
+        </select>
+      </label>
+
+      <p v-if="deck.cards.length === 0" class="builder__hint">
+        No cards yet. Click a card in your cardpool, or add one by name.
+      </p>
+
+      <section v-for="group in groups" :key="group.name" class="builder__group" :class="{ 'builder__group--maybe': group.name === MAYBEBOARD_GROUP }">
+        <h3 class="builder__group-title">
+          {{ group.name }}
+          <span class="builder__group-count">{{ group.count }}</span>
+        </h3>
+        <ul class="builder__rows">
+          <li
+            v-for="item in group.cards"
+            :key="item.entry.id"
+            class="builder__row"
+            :class="{ 'builder__row--faulty': item.fault }"
+            :data-card-key="item.entry.id"
+            :title="item.fault ? `${item.entry.name}\n${item.fault}` : item.entry.name"
+          >
+            <span v-if="item.basic" class="builder__qty">
+              <button type="button" class="builder__icon" aria-label="One fewer" @click="emit('quantity', item.entry.id, item.quantity - 1)">−</button>
+              <span class="builder__qty-value">{{ item.quantity }}</span>
+              <button type="button" class="builder__icon" aria-label="One more" @click="emit('quantity', item.entry.id, item.quantity + 1)">+</button>
+            </span>
+            <span class="builder__name">{{ item.entry.name }}</span>
+            <span class="builder__cost">
+              <img v-for="(symbol, index) in manaCostSymbols(item.entry.manaCost)" :key="index" :src="manaSymbolUrl(symbol)" :alt="symbol" class="builder__symbol" />
+            </span>
+            <button type="button" class="builder__icon builder__icon--remove" :aria-label="`Remove ${item.entry.name}`" title="Remove from deck" @click="emit('remove', item.entry.id)">×</button>
+          </li>
+        </ul>
+      </section>
+
+      <footer class="builder__footer">
+        <button type="button" class="builder__delete" :disabled="deleting" @click="emit('delete')">
+          {{ deleting ? 'Deleting…' : 'Delete deck' }}
+        </button>
+      </footer>
+    </template>
+  </aside>
+</template>
+
+<script setup lang="ts">
+import {
+  CARD_TYPE_GROUPS,
+  cardNameKey,
+  COMMANDER_DECK_SIZE,
+  deckCardQuantity,
+  deckCommanderName,
+  isBasicLand,
+  isCommanderCard,
+  manaCostSymbols,
+  manaSymbolUrl,
+  MAYBEBOARD_GROUP,
+  sortCardpool,
+  typeGroupForCard,
+  type CardpoolColor,
+  type CardpoolDeck,
+  type CardpoolEntry,
+  type DeckValidation,
+} from '~/utils/cardpool'
+
+const props = defineProps<{
+  /** The deck being built; null while its commander is still being chosen. */
+  deck: CardpoolDeck | null
+  /** Commanders picked so far (before the deck exists). */
+  pendingCommanders: CardpoolEntry[]
+  /** The whole cardpool, by card key. */
+  entries: Map<string, CardpoolEntry>
+  validation: DeckValidation | null
+  deckColor: string
+  /** The commanders' colour identity, once known. */
+  identity?: CardpoolColor[]
+  /** Cards that may be added by name: the cardpool within the commander's colours. */
+  searchPool: CardpoolEntry[]
+  saveState?: 'saving' | 'saved' | 'error'
+  deleting?: boolean
+}>()
+
+const emit = defineEmits<{
+  add: [key: string]
+  remove: [key: string]
+  quantity: [key: string, quantity: number]
+  end: []
+  delete: []
+}>()
+
+const WUBRG: CardpoolColor[] = ['W', 'U', 'B', 'R', 'G']
+const identitySymbols = computed(() => {
+  const identity = props.identity ?? []
+  return identity.length ? WUBRG.filter((color) => identity.includes(color)) : ['C']
+})
+
+const saveLabel = computed(() => {
+  if (props.saveState === 'saving') return 'Saving…'
+  if (props.saveState === 'saved') return 'Saved'
+  if (props.saveState === 'error') return 'Could not save'
+  return ''
+})
+
+const deckCards = computed(() => new Map((props.deck?.cards ?? []).map((card) => [cardNameKey(card.name), card])))
+
+// ── Cards grouped by type, sorted by colour then mana value (by default) ────
+
+const sortKey = ref<'color' | 'manaValue' | 'name'>('color')
+
+type BuilderRow = { entry: CardpoolEntry, quantity: number, basic: boolean, fault?: string }
+
+const groups = computed(() => {
+  const deck = props.deck
+  if (!deck) return []
+  const commanderName = deckCommanderName(deck)
+  const byGroup = new Map<string, BuilderRow[]>()
+  for (const card of deck.cards) {
+    const key = cardNameKey(card.name)
+    // A card that left the cardpool still shows, by name, so it can be removed.
+    const entry = props.entries.get(key) ?? { id: key, name: card.name, quantity: 1 }
+    const group = card.group === MAYBEBOARD_GROUP
+      ? MAYBEBOARD_GROUP
+      : typeGroupForCard(entry.typeLine, isCommanderCard(card.name, commanderName))
+    const rows = byGroup.get(group) ?? []
+    rows.push({
+      entry,
+      quantity: deckCardQuantity(card),
+      basic: isBasicLand(card.name),
+      fault: props.validation?.faultyCards.get(key),
+    })
+    byGroup.set(group, rows)
+  }
+
+  return [...CARD_TYPE_GROUPS, MAYBEBOARD_GROUP].flatMap((name) => {
+    const rows = byGroup.get(name)
+    if (!rows?.length) return []
+    const order = sortCardpool(rows.map((row) => row.entry), sortKey.value)
+    const rank = new Map(order.map((entry, index) => [entry.id, index]))
+    const cards = [...rows].sort((left, right) => rank.get(left.entry.id)! - rank.get(right.entry.id)!)
+    return [{ name, cards, count: cards.reduce((sum, row) => sum + row.quantity, 0) }]
+  })
+})
+
+// ── Add by name ──────────────────────────────────────────────────────────────
+
+const MAX_SUGGESTIONS = 8
+const search = ref('')
+const activeIndex = ref(0)
+const searchInput = ref<HTMLInputElement | null>(null)
+
+const suggestions = computed(() => {
+  const query = search.value.trim().toLowerCase()
+  if (!query) return []
+  return props.searchPool
+    .filter((entry) => {
+      if (!entry.name.toLowerCase().includes(query)) return false
+      const inDeck = deckCards.value.get(entry.id)
+      // Already in the deck: only basic lands (another copy) or a Maybeboard card (into the deck).
+      return !inDeck || isBasicLand(entry.name) || inDeck.group === MAYBEBOARD_GROUP
+    })
+    .sort((left, right) => {
+      const leftStarts = left.name.toLowerCase().startsWith(query) ? 0 : 1
+      const rightStarts = right.name.toLowerCase().startsWith(query) ? 0 : 1
+      return leftStarts - rightStarts || left.name.localeCompare(right.name)
+    })
+    .slice(0, MAX_SUGGESTIONS)
+})
+
+watch(search, () => (activeIndex.value = 0))
+
+function moveActive(delta: 1 | -1) {
+  const count = suggestions.value.length
+  if (count) activeIndex.value = (activeIndex.value + delta + count) % count
+}
+
+function addSuggestion(index: number) {
+  const entry = suggestions.value[index]
+  if (!entry) return
+  emit('add', entry.id)
+  search.value = ''
+  searchInput.value?.focus()
+}
+</script>
+
+<style lang="scss" scoped>
+$maybe-color: #6fa8d6;
+$faulty-color: #e0605a;
+
+.builder {
+  --deck-color: #{$color-accent};
+
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-3;
+  padding: $spacing-3;
+  background: #070606;
+  border: 1px solid $border-color;
+  border-top: 2px solid var(--deck-color);
+
+  // Eyebrow (with the save status), title on one line, then the end button full width.
+  &__head {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  &__eyebrow {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: $spacing-2;
+    margin: 0;
+    @include ui-label(0.6rem);
+    letter-spacing: 0.22em;
+    color: $color-text-muted;
+  }
+
+  &__title {
+    margin: 0;
+    font-size: $font-size-lg;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  &__end {
+    width: 100%;
+    margin-top: $spacing-2;
+    padding: 8px $spacing-3;
+    border: 1px solid $color-accent;
+    background: $color-accent;
+    color: $color-text-inverse;
+    @include ui-label(0.66rem);
+    cursor: pointer;
+
+    &:hover,
+    &:focus-visible {
+      background: $color-accent-light;
+    }
+  }
+
+  &__footer {
+    margin-top: $spacing-2;
+    padding-top: $spacing-3;
+    border-top: 1px solid $border-color;
+  }
+
+  &__delete {
+    width: 100%;
+    padding: 7px $spacing-3;
+    border: 1px solid rgba($color-danger, 0.45);
+    background: transparent;
+    color: $color-danger;
+    @include ui-label(0.64rem);
+    cursor: pointer;
+
+    &:hover:not(:disabled),
+    &:focus-visible {
+      border-color: $color-danger;
+      background: rgba($color-danger, 0.1);
+    }
+
+    &:disabled {
+      opacity: 0.5;
+      cursor: progress;
+    }
+  }
+
+  &__status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px $spacing-2;
+    padding: 6px $spacing-2;
+    border: 1px solid $border-color;
+    font-size: $font-size-sm;
+    color: $color-text-muted;
+
+    strong {
+      color: $color-text;
+      font-size: $font-size-base;
+    }
+
+    &--faulty {
+      border-color: rgba($faulty-color, 0.35);
+    }
+  }
+
+  &__identity {
+    display: inline-flex;
+    gap: 2px;
+  }
+
+  &__badge {
+    padding: 1px 7px;
+    border-radius: $border-radius-full;
+    @include ui-label(0.58rem);
+    letter-spacing: 0.12em;
+    cursor: help;
+
+    .builder__status--legal & {
+      background: rgba($color-success, 0.14);
+      color: $color-success;
+    }
+
+    .builder__status--faulty & {
+      background: rgba($faulty-color, 0.16);
+      color: $faulty-color;
+    }
+  }
+
+  &__save {
+    font-family: $font-family-base;
+    font-size: $font-size-xs;
+    letter-spacing: normal;
+    text-transform: none;
+
+    &--saved { color: $color-success; }
+    &--error { color: $color-danger; }
+  }
+
+  &__search {
+    position: relative;
+  }
+
+  &__input,
+  &__select {
+    width: 100%;
+    padding: 7px 10px;
+    border: 1px solid $border-color-strong;
+    border-radius: $border-radius-sm;
+    background: rgba(3, 3, 3, 0.8);
+    color: $color-text;
+    font: inherit;
+    font-size: $font-size-sm;
+
+    &:focus {
+      outline: none;
+      border-color: $color-accent;
+    }
+  }
+
+  &__suggestions {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    z-index: 20;
+    margin: 0;
+    padding: 4px 0;
+    list-style: none;
+    border: 1px solid $border-color-strong;
+    background: #0a0908;
+    box-shadow: 0 14px 30px -10px rgba(0, 0, 0, 0.9);
+  }
+
+  &__suggestion {
+    display: flex;
+    align-items: center;
+    gap: $spacing-2;
+    padding: 5px 10px;
+    font-size: $font-size-sm;
+    cursor: pointer;
+
+    &--active {
+      background: rgba($color-accent, 0.12);
+      color: #fff;
+    }
+  }
+
+  &__suggestion-note {
+    @include ui-label(0.58rem);
+    color: $color-accent;
+  }
+
+  &__sort {
+    display: flex;
+    align-items: center;
+    gap: $spacing-2;
+    @include ui-label(0.62rem);
+    color: $color-text-muted;
+
+    .builder__select {
+      flex: 1;
+      width: auto;
+      padding: 4px 8px;
+      font-size: $font-size-xs;
+    }
+  }
+
+  &__hint {
+    color: $color-text-muted;
+    font-size: $font-size-sm;
+
+    &--search {
+      margin-top: 6px;
+      font-size: $font-size-xs;
+    }
+  }
+
+  &__group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+
+    &--maybe .builder__group-title {
+      color: $maybe-color;
+    }
+  }
+
+  &__group-title {
+    display: flex;
+    align-items: center;
+    gap: $spacing-2;
+    margin: 0 0 2px;
+    padding-bottom: 3px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    font-family: $font-family-ui;
+    font-size: $font-size-sm;
+    font-weight: $font-weight-semibold;
+  }
+
+  &__group-count {
+    min-width: 20px;
+    padding: 0 6px;
+    border-radius: $border-radius-full;
+    background: rgba(255, 255, 255, 0.06);
+    font-size: $font-size-xs;
+    font-weight: $font-weight-medium;
+    color: $color-text-muted;
+    text-align: center;
+  }
+
+  &__rows {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  &__row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 26px;
+    padding: 2px 4px;
+    font-size: $font-size-sm;
+    line-height: 1.2;
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.04);
+
+      .builder__icon--remove {
+        opacity: 1;
+      }
+    }
+
+    &--faulty .builder__name {
+      color: $faulty-color;
+    }
+  }
+
+  &__name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__cost {
+    display: inline-flex;
+    flex: none;
+    gap: 1px;
+  }
+
+  &__symbol {
+    width: 14px;
+    height: 14px;
+  }
+
+  &__qty {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+  }
+
+  &__qty-value {
+    min-width: 18px;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+  }
+
+  &__icon {
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: 1px solid transparent;
+    background: transparent;
+    color: $color-text-muted;
+    font-size: 0.85rem;
+    line-height: 1;
+    cursor: pointer;
+
+    &:hover {
+      border-color: $border-color-strong;
+      color: $color-accent;
+    }
+
+    &--remove {
+      opacity: 0.35;
+
+      &:hover,
+      &:focus-visible {
+        opacity: 1;
+        color: $color-danger;
+      }
+    }
+  }
+}
+</style>

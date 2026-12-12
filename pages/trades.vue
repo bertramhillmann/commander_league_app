@@ -1,0 +1,592 @@
+<template>
+  <div class="page page--trades">
+    <UIOrnateHeading tag="h1" eyebrow="Season 2027" title="Trades" :subtitle="subtitle" />
+
+    <p v-if="pending && !trades.length" class="trades__note">Unrolling the ledger…</p>
+    <p v-else-if="error" class="trades__note trades__note--error">Could not load your trades.</p>
+
+    <template v-else>
+      <section v-for="section in sections" :key="section.key" class="trades__section" :aria-labelledby="`trades-${section.key}`">
+        <header class="trades__section-head">
+          <h2 :id="`trades-${section.key}`" class="trades__section-title">
+            {{ section.title }}
+            <span class="trades__section-count">{{ section.trades.length }}</span>
+          </h2>
+        </header>
+
+        <p v-if="section.trades.length === 0" class="trades__empty">{{ section.empty }}</p>
+
+        <ol v-else class="trades__list">
+          <li v-for="trade in section.trades" :key="trade.id">
+            <article class="trade" :class="[`trade--${trade.status}`, { 'trade--incoming': !isOutgoing(trade) }]">
+              <NuxtLink :to="playerRoute(counterpart(trade))" class="trade__player">
+                <PlayersPlayerPortrait :name="counterpart(trade)" :src="portrait(counterpart(trade))" :size="72" class="trade__portrait" />
+              </NuxtLink>
+
+              <div class="trade__main">
+                <header class="trade__head">
+                  <p class="trade__title">
+                    <span class="trade__direction" :title="isOutgoing(trade) ? 'You asked for cards' : 'They asked you for cards'">
+                      {{ isOutgoing(trade) ? '→' : '←' }}
+                    </span>
+                    <template v-if="isOutgoing(trade)">You asked <NuxtLink :to="playerRoute(trade.owner)">{{ trade.owner }}</NuxtLink></template>
+                    <template v-else><NuxtLink :to="playerRoute(trade.requester)">{{ trade.requester }}</NuxtLink> asked you</template>
+                  </p>
+                  <span class="trade__status" :class="`trade__status--${statusOf(trade).tone}`">{{ statusOf(trade).label }}</span>
+                  <span v-if="trade.demo" class="trade__demo" title="Seeded test data">Demo</span>
+                  <span class="trade__dates">
+                    Opened {{ formatDate(trade.createdAt) }}
+                    <template v-if="trade.status === 'closed'"> · Closed {{ formatDate(trade.closedAt ?? trade.updatedAt) }}</template>
+                    <template v-else-if="trade.updatedAt !== trade.createdAt"> · Updated {{ formatDate(trade.updatedAt) }}</template>
+                  </span>
+                </header>
+
+                <div class="trade__sides">
+                  <div v-for="side in tradeSides(trade)" :key="side.key" class="trade__side">
+                    <p class="trade__side-label">{{ side.label }}</p>
+                    <p v-if="side.cards.length === 0" class="trade__side-empty">{{ side.empty }}</p>
+                    <ul v-else class="trade__cards">
+                      <li
+                        v-for="card in side.cards"
+                        :key="card.name"
+                        class="trade__card"
+                        @mouseenter="showPreview(card, $event)"
+                        @mousemove="movePreview"
+                        @mouseleave="preview.url = ''"
+                      >
+                        <img
+                          v-if="cardImage(card, 'small')"
+                          :src="cardImage(card, 'small')!"
+                          :alt="card.name"
+                          loading="lazy"
+                          class="trade__card-img"
+                        />
+                        <span v-else class="trade__card-img trade__card-img--plate">{{ card.name }}</span>
+                        <span class="trade__card-name">{{ card.name }}</span>
+                      </li>
+                    </ul>
+                  </div>
+                </div>
+
+                <footer class="trade__foot">
+                  <span class="trade__meta">
+                    <span v-if="trade.comments.length" class="trade__comments" :title="`${trade.comments.length} comments`">
+                      <span aria-hidden="true">❝</span> {{ trade.comments.length }}
+                    </span>
+                    <span v-if="trade.status === 'open'" class="trade__confirms">
+                      <span :class="{ 'trade__confirm--on': confirmedBy(trade).me }">You {{ confirmedBy(trade).me ? '✓' : '·' }}</span>
+                      <span :class="{ 'trade__confirm--on': confirmedBy(trade).them }">{{ counterpart(trade) }} {{ confirmedBy(trade).them ? '✓' : '·' }}</span>
+                    </span>
+                  </span>
+                  <button type="button" class="trade__open" @click="openTrade(trade.id)">
+                    <UITradeCardsIcon />
+                    {{ trade.status === 'open' ? 'Open trade' : 'View trade' }}
+                  </button>
+                </footer>
+              </div>
+            </article>
+          </li>
+        </ol>
+      </section>
+    </template>
+
+    <Teleport to="body">
+      <img
+        v-if="preview.url"
+        :src="preview.url"
+        alt=""
+        class="trades-preview"
+        :style="{ left: `${preview.x}px`, top: `${preview.y}px` }"
+      />
+    </Teleport>
+  </div>
+</template>
+
+<script setup lang="ts">
+import {
+  cardIdentifierKey,
+  fetchCardsByIdentifiers,
+  getCardImageUrl,
+  type ScryfallCard,
+  type ScryfallCardIdentifier,
+} from '~/services/scryfallService'
+import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
+import { formatPlayerName } from '~/utils/playerNames'
+import type { TradeCard, TradeRecord } from '~/utils/cardpool'
+
+useHead({ title: 'Trades' })
+
+const { user } = useAuth()
+const { tradeRevision } = useRealtimeNotifications()
+const { refreshOpenCount } = useOpenTrades()
+const { openTrade, lastChanged } = useTradeDialog()
+const route = useRoute()
+
+// Forwards the session cookie during SSR.
+const requestFetch = import.meta.server ? useRequestFetch() : $fetch
+const { data, pending, error, refresh } = await useAsyncData(
+  'trades:all',
+  () => requestFetch<{ trades: TradeRecord[] }>('/api/trades', { query: { status: 'all' } }),
+)
+const trades = computed(() => data.value?.trades ?? [])
+
+// The dialog changed a trade: show it right away.
+watch(lastChanged, (changed) => {
+  if (!changed || !data.value) return
+  const rest = data.value.trades.filter((trade) => trade.id !== changed.id)
+  data.value = { ...data.value, trades: [changed, ...rest] }
+})
+
+// /trades?trade=<id> opens that trade.
+onMounted(() => {
+  if (typeof route.query.trade === 'string' && route.query.trade) openTrade(route.query.trade)
+})
+
+// A trade notification means something changed: reload the list and the menu count.
+watch(tradeRevision, () => {
+  void refresh()
+  void refreshOpenCount()
+})
+
+const byRecent = (left: TradeRecord, right: TradeRecord) => (right.updatedAt ?? '').localeCompare(left.updatedAt ?? '')
+const openTrades = computed(() => trades.value.filter((trade) => trade.status === 'open').sort(byRecent))
+const pastTrades = computed(() => trades.value.filter((trade) => trade.status === 'closed').sort(byRecent))
+
+const sections = computed(() => [
+  { key: 'open', title: 'Open trades', trades: openTrades.value, empty: 'No open trades. Right-click a card in another player\'s cardpool to ask for it.' },
+  { key: 'past', title: 'Past trades', trades: pastTrades.value, empty: 'No finished trades yet.' },
+])
+
+const subtitle = computed(() => {
+  const open = openTrades.value.length
+  return `${open} open trade${open === 1 ? '' : 's'} · ${pastTrades.value.length} in the past.`
+})
+
+// ── Who is who ───────────────────────────────────────────────────────────────
+
+function isOutgoing(trade: TradeRecord) {
+  return normalizeDeckIdentityKey(trade.requester) === normalizeDeckIdentityKey(user.value ?? '')
+}
+
+function counterpart(trade: TradeRecord) {
+  return isOutgoing(trade) ? trade.owner : trade.requester
+}
+
+/** requestedCards go from owner to requester, offeredCards the other way. */
+function tradeSides(trade: TradeRecord) {
+  const outgoing = isOutgoing(trade)
+  return [
+    {
+      key: 'get',
+      label: 'You get',
+      cards: outgoing ? trade.requestedCards : trade.offeredCards,
+      empty: 'Nothing picked yet',
+    },
+    {
+      key: 'give',
+      label: `${counterpart(trade)} gets`,
+      cards: outgoing ? trade.offeredCards : trade.requestedCards,
+      empty: 'Nothing picked yet',
+    },
+  ]
+}
+
+function confirmedBy(trade: TradeRecord) {
+  const outgoing = isOutgoing(trade)
+  return {
+    me: outgoing ? trade.requesterConfirmed : trade.ownerConfirmed,
+    them: outgoing ? trade.ownerConfirmed : trade.requesterConfirmed,
+  }
+}
+
+function statusOf(trade: TradeRecord) {
+  if (trade.status === 'closed') {
+    if (trade.outcome === 'completed') return { label: 'Completed', tone: 'done' }
+    if (trade.outcome === 'cancelled') return { label: 'Cancelled', tone: 'closed' }
+    return { label: 'Closed', tone: 'closed' }
+  }
+  const { me, them } = confirmedBy(trade)
+  if (them && !me) return { label: 'Your turn', tone: 'turn' }
+  if (me && !them) return { label: 'Waiting', tone: 'open' }
+  return { label: 'Open', tone: 'open' }
+}
+
+const playerPortraits = import.meta.glob('../assets/img/*.png', { eager: true, import: 'default' }) as Record<string, string>
+
+function portrait(name: string) {
+  return playerPortraits[`../assets/img/${name.toLowerCase()}.png`] ?? null
+}
+
+function playerRoute(name: string) {
+  return { path: `/players/${encodeURIComponent(formatPlayerName(name))}`, query: { tab: 'cardpool' } }
+}
+
+const dateFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+function formatDate(value?: string) {
+  return value ? dateFormat.format(new Date(value)) : '—'
+}
+
+// ── Card images (in the printing the trade names) ────────────────────────────
+
+const cardData = shallowRef(new Map<string, ScryfallCard | null>())
+
+function identifier(card: TradeCard): ScryfallCardIdentifier {
+  if (card.printing?.id) return { name: card.name, id: card.printing.id }
+  if (card.printing?.set) return { name: card.name, setCode: card.printing.set }
+  return { name: card.name }
+}
+
+watch(trades, async (list) => {
+  if (!import.meta.client || !list.length) return
+  const identifiers = list.flatMap((trade) => [...trade.requestedCards, ...trade.offeredCards]).map(identifier)
+  cardData.value = await fetchCardsByIdentifiers(identifiers)
+}, { immediate: true })
+
+function cardImage(card: TradeCard, size: 'small' | 'normal') {
+  const scryfall = cardData.value.get(cardIdentifierKey(identifier(card)))
+  return scryfall ? getCardImageUrl(scryfall, size) : null
+}
+
+// Hover: the card, bigger, beside the cursor.
+const preview = reactive({ url: '', x: 0, y: 0 })
+const PREVIEW_WIDTH = 260
+const PREVIEW_HEIGHT = Math.round(PREVIEW_WIDTH * 88 / 63)
+
+function movePreview(event: MouseEvent) {
+  const right = event.clientX + 20
+  preview.x = right + PREVIEW_WIDTH > window.innerWidth ? event.clientX - 20 - PREVIEW_WIDTH : right
+  preview.y = Math.min(Math.max(event.clientY - PREVIEW_HEIGHT / 2, 8), Math.max(window.innerHeight - PREVIEW_HEIGHT - 8, 8))
+}
+
+function showPreview(card: TradeCard, event: MouseEvent) {
+  preview.url = cardImage(card, 'normal') ?? ''
+  movePreview(event)
+}
+</script>
+
+<style lang="scss" scoped>
+$faulty-color: #e0605a;
+
+.trades__note {
+  color: $color-text-muted;
+  text-align: center;
+
+  &--error {
+    color: $faulty-color;
+  }
+}
+
+.trades__section {
+  max-width: 1100px;
+  margin: 0 auto $spacing-12;
+}
+
+.trades__section-head {
+  margin-bottom: $spacing-4;
+  padding-bottom: $spacing-2;
+  border-bottom: 1px solid rgba($color-accent, 0.18);
+}
+
+.trades__section-title {
+  display: inline-flex;
+  align-items: center;
+  gap: $spacing-3;
+  font-size: $font-size-xl;
+}
+
+.trades__section-count {
+  min-width: 26px;
+  padding: 1px 8px;
+  border-radius: $border-radius-full;
+  background: rgba(255, 255, 255, 0.06);
+  font-family: $font-family-ui;
+  font-size: $font-size-sm;
+  color: $color-text-muted;
+  text-align: center;
+}
+
+.trades__empty {
+  padding: $spacing-6;
+  border: 1px dashed $border-color;
+  color: $color-text-muted;
+  font-size: $font-size-sm;
+  text-align: center;
+}
+
+.trades__list {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-3;
+  list-style: none;
+}
+
+// ── One trade ────────────────────────────────────────────────────────────────
+
+.trade {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: $spacing-4;
+  padding: $spacing-4;
+  border: 1px solid $border-color;
+  border-left: 3px solid rgba($color-accent, 0.7);
+  background: #0b0908;
+
+  &--closed {
+    border-left-color: $border-color-strong;
+    background: #080706;
+
+    .trade__portrait {
+      filter: grayscale(0.8) brightness(0.8);
+    }
+  }
+}
+
+.trade__player {
+  align-self: start;
+}
+
+.trade__portrait {
+  display: block;
+}
+
+.trade__main {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-3;
+  min-width: 0;
+}
+
+.trade__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px $spacing-3;
+}
+
+.trade__title {
+  display: inline-flex;
+  align-items: center;
+  gap: $spacing-2;
+  font-family: $font-family-ui;
+  font-size: $font-size-base;
+  font-weight: $font-weight-semibold;
+  color: $color-text;
+
+  a {
+    color: $color-accent;
+    text-decoration: none;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+}
+
+.trade__direction {
+  color: $color-text-muted;
+}
+
+.trade__status,
+.trade__demo {
+  padding: 1px 8px;
+  border-radius: $border-radius-full;
+  @include ui-label(0.6rem);
+  letter-spacing: 0.14em;
+}
+
+.trade__status {
+  background: rgba($color-accent, 0.14);
+  color: $color-accent;
+
+  &--turn {
+    background: $color-accent;
+    color: $color-text-inverse;
+  }
+
+  &--done {
+    background: rgba(#8fbf73, 0.14);
+    color: #8fbf73;
+  }
+
+  &--closed {
+    background: rgba(255, 255, 255, 0.06);
+    color: $color-text-muted;
+  }
+}
+
+.trade__demo {
+  border: 1px dashed $border-color-strong;
+  color: $color-text-muted;
+}
+
+.trade__dates {
+  margin-left: auto;
+  font-size: $font-size-xs;
+  color: $color-text-muted;
+}
+
+.trade__sides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: $spacing-4;
+}
+
+.trade__side {
+  min-width: 0;
+
+  & + & {
+    padding-left: $spacing-4;
+    border-left: 1px solid $border-color;
+  }
+}
+
+.trade__side-label {
+  margin-bottom: $spacing-2;
+  @include ui-label(0.62rem);
+  letter-spacing: 0.16em;
+  color: $color-text-muted;
+}
+
+.trade__side-empty {
+  font-size: $font-size-sm;
+  font-style: italic;
+  color: $color-text-muted;
+}
+
+.trade__cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-3;
+  list-style: none;
+}
+
+.trade__card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 92px;
+  cursor: zoom-in;
+}
+
+.trade__card-img {
+  width: 92px;
+  aspect-ratio: 63 / 88;
+  border-radius: 4.5% / 3.2%;
+  object-fit: cover;
+  background: $color-bg-elevated;
+  box-shadow: 0 6px 12px -8px rgba(0, 0, 0, 0.9);
+
+  &--plate {
+    display: flex;
+    align-items: flex-end;
+    padding: 6px;
+    font-size: $font-size-xs;
+    color: $color-text-muted;
+  }
+}
+
+.trade__card-name {
+  overflow: hidden;
+  font-size: $font-size-xs;
+  line-height: 1.25;
+  color: $color-text;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trade__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: $spacing-2 $spacing-4;
+  padding-top: $spacing-3;
+  border-top: 1px solid $border-color;
+}
+
+.trade__meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $spacing-4;
+  font-size: $font-size-xs;
+  color: $color-text-muted;
+}
+
+.trade__comments {
+  color: $color-text;
+
+  span {
+    color: $color-accent;
+  }
+}
+
+.trade__confirms {
+  display: inline-flex;
+  gap: $spacing-3;
+}
+
+.trade__confirm--on {
+  color: #8fbf73;
+}
+
+.trade__open {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  @include button-minor(0.66rem);
+
+  // Past trades: same plate, but dark, so finished deals read quieter.
+  .trade--closed & {
+    border-color: $border-color-strong;
+    background: $color-bg-elevated;
+    color: $color-text-muted;
+
+    &:hover,
+    &:focus-visible {
+      border-color: rgba($color-accent, 0.5);
+      color: $color-accent-light;
+      filter: none;
+    }
+  }
+}
+
+.trades-preview {
+  position: fixed;
+  z-index: 9999;
+  width: 260px;
+  aspect-ratio: 63 / 88;
+  border-radius: 13px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+
+@media (max-width: $breakpoint-md) {
+  .trade {
+    grid-template-columns: 48px minmax(0, 1fr);
+    gap: $spacing-3;
+    padding: $spacing-3;
+  }
+
+  .trade__portrait {
+    --portrait-size: 48px !important;
+  }
+
+  .trade__dates {
+    margin-left: 0;
+    flex-basis: 100%;
+  }
+
+  .trade__sides {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .trade__side + .trade__side {
+    padding-left: 0;
+    padding-top: $spacing-3;
+    border-left: 0;
+    border-top: 1px solid $border-color;
+  }
+}
+</style>

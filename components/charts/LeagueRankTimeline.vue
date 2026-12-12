@@ -97,7 +97,7 @@ function buildConfig(): ChartConfiguration<'line' | 'scatter'> {
           pointRadius: props.compact ? 1.5 : 2.1,
           pointHoverRadius: props.compact ? 3 : 3.6,
           pointBackgroundColor: '#2c9c6a',
-          pointBorderColor: '#242438',
+          pointBorderColor: '#13110f',
           pointBorderWidth: 0.9,
           fill: false,
         },
@@ -128,11 +128,11 @@ function buildConfig(): ChartConfiguration<'line' | 'scatter'> {
         legend: { display: false },
         tooltip: {
           displayColors: false,
-          backgroundColor: 'rgba(36, 36, 56, 0.96)',
+          backgroundColor: 'rgba(18, 16, 14, 0.96)',
           borderColor: 'rgba(44, 156, 106, 0.24)',
           borderWidth: 1,
-          titleColor: '#f3f3ff',
-          bodyColor: '#c8c8df',
+          titleColor: '#f1ebe0',
+          bodyColor: '#cfc5b4',
           padding: 10,
           callbacks: {
             title(items) {
@@ -155,7 +155,7 @@ function buildConfig(): ChartConfiguration<'line' | 'scatter'> {
           grid: { display: false },
           border: { display: false },
           ticks: {
-            color: 'rgba(136, 136, 170, 0.72)',
+            color: 'rgba(142, 135, 124, 0.72)',
             maxRotation: 0,
             autoSkip: true,
             maxTicksLimit: 5,
@@ -168,7 +168,7 @@ function buildConfig(): ChartConfiguration<'line' | 'scatter'> {
           max: maxRank.value + 0.5,
           ticks: {
             autoSkip: false,
-            color: 'rgba(136, 136, 170, 0.78)',
+            color: 'rgba(142, 135, 124, 0.78)',
             callback(value) {
               const numericValue = Number(value)
               if (!Number.isInteger(numericValue)) return ''
@@ -178,7 +178,7 @@ function buildConfig(): ChartConfiguration<'line' | 'scatter'> {
             padding: 6,
           },
           grid: {
-            color: 'rgba(136, 136, 170, 0.1)',
+            color: 'rgba(142, 135, 124, 0.1)',
             drawTicks: false,
           },
           border: { display: false, dash: [2, 3] },
@@ -204,7 +204,7 @@ const missedGamePlugin: Plugin<'line' | 'scatter'> = {
     datasetMeta.data.forEach((element, index) => {
       const point = props.points[index]
       if (point?.participated) return
-      ctx.fillStyle = 'rgba(136, 136, 170, 0.88)'
+      ctx.fillStyle = 'rgba(142, 135, 124, 0.88)'
       ctx.fillText('x', element.x, element.y - 9)
     })
 
@@ -221,7 +221,6 @@ function fmt(n: number) {
 <style lang="scss" scoped>
 .league-chart {
   background: rgba($color-bg-elevated, 0.45);
-  border: 1px solid $border-color;
   border-radius: $border-radius-lg;
   padding: $spacing-2 $spacing-3;
   display: flex;
