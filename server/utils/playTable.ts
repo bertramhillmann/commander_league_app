@@ -1,6 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto'
 import { LIBRARY_TOP, MAX_DIE_SIDES, PLAY_ZONES, type LiveTable, type PlayZone, type TableCard, type TableEvent, type TablePlayer, type TableView } from '../../utils/play'
 
+export type TablePrefs = { playmat: string, tapLeft: boolean }
 export type ImportedCard = Pick<TableCard, 'name' | 'image' | 'backImage' | 'text' | 'commander'> & { name: string }
 export type LiveCard = TableCard & { name: string }
 type Seat = Omit<TablePlayer, 'handCount' | 'libraryCount'> & {
@@ -25,25 +26,33 @@ export type PlayTable = {
   revision: number
   // The latest rolls and seat changes, oldest first. Older snapshots have none.
   events?: TableEvent[]
+  // Whether the shared stack popup is open for everyone. Older snapshots have none: closed.
+  stackOpen?: boolean
 }
 
 const MAX_EVENTS = 12
 // The most cards one batched move or tap may name.
 export const MAX_BATCH = 80
 
+// At the table player names always read in capitals. Only what is shown changes: the seats
+// keep the stored name, which game records and profile links rely on.
+const shown = (name: string) => name.toUpperCase()
+
 function logEvent(table: PlayTable, by: Seat, text: string) {
   const events = table.events ??= []
-  events.push({ id: randomUUID(), at: Date.now(), by: by.name, text })
+  events.push({ id: randomUUID(), at: Date.now(), by: shown(by.name), text })
   if (events.length > MAX_EVENTS) events.splice(0, events.length - MAX_EVENTS)
 }
 
-// Each seated player's saved playing mat, by player key; a missing key clears it.
-export function applyPlaymats(table: PlayTable, playmats: Map<string, string>) {
+// Each seated player's saved table preferences, by player key; a missing key clears them.
+export function applyTablePrefs(table: PlayTable, prefs: Map<string, TablePrefs>) {
   let changed = false
   for (const seat of table.players) {
-    const next = playmats.get(seat.key) || undefined
-    if (seat.playmat !== next) {
-      seat.playmat = next
+    const playmat = prefs.get(seat.key)?.playmat || undefined
+    const tapLeft = prefs.get(seat.key)?.tapLeft || undefined
+    if (seat.playmat !== playmat || seat.tapLeft !== tapLeft) {
+      seat.playmat = playmat
+      seat.tapLeft = tapLeft
       changed = true
     }
   }
@@ -97,6 +106,35 @@ export function createPlayTable(decks: Array<{ key: string, name: string, comman
   return table
 }
 
+// Back to the start with the same decks and seats: tokens are gone, every card returns to its
+// owner's library or command zone untouched, life and damage reset, a random player goes first
+// and everyone draws a fresh opening hand to keep or mulligan.
+function restartPlayTable(table: PlayTable, by: Seat) {
+  const cards = [...table.cards.values()]
+  table.cards = new Map()
+  for (const seat of table.players) {
+    const own = [...seat.library, ...cards.filter(card => card.owner === seat.key && !card.token)]
+    seat.library = []
+    for (const card of own) {
+      const fresh: LiveCard = {
+        ...card, controller: seat.key, zone: card.commander ? 'command' : 'library',
+        tapped: false, faceDown: false, transformed: false,
+      }
+      for (const key of ['x', 'y', 'note', 'counters', 'casts'] as const) delete fresh[key]
+      if (card.commander) table.cards.set(fresh.id, fresh)
+      else seat.library.push(fresh)
+    }
+    Object.assign(seat, { life: 40, damage: {}, mulligans: 0, searching: false, kept: false, bottomRemaining: 0, conceded: false })
+    shuffle(seat.library)
+    draw(table, seat, 7)
+  }
+  table.turnIndex = table.startIndex = randomInt(table.players.length)
+  table.turnNumber = 1
+  table.stackOpen = false
+  table.startedAt = Date.now()
+  logEvent(table, by, `restarted the game: ${shown(table.players[table.turnIndex]!.name)} goes first`)
+}
+
 // Anyone without a seat is a spectator: they see only public cards, never a hand,
 // the scry zone, a library or the face of a face-down card.
 export function viewPlayTable(
@@ -115,10 +153,11 @@ export function viewPlayTable(
     bottomRemaining: seat?.bottomRemaining ?? 0,
     kept: seat?.kept ?? true,
     players: table.players.map(player => ({
-      key: player.key, name: player.name, life: player.life, damage: player.damage,
+      key: player.key, name: shown(player.name), life: player.life, damage: player.damage,
       commanders: player.commanders, mulligans: player.mulligans, conceded: player.conceded,
       online: audience.online.has(player.key),
       playmat: player.playmat,
+      tapLeft: player.tapLeft,
       libraryCount: player.library.length,
       handCount: cards.filter(card => card.owner === player.key && card.zone === 'hand').length,
     })),
@@ -128,7 +167,9 @@ export function viewPlayTable(
       const { id, owner, controller, zone, tapped, faceDown, x, y, counters } = card
       return [{ id, owner, controller, zone, tapped, faceDown, transformed: false, x, y, counters }]
     }),
-    events: table.events ?? [],
+    // Events logged before names were capitalized still show their actor in capitals.
+    events: (table.events ?? []).map(event => ({ ...event, by: shown(event.by) })),
+    stackOpen: Boolean(table.stackOpen),
     ...(seat?.searching ? { library: [...seat.library] } : {}),
   }
 }
@@ -142,11 +183,11 @@ export function summarizePlayTable(table: PlayTable, audience: { online: Set<str
   return {
     id: table.id,
     turnNumber: table.turnNumber,
-    turn: table.players[table.turnIndex]!.name,
+    turn: shown(table.players[table.turnIndex]!.name),
     savedAt: table.savedAt,
     spectators: audience.spectators,
     players: table.players.map(player => ({
-      key: player.key, name: player.name, conceded: player.conceded,
+      key: player.key, name: shown(player.name), conceded: player.conceded,
       commander: player.commanders.map(commander => commander.name).join(' / '),
       online: audience.online.has(player.key),
     })),
@@ -298,7 +339,7 @@ export function applyTableAction(table: PlayTable, actorKey: string, payload: un
       if (table.turnNumber !== 1 || candidates.length < 2) return false
       const first = candidates[randomInt(candidates.length)]!
       table.turnIndex = table.startIndex = first
-      logEvent(table, seat, `rolled for the starting player: ${table.players[first]!.name} goes first`)
+      logEvent(table, seat, `rolled for the starting player: ${shown(table.players[first]!.name)} goes first`)
       return true
     }
     case 'shuffleSeats': {
@@ -313,9 +354,16 @@ export function applyTableAction(table: PlayTable, actorKey: string, payload: un
       table.players = seats
       table.turnIndex = seats.findIndex(player => player.key === current)
       table.startIndex = seats.findIndex(player => player.key === start)
-      logEvent(table, seat, `randomized the seating: ${seats.map(player => player.name).join(' → ')}`)
+      logEvent(table, seat, `randomized the seating: ${seats.map(player => shown(player.name)).join(' → ')}`)
       return true
     }
+    case 'restart':
+      restartPlayTable(table, seat)
+      return true
+    case 'stack':
+      if (typeof action.open !== 'boolean' || action.open === Boolean(table.stackOpen)) return false
+      table.stackOpen = action.open
+      return true
     case 'token': {
       const name = typeof action.name === 'string' ? action.name.trim().slice(0, 100) : ''
       if (!name || [...table.cards.values()].filter(card => card.owner === seat.key && card.token).length >= 150) return false

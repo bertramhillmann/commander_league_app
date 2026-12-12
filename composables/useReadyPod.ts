@@ -14,7 +14,7 @@ const lobby = {
   notice: ref(''),
   locallyReady: ref(false),
   connected: ref(false),
-  // Where the waiting popup's content is teleported to.
+  // Where the waiting tab's content is teleported to.
   waitingTarget: shallowRef<HTMLElement>(),
 }
 let sendToLobby: (payload: object) => boolean = () => false
@@ -41,14 +41,14 @@ function reportPresence() {
   })
 }
 
-// Opens the waiting popup. Call it straight from a click: browsers block popups
-// opened later. The popup becomes the table once the game starts.
+// Opens the waiting tab. Call it straight from a click: browsers block new tabs
+// opened later. The tab becomes the table once the game starts.
 function openWaiting() {
   if (waiting && !waiting.closed) {
     waiting.focus()
     return
   }
-  waiting = window.open('', '_blank', 'popup,width=1440,height=900')
+  waiting = window.open('', '_blank')
   if (!waiting) return
   waiting.opener = null
   waitingFor = lobby.pod.value?.id
@@ -149,7 +149,7 @@ export function useReadyPod() {
     sendToLobby({ type: 'uninvite', id: pod.value.id, name })
   }
 
-  // Accepting opens the waiting popup, where you choose your commander and ready up.
+  // Accepting opens the waiting tab, where you choose your commander and ready up.
   function accept() {
     if (!pod.value) return
     clearMessages()

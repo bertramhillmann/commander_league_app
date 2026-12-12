@@ -24,6 +24,8 @@ export interface IPlayer extends Document {
   purchases: IPlayerPurchase[]
   // Image URL shown behind the player's battlefield at the Commander table.
   playmat?: string
+  // Taps their cards at the Commander table to the left (-90°) instead of the right.
+  tapLeft?: boolean
   createdAt: Date
   updatedAt: Date
 }
@@ -57,6 +59,7 @@ const PlayerSchema = new Schema<IPlayer>(
     nameKey: { type: String, required: true, unique: true, index: true },
     purchases: { type: [PlayerPurchaseSchema], default: [] },
     playmat: { type: String, default: '' },
+    tapLeft: { type: Boolean, default: false },
   },
   { timestamps: true }
 )

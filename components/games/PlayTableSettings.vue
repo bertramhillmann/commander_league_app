@@ -8,10 +8,12 @@ const props = defineProps<{
   turnNumber: number
   events: TableEvent[]
   playmat: string
+  // Whether you tap your cards to the left (-90°); saved with your player profile.
+  tapLeft: boolean
 }>()
 const felt = defineModel<TableFelt>('felt', { required: true })
 const showMats = defineModel<boolean>('showMats', { required: true })
-const emit = defineEmits<{ act: [action: TableAction], playmat: [url: string] }>()
+const emit = defineEmits<{ act: [action: TableAction], playmat: [url: string], tap: [left: boolean] }>()
 
 const sides = ref(20)
 const dieSides = computed(() => Math.min(MAX_DIE_SIDES, Math.max(2, Math.floor(Number(sides.value)) || 20)))
@@ -23,6 +25,13 @@ const matChanged = computed(() => (normalizePlaymat(matInput.value) ?? matInput.
 const matPreview = computed(() => matValid.value ? normalizePlaymat(matInput.value) : '')
 const previewFailed = ref(false)
 watch(matPreview, () => { previewFailed.value = false })
+
+// Wipes the game for everyone, so it asks first.
+function restart() {
+  if (window.confirm('Restart the game for everyone? All cards go back, life resets to 40 and everyone draws a new opening hand.')) {
+    emit('act', { type: 'restart' })
+  }
+}
 
 const recent = computed(() => [...props.events].reverse().slice(0, 5))
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' })
@@ -39,6 +48,7 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
           :title="turnNumber === 1 ? 'Pick a random player to take the first turn' : 'Only during the first round'"
           @click="emit('act', { type: 'rollStart' })"
         >Roll starting player</button>
+        <button type="button" class="tbtn--danger" :disabled="!canPlay" title="Reset everything and start again from the opening hands, for everyone" @click="restart">Restart game</button>
       </div>
       <form class="settings__row settings__die" @submit.prevent="emit('act', { type: 'roll', sides: dieSides })">
         <label>
@@ -75,6 +85,19 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
         <input v-model="showMats" type="checkbox">
         <span>Show other players' playing mats</span>
       </label>
+    </section>
+
+    <section v-if="seated" class="settings__group" aria-label="Tap direction">
+      <h3>Tap direction <small>Saved to your profile · everyone sees it</small></h3>
+      <div class="settings__felt" role="radiogroup" aria-label="Which way your cards turn when tapped">
+        <button
+          v-for="left in [false, true]" :key="String(left)" type="button" role="radio"
+          class="settings__swatch" :class="{ 'settings__swatch--on': tapLeft === left }"
+          :aria-checked="tapLeft === left" @click="tapLeft !== left && emit('tap', left)"
+        >
+          <span class="settings__tap" :class="{ 'settings__tap--left': left }" aria-hidden="true" />{{ left ? 'Left −90°' : 'Right 90°' }}
+        </button>
+      </div>
     </section>
 
     <form v-if="seated" class="settings__group" aria-label="Your playing mat" @submit.prevent="matValid && emit('playmat', normalizePlaymat(matInput) ?? '')">
@@ -125,6 +148,18 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
     }
 
     &.tbtn--primary { @include button-major(0.62rem, 0.14em); }
+
+    &.tbtn--danger {
+      background: transparent;
+      border-color: rgba($color-danger, 0.45);
+      color: $color-danger;
+
+      &:hover:not(:disabled) {
+        background: rgba($color-danger, 0.12);
+        border-color: $color-danger;
+        color: $color-primary-light;
+      }
+    }
   }
 
   input:not([type='checkbox']) {
@@ -250,6 +285,29 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
     border-color: $color-accent;
     color: $color-accent-light;
     box-shadow: 0 0 12px -4px rgba($color-accent, 0.6);
+  }
+}
+
+// A small card outline turned the way tapped cards will turn.
+.settings__tap {
+  flex: none;
+  width: 12px;
+  height: 17px;
+  border: 1px solid $color-accent;
+  border-radius: 2px;
+  background: rgba($color-accent, 0.15);
+  transform: rotate(90deg);
+
+  &--left { transform: rotate(-90deg); }
+
+  // The corner mark shows which way the top of the card went.
+  &::before {
+    content: '';
+    display: block;
+    width: 4px;
+    height: 4px;
+    margin: 2px;
+    background: $color-accent-light;
   }
 }
 

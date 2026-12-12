@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { CARD_BACK_IMAGE, formatCounter, type TableCard } from '~/utils/play'
 
-const props = defineProps<{ card: TableCard, movable: boolean }>()
+// tapLeft: the controller taps a quarter turn left (-90°) instead of right.
+const props = defineProps<{ card: TableCard, movable: boolean, tapLeft?: boolean }>()
 const face = computed(() => props.card.transformed ? props.card.backImage : props.card.image)
 </script>
 
@@ -11,6 +12,7 @@ const face = computed(() => props.card.transformed ? props.card.backImage : prop
     class="table-card"
     :class="{
       'table-card--tapped': card.tapped,
+      'table-card--tapped-left': card.tapped && tapLeft,
       'table-card--back': card.faceDown,
       'table-card--plate': !card.faceDown && !face,
       'table-card--commander': card.commander,
@@ -71,6 +73,7 @@ const face = computed(() => props.card.transformed ? props.card.backImage : prop
   }
 
   &--tapped { transform: rotate(90deg) scale(0.87); }
+  &--tapped-left { transform: rotate(-90deg) scale(0.87); }
 
   &--commander { box-shadow: 0 0 0 1px rgba($color-accent, 0.55), 0 4px 10px -3px rgba(0, 0, 0, 0.9); }
 }

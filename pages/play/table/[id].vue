@@ -53,8 +53,16 @@ const savedTime = computed(() => state.value?.savedAt
   : '')
 // Watching without a seat: everything public is shown, nothing can be changed.
 const spectating = computed(() => Boolean(state.value?.spectator))
-const opponents = computed(() => players.value.filter(player => player.key !== you.value))
-const upper = computed(() => opponents.value.slice(0, Math.ceil(opponents.value.length / 2)))
+// Opponents in turn order, starting with the player after you, so they sit around the table as seated.
+const opponents = computed(() => {
+  const seat = players.value.findIndex(player => player.key === you.value)
+  if (seat < 0) return players.value
+  return [...players.value.slice(seat + 1), ...players.value.slice(0, seat)]
+})
+// Up to three players your own seat keeps the lower row to itself, the full width of the board.
+const upper = computed(() => opponents.value.slice(0, self.value && players.value.length <= 3
+  ? opponents.value.length
+  : Math.ceil(opponents.value.length / 2)))
 const lower = computed(() => [...opponents.value.slice(upper.value.length), ...(self.value ? [self.value] : [])])
 const hand = computed(() => cards.value.filter(card => card.zone === 'hand'))
 // Cards you took off the top of your library to scry or surveil, top card first.
@@ -85,9 +93,13 @@ const commanders = computed(() => players.value.flatMap(player => player.command
   ownerKey: player.key,
   image: commander.image ?? cards.value.find(card => card.commander && card.owner === player.key && card.name === commander.name)?.image,
 }))))
-// The commanders that can deal this player commander damage: everyone else's.
+// The commanders that can deal this player commander damage: every one at the table, since a
+// commander you no longer control can hit you too. Your own come last, after everyone else's.
 function threats(player: TablePlayer) {
-  return commanders.value.filter(commander => commander.ownerKey !== player.key)
+  return [
+    ...commanders.value.filter(commander => commander.ownerKey !== player.key),
+    ...commanders.value.filter(commander => commander.ownerKey === player.key),
+  ]
 }
 // 0 at full health, 1 at death: the nearer of 0 life or 21 damage from one commander.
 // Squared, so the tile warms slowly at first and turns red fast near the end.
@@ -116,6 +128,10 @@ function act(action: TableAction) {
   if (send({ type: 'action', action }) && action.type === 'pass') savingTurn.value = true
 }
 
+function toggleStack() {
+  if (state.value) act({ type: 'stack', open: !state.value.stackOpen })
+}
+
 function openFinishForm() {
   message.value = ''
   finishOpen.value = true
@@ -133,19 +149,26 @@ const settingsOpen = ref(false)
 // Personal view settings live in this browser only; other players keep their own.
 const felt = ref<TableFelt>('green')
 const showMats = ref(true)
+// Seats whose zones you collapsed into a row under their battlefield, by player key.
+const compactSeats = ref<string[]>([])
 const VIEW_KEY = 'lcl-table-view'
 onMounted(() => {
   try {
     const saved = JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}')
     if (saved.felt === 'ember' || saved.felt === 'green') felt.value = saved.felt
     if (typeof saved.showMats === 'boolean') showMats.value = saved.showMats
+    if (Array.isArray(saved.compactSeats)) compactSeats.value = saved.compactSeats.filter((key: unknown) => typeof key === 'string').slice(0, 50)
   } catch {
     // Unreadable settings fall back to the defaults.
   }
 })
-watch([felt, showMats], () => {
-  localStorage.setItem(VIEW_KEY, JSON.stringify({ felt: felt.value, showMats: showMats.value }))
+watch([felt, showMats, compactSeats], () => {
+  localStorage.setItem(VIEW_KEY, JSON.stringify({ felt: felt.value, showMats: showMats.value, compactSeats: compactSeats.value }))
 })
+function setCompact(player: TablePlayer, value: boolean) {
+  const others = compactSeats.value.filter(key => key !== player.key)
+  compactSeats.value = value ? [...others, player.key].slice(-50) : others
+}
 // Your own mat always shows; other players' only while you want to see them.
 function playmatOf(player: TablePlayer) {
   return player.key === you.value || showMats.value ? player.playmat : undefined
@@ -153,6 +176,10 @@ function playmatOf(player: TablePlayer) {
 function savePlaymat(url: string) {
   message.value = ''
   send({ type: 'playmat', url })
+}
+function saveTapLeft(left: boolean) {
+  message.value = ''
+  send({ type: 'tap', left })
 }
 
 // Rolls and seat changes pop up for everyone at the table, then fade.
@@ -197,10 +224,10 @@ watch(() => looking.value.length, (count) => {
 })
 
 // The seats fill the board at 100%; the wheel zooms in towards the pointer and,
-// once zoomed, dragging empty table pans. The camera never shows past the edges.
+// once zoomed, left- or middle-dragging the table pans. The camera never shows past the edges.
 const viewport = ref<HTMLElement>()
 const camera = reactive({ x: 0, y: 0, zoom: 1 })
-let pan: { x: number, y: number, pointer: number } | undefined
+let pan: { x: number, y: number, startX: number, startY: number, pointer: number } | undefined
 const panning = ref(false)
 
 function clampCamera() {
@@ -232,19 +259,19 @@ function zoom(event: WheelEvent) {
 }
 
 function startPan(event: PointerEvent) {
-  if (event.button !== 0 && event.button !== 1) return
-  // Left-dragging empty battlefield draws a selection rectangle, zoomed or not.
   const target = event.target as Element
-  if (event.button === 0 && canPlay.value && target.closest('.seat__field') && !target.closest('.table-card, button, input, select, textarea, a')) {
-    startMarquee(event)
+  // Right-dragging empty battlefield draws a selection rectangle, zoomed or not.
+  if (event.button === 2) {
+    if (canPlay.value && target.closest('.seat__field') && !target.closest('.table-card, button, input, select, textarea, a')) startMarquee(event)
     return
   }
-  if (camera.zoom <= 1 && event.button === 0) return
-  if (event.button === 0 && (event.target as Element).closest('button, input, select, textarea, a, .zone, .life-hub')) return
+  // Left- or middle-dragging anything but a card or a control moves the board.
+  if (event.button !== 0 && event.button !== 1) return
+  if (event.button === 0 && target.closest('.table-card, button, input, select, textarea, a, .zone, .life-tile')) return
   event.preventDefault()
   closeMenu()
   viewport.value?.setPointerCapture(event.pointerId)
-  pan = { x: event.clientX - camera.x, y: event.clientY - camera.y, pointer: event.pointerId }
+  pan = { x: event.clientX - camera.x, y: event.clientY - camera.y, startX: event.clientX, startY: event.clientY, pointer: event.pointerId }
   panning.value = true
 }
 
@@ -256,8 +283,12 @@ function movePan(event: PointerEvent) {
   clampCamera()
 }
 
-function stopPan() {
+function stopPan(event?: PointerEvent) {
   endMarquee()
+  // A left click on empty felt, not a drag, still clears the selection.
+  if (event && pan?.pointer === event.pointerId && event.type === 'pointerup' && event.button === 0
+    && Math.abs(event.clientX - pan.startX) < 4 && Math.abs(event.clientY - pan.startY) < 4
+    && !(event.shiftKey || event.ctrlKey || event.metaKey)) clearSelection()
   pan = undefined
   panning.value = false
 }
@@ -312,6 +343,10 @@ function endMarquee() {
   const box = marquee.value
   if (!box) return
   marquee.value = undefined
+  // Windows opens the context menu when the right button comes up, wherever the drag ended.
+  const blockMenu = (event: Event) => event.preventDefault()
+  window.addEventListener('contextmenu', blockMenu, { capture: true, once: true })
+  setTimeout(() => window.removeEventListener('contextmenu', blockMenu, { capture: true }), 300)
   const left = Math.min(box.x0, box.x1)
   const right = Math.max(box.x0, box.x1)
   const top = Math.min(box.y0, box.y1)
@@ -692,13 +727,19 @@ onBeforeUnmount(() => {
       <span v-else-if="savedTime" class="table-bar__eyebrow">Saved {{ savedTime }}</span>
 
       <div v-if="state" class="table-bar__tools">
+        <button
+          type="button" class="stack-toggle" :class="{ 'stack-toggle--open': state.stackOpen, 'stack-toggle--busy': stack.length }"
+          :aria-pressed="Boolean(state.stackOpen)" :disabled="!canPlay"
+          :title="`${state.stackOpen ? 'Close' : 'Open'} the stack for everyone · drop a card here to put it on the stack`"
+          @click.stop="toggleStack" @dragover.prevent @drop.prevent.stop="drop($event, 'stack')"
+        >Stack <span>{{ stack.length }}</span></button>
         <button v-if="camera.zoom > 1" type="button" title="Reset zoom (0)" @click="resetZoom">Zoom {{ Math.round(camera.zoom * 100) }}% · Reset</button>
         <details class="table-help" @click.stop>
           <summary>Controls</summary>
           <div class="table-help__body">
             <p><kbd>Alt</kbd> inspect the hovered card</p>
-            <p>Wheel to zoom · middle-drag (or drag outside the battlefields) to pan · <kbd>0</kbd> reset</p>
-            <p>Drag on empty battlefield to select cards · <kbd>Shift</kbd>/<kbd>Ctrl</kbd>+click adds one · <kbd>Ctrl</kbd>+<kbd>A</kbd> all</p>
+            <p>Wheel to zoom · left-drag the table to pan · <kbd>0</kbd> reset</p>
+            <p>Right-drag on empty battlefield to select cards · <kbd>Shift</kbd>/<kbd>Ctrl</kbd>+click adds one · <kbd>Ctrl</kbd>+<kbd>A</kbd> all</p>
             <p>Drag a selected card to move the whole selection · <kbd>Esc</kbd> clear</p>
             <p>Click a graveyard, exile or your library to list it in order</p>
             <p>Click or right-click a card for actions</p>
@@ -709,6 +750,7 @@ onBeforeUnmount(() => {
             <p><kbd>T</kbd> tap · <kbd>F</kbd> flip · <kbd>Shift</kbd>+<kbd>F</kbd> transform</p>
             <p><kbd>Shift</kbd>+click life ± to change it by 5</p>
             <p>Click a commander under a life total for +1 damage, right-click for −1</p>
+            <p><kbd>Zones</kbd> on a seat folds its piles into a row under the battlefield</p>
           </div>
         </details>
         <div class="table-settings" @click.stop>
@@ -719,8 +761,8 @@ onBeforeUnmount(() => {
             <GamesPlayTableSettings
               v-model:felt="felt" v-model:showMats="showMats"
               :can-play="canPlay" :seated="!spectating" :turn-number="state.turnNumber"
-              :events="state.events ?? []" :playmat="self?.playmat ?? ''"
-              @act="act" @playmat="savePlaymat"
+              :events="state.events ?? []" :playmat="self?.playmat ?? ''" :tap-left="Boolean(self?.tapLeft)"
+              @act="act" @playmat="savePlaymat" @tap="saveTapLeft"
             />
           </div>
         </div>
@@ -743,79 +785,74 @@ onBeforeUnmount(() => {
         <div
           ref="viewport" class="board-viewport" :class="{ 'board-viewport--zoomed': camera.zoom > 1, 'board-viewport--panning': panning }"
           @wheel="zoom" @pointerdown="startPan" @pointermove="movePan" @pointerup="stopPan"
-          @pointercancel="stopPan" @lostpointercapture="stopPan"
+          @pointercancel="stopPan" @lostpointercapture="stopPan" @contextmenu.prevent
         >
           <div class="seat-grid" :style="{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})` }">
-            <div v-if="upper.length" class="seat-row">
-              <GamesPlaySeat
-                v-for="(player, index) in upper" :key="player.key" top :zones="zoneSide(upper, index)" :player="player" :you="you" :cards="cards"
-                :current="state.turn === player.key" :can-play="canPlay" :felt="felt" :playmat="playmatOf(player)" :selected="selected"
-                @menu="openMenu" @hover="hover" @drag="startDrag" @drop="drop" @view="view" @drag-top="startTopDrag"
-              />
-            </div>
-            <div v-if="lower.length" class="seat-row">
-              <GamesPlaySeat
-                v-for="(player, index) in lower" :key="player.key" :zones="zoneSide(lower, index)" :player="player" :you="you" :cards="cards"
-                :current="state.turn === player.key" :can-play="canPlay" :felt="felt" :playmat="playmatOf(player)" :selected="selected"
-                @menu="openMenu" @hover="hover" @drag="startDrag" @drop="drop" @view="view" @drag-top="startTopDrag"
-              />
-            </div>
-
-            <!-- Life and commander damage for everyone, pinned where the seats meet. It lives in the
-                 zoomed layer, so it scales and pans with the board. Tiles
-                 follow the seating: the upper row's players above, the lower row's below. -->
-            <section class="life-hub" aria-label="Life and commander damage">
-              <template v-for="(row, rowIndex) in [upper, lower]" :key="rowIndex">
-                <span v-if="rowIndex === 1 && upper.length && lower.length" class="life-hub__divider" aria-hidden="true"><i /></span>
-                <div v-if="row.length" class="life-hub__row" :class="{ 'life-hub__row--upper': rowIndex === 0 }">
-                  <article
-                    v-for="player in row" :key="player.key" class="life-tile"
-                    :class="{
-                      'life-tile--current': state.turn === player.key,
-                      'life-tile--out': player.conceded,
-                      'life-tile--self': player.key === you,
-                      'life-tile--dead': danger(player) >= 1,
-                    }"
-                    :style="{ '--danger': danger(player) }"
-                  >
-                    <h3><span>{{ player.name }}</span></h3>
-                    <div class="life-tile__life">
-                      <button type="button" :aria-label="`Remove life from ${player.name} (Shift: 5)`" :disabled="!canPlay || player.conceded" @click="lifeStep(player, -1, $event)">−</button>
-                      <strong>{{ player.life }}</strong>
-                      <button type="button" :aria-label="`Add life to ${player.name} (Shift: 5)`" :disabled="!canPlay || player.conceded" @click="lifeStep(player, 1, $event)">+</button>
-                    </div>
-                    <!-- Every opposing commander at once: its art, and the damage it has dealt this player. -->
-                    <ul v-if="threats(player).length" class="life-tile__cmd" :aria-label="`Commander damage taken by ${player.name}`">
-                      <li v-for="commander in threats(player)" :key="commander.id">
-                        <button
-                          type="button" class="cmd-chip"
-                          :class="{
-                            'cmd-chip--hit': (player.damage[commander.id] ?? 0) > 0,
-                            'cmd-chip--hot': (player.damage[commander.id] ?? 0) >= 15,
-                            'cmd-chip--lethal': (player.damage[commander.id] ?? 0) >= 21,
-                          }"
-                          :style="artStyle(commander.image)"
-                          :title="`${commander.name} (${commander.owner}) dealt ${player.name} ${player.damage[commander.id] ?? 0} commander damage. Click +1, right-click −1.`"
-                          :aria-label="`${commander.name} commander damage to ${player.name}: ${player.damage[commander.id] ?? 0}. Click to add one, right-click to remove one.`"
-                          :disabled="!canPlay || player.conceded"
-                          @click="damageStep(player, commander.id, $event.shiftKey ? -1 : 1)"
-                          @contextmenu.prevent="damageStep(player, commander.id, -1)"
-                        >
-                          <span v-if="!commander.image" class="cmd-chip__initial" aria-hidden="true">{{ commander.name.charAt(0) }}</span>
-                          <span class="cmd-chip__value">{{ player.damage[commander.id] ?? 0 }}</span>
-                        </button>
-                      </li>
-                    </ul>
-                  </article>
-                </div>
-              </template>
-            </section>
+            <!-- Upper row first, then the lower one with your own seat. Each seat carries its player's
+                 life and commander damage beside the name, so nothing floats over the battlefields. -->
+            <template v-for="(row, rowIndex) in [upper, lower]" :key="rowIndex">
+              <div v-if="row.length" class="seat-row">
+                <GamesPlaySeat
+                  v-for="(player, index) in row" :key="player.key" :top="rowIndex === 0" :zones="zoneSide(row, index)" :player="player" :you="you" :cards="cards"
+                  :current="state.turn === player.key" :can-play="canPlay" :felt="felt" :playmat="playmatOf(player)" :selected="selected"
+                  :compact="compactSeats.includes(player.key)" @compact="setCompact(player, $event)"
+                  @menu="openMenu" @hover="hover" @drag="startDrag" @drop="drop" @view="view" @drag-top="startTopDrag"
+                >
+                  <template #life>
+                    <article
+                      :aria-label="`Life and commander damage: ${player.name}`"
+                      class="life-tile"
+                      :class="{
+                        'life-tile--current': state.turn === player.key,
+                        'life-tile--out': player.conceded,
+                        'life-tile--self': player.key === you,
+                        'life-tile--dead': danger(player) >= 1,
+                      }"
+                      :style="{ '--danger': danger(player) }"
+                    >
+                      <div class="life-tile__life">
+                        <button type="button" :aria-label="`Remove life from ${player.name} (Shift: 5)`" :disabled="!canPlay || player.conceded" @click="lifeStep(player, -1, $event)">−</button>
+                        <strong>{{ player.life }}</strong>
+                        <button type="button" :aria-label="`Add life to ${player.name} (Shift: 5)`" :disabled="!canPlay || player.conceded" @click="lifeStep(player, 1, $event)">+</button>
+                      </div>
+                      <!-- Every commander at once, the player's own last: its art, and the damage it has dealt this player. -->
+                      <ul v-if="threats(player).length" class="life-tile__cmd" :aria-label="`Commander damage taken by ${player.name}`">
+                        <li v-for="commander in threats(player)" :key="commander.id">
+                          <button
+                            type="button" class="cmd-chip"
+                            :class="{
+                              'cmd-chip--own': commander.ownerKey === player.key,
+                              'cmd-chip--hit': (player.damage[commander.id] ?? 0) > 0,
+                              'cmd-chip--hot': (player.damage[commander.id] ?? 0) >= 15,
+                              'cmd-chip--lethal': (player.damage[commander.id] ?? 0) >= 21,
+                            }"
+                            :style="artStyle(commander.image)"
+                            :title="`${commander.name} (${commander.owner}) dealt ${player.name} ${player.damage[commander.id] ?? 0} commander damage. Click +1, right-click −1.`"
+                            :aria-label="`${commander.name} commander damage to ${player.name}: ${player.damage[commander.id] ?? 0}. Click to add one, right-click to remove one.`"
+                            :disabled="!canPlay || player.conceded"
+                            @click="damageStep(player, commander.id, $event.shiftKey ? -1 : 1)"
+                            @contextmenu.prevent="damageStep(player, commander.id, -1)"
+                          >
+                            <span v-if="!commander.image" class="cmd-chip__initial" aria-hidden="true">{{ commander.name.charAt(0) }}</span>
+                            <span class="cmd-chip__value">{{ player.damage[commander.id] ?? 0 }}</span>
+                          </button>
+                        </li>
+                      </ul>
+                    </article>
+                  </template>
+                </GamesPlaySeat>
+              </div>
+            </template>
           </div>
 
         </div>
 
-        <section class="stack-rail" aria-label="Stack" @dragover.prevent @drop.prevent.stop="drop($event, 'stack')">
-          <h2>Stack <span>{{ stack.length }}</span></h2>
+        <!-- Closed by default to leave the board its space; opening or closing it does so for everyone at the table. -->
+        <section v-if="state.stackOpen" class="stack-rail" aria-label="Stack" @click.stop @dragover.prevent @drop.prevent.stop="drop($event, 'stack')">
+          <header>
+            <h2>Stack <span>{{ stack.length }}</span></h2>
+            <button type="button" aria-label="Close the stack for everyone" title="Close for everyone" :disabled="!canPlay" @click="toggleStack">✕</button>
+          </header>
           <div class="stack-rail__cards">
             <GamesPlayCard
               v-for="card in stack" :key="card.id" :card="card" :movable="card.controller === you && canPlay"
@@ -1228,6 +1265,31 @@ kbd {
   color: $color-accent-light;
 }
 
+// Opens the shared stack popup; the count glows while spells are waiting on it.
+.commander-table button.stack-toggle {
+  gap: 6px;
+
+  span {
+    min-width: 1.4em;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: rgba($color-accent, 0.12);
+    color: $color-text-muted;
+    text-align: center;
+  }
+
+  &.stack-toggle--busy span {
+    background: $color-primary;
+    color: $color-text;
+    box-shadow: 0 0 8px rgba($color-primary-light, 0.7);
+  }
+
+  &.stack-toggle--open {
+    border-color: $color-accent;
+    color: $color-accent-light;
+  }
+}
+
 .table-settings__body {
   position: absolute;
   z-index: 40;
@@ -1298,9 +1360,9 @@ kbd {
 
 .table-board {
   grid-area: 2 / 1;
+  position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
   min-height: 0;
   padding: 6px 6px 0;
 }
@@ -1335,57 +1397,7 @@ kbd {
   min-height: 0;
 }
 
-// ── Life hub ────────────────────────────────────────────────────────────────
-
-// No plate behind the hub: each player's life floats as its own glass medallion
-// where the seats meet, the upper row's players above a gilt divider.
-.life-hub {
-  position: absolute;
-  z-index: 5;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  display: grid;
-  justify-items: center;
-  gap: 6px;
-  cursor: default;
-  pointer-events: none;
-
-  > * { pointer-events: auto; }
-}
-
-.life-hub__row {
-  display: flex;
-  justify-content: center;
-  align-items: flex-start;
-  gap: 8px;
-
-  &--upper { align-items: flex-end; }
-}
-
-.life-hub__divider {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-width: 9rem;
-  pointer-events: none;
-
-  &::before,
-  &::after {
-    content: '';
-    flex: 1;
-    @include rule($color-accent, 0.5);
-  }
-
-  i {
-    width: 7px;
-    height: 7px;
-    transform: rotate(45deg);
-    background: linear-gradient(135deg, $color-accent-light, $color-primary-light);
-    box-shadow: 0 0 10px rgba($color-accent, 0.7);
-  }
-}
+// ── Life: one glass strip per seat, beside the player's name ────────────────
 
 .life-tile {
   // --danger (0–1, set inline) blends every gold and smoke tone of the tile towards blood red.
@@ -1396,13 +1408,13 @@ kbd {
   --edge: #{$color-accent};
   --rim: color-mix(in srgb, var(--edge) var(--cool), #ff4a32);
   position: relative;
-  display: grid;
-  justify-items: center;
-  gap: 2px;
-  min-width: 8.4rem;
-  max-width: 11rem;
-  padding: 6px 8px 7px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px;
   border: 1px solid transparent;
+  cursor: default;
   // A thin edge, brighter at the corners, over dark smoked glass; both run red with --danger.
   background:
     linear-gradient(
@@ -1418,62 +1430,23 @@ kbd {
       var(--rim)
     ) border-box;
   box-shadow:
-    0 12px 28px -10px rgba(0, 0, 0, 0.95),
-    0 0 calc(18px + var(--danger) * 22px) -4px color-mix(in srgb, var(--glow) var(--cool), rgba(255, 64, 40, 0.8));
-  backdrop-filter: blur(6px);
+    0 4px 12px -6px rgba(0, 0, 0, 0.95),
+    0 0 calc(10px + var(--danger) * 16px) -4px color-mix(in srgb, var(--glow) var(--cool), rgba(255, 64, 40, 0.8));
   transition: box-shadow $transition-base, opacity $transition-base, filter $transition-base;
-
-  h3 {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    max-width: 100%;
-    margin: 0;
-    @include ui-label(0.58rem);
-    letter-spacing: 0.14em;
-    color: $color-text-muted;
-
-    span {
-      overflow: hidden;
-      white-space: nowrap;
-      text-overflow: ellipsis;
-    }
-  }
-
-  &--self h3 { color: $color-text; }
 
   &--current {
     --glow: #{rgba($color-accent, 0.55)};
     --edge: #{$color-accent-light};
-
-    h3 {
-      color: $color-accent-light;
-
-      &::before {
-        content: '';
-        width: 5px;
-        height: 5px;
-        transform: rotate(45deg);
-        background: $color-accent;
-        box-shadow: 0 0 8px $color-accent;
-        animation: life-pulse 1.6s ease-in-out infinite;
-      }
-    }
   }
 
   // At 0 life or 21 commander damage the whole tile throbs.
   &--dead { animation: life-throb 1.4s ease-in-out infinite; }
 
-  &--out {
-    opacity: 0.4;
-    filter: grayscale(0.8);
-  }
-
   // Ghost steppers either side of the total (the :not() outranks the page's general button style).
   button:not(.table-card):not(.cmd-chip) {
     min-height: 0;
-    width: 24px;
-    height: 24px;
+    width: 20px;
+    height: 20px;
     padding: 0;
     border: 1px solid transparent;
     border-radius: 50%;
@@ -1493,14 +1466,12 @@ kbd {
 .life-tile__life {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 2px;
-  width: 100%;
+  gap: 1px;
 
   strong {
     min-width: 2.4ch;
     font-family: $font-family-ui;
-    font-size: 2rem;
+    font-size: 1.35rem;
     font-weight: $font-weight-bold;
     line-height: 1;
     text-align: center;
@@ -1521,13 +1492,10 @@ kbd {
 // One round chip per opposing commander, its art behind the damage it has dealt.
 .life-tile__cmd {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 4px;
-  width: 100%;
-  margin: 2px 0 0;
-  padding: 5px 0 0;
-  border-top: 1px solid rgba($color-accent, 0.14);
+  gap: 3px;
+  margin: 0;
+  padding: 0 0 0 6px;
+  border-left: 1px solid rgba($color-accent, 0.14);
   list-style: none;
 }
 
@@ -1535,9 +1503,9 @@ kbd {
   position: relative;
   display: grid;
   place-items: center;
-  width: 28px;
+  width: 24px;
   min-height: 0;
-  height: 28px;
+  height: 24px;
   padding: 0;
   overflow: hidden;
   border: 1px solid rgba($color-accent, 0.3);
@@ -1595,6 +1563,14 @@ kbd {
   font-size: 1.2rem;
 }
 
+// The player's own commander: rarely hits them, so it stays faded until it does.
+.commander-table button.cmd-chip--own:not(.cmd-chip--hit) {
+  opacity: 0.45;
+  border-style: dashed;
+
+  &:is(:hover, :focus-visible) { opacity: 1; }
+}
+
 .cmd-chip__value {
   position: relative;
   font-family: $font-family-ui;
@@ -1607,8 +1583,8 @@ kbd {
 }
 
 @keyframes life-throb {
-  0%, 100% { box-shadow: 0 12px 28px -10px rgba(0, 0, 0, 0.95), 0 0 30px -4px rgba(255, 64, 40, 0.75); }
-  50% { box-shadow: 0 12px 28px -10px rgba(0, 0, 0, 0.95), 0 0 44px 0 rgba(255, 64, 40, 0.95); }
+  0%, 100% { box-shadow: 0 4px 12px -6px rgba(0, 0, 0, 0.95), 0 0 18px -4px rgba(255, 64, 40, 0.75); }
+  50% { box-shadow: 0 4px 12px -6px rgba(0, 0, 0, 0.95), 0 0 28px 0 rgba(255, 64, 40, 0.95); }
 }
 
 @keyframes life-pulse {
@@ -1616,20 +1592,40 @@ kbd {
   50% { opacity: 0.45; }
 }
 
+// A popup floating over the board's right edge, so the seats keep the full width while it is closed.
 .stack-rail {
   --card-w: clamp(64px, min(7vw, 11vh), 112px);
+  position: absolute;
+  z-index: 20;
+  top: 12px;
+  right: 12px;
+  bottom: 12px;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  width: calc(var(--card-w) + 20px);
+  width: calc(var(--card-w) + 28px);
   min-height: 0;
+  max-height: calc(var(--card-w) * 6);
   padding: 6px 10px;
-  background: linear-gradient(180deg, rgba(16, 14, 12, 0.92), rgba(8, 7, 6, 0.94));
-  border: 1px solid rgba($color-accent, 0.16);
+  background: linear-gradient(180deg, rgba(18, 16, 14, 0.97), rgba(9, 8, 7, 0.97));
+  border: 1px solid rgba($color-accent, 0.35);
+  box-shadow: $shadow-lg, inset 0 0 0 3px rgba(9, 8, 7, 0.9), inset 0 0 0 4px rgba($color-accent, 0.1);
+
+  header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+  }
+
+  header button:not(.table-card) {
+    min-height: 22px;
+    padding: 0 6px;
+  }
 
   h2 {
     display: flex;
-    justify-content: space-between;
+    gap: 6px;
     color: $color-accent;
     @include ui-label(0.62rem);
 

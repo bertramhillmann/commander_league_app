@@ -3,7 +3,7 @@ import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import type { PodPick } from '~/utils/play'
 
 // Mounted once in app.vue: keeps the Play lobby connected on every page, shows
-// incoming invitations and drives the waiting popup.
+// incoming invitations and drives the waiting tab.
 startPlayLobby()
 const {
   you, pod, active, connected, canLaunch, locallyReady, error, notice, waitingTarget, invitation, self, isHost,

@@ -76,6 +76,8 @@ export type TablePlayer = {
   online?: boolean
   // The player's own playing mat: an image URL shown behind their battlefield.
   playmat?: string
+  // The player taps their cards a quarter turn left (-90°) instead of right (90°).
+  tapLeft?: boolean
 }
 
 // Something everyone at the table should see happen: a die roll, the starting
@@ -130,6 +132,8 @@ export type TableView = {
   bottomRemaining: number
   // The latest table events, oldest first.
   events?: TableEvent[]
+  // The stack popup is shared: anyone seated opens or closes it for the whole table.
+  stackOpen?: boolean
 }
 
 export type TableAction =
@@ -147,7 +151,8 @@ export type TableAction =
   | { type: 'moveMany', cards: Array<{ id: string, x?: number, y?: number }>, zone: PlayZone, controller?: string, bottom?: boolean }
   | { type: 'tapMany', cards: Array<{ id: string }>, tapped: boolean }
   | { type: 'roll', sides: number }
-  | { type: 'rollStart' | 'shuffleSeats' }
+  | { type: 'rollStart' | 'shuffleSeats' | 'restart' }
+  | { type: 'stack', open: boolean }
 
 export type PlayEvent =
   | { type: 'pong' }

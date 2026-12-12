@@ -16,6 +16,8 @@ const props = defineProps<{
   playmat?: string
   // Battlefield cards picked with the selection rectangle or Ctrl-click.
   selected?: ReadonlySet<string>
+  // Zones in a single row under the battlefield, graveyard and exile showing only their top card.
+  compact?: boolean
 }>()
 const emit = defineEmits<{
   menu: [card: TableCard, event: MouseEvent]
@@ -24,6 +26,7 @@ const emit = defineEmits<{
   drop: [event: DragEvent, zone: PlayZone, player: string]
   view: [zone: 'graveyard' | 'exile' | 'library', player: string]
   dragTop: [event: DragEvent]
+  compact: [value: boolean]
 }>()
 
 // A mat that does not load leaves the felt showing instead of a broken image.
@@ -31,10 +34,11 @@ const matFailed = ref(false)
 watch(() => props.playmat, () => { matFailed.value = false })
 
 const field = computed(() => props.cards.filter(card => card.zone === 'battlefield' && card.controller === props.player.key))
-const piles = computed(() => (['command', 'graveyard', 'exile'] as const).map(zone => ({
-  zone,
-  cards: props.cards.filter(card => card.zone === zone && card.owner === props.player.key).reverse(),
-})))
+const piles = computed(() => (['command', 'graveyard', 'exile'] as const).map((zone) => {
+  const cards = props.cards.filter(card => card.zone === zone && card.owner === props.player.key).reverse()
+  // Compact piles show only the newest card; the count and the list still cover the whole pile.
+  return { zone, cards, shown: props.compact && zone !== 'command' ? cards.slice(0, 1) : cards }
+}))
 // Commander names with their current tax, when the commander card is visible to you.
 const commanderLine = computed(() => props.player.commanders.map((commander) => {
   const card = props.cards.find(entry => entry.commander && entry.owner === props.player.key && entry.name === commander.name)
@@ -45,7 +49,7 @@ const commanderLine = computed(() => props.player.commanders.map((commander) => 
 <template>
   <section
     class="seat"
-    :class="{ 'seat--top': top, 'seat--zones-left': zones === 'left', 'seat--current': current, 'seat--out': player.conceded, 'seat--self': player.key === you, 'seat--ember': felt === 'ember' }"
+    :class="{ 'seat--top': top, 'seat--zones-left': zones === 'left', 'seat--current': current, 'seat--out': player.conceded, 'seat--self': player.key === you, 'seat--ember': felt === 'ember', 'seat--compact': compact }"
   >
     <header class="seat__head">
       <PlayersPlayerPortrait
@@ -62,6 +66,17 @@ const commanderLine = computed(() => props.player.commanders.map((commander) => 
         </h2>
         <p>{{ commanderLine }}</p>
       </div>
+
+      <!-- The table fills in this player's life and commander damage, right beside the name. -->
+      <slot name="life" />
+
+      <button
+        type="button" class="seat__compact" :aria-pressed="Boolean(compact)"
+        :title="compact ? 'Expand the zones beside the battlefield' : 'Collapse the zones into a row under the battlefield'"
+        @click.stop="emit('compact', !compact)"
+      >
+        Zones <span aria-hidden="true">{{ compact ? '▸' : '▾' }}</span>
+      </button>
 
       <div class="seat__hand" :title="`${player.handCount} card(s) in hand`">
         <span class="seat__hand-backs" aria-hidden="true">
@@ -88,7 +103,7 @@ const commanderLine = computed(() => props.player.commanders.map((commander) => 
         :style="{ left: `${card.x ?? (index % 6) * 15}%`, top: `${card.y ?? Math.min(58, Math.floor(index / 6) * 29)}%` }"
       >
         <GamesPlayCard
-          :card="card" :movable="card.controller === you"
+          :card="card" :movable="card.controller === you" :tap-left="player.tapLeft"
           @contextmenu.prevent.stop="emit('menu', card, $event)" @click.stop="emit('menu', card, $event)"
           @mouseenter="emit('hover', card)" @mouseleave="emit('hover', null)"
           @dragstart="emit('drag', card, $event)"
@@ -109,8 +124,8 @@ const commanderLine = computed(() => props.player.commanders.map((commander) => 
         </h3>
         <div class="zone__cards">
           <GamesPlayCard
-            v-for="(card, index) in pile.cards" :key="card.id" :card="card" :movable="card.controller === you"
-            :style="{ '--z': pile.cards.length - index }"
+            v-for="(card, index) in pile.shown" :key="card.id" :card="card" :movable="card.controller === you"
+            :style="{ '--z': pile.shown.length - index }"
             @contextmenu.prevent.stop="emit('menu', card, $event)" @click.stop="emit('menu', card, $event)"
             @mouseenter="emit('hover', card)" @mouseleave="emit('hover', null)"
             @dragstart="emit('drag', card, $event)"
@@ -204,8 +219,10 @@ const commanderLine = computed(() => props.player.commanders.map((commander) => 
 }
 
 .seat__who {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
+  // A long name or a row of tags gives way before the life strip beside it.
+  overflow: hidden;
 
   h2 {
     display: flex;
@@ -250,6 +267,30 @@ const commanderLine = computed(() => props.player.commanders.map((commander) => 
     background: rgba($color-accent, 0.12);
     color: $color-accent-light;
   }
+}
+
+.seat__compact {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 0;
+  padding: 2px 7px;
+  border: 1px solid rgba($color-accent, 0.22);
+  border-radius: $border-radius-md;
+  background: rgba(3, 3, 3, 0.5);
+  color: $color-text-muted;
+  @include ui-label(0.55rem);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color $transition-fast, color $transition-fast;
+
+  &:hover {
+    border-color: $color-accent;
+    color: $color-accent-light;
+  }
+
+  &[aria-pressed='true'] { color: $color-accent; }
 }
 
 .seat__stat-label {
@@ -397,6 +438,45 @@ const commanderLine = computed(() => props.player.commanders.map((commander) => 
 .seat--zones-left .seat__zones {
   grid-template-areas: 'library command' 'graveyard graveyard' 'exile exile';
   grid-template-columns: auto minmax(0, 1fr);
+}
+
+// Compact: the zones leave the side of the battlefield for one low row beneath it,
+// kept on the seat's outer edge. Doubled classes outrank the left-zones layouts above.
+.seat.seat--compact {
+  grid-template-areas: 'field' 'zones' 'head';
+  grid-template-rows: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr);
+
+  &.seat--top {
+    grid-template-areas: 'head' 'field' 'zones';
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+
+  .seat__zones {
+    --card-w: clamp(26px, 8cqh, 50px);
+    display: flex;
+    justify-content: flex-end;
+    align-items: stretch;
+    width: auto;
+    overflow: auto hidden;
+  }
+
+  &.seat--zones-left .seat__zones {
+    flex-direction: row-reverse;
+  }
+
+  .zone {
+    flex: none;
+    padding: 2px 4px 4px;
+
+    h3 { margin-bottom: 2px; }
+  }
+
+  // A single top card per pile, so the header sets the zone's width.
+  .zone__cards {
+    justify-content: center;
+    overflow: visible;
+  }
 }
 
 .zone {

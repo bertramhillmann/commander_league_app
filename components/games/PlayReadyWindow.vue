@@ -18,7 +18,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ launch: [], toggleReady: [], pick: [commander: string], leave: [] }>()
 
-// The ready check lives in its own popup window, which starts out blank. Copy the
+// The ready check lives in its own tab, which starts out blank. Copy the
 // app's stylesheets and fonts into it so it looks like the rest of the app.
 watch(() => props.target, (target) => {
   const doc = target?.ownerDocument

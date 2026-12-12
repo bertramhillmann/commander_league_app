@@ -3,8 +3,8 @@ import type { Peer } from 'crossws'
 import { normalizeDeckIdentityKey } from '../../utils/deckLinks'
 import { normalizePlaymat, type LiveTable, type PlayEvent, type PlayPresence, type PodMember, type PodPick } from '../../utils/play'
 import { importPlayDecks } from '../utils/playDecks'
-import { applyPlaymats, applyTableAction, createPlayTable, isPlayTableRunning, summarizePlayTable, viewPlayTable, type PlayTable } from '../utils/playTable'
-import { loadPlaymats, savePlaymat } from '../utils/playmats'
+import { applyTableAction, applyTablePrefs, createPlayTable, isPlayTableRunning, summarizePlayTable, viewPlayTable, type PlayTable } from '../utils/playTable'
+import { loadTablePrefs, savePlaymat, saveTapLeft } from '../utils/playmats'
 import { authorizeRealtime, hasRealtimeSession } from '../utils/realtime'
 import { isAdminUser } from '../utils/playerAuth'
 import {
@@ -252,11 +252,11 @@ async function checkpointAction(state: PlayPeer, table: PlayTable, payload: Reco
 }
 
 // Mats are cosmetic: a table still opens when they cannot be read.
-async function refreshPlaymats(table: PlayTable) {
+async function refreshTablePrefs(table: PlayTable) {
   try {
-    return applyPlaymats(table, await loadPlaymats(table.players.map(player => player.key)))
+    return applyTablePrefs(table, await loadTablePrefs(table.players.map(player => player.key)))
   } catch (error) {
-    console.error('Could not load playing mats', error)
+    console.error('Could not load table preferences', error)
     return false
   }
 }
@@ -275,6 +275,23 @@ async function setPlaymat(state: PlayPeer, value: unknown) {
     const seat = table.players.find(player => player.key === state.key)
     if (!seat) continue
     seat.playmat = url || undefined
+    broadcastTable(table)
+  }
+}
+
+async function setTapLeft(state: PlayPeer, value: unknown) {
+  if (typeof value !== 'boolean') return send(state.peer, { type: 'error', message: 'That action is unavailable.' })
+  try {
+    await saveTapLeft(state.name, value)
+  } catch (error) {
+    console.error('Could not save tap direction', error)
+    return send(state.peer, { type: 'error', message: 'Could not save your tap direction. Try again.' })
+  }
+  // Every open table you sit at turns your tapped cards the new way right away.
+  for (const table of tables.values()) {
+    const seat = table.players.find(player => player.key === state.key)
+    if (!seat) continue
+    seat.tapLeft = value || undefined
     broadcastTable(table)
   }
 }
@@ -368,7 +385,7 @@ async function handlePod(state: PlayPeer, payload: Record<string, unknown>) {
       let table = pod.pendingTable
       if (!table) {
         table = createPlayTable(await importPlayDecks(picks))
-        await refreshPlaymats(table)
+        await refreshTablePrefs(table)
       }
       if (pods.get(key) !== pod) return
       if (!readyToLaunch(pod)) return notifyPod(pod, 'A player became unavailable while the decks were loading.')
@@ -423,7 +440,7 @@ export default defineWebSocketHandler({
         if (!admin && !table.players.some(player => player.key === request.context.playerKey)) {
           return new Response('Table unavailable', { status: 404 })
         }
-        await refreshPlaymats(table)
+        await refreshTablePrefs(table)
         tables.set(tableId, tables.get(tableId) ?? table)
         table = tables.get(tableId)!
         checkpoints.set(tableId, savedPlaySummary(table))
@@ -497,8 +514,9 @@ export default defineWebSocketHandler({
     }
     if (state.spectator) return send(peer, { type: 'error', message: 'Spectators cannot change the table.' })
     if (payload.type === 'playmat') return await setPlaymat(state, payload.url)
+    if (payload.type === 'tap') return await setTapLeft(state, payload.left)
     const action = payload.action as Record<string, unknown> | undefined
-    if (payload.type === 'action' && (action?.type === 'pass' || action?.type === 'concede')) {
+    if (payload.type === 'action' && (action?.type === 'pass' || action?.type === 'concede' || action?.type === 'restart')) {
       return await checkpointAction(state, table, payload, action)
     }
     if (payload.type !== 'action' || !applyTableAction(table, state.key, action)) {
