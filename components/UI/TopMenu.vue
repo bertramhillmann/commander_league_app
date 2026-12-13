@@ -10,9 +10,67 @@
 
     <!-- Desktop nav links -->
     <div class="top-menu__links">
+      <template v-for="item in items" :key="item.to">
+      <!-- Players: hovering opens every player; a name opens their commanders, the button their cardpool. -->
+      <div
+        v-if="item.to === '/players'"
+        class="top-menu__dropdown"
+        @mouseenter="openPlayersMenu"
+        @mouseleave="closePlayersMenuSoon"
+        @focusin="openPlayersMenu"
+        @focusout="onPlayersFocusOut"
+        @keydown.esc="playersOpen = false"
+      >
+        <NuxtLink
+          :to="item.to"
+          class="top-menu__link"
+          :class="{ 'top-menu__link--active': isActive(item) }"
+          aria-haspopup="menu"
+          :aria-expanded="playersOpen"
+          @click="playersOpen = false"
+        >
+          {{ item.label }}
+          <span class="top-menu__caret" aria-hidden="true">▾</span>
+        </NuxtLink>
+        <Transition name="players-pop">
+          <div v-if="playersOpen && playerNames.length" class="players-menu" role="menu" aria-label="Players">
+            <span class="players-menu__corner players-menu__corner--tl" aria-hidden="true" />
+            <span class="players-menu__corner players-menu__corner--br" aria-hidden="true" />
+            <ul class="players-menu__list">
+              <li v-for="name in playerNames" :key="name" class="players-menu__row">
+                <NuxtLink
+                  :to="playerPath(name)"
+                  class="players-menu__player"
+                  :class="{ 'players-menu__player--active': isPlayerActive(name, 'commanders') }"
+                  role="menuitem"
+                  :title="`${name}'s commanders`"
+                  @click="playersOpen = false"
+                >
+                  <PlayersPlayerPortrait :name="name" :src="portrait(name)" :size="28" alt="" />
+                  <span class="players-menu__name">{{ name }}</span>
+                </NuxtLink>
+                <NuxtLink
+                  :to="{ path: playerPath(name), query: { tab: 'cardpool' } }"
+                  class="players-menu__cardpool"
+                  :class="{ 'players-menu__cardpool--active': isPlayerActive(name, 'cardpool') }"
+                  role="menuitem"
+                  :title="`${name}'s cardpool`"
+                  :aria-label="`${name}'s cardpool`"
+                  @click="playersOpen = false"
+                >
+                  <svg viewBox="0 0 20 20" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.4"><rect x="6.5" y="4" width="9" height="13" /><path d="M4 14.5 V2.5 H12" /></g></svg>
+                  Cardpool
+                </NuxtLink>
+              </li>
+            </ul>
+            <NuxtLink to="/players" class="players-menu__all" @click="playersOpen = false">
+              All players <span aria-hidden="true">→</span>
+            </NuxtLink>
+          </div>
+        </Transition>
+      </div>
       <NuxtLink
-        v-for="item in items"
-        :key="item.to"
+        v-else
         :to="item.to"
         class="top-menu__link"
         :class="{ 'top-menu__link--active': isActive(item), 'top-menu__play': item.to === '/play' }"
@@ -28,6 +86,7 @@
           :aria-label="`${openTradeCount} open trade${openTradeCount === 1 ? '' : 's'}`"
         >{{ openTradeCount }}</span>
       </NuxtLink>
+      </template>
     </div>
 
     <!-- Desktop auth -->
@@ -212,6 +271,45 @@ function isActive(item: (typeof items)[number]) {
   const myLen = matchLen(item)
   if (myLen === 0) return false
   return (items as readonly (typeof items)[number][]).every((other) => matchLen(other) <= myLen)
+}
+
+// ── Players dropdown ─────────────────────────────────────────────────────────
+
+const { standings } = useLeagueState()
+const playerNames = computed(() => standings.value.map((player) => player.name).sort((left, right) => left.localeCompare(right)))
+const playersOpen = ref(false)
+let playersCloseTimer: ReturnType<typeof setTimeout> | undefined
+
+function openPlayersMenu() {
+  clearTimeout(playersCloseTimer)
+  playersOpen.value = true
+}
+
+/** A short grace period, so the pointer can cross the gap into the menu. */
+function closePlayersMenuSoon() {
+  clearTimeout(playersCloseTimer)
+  playersCloseTimer = setTimeout(() => (playersOpen.value = false), 180)
+}
+
+function onPlayersFocusOut(event: FocusEvent) {
+  const next = event.relatedTarget as Node | null
+  if (!next || !(event.currentTarget as Node).contains(next)) closePlayersMenuSoon()
+}
+
+watch(() => route.fullPath, () => (playersOpen.value = false))
+onBeforeUnmount(() => clearTimeout(playersCloseTimer))
+
+function playerPath(name: string) {
+  return `/players/${encodeURIComponent(name)}`
+}
+
+function portrait(name: string) {
+  return playerImages[`../../assets/img/${name.toLowerCase()}.png`] ?? null
+}
+
+function isPlayerActive(name: string, tab: 'commanders' | 'cardpool') {
+  if (decodeURIComponent(route.path) !== playerPath(name) && route.path !== playerPath(name)) return false
+  return (typeof route.query.tab === 'string' ? route.query.tab : 'commanders') === tab
 }
 
 async function signOut() {
@@ -430,6 +528,161 @@ async function signOut() {
       box-shadow: 0 0 10px rgba($color-primary-light, 0.6);
     }
   }
+}
+
+// ── Players dropdown ──────────────────────────────────────────────────────────
+
+.top-menu__dropdown {
+  position: relative;
+  display: flex;
+}
+
+.top-menu__caret {
+  margin-left: 5px;
+  font-size: 0.6rem;
+  opacity: 0.6;
+  transition: transform $transition-fast;
+
+  [aria-expanded='true'] > & {
+    transform: rotate(180deg);
+  }
+}
+
+.players-menu {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  z-index: 50;
+  width: min(20rem, calc(100vw - 2rem));
+  padding: $spacing-2 0 0;
+  border: 1px solid rgba($color-accent, 0.3);
+  background:
+    radial-gradient(120% 60% at 50% 0%, rgba($color-accent, 0.07), transparent 65%),
+    linear-gradient(180deg, #15120f, #0a0908);
+  box-shadow:
+    0 1.2rem 3rem rgba(0, 0, 0, 0.7),
+    inset 0 0 0 3px rgba(10, 9, 8, 0.9),
+    inset 0 0 0 4px rgba($color-accent, 0.1);
+  color: $color-text;
+  transform: translateX(-50%);
+}
+
+.players-menu__corner {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border: 0 solid rgba($color-accent, 0.7);
+  pointer-events: none;
+
+  &--tl { top: 5px; left: 5px; border-top-width: 1px; border-left-width: 1px; }
+  &--br { right: 5px; bottom: 5px; border-right-width: 1px; border-bottom-width: 1px; }
+}
+
+// Long rosters scroll; the scrollbar stays clear of the corner brackets.
+.players-menu__list {
+  max-height: min(60vh, 28rem);
+  margin: 0 10px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  scrollbar-width: thin;
+  scrollbar-color: rgba($color-accent, 0.3) transparent;
+}
+
+.players-menu__row {
+  display: flex;
+  align-items: center;
+  gap: $spacing-2;
+  padding-right: $spacing-2;
+  border-left: 2px solid transparent;
+  transition: background $transition-fast, border-color $transition-fast;
+
+  &:hover,
+  &:focus-within {
+    background: rgba($color-primary, 0.12);
+    border-left-color: $color-primary-light;
+  }
+}
+
+.players-menu__player {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: $spacing-3;
+  min-width: 0;
+  padding: 6px $spacing-2 6px $spacing-4;
+  color: $color-text-muted;
+  text-decoration: none;
+  @include ui-label(0.74rem);
+  transition: color $transition-fast;
+
+  &:hover,
+  &:focus-visible {
+    color: $color-text;
+    outline: none;
+  }
+
+  &--active {
+    color: $color-accent;
+  }
+}
+
+.players-menu__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.players-menu__cardpool {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border: 1px solid rgba($color-accent, 0.3);
+  color: $color-text-muted;
+  text-decoration: none;
+  @include ui-label(0.6rem);
+  transition: color $transition-fast, border-color $transition-fast, background $transition-fast;
+
+  svg {
+    width: 13px;
+    height: 13px;
+  }
+
+  &:hover,
+  &:focus-visible,
+  &--active {
+    border-color: $color-accent;
+    background: rgba($color-accent, 0.1);
+    color: $color-accent;
+    outline: none;
+  }
+}
+
+.players-menu__all {
+  display: block;
+  margin-top: $spacing-1;
+  padding: 8px $spacing-4 10px;
+  border-top: 1px solid $border-color;
+  color: $color-accent;
+  text-decoration: none;
+  @include ui-label(0.66rem);
+
+  &:hover {
+    color: $color-accent-light;
+  }
+}
+
+.players-pop-enter-active,
+.players-pop-leave-active {
+  transition: opacity $transition-fast, transform $transition-fast;
+}
+
+.players-pop-enter-from,
+.players-pop-leave-to {
+  opacity: 0;
+  transform: translate(-50%, -4px);
 }
 
 // Open trades count next to the "Trades" link.

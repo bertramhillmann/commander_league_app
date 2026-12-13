@@ -99,7 +99,7 @@ function tone(item: AppNotification) {
 function icon(item: AppNotification) {
   if (item.type === 'announcement') return '✦'
   if (/comment/i.test(item.title)) return '❝'
-  if (/completed|confirmed/i.test(item.title)) return '✓'
+  if (/completed|confirmed|accepted/i.test(item.title)) return '✓'
   return '⇄'
 }
 
@@ -220,10 +220,12 @@ $done-color: #8fbf73;
 
 .notifications__list {
   max-height: min(55vh, 30rem);
-  margin: 0;
+  // The scrollbar ends above the lower corner bracket and stays inside the frame.
+  margin: 0 10px 24px 0;
   padding: $spacing-2 0;
   overflow-y: auto;
   list-style: none;
+  scrollbar-width: thin;
   scrollbar-color: rgba($color-accent, 0.3) transparent;
 }
 

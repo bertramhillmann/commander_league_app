@@ -21,6 +21,8 @@ interface IDecklist {
   color?: string
   /** Card set as commander; empty = the card named like the deck's commander. */
   commander?: string
+  /** The player's own name for the deck; empty = the commander's name. */
+  name?: string
   createdAt?: Date
   updatedAt?: Date
 }
@@ -50,6 +52,7 @@ const DecklistSchema = new Schema<IDecklist>(
     sortKey: { type: String, default: 'name' },
     color: { type: String, default: '' },
     commander: { type: String, default: '' },
+    name: { type: String, default: '' },
   },
   { collection: 'decklists', timestamps: true },
 )

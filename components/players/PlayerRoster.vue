@@ -65,12 +65,15 @@
           <span role="columnheader" class="roster__col--num roster__col--wide">Avg Cmdr MMR</span>
           <template v-if="seasons.length">
             <span
-              v-for="season in seasons"
-              :key="season.index"
               role="columnheader"
               class="roster__col--num roster__col--wide"
-              :title="`${season.label}: average points per game`"
-            >{{ seasonShortLabel(season.label) }} Avg</span>
+              title="Average of the season averages (points per game) over every season played"
+            >Seasons Avg</span>
+            <span
+              role="columnheader"
+              class="roster__col--num roster__col--wide"
+              :title="currentSeason ? `${currentSeason.label}: average points per game` : undefined"
+            >{{ currentSeason ? seasonShortLabel(currentSeason.label) : 'Season' }} Avg</span>
           </template>
           <span v-else role="columnheader" class="roster__col--num roster__col--wide">Avg / game</span>
           <span role="columnheader" class="roster__col--wide">Top Commander</span>
@@ -120,13 +123,8 @@
           </span>
 
           <template v-if="seasons.length">
-            <span
-              v-for="season in seasons"
-              :key="season.index"
-              class="roster__col--num roster__col--wide roster__muted"
-              role="cell"
-              :title="season.startMs > now ? `${season.label} starts ${season.startDate}` : undefined"
-            >{{ seasonCell(row.player.seasonScores?.[season.index] ?? null, season) }}</span>
+            <span class="roster__col--num roster__col--wide roster__muted" role="cell">{{ formatScore(allSeasonsAverage(row.player)) }}</span>
+            <span class="roster__col--num roster__col--wide roster__muted" role="cell">{{ formatScore(currentSeasonAverage(row.player)) }}</span>
           </template>
           <span v-else class="roster__col--num roster__col--wide roster__muted" role="cell">{{ fmt(row.player.avgPerGame) }}</span>
 
@@ -228,9 +226,22 @@ function seasonShortLabel(label: string) {
   return label.replace(/^Season\s+/i, 'S')
 }
 
-function seasonCell(score: number | null, season: LeagueSeasonRange) {
-  if (season.startMs > now) return '—'
-  return score === null ? '—' : fmt(score)
+/** Average of the season averages, over the seasons that have started and in which the player scored. */
+function allSeasonsAverage(player: LeagueStanding): number | null {
+  const scores = seasons.value
+    .filter((season) => season.startMs <= now)
+    .map((season) => player.seasonScores?.[season.index] ?? null)
+    .filter((score): score is number => score !== null && Number.isFinite(score))
+  return scores.length ? scores.reduce((sum, score) => sum + score, 0) / scores.length : null
+}
+
+function currentSeasonAverage(player: LeagueStanding): number | null {
+  const season = currentSeason.value
+  return season ? (player.seasonScores?.[season.index] ?? null) : null
+}
+
+function formatScore(score: number | null) {
+  return score === null ? '—' : fmt(Math.round(score * 100) / 100)
 }
 
 // ── Commanders: top commander by MMR and the average commander MMR ─────────────
@@ -292,13 +303,14 @@ const podium = computed(() => {
   }))
 })
 
-type SortKey = 'rank' | 'games' | 'winRate' | 'mmr' | 'season' | 'name'
+type SortKey = 'rank' | 'games' | 'winRate' | 'mmr' | 'allSeasons' | 'season' | 'name'
 
 const sortOptions = computed(() => [
   { key: 'rank' as SortKey, label: 'Rank' },
   { key: 'games' as SortKey, label: 'Games' },
   { key: 'winRate' as SortKey, label: 'Win %' },
   { key: 'mmr' as SortKey, label: 'Cmdr MMR' },
+  ...(seasons.value.length ? [{ key: 'allSeasons' as SortKey, label: 'Seasons Avg' }] : []),
   { key: 'season' as SortKey, label: currentSeason.value ? `${seasonShortLabel(currentSeason.value.label)} Avg` : 'Avg' },
   { key: 'name' as SortKey, label: 'Name' },
 ])
@@ -312,8 +324,7 @@ function winRate(player: Pick<LeagueStanding, 'gamesPlayed' | 'baseWins'>): numb
 }
 
 function seasonAverage(player: LeagueStanding) {
-  const season = currentSeason.value
-  return season ? (player.seasonScores?.[season.index] ?? -Infinity) : player.avgPerGame
+  return currentSeason.value ? (currentSeasonAverage(player) ?? -Infinity) : player.avgPerGame
 }
 
 const rows = computed(() => {
@@ -331,6 +342,7 @@ const rows = computed(() => {
       case 'games': return right.player.gamesPlayed - left.player.gamesPlayed || byRank(left, right)
       case 'winRate': return winRate(right.player) - winRate(left.player) || byRank(left, right)
       case 'mmr': return right.averageMmr.value - left.averageMmr.value || byRank(left, right)
+      case 'allSeasons': return (allSeasonsAverage(right.player) ?? -Infinity) - (allSeasonsAverage(left.player) ?? -Infinity) || byRank(left, right)
       case 'season': return seasonAverage(right.player) - seasonAverage(left.player) || byRank(left, right)
       case 'name': return left.player.name.localeCompare(right.player.name)
       default: return byRank(left, right)
@@ -338,9 +350,9 @@ const rows = computed(() => {
   })
 })
 
-// One column per season (or a single Avg / game column without seasons).
+// All seasons and the current season (or a single Avg / game column without seasons).
 const gridColumns = computed(() => {
-  const averages = Math.max(1, seasons.value.length)
+  const averages = seasons.value.length ? 2 : 1
   return `3rem minmax(13rem, 1.5fr) minmax(8rem, 1fr) 4.5rem 4.5rem 6.5rem repeat(${averages}, 4.5rem) minmax(15rem, 1.6fr)`
 })
 

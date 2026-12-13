@@ -10,6 +10,7 @@ import {
   normalizeDeckSortKey,
   sanitizeDeckCards,
   sanitizeDeckCommander,
+  sanitizeDeckName,
 } from '../../../utils/decklists'
 import { isValidDeckColor, normalizeDeckGroups } from '~/utils/cardpool'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
@@ -21,6 +22,7 @@ type DecklistBody = {
   sortKey?: unknown
   color?: unknown
   commander?: unknown
+  name?: unknown
 }
 
 const MAX_GROUPS = 40
@@ -65,6 +67,7 @@ export default defineEventHandler(async (event) => {
         sortKey: normalizeDeckSortKey(body.sortKey),
         color: isValidDeckColor(body.color) ? body.color.toLowerCase() : '',
         commander,
+        name: sanitizeDeckName(body.name),
       },
       $setOnInsert: { playerName: player.name, commanderName },
     },

@@ -7,20 +7,34 @@ import { loadCardpoolWithDecks } from '../utils/decklists'
 import { formatTrade, tradeEvent } from '../utils/trades'
 import { cardNameKey, isFreeBasicLand } from '~/utils/cardpool'
 
-// Asks another player for a card from their cardpool. Two players share one
-// open trade: whoever opened it, either of them can add the other's cards.
-// Adding a card resets both confirmations.
+const MAX_CARDS_PER_REQUEST = 100
+
+/** "Sol Ring", or "3 cards: Sol Ring, Arcane Signet, …" for the other player's notification. */
+function describeCards(names: string[]) {
+  return names.length === 1 ? names[0]! : `${names.length} cards: ${names.join(', ')}`
+}
+
+// Asks another player for cards from their cardpool: cardName, or several at
+// once as cardNames. Two players share one open trade: whoever opened it,
+// either of them can add the other's cards. Adding cards resets both confirmations.
 export default defineEventHandler(async (event) => {
   const session = getPlayerSession(event)
   if (!session) {
     throw createError({ statusCode: 401, statusMessage: 'Authentication required' })
   }
 
-  const body = await readBody<{ owner?: unknown, cardName?: unknown }>(event)
+  const body = await readBody<{ owner?: unknown, cardName?: unknown, cardNames?: unknown }>(event)
   const ownerName = typeof body?.owner === 'string' ? body.owner.trim() : ''
-  const cardName = typeof body?.cardName === 'string' ? body.cardName.trim() : ''
-  if (!ownerName || !cardName || cardName.length > 200) {
+  const rawNames: unknown[] = Array.isArray(body?.cardNames) ? body.cardNames : [body?.cardName]
+  // Each card once, by its name key.
+  const askedNames = [...new Map(rawNames
+    .filter((name): name is string => typeof name === 'string' && name.trim().length > 0 && name.length <= 200)
+    .map((name) => [cardNameKey(name), name.trim()] as const)).values()]
+  if (!ownerName || askedNames.length === 0) {
     throw createError({ statusCode: 400, statusMessage: 'owner and cardName are required' })
+  }
+  if (askedNames.length > MAX_CARDS_PER_REQUEST) {
+    throw createError({ statusCode: 400, statusMessage: `Ask for at most ${MAX_CARDS_PER_REQUEST} cards at once` })
   }
 
   await connectToDatabase()
@@ -37,15 +51,21 @@ export default defineEventHandler(async (event) => {
 
   // Any card the holder owns can be asked for, also one a deck plays: if they
   // agree, the trade takes it out of their decks. Basic lands are free for everyone.
-  if (isFreeBasicLand(cardName)) {
+  const tradable = askedNames.filter((name) => !isFreeBasicLand(name))
+  if (tradable.length === 0) {
     throw createError({ statusCode: 400, statusMessage: 'Basic lands are free for every player and cannot be traded' })
   }
   const { copies } = await loadCardpoolWithDecks(holder.nameKey)
-  const card = copies.find((entry) => !entry.unlimited && cardNameKey(entry.name) === cardNameKey(cardName))
-  if (!card) {
-    throw createError({ statusCode: 404, statusMessage: `${holder.name} does not own this card` })
+  const owned = new Map(copies.filter((entry) => !entry.unlimited).map((entry) => [cardNameKey(entry.name), entry]))
+  const cards = tradable
+    .map((name) => owned.get(cardNameKey(name)))
+    .filter((card): card is NonNullable<typeof card> => Boolean(card))
+    .map((card) => ({ name: card.name, ...(card.printing ? { printing: card.printing } : {}) }))
+  if (cards.length === 0) {
+    throw createError({ statusCode: 404, statusMessage: `${holder.name} does not own ${tradable.length === 1 ? 'this card' : 'these cards'}` })
   }
-  const tradeCard = { name: card.name, ...(card.printing ? { printing: card.printing } : {}) }
+  /** Asked for, but not tradable: basic lands and cards the holder does not own. */
+  const skipped = askedNames.filter((name) => isFreeBasicLand(name) || !owned.has(cardNameKey(name)))
   const actor = { name: me.name, nameKey: me.nameKey }
 
   const existing = await Trade.findOne({
@@ -62,30 +82,40 @@ export default defineEventHandler(async (event) => {
       requesterKey: me.nameKey,
       owner: holder.name,
       ownerKey: holder.nameKey,
-      requestedCards: [tradeCard],
+      requestedCards: cards,
       offeredCards: [],
       revision: 1,
-      lastEvent: tradeEvent('created', actor, card.name),
+      lastEvent: tradeEvent('created', actor, describeCards(cards.map((card) => card.name))),
     })
-    return { ok: true, alreadyRequested: false, trade: formatTrade(trade.toObject()) }
+    return { ok: true, alreadyRequested: false, added: cards.map((card) => card.name), skipped, trade: formatTrade(trade.toObject()) }
   }
 
   // The holder's cards go to me: requestedCards if I opened the trade, offeredCards if they did.
   const field = existing.requesterKey === me.nameKey ? 'requestedCards' : 'offeredCards'
+  const present = new Set((existing[field] ?? []).map((card: { name: string }) => cardNameKey(card.name)))
+  const fresh = cards.filter((card) => !present.has(cardNameKey(card.name)))
+  if (fresh.length === 0) {
+    return { ok: true, alreadyRequested: true, added: [], skipped, trade: formatTrade(existing) }
+  }
+
   const trade = await Trade.findOneAndUpdate(
-    { _id: existing._id, status: 'open', [`${field}.name`]: { $ne: card.name } },
+    { _id: existing._id, status: 'open', [`${field}.name`]: { $nin: fresh.map((card) => card.name) } },
     {
-      $push: { [field]: tradeCard },
-      $set: { requesterConfirmed: false, ownerConfirmed: false, lastEvent: tradeEvent('card-added', actor, card.name) },
+      $push: { [field]: { $each: fresh } },
+      $set: {
+        requesterConfirmed: false,
+        ownerConfirmed: false,
+        lastEvent: tradeEvent('card-added', actor, describeCards(fresh.map((card) => card.name))),
+      },
       $inc: { revision: 1 },
     },
     { new: true },
   ).lean()
 
   if (!trade) {
-    // Already in there (or the trade closed meanwhile).
+    // Added meanwhile (or the trade closed).
     const current = await Trade.findById(existing._id).lean()
-    return { ok: true, alreadyRequested: true, trade: formatTrade(current ?? existing) }
+    return { ok: true, alreadyRequested: true, added: [], skipped, trade: formatTrade(current ?? existing) }
   }
-  return { ok: true, alreadyRequested: false, trade: formatTrade(trade) }
+  return { ok: true, alreadyRequested: false, added: fresh.map((card) => card.name), skipped, trade: formatTrade(trade) }
 })

@@ -92,7 +92,7 @@ async function loadSide(name: string, nameKey: string, session: ClientSession | 
   const [pool, decks] = await Promise.all([
     Cardpool.findOne({ playerNameKey: nameKey }).select('cards revision').session(session).lean(),
     Decklist.find({ playerNameKey: nameKey })
-      .select('commanderName commanderNameKey cards groups commander')
+      .select('commanderName commanderNameKey cards groups commander name')
       .session(session)
       .lean(),
   ])
@@ -105,6 +105,7 @@ async function loadSide(name: string, nameKey: string, session: ClientSession | 
         _id: deck._id,
         commanderName: formatted.commanderName,
         commander: formatted.commander ?? '',
+        name: formatted.name ?? '',
         cards: formatted.cards.map((card) => ({ name: card.name, group: card.group, quantity: card.quantity ?? 1 })),
       }
     }),

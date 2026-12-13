@@ -222,7 +222,20 @@
               <ul class="trade-warning__list">
                 <li v-for="card in deckWarning" :key="card.name">
                   <strong>{{ card.name }}</strong>
-                  <span>{{ card.decks.join(', ') }}</span>
+                  <!-- The decks it leaves, by their commander's card. -->
+                  <ul class="trade-warning__decks" :aria-label="`Decks holding ${card.name}`">
+                    <li v-for="deck in impactDecks(card)" :key="deck.deck" class="trade-warning__deck" :title="deck.label">
+                      <img
+                        v-if="commanderImage(deck.commander)"
+                        :src="commanderImage(deck.commander)!"
+                        :alt="deck.label"
+                        class="trade-warning__commander"
+                        draggable="false"
+                      />
+                      <span v-else class="trade-warning__commander trade-warning__commander--plate">{{ deck.commander }}</span>
+                      <span class="trade-warning__deck-name">{{ deck.label }}</span>
+                    </li>
+                  </ul>
                 </li>
               </ul>
               <div class="trade-warning__actions">
@@ -259,6 +272,7 @@ import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { formatPlayerName } from '~/utils/playerNames'
 import {
   splitCardReferences,
+  splitCommanderNames,
   TRADE_COMMENT_MAX_LENGTH,
   type TradeCard,
   type TradeRecord,
@@ -280,7 +294,30 @@ const cancelArmed = ref(false)
 const draft = ref('')
 const panel = ref<HTMLElement | null>(null)
 /** Own cards that would leave decks; set while the warning is open. */
-const deckWarning = ref<Array<{ name: string, decks: string[] }> | null>(null)
+type ImpactDeck = { deck: string, label: string, commander: string }
+type DeckImpactCard = { name: string, decks: string[], deckInfo?: ImpactDeck[] }
+const deckWarning = ref<DeckImpactCard[] | null>(null)
+
+// Commander cards for the warning: each deck is shown by its (first) commander.
+const { preloadCommanderImages, getCachedCommanderImage } = useImageCache()
+
+function impactDecks(card: DeckImpactCard): ImpactDeck[] {
+  return card.deckInfo ?? card.decks.map((deck) => ({ deck, label: deck, commander: deck.replace(/\s*\(\d+\)$/, '') }))
+}
+
+function commanderCardName(commander: string) {
+  return splitCommanderNames(commander)[0] ?? commander
+}
+
+function commanderImage(commander: string) {
+  return getCachedCommanderImage(commander, 'normal') ?? getCachedCommanderImage(commanderCardName(commander), 'normal')
+}
+
+watch(deckWarning, (cards) => {
+  if (!cards?.length) return
+  const names = cards.flatMap((card) => impactDecks(card).map((deck) => commanderCardName(deck.commander)))
+  void preloadCommanderImages([...new Set(names)], ['normal'])
+})
 const commentList = ref<HTMLElement | null>(null)
 
 // ── Loading ──────────────────────────────────────────────────────────────────
@@ -422,7 +459,7 @@ const formatDateTime = (value?: string) => (value ? dateTimeFormat.format(new Da
 // ── Changing the trade ───────────────────────────────────────────────────────
 
 /** Deck impact the server sent back with a refused confirmation. */
-let lastDeckImpact: Array<{ name: string, decks: string[] }> | null = null
+let lastDeckImpact: DeckImpactCard[] | null = null
 
 async function act(request: () => Promise<{ trade: TradeRecord }>, success = '') {
   busy.value = true
@@ -458,7 +495,7 @@ async function setConfirmed(confirmed: boolean, acceptDeckRemoval = false) {
   if (confirmed && !acceptDeckRemoval) {
     // Cards a deck plays may go: the player sees which first.
     busy.value = true
-    const impact = await $fetch<{ cards: Array<{ name: string, decks: string[] }> }>(tradeUrl('/impact')).catch(() => ({ cards: [] }))
+    const impact = await $fetch<{ cards: DeckImpactCard[] }>(tradeUrl('/impact')).catch(() => ({ cards: [] }))
     busy.value = false
     if (impact.cards.length) {
       deckWarning.value = impact.cards
@@ -610,10 +647,13 @@ $faulty-color: #e0605a;
   outline: none;
 }
 
+// The scrollbar runs between the corner brackets, inside the frame, never over them.
 .trade-dialog__scroll {
   min-height: 0;
+  margin: 36px 14px 36px 0;
   overflow-y: auto;
-  padding: $spacing-8 $spacing-8 $spacing-6;
+  padding: 0 calc(#{$spacing-8} - 14px) 0 $spacing-8;
+  scrollbar-width: thin;
   scrollbar-color: rgba($color-accent, 0.3) transparent;
 }
 
@@ -1374,7 +1414,7 @@ $comment-avatar-reach: 8px; // how far the turned square pokes out of its box
   gap: $spacing-2;
   list-style: none;
 
-  li {
+  > li {
     display: flex;
     flex-direction: column;
     padding: $spacing-2 $spacing-3;
@@ -1386,11 +1426,52 @@ $comment-avatar-reach: 8px; // how far the turned square pokes out of its box
     color: $color-text;
     font-family: $font-family-ui;
   }
+}
 
-  span {
-    font-size: $font-size-xs;
-    color: $color-text-muted;
+.trade-warning__decks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-3;
+  margin-top: $spacing-2;
+  list-style: none;
+}
+
+.trade-warning__deck {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 92px;
+}
+
+.trade-warning__commander {
+  display: block;
+  width: 100%;
+  aspect-ratio: 63 / 88;
+  border-radius: 4.5% / 3.2%;
+  object-fit: cover;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.9), 0 0 0 2px rgba($faulty-color, 0.55), 0 8px 18px -8px rgba(0, 0, 0, 0.95);
+
+  &--plate {
+    display: flex;
+    align-items: flex-end;
+    padding: 6px;
+    background: $color-bg-elevated;
+    color: $color-text;
+    font-size: 0.62rem;
+    line-height: 1.2;
   }
+}
+
+.trade-warning__deck-name {
+  width: 100%;
+  overflow: hidden;
+  color: $color-text-muted;
+  font-size: $font-size-xs;
+  line-height: 1.2;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .trade-warning__actions {
@@ -1442,7 +1523,7 @@ $comment-avatar-reach: 8px; // how far the turned square pokes out of its box
   }
 
   .trade-dialog__scroll {
-    padding: $spacing-8 $spacing-4 $spacing-6;
+    padding: 0 $spacing-2 0 $spacing-4;
   }
 
   .trade-dialog__sides {

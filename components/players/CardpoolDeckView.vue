@@ -15,6 +15,15 @@
         Edit commander deck
       </button>
 
+      <button
+        type="button"
+        class="deck-view__button"
+        title="Give this deck its own name, to tell it apart from other decks with the same commander"
+        @click="emit('rename')"
+      >
+        Rename
+      </button>
+
       <details ref="colorPicker" class="deck-view__color">
         <summary class="deck-view__color-toggle" title="Deck colour">
           <span class="deck-view__color-swatch" />
@@ -74,17 +83,6 @@
         {{ addMode ? 'Done adding' : 'Add cards' }}
       </button>
 
-      <button
-        v-if="deck.archidektDeckId"
-        type="button"
-        class="deck-view__button"
-        :disabled="importing"
-        title="Fill this deck with the cards of its Archidekt list"
-        @click="emit('import')"
-      >
-        {{ importing ? 'Importing…' : 'Import from Archidekt' }}
-      </button>
-
       <button type="button" class="deck-view__button" title="Download this deck as a comma separated list" @click="emit('export')">
         Export CSV
       </button>
@@ -112,15 +110,18 @@
     </div>
 
     <p v-if="deck.cards.length === 0 && !addMode" class="deck-view__empty">
-      No cards in this deck yet. Use “Add cards” to pick them from your cardpool<template v-if="deck.archidektDeckId">, or import its Archidekt list</template>.
+      No cards in this deck yet. Use “Add cards” to pick them from your cardpool.
     </p>
 
     <PlayersCardpoolListView
       v-if="view === 'list'"
       :groups="listGroups"
       :preview-entry="previewEntry"
+      :keep-empty="customGroups"
       removable
+      movable
       @remove="removeCard"
+      @move="moveCard"
     />
 
     <template v-else>
@@ -307,7 +308,6 @@ const props = defineProps<{
   deckColor: string
   validation: DeckValidation
   saveState?: 'saving' | 'saved' | 'error'
-  importing?: boolean
   /** Card tiles, or the text list in columns. */
   view?: 'cards' | 'list'
   /** List view: the card shown large beside the list. */
@@ -316,11 +316,12 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   update: [deck: CardpoolDeck]
-  import: []
   /** A context menu opened or closed (the panel hides its hover preview meanwhile). */
   menu: [open: boolean]
   /** Enter deck building mode for this deck. */
   edit: []
+  /** Give the deck its own name. */
+  rename: []
   /** Download the deck as a comma separated list. */
   export: []
 }>()
@@ -334,7 +335,7 @@ const dragKey = ref<string | null>(null)
 const dropGroup = ref<string | null>(null)
 
 watch(() => props.deck.commanderNameKey, () => {
-  addMode.value = props.deck.cards.length === 0 && !props.deck.archidektDeckId
+  addMode.value = props.deck.cards.length === 0
   renamingGroup.value = null
 }, { immediate: true })
 
@@ -434,6 +435,9 @@ const addableCards = computed(() =>
 function isCustomGroup(group: string) {
   return !isDefaultDeckGroup(group)
 }
+
+/** The deck's own groups (not the type groups): shown in the list view even while empty. */
+const customGroups = computed(() => props.deck.groups.filter(isCustomGroup))
 
 // ── Collapsed groups: a view preference, kept per deck in this browser ───────
 
@@ -583,14 +587,24 @@ const cardMenuItems = computed<CardMenuItem[]>(() => {
       { key: 'add-deck', label: 'Add to deck', icon: '+' },
     ]
   }
+  // The deck's own groups, so cards reach them without dragging (the list view has no group picker).
+  const toCustom: CardMenuItem[] = customGroups.value
+    .filter((name) => name !== group)
+    .map((name) => ({ key: `${GROUP_ACTION_PREFIX}${name}`, label: `Move to ${name}`, icon: '→' }))
   if (group === MAYBEBOARD_GROUP) {
     return [
       { key: 'to-maybe', label: 'In the Maybeboard', icon: '✓', done: true, disabled: true },
       { key: 'to-deck', label: 'Move back into the deck', icon: '↩', hint: `To ${autoGroupFor(key)}` },
+      ...toCustom,
     ]
   }
-  return [{ key: 'to-maybe', label: 'Move to Maybeboard', icon: '◇', hint: `From ${group}` }]
+  const backToType: CardMenuItem[] = isCustomGroup(group)
+    ? [{ key: 'to-deck', label: `Move back to ${autoGroupFor(key)}`, icon: '↩', hint: `From ${group}` }]
+    : []
+  return [{ key: 'to-maybe', label: 'Move to Maybeboard', icon: '◇', hint: `From ${group}` }, ...backToType, ...toCustom]
 })
+
+const GROUP_ACTION_PREFIX = 'group:'
 
 function onCardContextMenu(event: MouseEvent) {
   const tile = (event.target as Element | null)?.closest?.('[data-card-key]')
@@ -626,7 +640,8 @@ function autoGroupFor(key: string) {
 function onCardMenuSelect(action: string) {
   const key = cardMenu.key
   if (!key) return
-  if (action === 'to-maybe') moveCard(key, MAYBEBOARD_GROUP)
+  if (action.startsWith(GROUP_ACTION_PREFIX)) moveCard(key, action.slice(GROUP_ACTION_PREFIX.length))
+  else if (action === 'to-maybe') moveCard(key, MAYBEBOARD_GROUP)
   else if (action === 'to-deck') moveCard(key, autoGroupFor(key))
   else if (action === 'add-maybe') addCard(key, MAYBEBOARD_GROUP)
   else if (action === 'add-deck') addCard(key, '')

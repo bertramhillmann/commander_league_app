@@ -26,7 +26,7 @@ function describeTradeEvent(lastEvent: unknown, counterpart: string): { title: s
     case 'card-added': return { title: 'Card requested', message: `${who} added ${detail ?? 'a card'} to your trade.` }
     case 'card-removed': return { title: 'Card taken out', message: `${who} took ${detail ?? 'a card'} out of your trade.` }
     case 'comment': return { title: `${who} commented`, message: excerpt ? `“${excerpt}”` : 'New comment on your trade.' }
-    case 'confirmed': return { title: 'Trade confirmed', message: `${who} confirmed your trade. Your turn.` }
+    case 'confirmed': return { title: `${who} accepted the conditions`, message: `${who} confirmed your trade. Confirm it too to complete it.` }
     case 'unconfirmed': return { title: 'Confirmation withdrawn', message: `${who} withdrew their confirmation.` }
     case 'completed': return { title: 'Trade completed', message: `The cards of your trade with ${counterpart} changed hands.` }
     case 'cancelled': return { title: 'Trade cancelled', message: `${who} called off your trade.` }

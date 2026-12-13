@@ -23,11 +23,22 @@
     </aside>
 
     <div class="card-list__columns">
-      <section v-for="group in visibleGroups" :key="group.name" class="card-list__group">
+      <section
+        v-for="group in visibleGroups"
+        :key="group.name"
+        class="card-list__group"
+        :class="{ 'card-list__group--drop': dropGroup === group.name }"
+        @dragover="onDragOver(group.name, $event)"
+        @dragleave="onDragLeave(group.name, $event)"
+        @drop.prevent="onDrop(group.name)"
+      >
         <h3 class="card-list__group-title">
           {{ group.name }}
           <span class="card-list__group-count">({{ groupCount(group) }})</span>
         </h3>
+        <p v-if="group.rows.length === 0" class="card-list__drop-hint">
+          {{ movable ? 'Drag cards here, or right-click a card to move it' : 'No cards' }}
+        </p>
         <ul class="card-list__rows">
           <li
             v-for="row in group.rows"
@@ -35,11 +46,18 @@
             class="card-list__row"
             :class="[
               row.decor?.highlight ? `card-list__row--${row.decor.highlight}` : '',
-              { 'card-list__row--missing': row.entry.missing },
+              {
+                'card-list__row--missing': row.entry.missing,
+                'card-list__row--dragging': dragKey === row.entry.id,
+                'card-list__row--selected': row.decor?.selected,
+              },
             ]"
             :style="row.decor?.accentColor ? { '--deck-color': row.decor.accentColor } : undefined"
             :data-card-key="row.entry.id"
             :title="row.decor?.title ?? row.entry.name"
+            :draggable="movable ? 'true' : undefined"
+            @dragstart="onDragStart(row.entry.id, $event)"
+            @dragend="onDragEnd"
           >
             <span class="card-list__qty">{{ quantityLabel(row) }}</span>
             <span class="card-list__name">
@@ -89,14 +107,63 @@ const props = withDefaults(defineProps<{
   /** The card shown large on the left (the last one hovered). */
   previewEntry?: CardpoolEntry | null
   removable?: boolean
+  /** Rows can be dragged from one group to another (a deck's groups). */
+  movable?: boolean
+  /** Groups shown even without cards (a deck's own groups), so cards can be moved into them. */
+  keepEmpty?: string[]
 }>(), {
   previewEntry: null,
   removable: false,
+  movable: false,
+  keepEmpty: () => [],
 })
 
-const emit = defineEmits<{ remove: [key: string] }>()
+const emit = defineEmits<{
+  remove: [key: string]
+  /** A row was dropped onto another group. */
+  move: [key: string, group: string]
+}>()
 
-const visibleGroups = computed(() => props.groups.filter((group) => group.rows.length > 0))
+const visibleGroups = computed(() =>
+  props.groups.filter((group) => group.rows.length > 0 || props.keepEmpty.includes(group.name)),
+)
+
+// ── Drag a row onto another group ────────────────────────────────────────────
+
+const dragKey = ref<string | null>(null)
+const dropGroup = ref<string | null>(null)
+
+function onDragStart(key: string, event: DragEvent) {
+  if (!props.movable) return
+  dragKey.value = key
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('text/plain', key)
+  }
+}
+
+function onDragEnd() {
+  dragKey.value = null
+  dropGroup.value = null
+}
+
+function onDragOver(group: string, event: DragEvent) {
+  if (dragKey.value === null) return
+  event.preventDefault()
+  dropGroup.value = group
+}
+
+function onDragLeave(group: string, event: DragEvent) {
+  const related = event.relatedTarget as Node | null
+  if (related && (event.currentTarget as Node).contains(related)) return
+  if (dropGroup.value === group) dropGroup.value = null
+}
+
+function onDrop(group: string) {
+  const key = dragKey.value
+  onDragEnd()
+  if (key) emit('move', key, group)
+}
 
 function rowQuantity(row: CardListRow) {
   return row.quantity ?? row.entry.quantity
@@ -172,17 +239,37 @@ $preview-width: 230px;
   color: $color-text-muted;
 }
 
+// As many columns as fit; long groups continue in the next column, so every
+// column fills instead of one tall group setting the height of all.
 .card-list__columns {
   column-width: 250px;
   column-gap: $spacing-6;
+  column-fill: balance;
 }
 
 .card-list__group {
-  break-inside: avoid;
   margin-bottom: $spacing-4;
+  border: 1px dashed transparent;
+
+  &--drop {
+    border-color: rgba($color-accent, 0.6);
+    background: rgba($color-accent, 0.05);
+  }
+}
+
+.card-list__drop-hint {
+  padding: 6px 8px;
+  border: 1px dashed rgba(255, 255, 255, 0.12);
+  color: $color-text-muted;
+  font-size: $font-size-xs;
+  font-style: italic;
+  break-inside: avoid;
 }
 
 .card-list__group-title {
+  // The heading never ends a column on its own.
+  break-after: avoid;
+  break-inside: avoid;
   display: flex;
   align-items: baseline;
   gap: 6px;
@@ -214,6 +301,29 @@ $preview-width: 230px;
   font-size: $font-size-sm;
   line-height: 1.3;
   cursor: default;
+  break-inside: avoid;
+
+  &[draggable='true'] {
+    cursor: grab;
+  }
+
+  &--dragging {
+    opacity: 0.4;
+  }
+
+  // Picked for a trade request.
+  &--selected {
+    border-left: 2px solid $color-accent-light;
+    background: rgba($color-accent, 0.16);
+
+    .card-list__name {
+      color: $color-accent-light;
+    }
+
+    &:hover {
+      background: rgba($color-accent, 0.22);
+    }
+  }
 
   &:hover {
     background: rgba(255, 255, 255, 0.05);

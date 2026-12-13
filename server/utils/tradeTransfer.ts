@@ -11,8 +11,13 @@ export type DeckState = {
   _id: unknown
   commanderName: string
   commander: string
+  /** The player's own name for the deck ('' = called after its commander). */
+  name?: string
   cards: Array<{ name: string, group: string, quantity: number }>
 }
+
+/** A deck a traded card leaves: its key name, what it is called on screen, and its commander (for its art). */
+export type ImpactDeck = { deck: string, label: string, commander: string }
 
 export interface TradeSideState {
   name: string
@@ -35,7 +40,16 @@ export function deckRemovalImpact(giver: Pick<TradeSideState, 'cards' | 'decks'>
   const given = new Map<string, number>()
   for (const card of cards) given.set(cardNameKey(card.name), (given.get(cardNameKey(card.name)) ?? 0) + 1)
 
-  const impact: Array<{ name: string, decks: string[] }> = []
+  const byName = new Map(giver.decks.map((deck) => [deck.commanderName, deck]))
+  const describe = (deckName: string): ImpactDeck => {
+    const deck = byName.get(deckName)
+    return {
+      deck: deckName,
+      label: deck?.name?.trim() || deckName,
+      commander: deck?.commander?.trim() || deckName,
+    }
+  }
+  const impact: Array<{ name: string, decks: string[], deckInfo: ImpactDeck[] }> = []
   for (const card of cards) {
     const key = cardNameKey(card.name)
     if (impact.some((entry) => cardNameKey(entry.name) === key)) continue
@@ -43,7 +57,7 @@ export function deckRemovalImpact(giver: Pick<TradeSideState, 'cards' | 'decks'>
     const cardUsage = usage.get(key)
     const commanderOf = giver.decks.filter((deck) => cardNameKey(deck.commander) === key).map((deck) => deck.commanderName)
     const decks = [...new Set([...(cardUsage?.decks ?? []), ...(cardUsage?.maybeboards ?? []), ...commanderOf])]
-    if (owned - (given.get(key) ?? 0) <= 0 && decks.length) impact.push({ name: card.name, decks })
+    if (owned - (given.get(key) ?? 0) <= 0 && decks.length) impact.push({ name: card.name, decks, deckInfo: decks.map(describe) })
   }
   return impact
 }

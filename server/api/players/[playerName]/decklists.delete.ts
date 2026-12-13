@@ -38,7 +38,7 @@ export default defineEventHandler(async (event) => {
     deck.archidektUrl || deck.archidektDeckId || deck.selectedTitle || deck.gameChangerSlots?.length || deck.retired,
   )
   if (keepsLinkData) {
-    await Decklist.updateOne(identity, { $set: { cards: [], groups: [], sortKey: 'name', color: '', commander: '' } })
+    await Decklist.updateOne(identity, { $set: { cards: [], groups: [], sortKey: 'name', color: '', commander: '', name: '' } })
   } else {
     await Decklist.deleteOne(identity)
   }

@@ -37,7 +37,7 @@
         }"
         :style="{ '--deck-color': colors.get(deck.commanderNameKey) }"
         :aria-pressed="selectedKey === deck.commanderNameKey"
-        title="Right-click to edit, copy or delete"
+        title="Right-click to edit, rename, copy or delete"
         @click="emit('select', deck.commanderNameKey)"
         @contextmenu.prevent="emit('menu', deck.commanderNameKey, $event.clientX, $event.clientY)"
       >
@@ -50,7 +50,8 @@
           class="deck-list__art"
         />
         <span class="deck-list__body">
-          <span class="deck-list__name">{{ deck.commanderName }}</span>
+          <span class="deck-list__name">{{ deckDisplayName(deck) }}</span>
+          <span v-if="deck.name" class="deck-list__commander">{{ deckCommanderName(deck) }}</span>
           <span class="deck-list__meta">
             <span class="deck-list__dot" aria-hidden="true" />
             {{ validations.get(deck.commanderNameKey)?.mainCount ?? 0 }} / {{ COMMANDER_DECK_SIZE }}<template v-if="maybeCount(deck)"> · {{ maybeCount(deck) }} maybe</template>
@@ -68,7 +69,7 @@
 </template>
 
 <script setup lang="ts">
-import { COMMANDER_DECK_SIZE, MAYBEBOARD_GROUP, splitCommanderNames, type CardpoolDeck, type DeckValidation } from '~/utils/cardpool'
+import { COMMANDER_DECK_SIZE, deckCommanderName, deckDisplayName, MAYBEBOARD_GROUP, splitCommanderNames, type CardpoolDeck, type DeckValidation } from '~/utils/cardpool'
 
 const props = defineProps<{
   decks: CardpoolDeck[]
@@ -316,6 +317,16 @@ function isFaulty(deck: CardpoolDeck) {
     font-size: $font-size-sm;
     font-weight: $font-weight-semibold;
     line-height: 1.2;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+  }
+
+  &__commander {
+    font-size: $font-size-xs;
+    color: $color-text-muted;
+    line-height: 1.2;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
   }
 

@@ -7,11 +7,13 @@
         'card-tile--foil': entry.foil,
         'card-tile--stacked': stackDepth > 0,
         'card-tile--colored': Boolean(accentColor),
+        'card-tile--selected': selected,
       },
     ]"
     :style="accentColor ? { '--deck-color': accentColor } : undefined"
     :data-card-key="entry.id"
     :title="title"
+    :aria-selected="selected || undefined"
   >
     <!-- Copies: darker cards fanned out behind the face -->
     <span
@@ -40,6 +42,7 @@
       </div>
 
       <span v-if="label" class="card-tile__label">{{ label }}</span>
+      <span v-if="selected" class="card-tile__check" aria-hidden="true">✓</span>
       <span v-if="trade" class="card-tile__trade" :title="title">⇄ {{ trade }}</span>
       <span v-if="entry.setCode && !$slots.actions" class="card-tile__set">{{ entry.setCode.toUpperCase() }}</span>
 
@@ -78,6 +81,8 @@ const props = withDefaults(defineProps<{
   showQuantity?: boolean
   /** Chip for a card in an open trade. */
   trade?: string
+  /** Picked (another player's cardpool: to request for trade). */
+  selected?: boolean
 }>(), {
   highlight: null,
   accentColor: undefined,
@@ -86,6 +91,7 @@ const props = withDefaults(defineProps<{
   title: undefined,
   showQuantity: true,
   trade: '',
+  selected: false,
 })
 
 // Two layers at most: enough to read as a stack, the badge carries the number.
@@ -153,6 +159,30 @@ $card-radius: 4.5% / 3.2%;
   .card-tile--faulty & {
     outline: 2px solid rgba($faulty-color, 0.9);
   }
+
+  // Picked for a trade request: a bright gilt edge and glow, over any other mark.
+  .card-tile--selected & {
+    outline: 3px solid $color-accent-light;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.9), 0 0 22px rgba($color-accent, 0.55);
+  }
+}
+
+.card-tile__check {
+  position: absolute;
+  top: 8%;
+  right: 6%;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: $color-accent;
+  color: $color-text-inverse;
+  font-size: 0.9rem;
+  font-weight: $font-weight-bold;
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.8), 0 4px 10px rgba(0, 0, 0, 0.7);
+  pointer-events: none;
 }
 
 .card-tile--faulty .card-tile__img {

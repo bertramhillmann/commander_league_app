@@ -316,11 +316,20 @@ export interface CardpoolDeck {
   color?: string
   /** The card set as commander. Without one, the card named like the deck's commander. */
   commander?: string
+  /** The player's own name for the deck, to tell decks with the same commander apart. */
+  name?: string
 }
 
 /** The card name that counts as this deck's commander. */
 export function deckCommanderName(deck: Pick<CardpoolDeck, 'commanderName' | 'commander'>) {
   return deck.commander?.trim() || deck.commanderName
+}
+
+export const MAX_DECK_NAME_LENGTH = 60
+
+/** What a deck is called on screen: its own name, else its commander ("Atraxa (2)" for copies). */
+export function deckDisplayName(deck: Pick<CardpoolDeck, 'commanderName' | 'name'>) {
+  return deck.name?.trim() || deck.commanderName
 }
 
 /** Automatic deck colours: distinct on the dark background and apart from the gilt accent. */
@@ -531,6 +540,8 @@ export interface CardTileDecor {
   dots: CardTileDot[]
   /** Short chip for a card in an open trade, e.g. "Requested". */
   trade?: string
+  /** Picked by the viewer (another player's cardpool: to request for trade). */
+  selected?: boolean
 }
 
 // ── Commander rules ──────────────────────────────────────────────────────────

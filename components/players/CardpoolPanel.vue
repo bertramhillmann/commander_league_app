@@ -15,12 +15,12 @@
         <div>
           <p class="cardpool__eyebrow">
             <template v-if="building">Deck building · {{ playerName }}</template>
-            <template v-else-if="selectedDeck">Deck · {{ playerName }}</template>
+            <template v-else-if="selectedDeck">Deck · {{ playerName }}<template v-if="selectedDeck.name"> · {{ deckCommanderName(selectedDeck) }}</template></template>
             <template v-else>{{ playerName }}'s collection</template>
           </p>
           <h2 id="cardpool-title" class="cardpool__title">
             <template v-if="building?.step === 'commander'">New deck</template>
-            <template v-else>{{ selectedDeck?.commanderName ?? 'Cardpool' }}</template>
+            <template v-else>{{ selectedDeck ? deckDisplayName(selectedDeck) : 'Cardpool' }}</template>
           </h2>
         </div>
         <dl class="cardpool__summary">
@@ -45,7 +45,6 @@
         :compact="toolbarStuck"
       >
         <template #actions>
-          <span v-if="viewMode === 'cards' && !toolbarStuck" class="cardpool__hint">Hold <kbd>Alt</kbd> over a card to enlarge it</span>
           <div class="cardpool-view-toggle" role="group" aria-label="Show cards as">
             <button
               type="button"
@@ -74,7 +73,7 @@
             v-if="isOwner"
             type="button"
             class="cardpool-action"
-            :title="buildingDeck ? `Import cards into your cardpool and ${buildingDeck.commanderName}` : 'Import cards from Archidekt, Moxfield or a list'"
+            :title="buildingDeck ? `Import cards into your cardpool and ${deckDisplayName(buildingDeck)}` : 'Import cards from Archidekt, Moxfield or a list'"
             @click="openImport"
           >
             Import
@@ -83,7 +82,7 @@
             v-if="isOwner && !isEmpty"
             type="button"
             class="cardpool-action"
-            :title="exportDeck ? `Download ${exportDeck.commanderName} as a comma separated list` : 'Download your whole cardpool as a comma separated list'"
+            :title="exportDeck ? `Download ${deckDisplayName(exportDeck)} as a comma separated list` : 'Download your whole cardpool as a comma separated list'"
             @click="exportCurrent"
           >
             Export CSV
@@ -98,10 +97,23 @@
             Trade in progress with <strong>{{ playerName }}</strong>
             <span class="cardpool-trade-bar__count">{{ requestedKeys.size }} picked</span>
           </p>
-          <p class="cardpool-trade-bar__hint">Right-click a card and choose “Request for trade”.</p>
+          <p class="cardpool-trade-bar__hint">Click cards to select them and request them together, or right-click a card and choose “Request for trade”.</p>
         </div>
         <button type="button" class="cardpool-trade-bar__button" @click="backToTrade">Back to trade →</button>
         <button type="button" class="cardpool-trade-bar__close" aria-label="Hide" @click="pickingFor = null">×</button>
+      </div>
+
+      <!-- Someone else's cardpool: cards picked with a click, requested together. -->
+      <div v-if="!isOwner && tradeSelection.size > 0" class="cardpool-select-bar" role="status">
+        <span class="cardpool-select-bar__count">{{ tradeSelection.size }}</span>
+        <div class="cardpool-select-bar__text">
+          <strong>{{ tradeSelection.size === 1 ? 'card' : 'cards' }} selected</strong>
+          <span>Click more cards to add them, or click a selected card to drop it.</span>
+        </div>
+        <button type="button" class="cardpool-select-bar__clear" :disabled="requestingSelection" @click="clearTradeSelection">Clear</button>
+        <button type="button" class="cardpool-select-bar__button" :disabled="requestingSelection" @click="requestSelectedCards">
+          {{ requestingSelection ? 'Requesting…' : `Request ${tradeSelection.size === 1 ? 'it' : `all ${tradeSelection.size}`} for trade` }}
+        </button>
       </div>
 
       <!-- Deck building, step 1: the commander (and a partner, if it has one). -->
@@ -129,7 +141,7 @@
       <!-- Deck building, step 2: a click on a card adds it to the deck. -->
       <div v-else-if="!isEmpty && building && buildingDeck" class="cardpool-build-bar" role="status">
         <div class="cardpool-build-bar__text">
-          <strong>Click a card to add it to {{ buildingDeck.commanderName }}.</strong>
+          <strong>Click a card to add it to {{ deckDisplayName(buildingDeck) }}.</strong>
           <span>{{ buildIdentityNote }} Right-click for the Maybeboard.</span>
         </div>
         <button type="button" class="cardpool-build-bar__import" @click="openImport">Import into deck</button>
@@ -207,14 +219,13 @@
           :deck-color="deckColors.get(selectedDeck.commanderNameKey) ?? DECK_COLOR_PALETTE[0]!"
           :validation="selectedValidation!"
           :save-state="saveState[selectedDeck.commanderNameKey]"
-          :importing="importingKey === selectedDeck.commanderNameKey"
           :view="viewMode"
           :preview-entry="listPreviewEntry"
           @update="updateDeck"
           @export="exportDeckCsv(selectedDeck)"
-          @import="importDeck(selectedDeck.commanderNameKey)"
           @menu="onDeckMenu"
           @edit="startEditing(selectedDeck.commanderNameKey)"
+          @rename="openDeckRename(selectedDeck.commanderNameKey)"
         />
       </template>
 
@@ -223,7 +234,13 @@
       </p>
 
       <!-- Right click a card for its actions (not in deck building, where the deck view has its own). -->
-      <ul v-else-if="viewMode === 'cards'" class="cardpool__grid" @contextmenu="onCardContextMenu">
+      <ul
+        v-else-if="viewMode === 'cards'"
+        class="cardpool__grid"
+        :class="{ 'cardpool__grid--pickable': !isOwner }"
+        @click="onTradePickClick"
+        @contextmenu="onCardContextMenu"
+      >
         <PlayersCardpoolCardTile
           v-for="card in visibleCards"
           :key="card.id"
@@ -231,11 +248,16 @@
           v-bind="decorateCard(card)"
         />
       </ul>
-      <div v-else class="cardpool__list" @contextmenu="onCardContextMenu">
+      <div
+        v-else
+        class="cardpool__list"
+        :class="{ 'cardpool__list--pickable': !isOwner }"
+        @click="onTradePickClick"
+        @contextmenu="onCardContextMenu"
+      >
         <PlayersCardpoolListView :groups="groupEntriesByType(visibleCards, decorateCard)" :preview-entry="listPreviewEntry" />
       </div>
 
-      <p v-if="importError" class="cardpool__error" role="alert">{{ importError }}</p>
     </div>
 
     <div v-if="isOwner" class="cardpool__aside">
@@ -254,6 +276,7 @@
         @remove="removeFromBuildingDeck"
         @quantity="setBuildingQuantity"
         @end="endBuilding"
+        @rename="buildingDeck && openDeckRename(buildingDeck.commanderNameKey)"
         @delete="buildingDeck && deleteDeck(buildingDeck.commanderNameKey)"
       />
       <PlayersCardpoolDeckList
@@ -273,7 +296,7 @@
 
     <PlayersCardpoolContextMenu
       :open="deckListMenu.key !== null"
-      :title="deckListMenuDeck?.commanderName ?? ''"
+      :title="deckListMenuDeck ? deckDisplayName(deckListMenuDeck) : ''"
       :items="deckListMenuItems"
       :x="deckListMenu.x"
       :y="deckListMenu.y"
@@ -321,10 +344,10 @@
           aria-labelledby="commander-dialog-title"
           @click.self="cancelCommanderPick"
         >
-          <div class="commander-dialog__panel">
+          <div class="commander-dialog__panel" :class="{ 'commander-dialog__panel--existing': existingDecksForPicks.length }">
             <p class="commander-dialog__eyebrow">New deck</p>
             <h2 id="commander-dialog-title" class="commander-dialog__title">
-              Your commander{{ commanderPicks.length > 1 ? 's' : '' }}
+              {{ existingDecksForPicks.length ? 'You already have a deck for this' : `Your commander${commanderPicks.length > 1 ? 's' : ''}` }}
             </h2>
 
             <div class="commander-dialog__cards">
@@ -343,6 +366,39 @@
               {{ partnerOptions.length }} card{{ partnerOptions.length === 1 ? '' : 's' }} in your cardpool can pair with it.
             </p>
 
+            <!-- Decks these commanders already lead: edit one of them, or start another. -->
+            <div v-if="existingDecksForPicks.length" class="commander-dialog__existing">
+              <p class="commander-dialog__note">
+                Edit {{ existingDecksForPicks.length === 1 ? 'your existing deck' : 'one of your existing decks' }}, or create a new one for the same commander{{ commanderPicks.length > 1 ? 's' : '' }}.
+              </p>
+              <ul class="commander-dialog__decks">
+                <li v-for="deck in existingDecksForPicks" :key="deck.commanderNameKey">
+                  <button
+                    type="button"
+                    class="commander-dialog__deck"
+                    :style="{ '--deck-color': deckColors.get(deck.commanderNameKey) }"
+                    @click="editExistingDeck(deck.commanderNameKey)"
+                  >
+                    <span class="commander-dialog__deck-name">{{ deckDisplayName(deck) }}</span>
+                    <span class="commander-dialog__deck-meta">{{ deckValidations.get(deck.commanderNameKey)?.mainCount ?? 0 }} / {{ COMMANDER_DECK_SIZE }} cards</span>
+                    <span class="commander-dialog__deck-action">Edit →</span>
+                  </button>
+                </li>
+              </ul>
+              <label class="commander-dialog__name-field">
+                <span>Name for the new deck</span>
+                <input
+                  v-model="newDeckName"
+                  type="text"
+                  class="cardpool-modal__input"
+                  :maxlength="MAX_DECK_NAME_LENGTH"
+                  :placeholder="`e.g. ${commanderPicks[0]?.name ?? ''} Tokens`"
+                  autocomplete="off"
+                  @keydown.enter.prevent="createDeckFromPicks"
+                />
+              </label>
+            </div>
+
             <div class="commander-dialog__actions">
               <button type="button" class="commander-dialog__button" @click="cancelCommanderPick">Cancel</button>
               <button
@@ -357,9 +413,9 @@
                 ref="commanderConfirmButton"
                 type="button"
                 class="commander-dialog__button commander-dialog__button--primary"
-                @click="confirmCommanders"
+                @click="createDeckFromPicks"
               >
-                Confirm commander{{ commanderPicks.length > 1 ? 's' : '' }}
+                {{ existingDecksForPicks.length ? 'Create new deck' : `Confirm commander${commanderPicks.length > 1 ? 's' : ''}` }}
               </button>
             </div>
           </div>
@@ -369,12 +425,12 @@
       <!-- Import: a deck link or a pasted list, into the cardpool (and the deck being built). -->
       <div v-if="importDialog.open" class="cardpool-modal" role="dialog" aria-modal="true" aria-labelledby="cardpool-import-title" @mousedown.self="closeImport">
         <form class="cardpool-modal__panel" @submit.prevent="runImport">
-          <p class="cardpool-modal__eyebrow">{{ importDialog.commanderName ? `Deck · ${importDialog.commanderName}` : 'Cardpool' }}</p>
+          <p class="cardpool-modal__eyebrow">{{ importDialog.commanderName ? `Deck · ${importDialog.label}` : 'Cardpool' }}</p>
           <h2 id="cardpool-import-title" class="cardpool-modal__title">Import cards</h2>
           <p class="cardpool-modal__text">
             Paste an <strong>Archidekt</strong> or <strong>Moxfield</strong> deck link, or a card list
             (“1 Sol Ring (CMR) 472”, one card per line, or comma separated rows with a Name column).
-            Cards you own fewer copies of than the list names are added to your cardpool<template v-if="importDialog.commanderName">, and every card goes into {{ importDialog.commanderName }}</template>.
+            Cards you own fewer copies of than the list names are added to your cardpool<template v-if="importDialog.commanderName">, and every card goes into {{ importDialog.label }}</template>.
             Maybeboard cards are not added to your cardpool.
           </p>
           <textarea
@@ -391,6 +447,33 @@
             <button type="submit" class="commander-dialog__button commander-dialog__button--primary" :disabled="importDialog.busy || !importDialog.source.trim()">
               {{ importDialog.busy ? 'Importing…' : importDialog.commanderName ? 'Import into cardpool and deck' : 'Import into cardpool' }}
             </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Renaming a deck: its own name, to tell decks with the same commander apart. -->
+      <div v-if="deckRename.key" class="cardpool-modal" role="dialog" aria-modal="true" aria-labelledby="cardpool-deck-rename-title" @mousedown.self="deckRename.key = null">
+        <form class="cardpool-modal__panel cardpool-modal__panel--narrow" @submit.prevent="runDeckRename">
+          <p class="cardpool-modal__eyebrow">Rename deck</p>
+          <h2 id="cardpool-deck-rename-title" class="cardpool-modal__title">{{ deckRenameDeck ? deckDisplayName(deckRenameDeck) : '' }}</h2>
+          <p class="cardpool-modal__text">
+            Give the deck a name of its own, to tell it apart from other decks with the same commander.
+            Leave it empty to call it after its commander again.
+          </p>
+          <input
+            ref="deckRenameInput"
+            v-model="deckRename.value"
+            type="text"
+            class="cardpool-modal__input"
+            :maxlength="MAX_DECK_NAME_LENGTH"
+            :placeholder="deckRenameDeck?.commanderName ?? ''"
+            autocomplete="off"
+            aria-label="Deck name"
+            @keydown.esc="deckRename.key = null"
+          />
+          <div class="cardpool-modal__actions">
+            <button type="button" class="commander-dialog__button" @click="deckRename.key = null">Cancel</button>
+            <button type="submit" class="commander-dialog__button commander-dialog__button--primary">Save name</button>
           </div>
         </form>
       </div>
@@ -456,6 +539,8 @@ import {
   DECK_COLOR_PALETTE,
   deckCardQuantity,
   deckCommanderName,
+  deckDisplayName,
+  MAX_DECK_NAME_LENGTH,
   DEFAULT_CARDPOOL_SORT,
   DEFAULT_DECK_GROUPS,
   fileSlug,
@@ -645,6 +730,11 @@ type BuildState =
   | { step: 'cards', key: string }
 const building = ref<BuildState | null>(null)
 
+/** Decks in the list: by the name they show. */
+function byDeckName(left: CardpoolDeck, right: CardpoolDeck) {
+  return deckDisplayName(left).localeCompare(deckDisplayName(right))
+}
+
 // Played commanders get an (empty) deck entry; existing local decks are never replaced,
 // so a recomputed commander list cannot drop unsaved edits.
 function withCommanderDecks(source: CardpoolDeck[]) {
@@ -654,7 +744,7 @@ function withCommanderDecks(source: CardpoolDeck[]) {
     if (!key || byKey.has(key)) continue
     byKey.set(key, { commanderName, commanderNameKey: key, cards: [], groups: [...DEFAULT_DECK_GROUPS], sortKey: 'name' })
   }
-  return [...byKey.values()].sort((left, right) => left.commanderName.localeCompare(right.commanderName))
+  return [...byKey.values()].sort(byDeckName)
 }
 
 watch(() => props.data, (data) => {
@@ -719,30 +809,38 @@ const summaryItems = computed(() => {
  */
 function decorateCard(card: CardpoolEntry): CardTileDecor {
   if (!isOwner.value) {
-    const requested = requestedKeys.value.has(card.id)
-    const trade = requested ? 'Requested' : undefined
-    const tradeLine = requested ? `\nIn your open trade with ${props.playerName}` : ''
-    if (card.unlimited) return { highlight: null, label: '', title: `${card.name}\nBasic land: every player has as many as they need`, dots: [] }
-    if (card.inDeck) {
-      return {
-        highlight: 'in-deck',
-        label: 'In deck',
-        title: `${card.name}\nIn one of ${props.playerName}'s decks. You can still ask for it: if they agree, it leaves their deck.${tradeLine}`,
+    return { ...decorateOthersCard(card), selected: tradeSelection.value.has(card.id) }
+  }
+  return decorateOwnCard(card)
+}
+
+/** Someone else's card: whether a deck or Maybeboard holds it, and whether it is in your trade. */
+function decorateOthersCard(card: CardpoolEntry): CardTileDecor {
+  const requested = requestedKeys.value.has(card.id)
+  const trade = requested ? 'Requested' : undefined
+  const tradeLine = requested ? `\nIn your open trade with ${props.playerName}` : ''
+  if (card.unlimited) return { highlight: null, label: '', title: `${card.name}\nBasic land: every player has as many as they need`, dots: [] }
+  if (card.inDeck) {
+    return {
+      highlight: 'in-deck',
+      label: 'In deck',
+      title: `${card.name}\nIn one of ${props.playerName}'s decks. You can still ask for it: if they agree, it leaves their deck.${tradeLine}`,
+      dots: [],
+      trade,
+    }
+  }
+  return card.reserved
+    ? {
+        highlight: 'reserved',
+        label: 'Reserved',
+        title: `${card.name}\nReserved: on the Maybeboard of one of ${props.playerName}'s decks${tradeLine}`,
         dots: [],
         trade,
       }
-    }
-    return card.reserved
-      ? {
-          highlight: 'reserved',
-          label: 'Reserved',
-          title: `${card.name}\nReserved: on the Maybeboard of one of ${props.playerName}'s decks${tradeLine}`,
-          dots: [],
-          trade,
-        }
-      : { highlight: null, label: '', title: card.name + tradeLine, dots: [], trade }
-  }
+    : { highlight: null, label: '', title: card.name + tradeLine, dots: [], trade }
+}
 
+function decorateOwnCard(card: CardpoolEntry): CardTileDecor {
   // Own cards other players asked for in open trades.
   const askedBy = myTradeCards.value.get(card.id)
   const trade = askedBy ? 'In trade' : undefined
@@ -1068,6 +1166,70 @@ watch(() => [props.data?.isOwner, props.playerName, tradeRevision.value] as cons
   tradeWithPlayer.value = findTradeWithPlayer(response.trades)
 }, { immediate: true })
 
+// Cards picked with a click, requested in one go.
+const tradeSelection = ref(new Set<string>())
+const requestingSelection = ref(false)
+
+watch(() => props.playerName, () => (tradeSelection.value = new Set()))
+// Cards that left the cardpool, or are in the trade by now, drop out of the selection.
+watch([entriesByKey, requestedKeys], () => {
+  const kept = [...tradeSelection.value].filter((key) => entriesByKey.value.has(key) && !requestedKeys.value.has(key))
+  if (kept.length !== tradeSelection.value.size) tradeSelection.value = new Set(kept)
+})
+
+function onTradePickClick(event: MouseEvent) {
+  if (isOwner.value || !props.data) return
+  const key = (event.target as Element | null)?.closest?.('[data-card-key]')?.getAttribute('data-card-key')
+  const entry = key ? entriesByKey.value.get(key) : undefined
+  if (!key || !entry) return
+  const next = new Set(tradeSelection.value)
+  if (next.delete(key)) {
+    tradeSelection.value = next
+    return
+  }
+  if (entry.unlimited) {
+    showToast('Basic lands are free: every player has as many as they need.')
+    return
+  }
+  if (requestedKeys.value.has(key)) {
+    showToast(`${entry.name} is already in your open trade with ${props.playerName}.`)
+    return
+  }
+  next.add(key)
+  tradeSelection.value = next
+}
+
+function clearTradeSelection() {
+  tradeSelection.value = new Set()
+}
+
+async function requestSelectedCards() {
+  const names = [...tradeSelection.value]
+    .map((key) => entriesByKey.value.get(key)?.name)
+    .filter((name): name is string => Boolean(name))
+  if (names.length === 0 || requestingSelection.value) return
+  requestingSelection.value = true
+  try {
+    const result = await $fetch<{ alreadyRequested: boolean, added: string[], skipped: string[], trade: TradeRecord }>('/api/trades', {
+      method: 'POST',
+      body: { owner: props.playerName, cardNames: names },
+    })
+    requestedKeys.value = collectRequested([result.trade])
+    tradeWithPlayer.value = result.trade
+    if (!pickingFor.value) pickingFor.value = { tradeId: result.trade.id, player: props.playerName }
+    tradeSelection.value = new Set()
+    const added = result.added.length
+    const skipped = result.skipped.length ? ` ${result.skipped.length} could not be requested.` : ''
+    showToast(added
+      ? `Requested ${added === 1 ? result.added[0] : `${added} cards`} from ${props.playerName}. ${added === 1 ? 'It is' : 'They are'} in your open trade with them.${skipped}`
+      : `These cards are already in your open trade with ${props.playerName}.${skipped}`)
+  } catch (error: any) {
+    showToast(error?.data?.statusMessage ?? 'Could not request these cards.')
+  } finally {
+    requestingSelection.value = false
+  }
+}
+
 async function requestTrade(entry: CardpoolEntry) {
   requestingKey.value = entry.id
   try {
@@ -1204,6 +1366,7 @@ const canAddPartner = computed(() => commanderPicks.value.length === 1 && partne
 
 function openCommanderDialog() {
   hidePreview()
+  newDeckName.value = ''
   commanderDialogOpen.value = true
   // Focus inside the dialog, so Enter confirms and Escape cancels.
   nextTick(() => commanderConfirmButton.value?.focus())
@@ -1317,44 +1480,80 @@ function decorateCommanderChoice(card: CardpoolEntry): CardTileDecor {
     : { ...base, highlight: null, label: '', accentColor: undefined }
 }
 
-/** The deck already kept for exactly these commanders, if any. */
-function findDeckFor(names: string[]) {
+/** Decks led by exactly these commanders, copies ("Atraxa (2)") included. */
+function findDecksFor(names: string[]) {
   const key = normalizeDeckIdentityKey(names.join(COMMANDER_NAME_JOINER))
   const wanted = names.map(cardNameKey)
-  return decks.value.find((deck) => {
+  return decks.value.filter((deck) => {
     if (deck.commanderNameKey === key) return true
     const commanderName = deckCommanderName(deck)
     if (wanted.length === 1) return cardNameKey(commanderName) === wanted[0]
     const parts = splitCommanderNames(commanderName).map(cardNameKey)
     return parts.length === wanted.length && wanted.every((name) => parts.includes(name))
-  }) ?? null
+  })
 }
 
+const pickedCommanderNames = computed(() => commanderPicks.value.map((entry) => entry.name))
+
+/** Decks with cards that the picked commanders already lead: the dialog offers to edit one of them. */
+const existingDecksForPicks = computed(() =>
+  pickedCommanderNames.value.length ? findDecksFor(pickedCommanderNames.value).filter((deck) => deck.cards.length > 0) : [],
+)
+
+/** Name for a new deck when the commander already leads one. */
+const newDeckName = ref('')
+
 function confirmCommanders() {
-  const names = commanderPicks.value.map((entry) => entry.name)
+  if (pickedCommanderNames.value.length === 0) return
+  // These commanders already lead a deck: ask whether to edit it or start another.
+  if (existingDecksForPicks.value.length && !commanderDialogOpen.value) {
+    openCommanderDialog()
+    return
+  }
+  createDeckFromPicks()
+}
+
+/** Opens an existing deck for editing; picked commanders it lacks go in now. */
+function editExistingDeck(key: string) {
+  const existing = decks.value.find((deck) => deck.commanderNameKey === key)
+  if (!existing) return
+  const missing = pickedCommanderNames.value.filter((name) => !existing.cards.some((card) => cardNameKey(card.name) === cardNameKey(name)))
+  if (missing.length) updateDeck({ ...existing, cards: [...existing.cards, ...missing.map((name) => ({ name, group: '' }))] })
+  startEditing(existing.commanderNameKey)
+}
+
+/** A new deck for the picked commanders, beside any deck they already lead ("Atraxa (2)"). */
+function createDeckFromPicks() {
+  const names = pickedCommanderNames.value
   if (names.length === 0) return
-  const existing = findDeckFor(names)
-  if (existing) {
-    // Commanders that are not in the deck yet go in now.
-    const missing = names.filter((name) => !existing.cards.some((card) => cardNameKey(card.name) === cardNameKey(name)))
-    if (missing.length) updateDeck({ ...existing, cards: [...existing.cards, ...missing.map((name) => ({ name, group: '' }))] })
-    showToast(`You already have a deck for ${existing.commanderName}; it is open for editing.`)
-    startEditing(existing.commanderNameKey)
+  const name = newDeckName.value.replace(/\s+/g, ' ').trim().slice(0, MAX_DECK_NAME_LENGTH) || undefined
+  newDeckName.value = ''
+
+  // An empty entry for these commanders (a played commander without a deck yet) becomes the deck.
+  const empty = findDecksFor(names).find((deck) => deck.cards.length === 0)
+  if (empty) {
+    updateDeck({ ...empty, name: name ?? empty.name, cards: names.map((cardName) => ({ name: cardName, group: '' })) })
+    startEditing(empty.commanderNameKey)
     return
   }
 
-  const commanderName = names.join(COMMANDER_NAME_JOINER)
+  const base = names.join(COMMANDER_NAME_JOINER)
+  const taken = (candidate: string) => decks.value.some((deck) => deck.commanderNameKey === normalizeDeckIdentityKey(candidate))
+  let commanderName = base
+  for (let number = 2; taken(commanderName); number++) commanderName = `${base} (${number})`
   const deck: CardpoolDeck = {
     commanderName,
     commanderNameKey: normalizeDeckIdentityKey(commanderName),
-    cards: names.map((name) => ({ name, group: '' })),
+    cards: names.map((cardName) => ({ name: cardName, group: '' })),
     groups: [...DEFAULT_DECK_GROUPS],
     sortKey: 'name',
-    commander: commanderName,
+    commander: base,
+    name,
   }
-  decks.value = [...decks.value, deck].sort((left, right) => left.commanderName.localeCompare(right.commanderName))
+  decks.value = [...decks.value, deck].sort(byDeckName)
   scheduleSave(deck.commanderNameKey)
   startEditing(deck.commanderNameKey)
+  if (commanderName !== base) showToast(`Started a new deck for ${base}${name ? `: ${name}` : ''}.`)
 }
 
 // Step 2: cards, within the commanders' colour identity.
@@ -1473,8 +1672,6 @@ function setBuildingQuantity(key: string, quantity: number) {
 
 const SAVE_DELAY_MS = 600
 const saveState = reactive<Record<string, 'saving' | 'saved' | 'error' | undefined>>({})
-const importingKey = ref<string | null>(null)
-const importError = ref('')
 
 function updateDeck(next: CardpoolDeck) {
   decks.value = decks.value.map((deck) => (deck.commanderNameKey === next.commanderNameKey ? next : deck))
@@ -1500,6 +1697,7 @@ async function saveDeck(key: string) {
       groups: deck.groups,
       sortKey: deck.sortKey,
       commander: deck.commander ?? '',
+      name: deck.name ?? '',
       // Saving pins the automatic colour, so it stays put when decks are added later.
       color: deck.color ?? deckColors.value.get(key),
     },
@@ -1517,28 +1715,6 @@ async function saveDeck(key: string) {
   }
 }
 
-
-async function importDeck(key: string) {
-  const deck = decks.value.find((entry) => entry.commanderNameKey === key)
-  if (!deck) return
-  if (deck.cards.length && !window.confirm(`Replace the cards of ${deck.commanderName} with its Archidekt list?`)) return
-
-  importError.value = ''
-  importingKey.value = key
-  try {
-    if (saveTimers.has(key)) await saveDeck(key)
-    const result = await $fetch<{ deck: CardpoolDeck }>(`/api/players/${encodeURIComponent(props.playerName)}/decklists/import`, {
-      method: 'POST',
-      body: { commanderName: deck.commanderName },
-    })
-    decks.value = decks.value.map((entry) => (entry.commanderNameKey === key ? { ...entry, ...result.deck } : entry))
-    saveState[key] = 'saved'
-  } catch (error: any) {
-    importError.value = error?.data?.statusMessage ?? 'Could not import the Archidekt list.'
-  } finally {
-    importingKey.value = null
-  }
-}
 
 // ── Copying and deleting decks ───────────────────────────────────────────────
 
@@ -1559,11 +1735,12 @@ function copyDeck(key: string) {
     sortKey: source.sortKey,
     // The name now ends in "(n)": the commander has to be named explicitly.
     commander: deckCommanderName(source),
+    name: source.name ? `${source.name} (copy)`.slice(0, MAX_DECK_NAME_LENGTH) : undefined,
   }
-  decks.value = [...decks.value, copy].sort((left, right) => left.commanderName.localeCompare(right.commanderName))
+  decks.value = [...decks.value, copy].sort(byDeckName)
   scheduleSave(copy.commanderNameKey)
   selectedKey.value = copy.commanderNameKey
-  showToast(`Copied ${source.commanderName} to ${commanderName}.`)
+  showToast(`Copied ${deckDisplayName(source)} to ${deckDisplayName(copy)}.`)
 }
 
 const deletingKey = ref<string | null>(null)
@@ -1571,7 +1748,7 @@ const deletingKey = ref<string | null>(null)
 async function deleteDeck(key: string) {
   const deck = decks.value.find((entry) => entry.commanderNameKey === key)
   if (!deck || deletingKey.value) return
-  if (!window.confirm(`Delete the deck ${deck.commanderName}? Its cards stay in your cardpool.`)) return
+  if (!window.confirm(`Delete the deck ${deckDisplayName(deck)}? Its cards stay in your cardpool.`)) return
 
   // Nothing queued may re-create the deck after it is gone.
   clearTimeout(saveTimers.get(key))
@@ -1592,12 +1769,12 @@ async function deleteDeck(key: string) {
     } else {
       // The record also holds its Archidekt link or title: only the cards go.
       decks.value = decks.value.map((entry) => (entry.commanderNameKey === key
-        ? { ...entry, cards: [], groups: [...DEFAULT_DECK_GROUPS], sortKey: 'name', color: undefined, commander: undefined }
+        ? { ...entry, cards: [], groups: [...DEFAULT_DECK_GROUPS], sortKey: 'name', color: undefined, commander: undefined, name: undefined }
         : entry))
     }
     showToast(decks.value.some((entry) => entry.commanderNameKey === key)
-      ? `Emptied ${deck.commanderName}. It stays in your deck list because your games or its Archidekt link refer to it.`
-      : `Deleted ${deck.commanderName}.`)
+      ? `Emptied ${deckDisplayName(deck)}. It stays in your deck list because your games or its Archidekt link refer to it.`
+      : `Deleted ${deckDisplayName(deck)}.`)
   } catch (error: any) {
     showToast(error?.data?.statusMessage ?? 'Could not delete the deck.')
   } finally {
@@ -1610,6 +1787,7 @@ const deckListMenu = reactive<{ key: string | null, x: number, y: number }>({ ke
 const deckListMenuDeck = computed(() => decks.value.find((deck) => deck.commanderNameKey === deckListMenu.key) ?? null)
 const deckListMenuItems: CardMenuItem[] = [
   { key: 'edit', label: 'Edit commander deck', icon: '✎' },
+  { key: 'rename', label: 'Rename deck…', icon: '✎' },
   { key: 'copy', label: 'Copy deck', icon: '⧉' },
   { key: 'export', label: 'Export deck (CSV)', icon: '⇩' },
   { key: 'delete', label: 'Delete deck', icon: '×' },
@@ -1624,6 +1802,7 @@ function onDeckListMenuSelect(action: string) {
   const key = deckListMenu.key
   if (!key) return
   if (action === 'edit') startEditing(key)
+  else if (action === 'rename') openDeckRename(key)
   else if (action === 'copy') copyDeck(key)
   else if (action === 'export') {
     const deck = decks.value.find((entry) => entry.commanderNameKey === key)
@@ -1686,18 +1865,18 @@ function exportDeckCsv(deck: CardpoolDeck) {
     // The commander first, the Maybeboard last, the rest by group order.
     .sort((left, right) => deck.groups.indexOf(left.group) - deck.groups.indexOf(right.group) || left.card.name.localeCompare(right.card.name))
     .map(({ card, entry, group }) => [deckCardQuantity(card), entry?.name ?? card.name, printingSet(entry), entry?.printing?.collectorNumber ?? '', group])
-  downloadCsv(`${fileSlug(deck.commanderName)}.csv`, toCsv(['Count', 'Name', 'Edition', 'Collector Number', 'Group'], rows))
-  showToast(`Exported ${deck.commanderName}.`)
+  downloadCsv(`${fileSlug(deckDisplayName(deck))}.csv`, toCsv(['Count', 'Name', 'Edition', 'Collector Number', 'Group'], rows))
+  showToast(`Exported ${deckDisplayName(deck)}.`)
 }
 
 // ── Import (Archidekt, Moxfield, pasted list) ────────────────────────────────
 
-const importDialog = reactive({ open: false, source: '', busy: false, error: '', commanderName: '' })
+const importDialog = reactive({ open: false, source: '', busy: false, error: '', commanderName: '', label: '' })
 const importInput = ref<HTMLTextAreaElement | null>(null)
 
 function openImport() {
   hidePreview()
-  Object.assign(importDialog, { open: true, busy: false, error: '', commanderName: buildingDeck.value?.commanderName ?? '' })
+  Object.assign(importDialog, { open: true, busy: false, error: '', commanderName: buildingDeck.value?.commanderName ?? '', label: buildingDeck.value ? deckDisplayName(buildingDeck.value) : '' })
   nextTick(() => importInput.value?.focus())
 }
 
@@ -1711,6 +1890,7 @@ async function runImport() {
   importDialog.busy = true
   importDialog.error = ''
   const commanderName = importDialog.commanderName
+  const deckLabel = importDialog.label
   try {
     // The server adds to the saved deck: everything changed here has to be there first.
     if (commanderName) await flushDeckSaves()
@@ -1726,7 +1906,7 @@ async function runImport() {
     importDialog.open = false
     importDialog.source = ''
     const what = result.added ? `Added ${result.added} new cop${result.added === 1 ? 'y' : 'ies'} to your cardpool` : 'Your cardpool already held every card'
-    showToast(`${what}${commanderName ? ` and updated ${commanderName}` : ''}.${result.skippedMaybe ? ` ${result.skippedMaybe} Maybeboard card${result.skippedMaybe === 1 ? ' was' : 's were'} skipped.` : ''}`)
+    showToast(`${what}${commanderName ? ` and updated ${deckLabel}` : ''}.${result.skippedMaybe ? ` ${result.skippedMaybe} Maybeboard card${result.skippedMaybe === 1 ? ' was' : 's were'} skipped.` : ''}`)
     emit('refresh')
   } catch (error: any) {
     importDialog.error = error?.data?.statusMessage ?? error?.statusMessage ?? 'Could not import these cards.'
@@ -1735,11 +1915,37 @@ async function runImport() {
   }
 }
 
+// ── Renaming a deck (its own name, not its commander) ───────────────────────
+
+const deckRename = reactive({ key: null as string | null, value: '' })
+const deckRenameInput = ref<HTMLInputElement | null>(null)
+const deckRenameDeck = computed(() => decks.value.find((deck) => deck.commanderNameKey === deckRename.key) ?? null)
+
+function openDeckRename(key: string) {
+  const deck = decks.value.find((entry) => entry.commanderNameKey === key)
+  if (!deck) return
+  hidePreview()
+  deckRename.key = key
+  deckRename.value = deck.name ?? ''
+  nextTick(() => deckRenameInput.value?.select())
+}
+
+function runDeckRename() {
+  const deck = deckRenameDeck.value
+  deckRename.key = null
+  if (!deck) return
+  const name = deckRename.value.replace(/\s+/g, ' ').trim().slice(0, MAX_DECK_NAME_LENGTH) || undefined
+  if (name === deck.name) return
+  updateDeck({ ...deck, name })
+  decks.value = [...decks.value].sort(byDeckName)
+  showToast(name ? `Renamed the deck to ${name}.` : `The deck is called ${deck.commanderName} again.`)
+}
+
 // ── Fixing a card name (typos Scryfall cannot find) ──────────────────────────
 
 const renameDialog = reactive({ key: null as string | null, from: '', to: '', busy: false, error: '', suggestions: [] as string[] })
 const renameInput = ref<HTMLInputElement | null>(null)
-useScrollLock(() => (commanderDialogOpen.value && commanderPicks.value.length > 0) || importDialog.open || Boolean(renameDialog.key))
+useScrollLock(() => (commanderDialogOpen.value && commanderPicks.value.length > 0) || importDialog.open || Boolean(renameDialog.key) || Boolean(deckRename.key))
 let suggestTimer: ReturnType<typeof setTimeout> | undefined
 let suggestRequest = 0
 
@@ -1837,22 +2043,6 @@ $cardpool-half-max: 1040px;
     display: flex;
     flex-direction: column;
     gap: $spacing-2;
-  }
-
-  &__hint {
-    font-size: $font-size-xs;
-    color: $color-text-muted;
-    white-space: nowrap;
-
-    kbd {
-      padding: 0 5px;
-      border: 1px solid $border-color-strong;
-      border-bottom-width: 2px;
-      background: rgba(255, 255, 255, 0.04);
-      font-family: $font-family-ui;
-      font-size: 0.7rem;
-      color: $color-text;
-    }
   }
 
   &__list--pickable :deep(.card-list__row) {
@@ -2215,6 +2405,82 @@ $cardpool-half-max: 1040px;
   }
 }
 
+// Cards picked in someone else's cardpool, waiting to be requested together.
+.cardpool-select-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $spacing-2 $spacing-4;
+  padding: $spacing-2 $spacing-3;
+  border: 1px solid rgba($color-accent, 0.55);
+  border-left: 4px solid $color-accent;
+  background:
+    linear-gradient(90deg, rgba($color-accent, 0.2), rgba($color-accent, 0.05) 60%),
+    #100d0a;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7), 0 14px 28px -12px rgba(0, 0, 0, 0.95);
+  animation: cardpool-trade-bar-in 200ms ease-out;
+}
+
+.cardpool-select-bar__count {
+  display: grid;
+  flex: none;
+  place-items: center;
+  min-width: 34px;
+  height: 34px;
+  padding: 0 6px;
+  border-radius: $border-radius-full;
+  background: $color-accent;
+  color: $color-text-inverse;
+  font-family: $font-family-ui;
+  font-weight: $font-weight-bold;
+}
+
+.cardpool-select-bar__text {
+  display: flex;
+  flex: 1 1 220px;
+  flex-direction: column;
+  font-size: $font-size-sm;
+  color: $color-text-muted;
+
+  strong {
+    color: $color-text;
+    font-family: $font-family-ui;
+  }
+}
+
+.cardpool-select-bar__clear {
+  padding: 8px 14px;
+  border: 1px solid $border-color-strong;
+  background: transparent;
+  color: $color-text-muted;
+  @include ui-label(0.66rem);
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    border-color: $color-accent;
+    color: $color-accent;
+  }
+}
+
+.cardpool-select-bar__button {
+  padding: 9px 18px;
+  border: 1px solid $color-accent;
+  background: $color-accent;
+  color: $color-text-inverse;
+  @include ui-label(0.7rem);
+  cursor: pointer;
+
+  &:hover:not(:disabled),
+  &:focus-visible {
+    background: $color-accent-light;
+  }
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: progress;
+  }
+}
+
 // Cards / List switch and the Import / Export buttons, at the end of the filter row.
 .cardpool-view-toggle {
   display: inline-flex;
@@ -2485,6 +2751,84 @@ $cardpool-half-max: 1040px;
     max-width: 30rem;
     color: $color-text-muted;
     font-size: $font-size-sm;
+  }
+
+  // Existing decks for the picked commander: smaller cards, room for the choice.
+  &__panel--existing &__img,
+  &__panel--existing &__plate {
+    width: min(220px, 60vw, calc((100vh - 480px) * 63 / 88));
+    min-width: 140px;
+  }
+
+  &__existing {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: $spacing-3;
+    width: min(30rem, 100%);
+  }
+
+  &__decks {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 100%;
+    list-style: none;
+  }
+
+  &__deck {
+    --deck-color: #{$color-accent};
+
+    display: flex;
+    align-items: baseline;
+    gap: $spacing-3;
+    width: 100%;
+    padding: 10px $spacing-3;
+    border: 1px solid $border-color-strong;
+    border-left: 3px solid var(--deck-color);
+    background: rgba(3, 3, 3, 0.75);
+    color: $color-text;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color $transition-fast, background $transition-fast;
+
+    &:hover,
+    &:focus-visible {
+      border-color: $color-accent;
+      border-left-color: var(--deck-color);
+      background: rgba($color-accent, 0.08);
+    }
+  }
+
+  &__deck-name {
+    flex: 1;
+    min-width: 0;
+    font-family: $font-family-ui;
+    font-weight: $font-weight-semibold;
+  }
+
+  &__deck-meta {
+    font-size: $font-size-xs;
+    color: $color-text-muted;
+  }
+
+  &__deck-action {
+    @include ui-label(0.62rem);
+    color: $color-accent;
+  }
+
+  &__name-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    width: 100%;
+    text-align: left;
+
+    > span {
+      @include ui-label(0.62rem);
+      color: $color-text-muted;
+    }
   }
 
   &__actions {

@@ -11,6 +11,7 @@ import {
   FREE_BASIC_LANDS,
   isBasicLand,
   isValidDeckColor,
+  MAX_DECK_NAME_LENGTH,
   normalizeDeckGroups,
   splitCommanderNames,
   type CardPrinting,
@@ -78,6 +79,7 @@ type StoredCardpoolDeck = {
   sortKey?: string
   color?: string
   commander?: string
+  name?: string
 }
 
 const DECK_SORT_KEYS: DeckSortKey[] = ['name', 'manaValue', 'manual']
@@ -101,7 +103,13 @@ export function formatCardpoolDeck(deck: StoredCardpoolDeck): CardpoolDeck {
     sortKey: normalizeDeckSortKey(deck.sortKey),
     color: isValidDeckColor(deck.color) ? deck.color : undefined,
     commander: deck.commander || undefined,
+    name: deck.name?.trim() || undefined,
   }
+}
+
+/** A deck name sent by a client: one line, trimmed, at most MAX_DECK_NAME_LENGTH characters. */
+export function sanitizeDeckName(value: unknown) {
+  return String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, MAX_DECK_NAME_LENGTH)
 }
 
 export type CardpoolCopies = { name: string, quantity: number, printing?: CardPrinting, unlimited?: boolean }
@@ -195,7 +203,7 @@ export async function loadCardpoolWithDecks(playerNameKey: string) {
   const [pool, storedDecks] = await Promise.all([
     Cardpool.findOne({ playerNameKey }).select('cards').lean(),
     Decklist.find({ playerNameKey })
-      .select('commanderName commanderNameKey archidektDeckId retired cards groups sortKey color commander')
+      .select('commanderName commanderNameKey archidektDeckId retired cards groups sortKey color commander name')
       .lean(),
   ])
   return {

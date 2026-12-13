@@ -5,11 +5,22 @@
         {{ deck ? 'Deck building' : 'New deck' }}
         <span v-if="deck" class="builder__save" :class="`builder__save--${saveState ?? 'idle'}`" aria-live="polite">{{ saveLabel }}</span>
       </p>
-      <h2 class="builder__title">Cards in deck</h2>
+      <h2 class="builder__title">
+        <span class="builder__title-text" :title="deck ? deckDisplayName(deck) : undefined">{{ deck ? deckDisplayName(deck) : 'Cards in deck' }}</span>
+        <button v-if="deck" type="button" class="builder__icon builder__rename" title="Rename deck" aria-label="Rename deck" @click="emit('rename')">✎</button>
+      </h2>
       <button type="button" class="builder__end" @click="emit('end')">
         {{ deck ? 'End deck building' : 'Cancel new deck' }}
       </button>
     </header>
+
+    <!-- The commander card(s), large: the deck's face while it is being built. -->
+    <div v-if="commanderCards.length" class="builder__commanders" :class="{ 'builder__commanders--pair': commanderCards.length > 1 }">
+      <figure v-for="card in commanderCards" :key="card.id" class="builder__commander" :data-card-key="card.id">
+        <img v-if="card.imageUrl" :src="card.imageUrl" :alt="card.name" class="builder__commander-img" draggable="false" />
+        <div v-else class="builder__commander-plate">{{ card.name }}</div>
+      </figure>
+    </div>
 
     <!-- Step 1: the commander is picked in the main area. -->
     <template v-if="!deck">
@@ -138,9 +149,11 @@ import {
   COMMANDER_DECK_SIZE,
   deckCardQuantity,
   deckCommanderName,
+  deckDisplayName,
   isBasicLand,
   isCommanderCard,
   manaCostSymbols,
+  splitCommanderNames,
   manaSymbolUrl,
   MAYBEBOARD_GROUP,
   sortCardpool,
@@ -174,7 +187,22 @@ const emit = defineEmits<{
   quantity: [key: string, quantity: number]
   end: []
   delete: []
+  rename: []
 }>()
+
+/**
+ * The commander card(s) to show: those the rules found in the deck, else the
+ * card(s) it is named after, else the picks of a deck still being started.
+ */
+const commanderCards = computed<CardpoolEntry[]>(() => {
+  const deck = props.deck
+  if (!deck) return props.pendingCommanders
+  const commanderName = deckCommanderName(deck)
+  const names = props.validation?.commanders.length
+    ? props.validation.commanders
+    : props.entries.has(cardNameKey(commanderName)) ? [commanderName] : splitCommanderNames(commanderName)
+  return names.map((name) => props.entries.get(cardNameKey(name)) ?? { id: cardNameKey(name), name, quantity: 1 })
+})
 
 const WUBRG: CardpoolColor[] = ['W', 'U', 'B', 'R', 'G']
 const identitySymbols = computed(() => {
@@ -304,12 +332,66 @@ $faulty-color: #e0605a;
   }
 
   &__title {
+    display: flex;
+    align-items: center;
+    gap: 4px;
     margin: 0;
     font-size: $font-size-lg;
     line-height: 1.2;
+  }
+
+  &__title-text {
+    flex: 1;
+    min-width: 0;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  &__rename {
+    flex: none;
+    font-family: $font-family-base;
+    text-transform: none;
+  }
+
+  // The commander, large, under the head; two partners side by side.
+  &__commanders {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: $spacing-2;
+    justify-items: center;
+
+    &--pair {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  &__commander {
+    width: 100%;
+    max-width: 210px;
+    margin: 0;
+  }
+
+  &__commander-img,
+  &__commander-plate {
+    display: block;
+    width: 100%;
+    aspect-ratio: 63 / 88;
+    border-radius: 4.5% / 3.2%;
+    box-shadow:
+      0 0 0 1px rgba(0, 0, 0, 0.9),
+      0 0 18px color-mix(in srgb, var(--deck-color) 30%, transparent),
+      0 14px 30px -14px rgba(0, 0, 0, 0.95);
+  }
+
+  &__commander-plate {
+    display: flex;
+    align-items: flex-end;
+    padding: $spacing-3;
+    background: $color-bg-elevated;
+    color: $color-text;
+    font-family: $font-family-ui;
+    font-size: $font-size-sm;
   }
 
   &__end {
