@@ -221,7 +221,9 @@
           :save-state="saveState[selectedDeck.commanderNameKey]"
           :view="viewMode"
           :preview-entry="listPreviewEntry"
+          :card-actions="deckCardMenuItems"
           @update="updateDeck"
+          @card-action="onDeckCardAction"
           @export="exportDeckCsv(selectedDeck)"
           @menu="onDeckMenu"
           @edit="startEditing(selectedDeck.commanderNameKey)"
@@ -993,18 +995,49 @@ function printingLabel(entry: CardpoolEntry) {
   return number ? `${set} · #${number}` : set
 }
 
+function scryfallMenuItem(entry: CardpoolEntry): CardMenuItem {
+  return { key: 'scryfall', label: 'View on Scryfall', icon: '↗', disabled: !entry.scryfallUri }
+}
+
+/** Actions on a card of your own cardpool, offered wherever it shows up (total, deck building, a deck). */
+function ownCardMenuItems(entry: CardpoolEntry): CardMenuItem[] {
+  const printing: CardMenuItem = { key: 'printing', label: 'Switch card printing…', icon: '⟲', hint: printingLabel(entry),
+    // Free basic lands without owned copies have no copy to switch.
+    disabled: entry.missing || (entry.unlimited && entry.quantity === 0) }
+  const rename: CardMenuItem | null = entry.unlimited
+    ? null
+    : { key: 'rename', label: 'Fix card name…', icon: '✎', hint: entry.missing ? 'Not found on Scryfall' : undefined }
+  return [printing, ...(rename ? [rename] : []), scryfallMenuItem(entry)]
+}
+
+/** The deck view's menu: the same own-card actions, below its Maybeboard and group moves. */
+function deckCardMenuItems(key: string): CardMenuItem[] {
+  const entry = entriesByKey.value.get(key)
+  return entry && isOwner.value ? ownCardMenuItems(entry) : []
+}
+
+function onOwnCardAction(action: string, entry: CardpoolEntry) {
+  if (action === 'printing') {
+    printingPicker.key = entry.id
+    printingPicker.error = ''
+  } else if (action === 'rename') {
+    openRename(entry)
+  } else if (action === 'scryfall' && entry.scryfallUri) {
+    window.open(entry.scryfallUri, '_blank', 'noopener')
+  }
+}
+
+function onDeckCardAction(action: string, key: string) {
+  const entry = entriesByKey.value.get(key)
+  if (entry) onOwnCardAction(action, entry)
+}
+
 const cardMenuItems = computed<CardMenuItem[]>(() => {
   const entry = cardMenuEntry.value
   if (!entry) return []
-  const scryfall: CardMenuItem = { key: 'scryfall', label: 'View on Scryfall', icon: '↗', disabled: !entry.scryfallUri }
+  const scryfall = scryfallMenuItem(entry)
   if (isOwner.value) {
-    const printing: CardMenuItem = { key: 'printing', label: 'Switch card printing…', icon: '⟲', hint: printingLabel(entry),
-      // Free basic lands without owned copies have no copy to switch.
-      disabled: entry.missing || (entry.unlimited && entry.quantity === 0) }
-    const rename: CardMenuItem | null = entry.unlimited
-      ? null
-      : { key: 'rename', label: 'Fix card name…', icon: '✎', hint: entry.missing ? 'Not found on Scryfall' : undefined }
-    const own = [printing, ...(rename ? [rename] : []), scryfall]
+    const own = ownCardMenuItems(entry)
     if (!buildingDeck.value) return own
     const inDeck = buildingDeckCards.value.get(entry.id)
     const basic = isBasicLand(entry.name)
@@ -1039,21 +1072,16 @@ const cardMenuItems = computed<CardMenuItem[]>(() => {
 function onCardMenuSelect(action: string) {
   const entry = cardMenuEntry.value
   if (!entry) return
-  if (action === 'printing') {
-    printingPicker.key = entry.id
-    printingPicker.error = ''
-  } else if (action === 'add-deck') {
+  if (action === 'add-deck') {
     addToBuildingDeck(entry.id, '')
   } else if (action === 'add-maybe') {
     addToBuildingDeck(entry.id, MAYBEBOARD_GROUP)
   } else if (action === 'remove-deck') {
     removeFromBuildingDeck(entry.id)
-  } else if (action === 'rename') {
-    openRename(entry)
   } else if (action === 'trade') {
     void requestTrade(entry)
-  } else if (action === 'scryfall' && entry.scryfallUri) {
-    window.open(entry.scryfallUri, '_blank', 'noopener')
+  } else {
+    onOwnCardAction(action, entry)
   }
 }
 

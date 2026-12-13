@@ -391,6 +391,12 @@ function validDelta(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value !== 0 && Math.abs(value) <= 100
 }
 
+// How far a battlefield card's top-left corner may go, in percent of the play area. The
+// client stops each card exactly at the area's right and bottom edges (a card's size there
+// depends on the area's shape); these only keep a card from being placed out of sight.
+const FIELD_MAX_X = 98
+const FIELD_MAX_Y = 97
+
 // A percentage within 0–max, or undefined for anything that is not a finite number.
 function percent(value: unknown, max: number) {
   return typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(0, value)) : undefined
@@ -412,8 +418,8 @@ function placeNew(table: PlayTable, seat: Seat, card: LiveCard, x: number | unde
   if (x === undefined || y === undefined) return
   const taken = [...table.cards.values()].filter(other => other.zone === 'battlefield' && other.controller === seat.key && other.x !== undefined)
   for (let step = 0; step < 12 && taken.some(other => Math.abs(other.x! - x!) < 1.5 && Math.abs((other.y ?? 0) - y!) < 1.5); step++) {
-    x = Math.min(85, x + 2.5)
-    y = Math.min(58, y + 2.5)
+    x = Math.min(FIELD_MAX_X, x + 2.5)
+    y = Math.min(FIELD_MAX_Y, y + 2.5)
   }
   card.x = x
   card.y = y
@@ -447,8 +453,8 @@ function moveCard(table: PlayTable, actor: Seat, card: LiveCard, action: Record<
   // A card on the battlefield sits on the battlefield it was dropped on; its owner can still move it.
   card.controller = zone === 'battlefield' ? field?.key ?? actor.key : zone === 'stack' ? actor.key : owner.key
   card.zone = zone
-  card.x = zone === 'battlefield' ? percent(action.x, 85) : undefined
-  card.y = zone === 'battlefield' ? percent(action.y, 58) : undefined
+  card.x = zone === 'battlefield' ? percent(action.x, FIELD_MAX_X) : undefined
+  card.y = zone === 'battlefield' ? percent(action.y, FIELD_MAX_Y) : undefined
   if (card.token && zone !== 'battlefield') return true
   if (zone === 'library') {
     if (action.bottom === true) owner.library.push(card)
@@ -650,7 +656,7 @@ export function applyTableAction(table: PlayTable, actorKey: string, payload: un
       const token = makeCard(seat.key, { name, ...(image ? { image } : {}) }, 'battlefield')
       token.token = true
       token.note = typeof action.note === 'string' ? action.note.trim().slice(0, 500) : ''
-      placeNew(table, seat, token, percent(action.x, 85), percent(action.y, 58))
+      placeNew(table, seat, token, percent(action.x, FIELD_MAX_X), percent(action.y, FIELD_MAX_Y))
       table.cards.set(token.id, token)
       addLog(table, seat, ['created a token: ', cardPart(token)])
       return true
@@ -667,8 +673,8 @@ export function applyTableAction(table: PlayTable, actorKey: string, payload: un
       const beside = source.zone === 'battlefield' && source.controller === seat.key
       placeNew(
         table, seat, copy,
-        percent(action.x, 85) ?? (beside && source.x !== undefined ? Math.min(85, source.x + 3) : undefined),
-        percent(action.y, 58) ?? (beside && source.y !== undefined ? Math.min(58, source.y + 3) : undefined),
+        percent(action.x, FIELD_MAX_X) ?? (beside && source.x !== undefined ? Math.min(FIELD_MAX_X, source.x + 3) : undefined),
+        percent(action.y, FIELD_MAX_Y) ?? (beside && source.y !== undefined ? Math.min(FIELD_MAX_Y, source.y + 3) : undefined),
       )
       table.cards.set(copy.id, copy)
       addLog(table, seat, ['created a copy of ', source.faceDown ? 'a face-down card' : cardPart(source)])

@@ -678,6 +678,37 @@ const fan = computed(() => {
   })
 })
 
+// A big hand squeezes together so it always fits its column, and Pass turn beside it stays
+// on screen: --fit-overlap is the least overlap that makes every card fit.
+const handFan = ref<HTMLElement>()
+const fanRoom = ref(0)
+const fanCardWidth = ref(0)
+let fanObserver: ResizeObserver | undefined
+function measureFan() {
+  const element = handFan.value
+  if (!element) return
+  fanRoom.value = element.clientWidth
+  const slot = element.querySelector<HTMLElement>('.hand-fan__slot')
+  if (slot?.offsetWidth) fanCardWidth.value = slot.offsetWidth
+}
+watch(handFan, (element) => {
+  fanObserver?.disconnect()
+  if (!element) return
+  fanObserver = new ResizeObserver(measureFan)
+  fanObserver.observe(element)
+  measureFan()
+})
+watch(() => hand.value.length, () => nextTick(measureFan))
+onBeforeUnmount(() => fanObserver?.disconnect())
+const fitOverlap = computed(() => {
+  const count = hand.value.length
+  const width = fanCardWidth.value
+  if (count < 2 || !width || !fanRoom.value) return 0
+  // Leave room for the outer cards' tilt and for a hovered card growing.
+  const room = fanRoom.value - width * 0.6
+  return Math.min(0.92, Math.max(0, (count * width - room) / ((count - 1) * width)))
+})
+
 // ── Dragging cards ──────────────────────────────────────────────────────────
 
 const dragging = shallowRef<TableCard>()
@@ -740,6 +771,11 @@ function drop(event: DragEvent, zone: PlayZone, player?: string) {
     const probe = area.querySelector<HTMLElement>('.seat__probe')?.getBoundingClientRect()
     const width = probe?.width || 70 * camera.zoom
     const height = probe?.height || 98 * camera.zoom
+    // A card may go right up to every edge of the play area, but no further.
+    const maxX = Math.max(0, 100 - width / bounds.width * 100)
+    const maxY = Math.max(0, 100 - height / bounds.height * 100)
+    const fitX = (value: number) => Math.min(maxX, Math.max(0, value))
+    const fitY = (value: number) => Math.min(maxY, Math.max(0, value))
     const x = (event.clientX - bounds.left - grab.x * width) / bounds.width * 100
     // A mirrored seat counts from its bottom edge to the card's bottom edge.
     const y = (mirrored
@@ -751,11 +787,11 @@ function drop(event: DragEvent, zone: PlayZone, player?: string) {
       const round = (value: number) => Math.round(value * 100) / 100
       moveCards(group.flatMap((id) => {
         const from = fieldPosition(id)
-        return from ? [{ id, x: round(from.x + x - anchor.x), y: round(from.y + y - anchor.y) }] : []
+        return from ? [{ id, x: round(fitX(from.x + x - anchor.x)), y: round(fitY(from.y + y - anchor.y)) }] : []
       }), zone, { controller: player })
       return
     }
-    act({ type: 'move', id: card.id, zone, controller: player, x, y })
+    act({ type: 'move', id: card.id, zone, controller: player, x: fitX(x), y: fitY(y) })
   } else {
     act({ type: 'move', zone, id: card.id, bottom: zone === 'library' && Boolean(state.value?.bottomRemaining) })
   }
@@ -826,10 +862,16 @@ function trackPointer(event: MouseEvent) {
 const allVisibleCards = computed(() => [...cards.value, ...(state.value?.library ?? [])])
 const menuCard = computed(() => allVisibleCards.value.find(card => card.id === menu.value.id))
 const hovered = computed(() => allVisibleCards.value.find(card => card.id === (hoveredId.value || menu.value.id)))
+// The commander damage chip under the pointer: Alt shows that commander's card.
+const chipCard = shallowRef<{ id: string, name: string, image?: string }>()
 const preview = computed<TableCard | undefined>(() => {
   if (logCard.value) {
     const { card: name, image, backImage } = logCard.value
     return { id: 'log', owner: '', controller: '', zone: 'graveyard', tapped: false, faceDown: false, transformed: false, name, image, backImage }
+  }
+  if (alt.value && chipCard.value) {
+    const { id, name, image } = chipCard.value
+    return { id, owner: '', controller: '', zone: 'command', tapped: false, faceDown: false, transformed: false, name, image }
   }
   return alt.value && hovered.value?.name ? shown(hovered.value) : undefined
 })
@@ -880,6 +922,18 @@ function closeMenu() {
   menu.value.id = ''
 }
 
+// A clicked hand card keeps the focus, and with it stays raised in the fan: it settles back
+// two seconds later (while the pointer is still on it, hovering keeps it up as usual).
+let handFocusTimer: ReturnType<typeof setTimeout> | undefined
+function settleHandCard(event: MouseEvent) {
+  const card = event.currentTarget as HTMLElement
+  clearTimeout(handFocusTimer)
+  handFocusTimer = setTimeout(() => {
+    if (card.contains(document.activeElement)) (document.activeElement as HTMLElement).blur()
+  }, 2000)
+}
+onBeforeUnmount(() => clearTimeout(handFocusTimer))
+
 function hover(card: TableCard | null) {
   hoveredId.value = card?.id ?? ''
   // Find out which tokens the card makes, for its token buttons.
@@ -927,7 +981,12 @@ function copyCard(card: TableCard) {
 function pasteCard(at?: { clientX: number, clientY: number }) {
   if (!clipboard.value) return
   const point = at ? ownAreaPoint(at.clientX, at.clientY) : undefined
-  const place = point ? { x: Math.max(0, point.x - point.card.w / 2), y: Math.max(0, point.y - point.card.h / 2) } : {}
+  const place = point
+    ? {
+        x: Math.min(100 - point.card.w, Math.max(0, point.x - point.card.w / 2)),
+        y: Math.min(100 - point.card.h, Math.max(0, point.y - point.card.h / 2)),
+      }
+    : {}
   act({ type: 'clone', id: clipboard.value.id, ...place })
 }
 
@@ -1203,6 +1262,7 @@ onBeforeUnmount(() => {
                     <GamesPlayLifeTile
                       :player="player" :threats="threats(player)" :current="state.turn === player.key" :can-play="canPlay" :you="you"
                       @life="changeLife(player, $event)" @damage="(commander, delta) => changeDamage(player, commander, delta)"
+                      @inspect="chipCard = $event ?? undefined"
                     />
                   </template>
                 </GamesPlaySeat>
@@ -1250,10 +1310,10 @@ onBeforeUnmount(() => {
           <button type="button" @click="clearSelection">Clear · Esc</button>
         </div>
 
-        <!-- Your name, life and commander damage, at the left end of the hand controls. -->
+        <!-- Your name, life and commander damage, left of the fan. -->
         <section v-if="self" class="self-panel" aria-label="Your life" @click.stop>
           <header class="self-panel__head">
-            <PlayersPlayerPortrait :name="self.name" :size="30" alt="" :tone="yourTurn ? 'gold' : 'default'" :muted="self.conceded" />
+            <PlayersPlayerPortrait :name="self.name" :size="44" alt="" :tone="yourTurn ? 'gold' : 'default'" :muted="self.conceded" />
             <div class="self-panel__who">
               <h2>
                 {{ self.name }}
@@ -1267,37 +1327,39 @@ onBeforeUnmount(() => {
           <GamesPlayLifeTile
             big :player="self" :threats="threats(self)" :current="yourTurn" :can-play="canPlay" :you="you"
             @life="changeLife(self, $event)" @damage="(commander, delta) => changeDamage(self!, commander, delta)"
-            @lock="act({ type: 'lockLife', locked: $event })"
+            @lock="act({ type: 'lockLife', locked: $event })" @inspect="chipCard = $event ?? undefined"
           />
         </section>
 
-        <!-- The fan stays centred; Pass turn hangs just clear of its right edge. -->
-        <div class="hand-fan">
-          <div class="hand-fan__cards">
+        <!-- The fan stays centred in the middle column and squeezes together rather than grow out of it. -->
+        <div ref="handFan" class="hand-fan">
+          <div class="hand-fan__cards" :style="{ '--fit-overlap': fitOverlap.toFixed(3) }">
             <div
               v-for="slot in opening ? [] : fan" :key="slot.card.id" class="hand-fan__slot"
               :class="{ 'hand-fan__slot--dragging': dragging?.id === slot.card.id }" :data-card-id="slot.card.id" :style="slot.style"
             >
               <GamesPlayCard
                 :card="shown(slot.card)" :movable="canPlay" :tokens="canPlay ? tokensOf(slot.card) : undefined"
-                @click.stop="openMenu(slot.card, $event)" @contextmenu.prevent.stop="openMenu(slot.card, $event)"
+                @click.stop="openMenu(slot.card, $event); settleHandCard($event)"
+                @contextmenu.prevent.stop="openMenu(slot.card, $event); settleHandCard($event)"
                 @mouseenter="hover(slot.card)" @mouseleave="hover(null)" @dragstart="startDrag(slot.card, $event)"
                 @token="createTokenFrom(slot.card, $event)"
               />
             </div>
             <p v-if="!hand.length" class="hand-fan__empty">Your hand is empty</p>
             <p v-else-if="opening" class="hand-fan__empty">Opening hand</p>
-
-            <div class="pass-dock">
-              <button
-                type="button" class="pass-turn" :class="{ 'pass-turn--active': yourTurn && canPlay }"
-                :disabled="!canPlay || !yourTurn" @click.stop="act({ type: 'pass' })"
-              >
-                <span class="pass-turn__label">{{ savingTurn ? 'Saving…' : yourTurn ? 'Pass turn' : 'Waiting' }}</span>
-                <small>{{ yourTurn ? `Next: ${nextPlayer?.name ?? '—'}` : `${turnPlayer?.name ?? '—'} is on turn` }}</small>
-              </button>
-            </div>
           </div>
+        </div>
+
+        <!-- Its own column right of the fan, so however many cards you hold it stays in place. -->
+        <div class="pass-dock">
+          <button
+            type="button" class="pass-turn" :class="{ 'pass-turn--active': yourTurn && canPlay }"
+            :disabled="!canPlay || !yourTurn" @click.stop="act({ type: 'pass' })"
+          >
+            <span class="pass-turn__label">{{ savingTurn ? 'Saving…' : yourTurn ? 'Pass turn' : 'Waiting' }}</span>
+            <small>{{ yourTurn ? `Next: ${nextPlayer?.name ?? '—'}` : `${turnPlayer?.name ?? '—'} is on turn` }}</small>
+          </button>
         </div>
 
         <section
@@ -1416,7 +1478,10 @@ onBeforeUnmount(() => {
           <button type="button" @click="logOpen = false">Close</button>
         </header>
         <ol ref="logList" class="log-list">
-          <li v-for="entry in log" :key="entry.id" :class="{ 'log-list__turn': entry.kind === 'turn' }">
+          <li
+            v-for="entry in log" :key="entry.id" :class="{ 'log-list__turn': entry.kind === 'turn' }"
+            :title="entry.kind === 'turn' ? `${entry.by} ${entry.parts.map(part => typeof part === 'string' ? part : part.card).join('')}` : undefined"
+          >
             <time :datetime="new Date(entry.at).toISOString()">{{ logTime.format(entry.at) }}</time>
             <p>
               <strong>{{ entry.by }}</strong>
@@ -1980,16 +2045,17 @@ kbd {
 
 // ── Hand: a fan of cards with the controls beneath it ───────────────────────
 
-// The fan across the top with Pass turn beside it; beneath it one row: your life on the
-// left, the hand controls in the middle, the scry zone on the right.
+// Three columns. Top row: your name and life on the left, the fan in the middle, Pass turn
+// on the right; each keeps its place however many cards you hold. Beneath it the hand
+// controls under the fan and the scry zone on the right.
 .hand-dock {
   grid-area: 3 / 1;
   --card-w: clamp(66px, min(6.4vw, 10vh), 118px);
   position: relative;
   z-index: 8;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  grid-template-areas: 'fan fan fan' 'self bar look';
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr);
+  grid-template-areas: 'self fan pass' '. bar look';
   align-items: center;
   column-gap: $spacing-4;
   // The hand reaches a little into your battlefield. Only the cards and controls catch the
@@ -2001,48 +2067,61 @@ kbd {
   > :not(.hand-fan) { pointer-events: auto; }
 }
 
-// ── Your life, beside the hand controls ─────────────────────────────────────
+// ── Your life, left of the hand ─────────────────────────────────────────────
 
+// Two blocks side by side in the fan's row: who you are, then a large life tile.
 .self-panel {
   grid-area: self;
   justify-self: start;
+  align-self: end;
   display: flex;
-  align-items: center;
+  align-items: stretch;
   gap: 10px;
   min-width: 0;
   max-width: 100%;
-
-  .self-panel__head { max-width: 15rem; }
+  margin-bottom: 6px;
 }
 
 .self-panel__head {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: $spacing-2;
+  justify-content: center;
+  gap: 4px;
+  width: 9.5rem;
   min-width: 0;
+  flex-shrink: 1;
+  text-align: center;
 }
 
 .self-panel__who {
   min-width: 0;
+  max-width: 100%;
   overflow: hidden;
 
   h2 {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    justify-content: center;
+    gap: 4px 6px;
     margin: 0;
     color: $color-accent-light;
-    font-size: 0.9rem;
+    font-size: 0.95rem;
     white-space: nowrap;
   }
 
+  // The commander line may take two lines before it is cut short.
   p {
-    margin: 0;
+    display: -webkit-box;
+    margin: 2px 0 0;
     overflow: hidden;
     color: $color-text-muted;
     font-size: $font-size-xs;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+    line-height: 1.3;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
   }
 }
 
@@ -2067,13 +2146,14 @@ kbd {
 
 // ── Pass turn, right of the hand ────────────────────────────────────────────
 
-// Hangs off the fan's right edge, clear of the outermost card's tilt.
+// A fixed spot at the start of the right-hand column, level with your life tile.
 .pass-dock {
-  position: absolute;
-  top: 50%;
-  left: calc(100% + var(--card-w) * 0.75);
-  translate: 0 -50%;
-  pointer-events: auto;
+  grid-area: pass;
+  justify-self: start;
+  align-self: end;
+  min-width: 0;
+  max-width: 100%;
+  margin-bottom: 6px;
 }
 
 .commander-table button.pass-turn {
@@ -2170,6 +2250,7 @@ kbd {
 
 .hand-fan {
   grid-area: fan;
+  min-width: 0;
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -2187,7 +2268,8 @@ kbd {
 
 .hand-fan__slot {
   position: relative;
-  margin-inline: calc(var(--card-w) * var(--overlap) * -0.5);
+  // Its usual overlap, or more when the hand would otherwise not fit (--fit-overlap).
+  margin-inline: calc(var(--card-w) * max(var(--overlap), var(--fit-overlap, 0)) * -0.5);
   transform: translateY(calc(var(--card-w) * var(--drop))) rotate(var(--angle));
   transform-origin: 50% 110%;
   pointer-events: auto;
@@ -2604,22 +2686,30 @@ kbd {
     border-bottom: 1px solid rgba($color-accent, 0.07);
   }
 
-  // A new turn stands out as a gilt band, so the log reads turn by turn.
+  // A new turn stands out as a single red band, so the log reads turn by turn.
   li.log-list__turn {
+    align-items: center;
     margin-top: 6px;
-    padding: 5px 6px;
+    padding: 4px 6px;
     border: 0;
-    border-left: 3px solid $color-accent;
-    background: linear-gradient(90deg, rgba($color-accent, 0.2), rgba($color-accent, 0.04));
+    border-left: 3px solid $color-primary-light;
+    background: linear-gradient(90deg, rgba($color-primary, 0.38), rgba($color-primary, 0.06));
 
     p {
-      color: $color-accent-light;
+      overflow: hidden;
+      color: #f0a593;
       font-family: $font-family-ui;
+      font-size: 0.72rem;
       font-weight: $font-weight-semibold;
-      letter-spacing: 0.03em;
+      letter-spacing: 0;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      overflow-wrap: normal;
     }
 
-    time { opacity: 1; color: $color-accent; }
+    strong { color: #ffc4b4; }
+
+    time { opacity: 1; color: $color-primary-light; }
   }
 
   time {

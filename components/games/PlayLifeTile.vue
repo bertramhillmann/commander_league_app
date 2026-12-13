@@ -13,7 +13,8 @@ const props = defineProps<{
   // Your own tile beside the hand: larger, with the lock only you can see.
   big?: boolean
 }>()
-const emit = defineEmits<{ life: [delta: number], damage: [commander: string, delta: number], lock: [locked: boolean] }>()
+// inspect: the commander under the pointer (null once it leaves), for the Alt preview.
+const emit = defineEmits<{ life: [delta: number], damage: [commander: string, delta: number], lock: [locked: boolean], inspect: [commander: Threat | null] }>()
 
 const own = computed(() => props.player.key === props.you)
 const locked = computed(() => Boolean(props.player.lifeLocked))
@@ -78,7 +79,8 @@ function damageStep(commander: string, sign: 1 | -1) {
     </div>
     <!-- Every commander at once, the player's own last: its art, and the damage it has dealt this player. -->
     <ul v-if="threats.length" class="life-tile__cmd" :aria-label="`Commander damage taken by ${player.name}`">
-      <li v-for="commander in threats" :key="commander.id">
+      <!-- Hover events sit on the item: a disabled chip may not report them itself. -->
+      <li v-for="commander in threats" :key="commander.id" @mouseenter="emit('inspect', commander)" @mouseleave="emit('inspect', null)">
         <button
           type="button" class="cmd-chip"
           :class="{
@@ -88,7 +90,7 @@ function damageStep(commander: string, sign: 1 | -1) {
             'cmd-chip--lethal': (player.damage[commander.id] ?? 0) >= 21,
           }"
           :style="artStyle(commander.image)"
-          :title="`${commander.name} (${commander.owner}) dealt ${player.name} ${player.damage[commander.id] ?? 0} commander damage. Click +1, right-click −1.${lockedNote}`"
+          :title="`${commander.name} · ${commander.owner}`"
           :aria-label="`${commander.name} commander damage to ${player.name}: ${player.damage[commander.id] ?? 0}. Click to add one, right-click to remove one.`"
           :disabled="disabled"
           @click="damageStep(commander.id, $event.shiftKey ? -1 : 1)"
@@ -175,19 +177,31 @@ function damageStep(commander: string, sign: 1 | -1) {
     }
   }
 
-  // Your own tile in the hand controls' row: one low strip, a larger total, then the chips.
+  // Your own tile left of the hand: a large total, the commander chips beneath it.
   &--big {
-    --chip: 26px;
-    gap: 8px;
-    padding: 3px 8px;
+    --chip: 30px;
+    flex-direction: column;
+    justify-content: center;
+    gap: 6px;
+    min-width: 11rem;
+    padding: 8px 12px;
 
     .life-tile__life {
-      strong { font-size: 1.75rem; min-width: 2.5ch; }
+      gap: 4px;
 
-      button { width: 24px; height: 24px; font-size: 1.15rem; }
+      strong { font-size: 2.6rem; min-width: 2.4ch; }
+
+      button { width: 30px; height: 30px; font-size: 1.4rem; }
     }
 
-    .life-tile__cmd { padding-left: 8px; }
+    .life-tile__cmd {
+      flex-wrap: wrap;
+      justify-content: center;
+      max-width: 14rem;
+      padding: 6px 0 0;
+      border-left: 0;
+      border-top: 1px solid rgba($color-accent, 0.14);
+    }
   }
 }
 

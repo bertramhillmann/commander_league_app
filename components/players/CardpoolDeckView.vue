@@ -312,12 +312,16 @@ const props = defineProps<{
   view?: 'cards' | 'list'
   /** List view: the card shown large beside the list. */
   previewEntry?: CardpoolEntry | null
+  /** The panel's own actions on a card (switch printing, fix name, Scryfall), added to its right click menu. */
+  cardActions?: (key: string) => CardMenuItem[]
 }>()
 
 const emit = defineEmits<{
   update: [deck: CardpoolDeck]
   /** A context menu opened or closed (the panel hides its hover preview meanwhile). */
   menu: [open: boolean]
+  /** One of the panel's own card actions (from cardActions) was picked. */
+  cardAction: [action: string, key: string]
   /** Enter deck building mode for this deck. */
   edit: []
   /** Give the deck its own name. */
@@ -579,6 +583,14 @@ function deckCardGroup(key: string) {
 const cardMenuItems = computed<CardMenuItem[]>(() => {
   const key = cardMenu.key
   if (!key) return []
+  const extra = props.cardActions?.(key) ?? []
+  // The panel's keys must not collide with the deck's own actions below.
+  return [...deckMenuItems(key), ...extra.map((item) => ({ ...item, key: `${PANEL_ACTION_PREFIX}${item.key}` }))]
+})
+
+const PANEL_ACTION_PREFIX = 'panel:'
+
+function deckMenuItems(key: string): CardMenuItem[] {
   const group = deckCardGroup(key)
   // A card from "Add cards", not in the deck yet.
   if (group === null) {
@@ -602,7 +614,7 @@ const cardMenuItems = computed<CardMenuItem[]>(() => {
     ? [{ key: 'to-deck', label: `Move back to ${autoGroupFor(key)}`, icon: '↩', hint: `From ${group}` }]
     : []
   return [{ key: 'to-maybe', label: 'Move to Maybeboard', icon: '◇', hint: `From ${group}` }, ...backToType, ...toCustom]
-})
+}
 
 const GROUP_ACTION_PREFIX = 'group:'
 
@@ -640,7 +652,8 @@ function autoGroupFor(key: string) {
 function onCardMenuSelect(action: string) {
   const key = cardMenu.key
   if (!key) return
-  if (action.startsWith(GROUP_ACTION_PREFIX)) moveCard(key, action.slice(GROUP_ACTION_PREFIX.length))
+  if (action.startsWith(PANEL_ACTION_PREFIX)) emit('cardAction', action.slice(PANEL_ACTION_PREFIX.length), key)
+  else if (action.startsWith(GROUP_ACTION_PREFIX)) moveCard(key, action.slice(GROUP_ACTION_PREFIX.length))
   else if (action === 'to-maybe') moveCard(key, MAYBEBOARD_GROUP)
   else if (action === 'to-deck') moveCard(key, autoGroupFor(key))
   else if (action === 'add-maybe') addCard(key, MAYBEBOARD_GROUP)

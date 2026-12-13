@@ -224,7 +224,7 @@
                   <strong>{{ card.name }}</strong>
                   <!-- The decks it leaves, by their commander's card. -->
                   <ul class="trade-warning__decks" :aria-label="`Decks holding ${card.name}`">
-                    <li v-for="deck in impactDecks(card)" :key="deck.deck" class="trade-warning__deck" :title="deck.label">
+                    <li v-for="deck in impactDecks(card)" :key="deck.deck" class="trade-warning__deck" tabindex="0">
                       <img
                         v-if="commanderImage(deck.commander)"
                         :src="commanderImage(deck.commander)!"
@@ -233,7 +233,7 @@
                         draggable="false"
                       />
                       <span v-else class="trade-warning__commander trade-warning__commander--plate">{{ deck.commander }}</span>
-                      <span class="trade-warning__deck-name">{{ deck.label }}</span>
+                      <span class="trade-warning__deck-name" role="tooltip">{{ deck.label }}</span>
                     </li>
                   </ul>
                 </li>
@@ -310,13 +310,13 @@ function commanderCardName(commander: string) {
 }
 
 function commanderImage(commander: string) {
-  return getCachedCommanderImage(commander, 'normal') ?? getCachedCommanderImage(commanderCardName(commander), 'normal')
+  return getCachedCommanderImage(commander, 'art_crop') ?? getCachedCommanderImage(commanderCardName(commander), 'art_crop')
 }
 
 watch(deckWarning, (cards) => {
   if (!cards?.length) return
   const names = cards.flatMap((card) => impactDecks(card).map((deck) => commanderCardName(deck.commander)))
-  void preloadCommanderImages([...new Set(names)], ['normal'])
+  void preloadCommanderImages([...new Set(names)], ['art_crop'])
 })
 const commentList = ref<HTMLElement | null>(null)
 
@@ -1381,7 +1381,7 @@ $comment-avatar-reach: 8px; // how far the turned square pokes out of its box
   display: flex;
   flex-direction: column;
   gap: $spacing-3;
-  width: min(520px, 100%);
+  width: min(720px, 100%);
   max-height: 100%;
   overflow-y: auto;
   padding: $spacing-6;
@@ -1409,14 +1409,15 @@ $comment-avatar-reach: 8px; // how far the turned square pokes out of its box
 }
 
 .trade-warning__list {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
   gap: $spacing-2;
   list-style: none;
 
   > li {
     display: flex;
     flex-direction: column;
+    min-width: 0;
     padding: $spacing-2 $spacing-3;
     border-left: 2px solid $faulty-color;
     background: rgba(255, 255, 255, 0.03);
@@ -1431,47 +1432,74 @@ $comment-avatar-reach: 8px; // how far the turned square pokes out of its box
 .trade-warning__decks {
   display: flex;
   flex-wrap: wrap;
-  gap: $spacing-3;
+  gap: $spacing-2;
   margin-top: $spacing-2;
   list-style: none;
 }
 
 .trade-warning__deck {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  width: 92px;
+  position: relative;
+  width: 64px;
+  outline: none;
+
+  &:hover,
+  &:focus-visible {
+    z-index: 1;
+
+    .trade-warning__commander {
+      box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.9), 0 0 0 2px $faulty-color, 0 8px 18px -8px rgba(0, 0, 0, 0.95);
+    }
+
+    .trade-warning__deck-name {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+  }
 }
 
 .trade-warning__commander {
   display: block;
   width: 100%;
-  aspect-ratio: 63 / 88;
-  border-radius: 4.5% / 3.2%;
+  aspect-ratio: 4 / 3;
+  border-radius: 3px;
   object-fit: cover;
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.9), 0 0 0 2px rgba($faulty-color, 0.55), 0 8px 18px -8px rgba(0, 0, 0, 0.95);
+  transition: box-shadow 0.15s ease;
 
   &--plate {
     display: flex;
-    align-items: flex-end;
-    padding: 6px;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    padding: 4px;
     background: $color-bg-elevated;
     color: $color-text;
-    font-size: 0.62rem;
-    line-height: 1.2;
+    font-size: 0.55rem;
+    line-height: 1.15;
+    text-align: center;
   }
 }
 
+// Deck name: only shown on hover / keyboard focus.
 .trade-warning__deck-name {
-  width: 100%;
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  max-width: 220px;
   overflow: hidden;
-  color: $color-text-muted;
+  padding: 3px 8px;
+  border: 1px solid rgba($faulty-color, 0.55);
+  background: #0b0908;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.7);
+  color: $color-text;
   font-size: $font-size-xs;
-  line-height: 1.2;
-  text-align: center;
+  line-height: 1.3;
   text-overflow: ellipsis;
   white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, 4px);
+  transition: opacity 0.12s ease, transform 0.12s ease;
 }
 
 .trade-warning__actions {
