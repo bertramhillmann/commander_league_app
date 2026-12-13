@@ -246,6 +246,40 @@ function notify(text: string) {
   showToast({ id: `local-${++noteId}`, at: Date.now(), by: '', text })
 }
 
+// ── Turn announcement ───────────────────────────────────────────────────────
+
+// A new turn, announced in the middle of the screen. Everyone else sees it for a second;
+// the player now on turn keeps it, after that second, until they click, press a key or
+// move the mouse, so it is still there when they come back to the table.
+const TURN_BANNER_MS = 1000
+const turnBanner = ref<{ id: number, name: string, number: number, yours: boolean }>()
+let turnBannerId = 0
+let turnBannerTimer: ReturnType<typeof setTimeout> | undefined
+let turnBannerSince = 0
+const TURN_BANNER_EVENTS = ['pointerdown', 'mousemove', 'keydown'] as const
+
+function hideTurnBanner() {
+  clearTimeout(turnBannerTimer)
+  for (const type of TURN_BANNER_EVENTS) window.removeEventListener(type, dismissTurnBanner, true)
+  turnBanner.value = undefined
+}
+function dismissTurnBanner() {
+  if (Date.now() - turnBannerSince >= TURN_BANNER_MS) hideTurnBanner()
+}
+function showTurnBanner() {
+  hideTurnBanner()
+  const yours = yourTurn.value && !spectating.value
+  turnBanner.value = { id: ++turnBannerId, name: turnPlayer.value?.name ?? '—', number: state.value?.turnNumber ?? 0, yours }
+  turnBannerSince = Date.now()
+  if (yours) for (const type of TURN_BANNER_EVENTS) window.addEventListener(type, dismissTurnBanner, { capture: true, passive: true })
+  else turnBannerTimer = setTimeout(hideTurnBanner, TURN_BANNER_MS)
+}
+// Only a change while you are at the table: opening or reloading it announces nothing.
+watch(() => state.value && `${state.value.turnNumber}:${state.value.turn}`, (turn, previous) => {
+  if (turn && previous && turn !== previous) showTurnBanner()
+})
+onBeforeUnmount(hideTurnBanner)
+
 // ── Game log ────────────────────────────────────────────────────────────────
 
 const logOpen = ref(false)
@@ -1531,6 +1565,18 @@ onBeforeUnmount(() => {
         @cancel="finishOpen = false" @submit="finishGame" @discard="discardGame"
       />
 
+      <Transition name="turn-banner">
+        <div
+          v-if="turnBanner" :key="turnBanner.id" class="turn-banner" :class="{ 'turn-banner--yours': turnBanner.yours }"
+          role="status" aria-live="polite"
+        >
+          <div class="turn-banner__plate">
+            <small>Turn {{ turnBanner.number }}</small>
+            <strong>{{ turnBanner.yours ? 'Your turn' : `${turnBanner.name}'s turn` }}</strong>
+          </div>
+        </div>
+      </Transition>
+
       <TransitionGroup v-if="toasts.length" tag="ol" name="toast" class="table-toasts" aria-live="polite">
         <li v-for="toast in toasts" :key="toast.id" class="table-toast">
           <span class="table-toast__die" aria-hidden="true">◆</span>
@@ -1903,6 +1949,69 @@ kbd {
   text-shadow: 0 0 8px rgba($color-accent, 0.8);
 }
 
+// A new turn, in the middle of the screen. Clicks pass straight through to the table.
+.turn-banner {
+  position: fixed;
+  z-index: 46;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.turn-banner__plate {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  min-width: min(28rem, calc(100vw - 2rem));
+  max-width: calc(100vw - 2rem);
+  padding: 22px 48px 24px;
+  border-block: 1px solid rgba($color-accent, 0.5);
+  background: radial-gradient(ellipse at center, rgba(18, 15, 12, 0.94), rgba(6, 5, 4, 0.88));
+  box-shadow: 0 20px 60px -12px rgba(0, 0, 0, 0.95), 0 0 40px -12px rgba($color-accent, 0.45);
+  backdrop-filter: blur(10px);
+  text-align: center;
+
+  small {
+    color: $color-text-muted;
+    @include ui-label(0.7rem);
+  }
+
+  strong {
+    overflow: hidden;
+    max-width: 100%;
+    color: $color-accent-light;
+    font-family: $font-family-ui;
+    font-size: clamp(1.6rem, 3vw, 2.6rem);
+    font-weight: $font-weight-bold;
+    letter-spacing: 0.14em;
+    text-overflow: ellipsis;
+    text-shadow: 0 0 18px rgba($color-accent, 0.55);
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+}
+
+// Your own turn: a brighter edge and glow.
+.turn-banner--yours .turn-banner__plate {
+  border-color: $color-accent;
+  box-shadow: 0 20px 60px -12px rgba(0, 0, 0, 0.95), 0 0 70px -10px rgba($color-accent, 0.8);
+}
+
+.turn-banner-enter-active,
+.turn-banner-leave-active { transition: opacity 0.3s ease, transform 0.3s ease; }
+
+.turn-banner-enter-from,
+.turn-banner-leave-to {
+  opacity: 0;
+  transform: scale(0.96);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .turn-banner-enter-from,
+  .turn-banner-leave-to { transform: none; }
+}
+
 .toast-enter-active,
 .toast-leave-active { transition: opacity 0.3s ease, transform 0.3s ease; }
 
@@ -2048,13 +2157,15 @@ kbd {
 // Three columns. Top row: your name and life on the left, the fan in the middle, Pass turn
 // on the right; each keeps its place however many cards you hold. Beneath it the hand
 // controls under the fan and the scry zone on the right.
+// The hand controls never wrap: the middle column is never narrower than they are, and the
+// side columns give way instead.
 .hand-dock {
   grid-area: 3 / 1;
   --card-w: clamp(66px, min(6.4vw, 10vh), 118px);
   position: relative;
   z-index: 8;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(max-content, 2fr) minmax(0, 1fr);
   grid-template-areas: 'self fan pass' '. bar look';
   align-items: center;
   column-gap: $spacing-4;
@@ -2065,6 +2176,13 @@ kbd {
   pointer-events: none;
 
   > :not(.hand-fan) { pointer-events: auto; }
+
+  // Narrower screens: the scry zone moves under Pass turn and the hand controls take the
+  // whole width beneath the fan.
+  @media (max-width: 1699px) {
+    grid-template-rows: 1fr auto auto;
+    grid-template-areas: 'self fan pass' 'self fan look' 'bar bar bar';
+  }
 }
 
 // ── Your life, left of the hand ─────────────────────────────────────────────
@@ -2073,13 +2191,13 @@ kbd {
 .self-panel {
   grid-area: self;
   justify-self: start;
-  align-self: end;
+  // Centred on the hand row, and name and life on each other, whatever their heights.
+  align-self: center;
   display: flex;
-  align-items: stretch;
+  align-items: center;
   gap: 10px;
   min-width: 0;
   max-width: 100%;
-  margin-bottom: 6px;
 }
 
 .self-panel__head {
@@ -2258,6 +2376,8 @@ kbd {
   padding: 10px 0 calc(var(--card-w) * 0.06);
   // The fan's box lies partly over your battlefield: only its cards take the pointer.
   pointer-events: none;
+  // The fan squeezes to its column, so its cards never widen the column: only the hand controls do.
+  contain: inline-size;
 }
 
 .hand-fan__cards {
@@ -2341,6 +2461,9 @@ kbd {
   border: 1px dashed rgba($color-accent, 0.25);
   transition: border-color $transition-base, box-shadow $transition-base;
 
+  // Under Pass turn, lined up with it.
+  @media (max-width: 1699px) { justify-self: start; }
+
   &--active {
     border-style: solid;
     border-color: rgba($color-accent, 0.6);
@@ -2413,14 +2536,18 @@ kbd {
   display: flex;
   align-items: center;
   justify-content: center;
-  flex-wrap: wrap;
+  // One line, always: the rules shrink, nothing else does.
+  flex-wrap: nowrap;
   gap: 6px;
   width: 100%;
   max-width: 1100px;
 
+  > :not(.hand-bar__rule) { flex: none; }
+
   h2 {
     @include ui-label(0.7rem);
     color: $color-accent;
+    white-space: nowrap;
 
     span { color: $color-text-muted; }
   }
@@ -2428,7 +2555,7 @@ kbd {
 
 .hand-bar__rule {
   flex: 1;
-  min-width: 24px;
+  min-width: 12px;
   @include rule($color-accent, 0.35);
 }
 
@@ -2448,6 +2575,18 @@ kbd {
     width: 3.4rem;
     padding: 2px 6px;
   }
+}
+
+// Small screens: tighter hand controls, and a narrower name beside your life.
+@media (max-width: 1279px) {
+  .commander-table .hand-bar button {
+    padding: 4px 8px;
+    letter-spacing: 0.08em;
+  }
+
+  .commander-table .hand-bar__mill input { width: 2.8rem; }
+
+  .self-panel__head { width: 7rem; }
 }
 
 // ── Opening hand ────────────────────────────────────────────────────────────
