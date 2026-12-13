@@ -1,6 +1,4 @@
-import { useLeagueState, type LeagueStanding, type PlayerState } from './useLeagueState'
-
-export type { LeagueStanding, PlayerState }
+import { useLeagueState, type PlayerState } from './useLeagueState'
 
 export function usePlayer() {
   const players = useState<Record<string, PlayerState>>('league:players', () => ({}))

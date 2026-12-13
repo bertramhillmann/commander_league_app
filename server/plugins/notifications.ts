@@ -34,9 +34,24 @@ function describeTradeEvent(lastEvent: unknown, counterpart: string): { title: s
   }
 }
 
-async function notifyTrade(change: { _id: ResumeToken, operationType: string, fullDocument?: Document | null }) {
+async function notifyTrade(change: {
+  _id: ResumeToken
+  operationType: string
+  fullDocument?: Document | null
+  updateDescription?: { updatedFields?: Document }
+}) {
   const trade = change.fullDocument
   if (!trade || typeof trade.requester !== 'string' || typeof trade.owner !== 'string') return
+
+  // Describe the event this change wrote, not whatever the looked-up document
+  // shows by now: a later write (e.g. settling the trade) may already be in it.
+  const lastEvent = change.operationType === 'update'
+    ? change.updateDescription?.updatedFields?.lastEvent
+    : trade.lastEvent
+  // Updates that record no event (e.g. a confirmation taken back after a failed settlement) aren't news.
+  if (!lastEvent) return
+  // The confirmation that completes a trade is announced by the completion itself.
+  if (lastEvent.kind === 'confirmed' && (trade.status !== 'open' || (trade.requesterConfirmed && trade.ownerConfirmed))) return
 
   const created = change.operationType === 'insert'
   const sourceEventId = 'trade:' + createHash('sha256').update(JSON.stringify(change._id)).digest('hex')
@@ -45,9 +60,9 @@ async function notifyTrade(change: { _id: ResumeToken, operationType: string, fu
     { key: normalizeDeckIdentityKey(trade.ownerKey || trade.owner), counterpart: trade.requester },
   ]
   // The player who made the change knows about it already.
-  const actorKey = typeof trade.lastEvent?.actorKey === 'string' ? trade.lastEvent.actorKey : ''
+  const actorKey = typeof lastEvent.actorKey === 'string' ? lastEvent.actorKey : ''
   await Promise.all(recipients.filter(({ key }) => key && key !== actorKey).map(async ({ key, counterpart }) => {
-    const text = describeTradeEvent(trade.lastEvent, counterpart)
+    const text = describeTradeEvent(lastEvent, counterpart)
     try {
       await Notification.updateOne({ sourceEventId, recipientKey: key }, {
         $setOnInsert: {

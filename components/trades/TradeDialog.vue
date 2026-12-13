@@ -447,8 +447,15 @@ function cardpoolRoute(name: string) {
   return { path: `/players/${encodeURIComponent(formatPlayerName(name))}`, query: { tab: 'cardpool' } }
 }
 
+const router = useRouter()
+
 function startPicking() {
-  if (trade.value) pickingFor.value = { tradeId: trade.value.id, player: them.value }
+  if (!trade.value) return
+  pickingFor.value = { tradeId: trade.value.id, player: them.value }
+  // Already in their cardpool: the link goes nowhere, so the route watcher
+  // never closes the dialog. Close it here instead.
+  const target = router.resolve(cardpoolRoute(them.value))
+  if (route.path === target.path && route.query.tab === 'cardpool') closeTrade()
 }
 
 const dateFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })

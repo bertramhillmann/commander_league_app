@@ -1,7 +1,8 @@
 <template>
-  <div class="player-roster">
+  <div class="player-roster" :class="{ 'player-roster--embers': embers }">
     <!-- ── Podium: top three ──────────────────────────────── -->
     <section v-if="podium.length" class="podium" aria-label="Top three players">
+      <UIPodiumEmbers v-if="embers" />
       <NuxtLink
         v-for="entry in podium"
         :key="entry.player.name"
@@ -169,6 +170,9 @@ import { calculateAverageCommanderMMRScore, calculateCommanderSlotReduction } fr
 import { getCommanderTierFromMMR, type CommanderMMRTier } from '~/composables/useCommanderMMR'
 import { buildLeagueSeasonRanges, hasActiveSeasons, type LeagueSeasonRange } from '~/utils/leagueSettings'
 import { formatPlayerName } from '~/utils/playerNames'
+
+// embers: red glow and sparks radiating from behind the podium (dashboard only).
+defineProps<{ embers?: boolean }>()
 
 const { standings, gameRecords, games } = useLeagueState()
 const { settings } = useLeagueSettings()
@@ -390,7 +394,15 @@ function onCommanderMove(event: MouseEvent) {
 <style lang="scss" scoped>
 // ── Podium ────────────────────────────────────────────────────────────────────
 
+// The ember layer reaches well past the podium; clip it sideways so it never
+// adds a horizontal scrollbar (clip, unlike hidden, keeps overflow-y visible).
+.player-roster--embers {
+  overflow-x: clip;
+}
+
 .podium {
+  position: relative;
+  isolation: isolate;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: end;
@@ -403,6 +415,7 @@ function onCommanderMove(event: MouseEvent) {
     --metal-dark: #{$color-accent-dark};
 
     position: relative;
+    z-index: 1;
     display: flex;
     flex-direction: column;
     background: #050404;

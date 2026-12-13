@@ -1,7 +1,5 @@
 import type { CommanderState } from './useLeagueState'
 
-export type { CommanderState }
-
 export function useCommander() {
   const commanders = useState<Record<string, CommanderState>>('league:commanders', () => ({}))
 

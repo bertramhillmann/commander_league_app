@@ -7,6 +7,7 @@
     aria-labelledby="cardpool-title"
     @mouseover="onPreviewOver"
     @mousemove="onPreviewMove"
+    @focusin="onPreviewFocus"
     @mouseleave="hidePreview"
     @dragstart="hidePreview"
   >
@@ -73,8 +74,8 @@
             v-if="isOwner"
             type="button"
             class="cardpool-action"
-            :title="buildingDeck ? `Import cards into your cardpool and ${deckDisplayName(buildingDeck)}` : 'Import cards from Archidekt, Moxfield or a list'"
-            @click="openImport"
+            :title="buildingDeck ? `Import cards into your cardpool and ${deckDisplayName(buildingDeck)}` : 'Scan cards with your camera, or import them from Archidekt, Moxfield or a list'"
+            @click="openImportChooser"
           >
             Import
           </button>
@@ -144,7 +145,7 @@
           <strong>Click a card to add it to {{ deckDisplayName(buildingDeck) }}.</strong>
           <span>{{ buildIdentityNote }} Right-click for the Maybeboard.</span>
         </div>
-        <button type="button" class="cardpool-build-bar__import" @click="openImport">Import into deck</button>
+        <button type="button" class="cardpool-build-bar__import" @click="openImportChooser">Import into deck</button>
         <button type="button" class="cardpool-build-bar__button" @click="endBuilding">End deck building</button>
       </div>
       </div>
@@ -424,6 +425,74 @@
         </div>
       </Transition>
 
+      <!-- Import, step 1: scan with the camera, or paste a link or list. Two card-shaped choices. -->
+      <Transition name="commander-dialog">
+        <div
+          v-if="importChooserOpen"
+          class="commander-dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="import-choice-title"
+          @click.self="importChooserOpen = false"
+          @keydown.esc="importChooserOpen = false"
+        >
+          <div class="commander-dialog__panel">
+            <p class="commander-dialog__eyebrow">{{ buildingDeck ? `Deck · ${deckDisplayName(buildingDeck)}` : 'Cardpool' }}</p>
+            <h2 id="import-choice-title" class="commander-dialog__title">How do you want to add cards?</h2>
+
+            <div class="commander-dialog__cards import-choice__cards">
+              <button
+                ref="importChoiceCamera"
+                type="button"
+                class="import-choice"
+                :class="{ 'import-choice--blocked': cameraAccess === 'denied' || cameraAccess === 'unsupported' }"
+                :disabled="cameraRequesting"
+                @click="chooseCameraImport"
+              >
+                <span class="import-choice__frame" aria-hidden="true" />
+                <svg class="import-choice__icon" viewBox="0 0 64 64" aria-hidden="true">
+                  <path d="M9 21h10l4.5-7h17l4.5 7h10v29H9z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" />
+                  <circle cx="32" cy="35" r="9.5" fill="none" stroke="currentColor" stroke-width="2.4" />
+                  <circle cx="32" cy="35" r="4" fill="currentColor" opacity="0.35" />
+                  <path d="M49 27h3" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
+                </svg>
+                <span class="import-choice__title">{{ cameraRequesting ? 'Asking for camera…' : 'Scan with camera' }}</span>
+                <span class="import-choice__text">Hold your cards up to the camera, one after another.</span>
+              </button>
+
+              <button type="button" class="import-choice" @click="chooseTextImport">
+                <span class="import-choice__frame" aria-hidden="true" />
+                <svg class="import-choice__icon" viewBox="0 0 64 64" aria-hidden="true">
+                  <path d="M16 7h23l11 11v39H16z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" />
+                  <path d="M39 7v11h11" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" />
+                  <text x="33" y="44" text-anchor="middle" fill="currentColor" font-size="12" font-weight="700" font-family="Jost, sans-serif" letter-spacing="1">CSV</text>
+                  <path d="M22 50h22" stroke="currentColor" stroke-width="2" stroke-linecap="round" opacity="0.5" />
+                </svg>
+                <span class="import-choice__title">Paste a list or link</span>
+                <span class="import-choice__text">An Archidekt or Moxfield deck link, or a card list.</span>
+              </button>
+            </div>
+
+            <p v-if="cameraAccess === 'denied' || cameraAccess === 'unsupported'" class="commander-dialog__note" role="alert">
+              {{ cameraAccess === 'denied' ? 'The camera is blocked.' : 'The camera cannot be used here.' }} {{ cameraHint }}.
+            </p>
+
+            <div class="commander-dialog__actions">
+              <button type="button" class="commander-dialog__button" @click="importChooserOpen = false">Cancel</button>
+            </div>
+          </div>
+        </div>
+      </Transition>
+
+      <!-- Import by camera: the card scanner. -->
+      <ScannerCardScanner
+        v-if="scannerOpen"
+        :deck-label="buildingDeck ? deckDisplayName(buildingDeck) : undefined"
+        :owned-counts="ownedCounts"
+        :save="saveScannedCards"
+        @close="scannerOpen = false"
+      />
+
       <!-- Import: a deck link or a pasted list, into the cardpool (and the deck being built). -->
       <div v-if="importDialog.open" class="cardpool-modal" role="dialog" aria-modal="true" aria-labelledby="cardpool-import-title" @mousedown.self="closeImport">
         <form class="cardpool-modal__panel" @submit.prevent="runImport">
@@ -530,6 +599,7 @@ import {
   type ScryfallCardIdentifier,
 } from '~/services/scryfallService'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
+import type { ScannedCard, ScanSaveResult } from '~/utils/scanner/types'
 import {
   availableCopies,
   buildCardDeckUsage,
@@ -947,9 +1017,21 @@ function placePreview(event: MouseEvent) {
   )
 }
 
+// While ↑/↓ walk the list, the page scrolls under a resting cursor and the browser
+// fires mouse events for the card now beneath it: those are ignored until the mouse really moves.
+const pointer = { x: -1, y: -1 }
+let keyboardPreview = false
+function isStillPointer(event: MouseEvent) {
+  if (keyboardPreview && event.clientX === pointer.x && event.clientY === pointer.y) return true
+  keyboardPreview = false
+  pointer.x = event.clientX
+  pointer.y = event.clientY
+  return false
+}
+
 // One delegated listener for every tile (total grid, deck groups, "add cards").
 function onPreviewOver(event: MouseEvent) {
-  if (cardMenu.key !== null || deckMenuOpen.value) return
+  if (cardMenu.key !== null || deckMenuOpen.value || isStillPointer(event)) return
   const tile = (event.target as Element | null)?.closest?.('[data-card-key]')
   previewKey.value = tile?.getAttribute('data-card-key') ?? null
   altHeld.value = event.altKey
@@ -957,8 +1039,17 @@ function onPreviewOver(event: MouseEvent) {
 }
 
 function onPreviewMove(event: MouseEvent) {
+  if (isStillPointer(event)) return
   altHeld.value = event.altKey
   if (previewKey.value) placePreview(event)
+}
+
+// A list row focused from the keyboard shows like a hovered one.
+function onPreviewFocus(event: FocusEvent) {
+  const row = event.target as HTMLElement | null
+  if (!row?.hasAttribute?.('data-list-row') || cardMenu.key !== null || deckMenuOpen.value) return
+  keyboardPreview = true
+  previewKey.value = row.getAttribute('data-card-key')
 }
 
 function hidePreview() {
@@ -1897,6 +1988,71 @@ function exportDeckCsv(deck: CardpoolDeck) {
   showToast(`Exported ${deckDisplayName(deck)}.`)
 }
 
+// ── Import: choose between the camera scanner and a pasted list ─────────────
+
+const importChooserOpen = ref(false)
+const importChoiceCamera = ref<HTMLButtonElement | null>(null)
+const scannerOpen = ref(false)
+const {
+  access: cameraAccess,
+  requesting: cameraRequesting,
+  hint: cameraHint,
+  refresh: refreshCameraAccess,
+  requestAccess: requestCameraAccess,
+} = useCameraAccess()
+
+function openImportChooser() {
+  hidePreview()
+  importChooserOpen.value = true
+  refreshCameraAccess()
+  // Focus inside the dialog, so Escape closes it.
+  nextTick(() => importChoiceCamera.value?.focus())
+}
+
+async function chooseCameraImport() {
+  const access = cameraAccess.value === 'granted' ? 'granted' : await requestCameraAccess()
+  if (access !== 'granted') return
+  importChooserOpen.value = false
+  scannerOpen.value = true
+}
+
+function chooseTextImport() {
+  importChooserOpen.value = false
+  openImport()
+}
+
+/** Copies owned per card, so the scanner can tell new cards from ones already in the cardpool. */
+const ownedCounts = computed(() => Object.fromEntries(allEntries.value.map((entry) => [entry.id, entry.quantity])))
+
+/** Adds the cards confirmed in the scanner (and to the deck being built). Errors go back to the scanner. */
+async function saveScannedCards(cards: ScannedCard[]): Promise<ScanSaveResult> {
+  const deck = buildingDeck.value
+  const commanderName = deck?.commanderName ?? ''
+  const deckLabel = deck ? deckDisplayName(deck) : ''
+  // The server adds to the saved deck: everything changed here has to be there first.
+  if (commanderName) await flushDeckSaves()
+  const result = await $fetch<{ cards: number, added: number, deck: CardpoolDeck | null }>(
+    `/api/players/${encodeURIComponent(props.playerName)}/cardpool/scan`,
+    {
+      method: 'POST',
+      body: {
+        cards: cards.map((card) => ({ name: card.name, ...(card.printing ? { printing: card.printing } : {}) })),
+        ...(commanderName ? { commanderName } : {}),
+      },
+    },
+  )
+  if (result.deck) {
+    const key = result.deck.commanderNameKey
+    decks.value = decks.value.map((entry) => (entry.commanderNameKey === key ? { ...entry, ...result.deck! } : entry))
+    saveState[key] = 'saved'
+  }
+  scannerOpen.value = false
+  const what = result.added ? `Added ${result.added} new cop${result.added === 1 ? 'y' : 'ies'} to your cardpool` : 'Your cardpool already held every scanned card'
+  showToast(`${what}${commanderName ? ` and updated ${deckLabel}` : ''}.`)
+  emit('refresh')
+  return result
+}
+
 // ── Import (Archidekt, Moxfield, pasted list) ────────────────────────────────
 
 const importDialog = reactive({ open: false, source: '', busy: false, error: '', commanderName: '', label: '' })
@@ -1973,7 +2129,7 @@ function runDeckRename() {
 
 const renameDialog = reactive({ key: null as string | null, from: '', to: '', busy: false, error: '', suggestions: [] as string[] })
 const renameInput = ref<HTMLInputElement | null>(null)
-useScrollLock(() => (commanderDialogOpen.value && commanderPicks.value.length > 0) || importDialog.open || Boolean(renameDialog.key) || Boolean(deckRename.key))
+useScrollLock(() => (commanderDialogOpen.value && commanderPicks.value.length > 0) || importChooserOpen.value || scannerOpen.value || importDialog.open || Boolean(renameDialog.key) || Boolean(deckRename.key))
 let suggestTimer: ReturnType<typeof setTimeout> | undefined
 let suggestRequest = 0
 
@@ -2912,6 +3068,104 @@ $cardpool-half-max: 1040px;
 
   .commander-dialog__panel {
     transform: scale(0.96);
+  }
+}
+
+// Import chooser: two card-shaped choices, sized like the commander cards.
+.import-choice__cards {
+  @media (max-width: 480px) {
+    gap: $spacing-3;
+  }
+}
+
+.import-choice {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: $spacing-3;
+  width: min(250px, 42vw, calc((100vh - 280px) * 63 / 88));
+  min-width: 140px;
+  aspect-ratio: 63 / 88;
+  padding: $spacing-6 $spacing-4;
+  border: 1px solid rgba($color-accent, 0.35);
+  border-radius: 4.5% / 3.2%;
+  background:
+    radial-gradient(120% 70% at 50% 0%, rgba($color-accent, 0.12), transparent 60%),
+    linear-gradient(180deg, #1a1612, #0b0a09);
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.9),
+    0 0 60px -14px rgba($color-accent, 0.35),
+    0 30px 60px -20px rgba(0, 0, 0, 0.95);
+  color: $color-text;
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+
+  &:hover,
+  &:focus-visible {
+    border-color: $color-accent;
+    outline: none;
+    transform: translateY(-4px);
+    box-shadow:
+      0 0 0 1px rgba(0, 0, 0, 0.9),
+      0 0 70px -8px rgba($color-accent, 0.6),
+      0 34px 60px -20px rgba(0, 0, 0, 0.95);
+
+    .import-choice__icon {
+      color: $color-accent-light;
+    }
+  }
+
+  &:disabled {
+    cursor: progress;
+    opacity: 0.75;
+  }
+
+  // Camera denied or missing: still clickable, to ask again, but dimmed.
+  &--blocked {
+    filter: grayscale(0.7);
+    opacity: 0.65;
+  }
+
+  @media (max-width: 480px) {
+    padding: $spacing-4 $spacing-2;
+    gap: $spacing-2;
+  }
+}
+
+// An inner frame line, like the border of a card.
+.import-choice__frame {
+  position: absolute;
+  inset: 7% 6%;
+  border: 1px solid rgba($color-accent, 0.18);
+  border-radius: 3% / 2%;
+  pointer-events: none;
+}
+
+.import-choice__icon {
+  width: 42%;
+  max-width: 96px;
+  color: $color-accent;
+  transition: color 0.18s ease;
+}
+
+.import-choice__title {
+  font-family: $font-family-ui;
+  font-size: $font-size-base;
+  font-weight: $font-weight-semibold;
+}
+
+.import-choice__text {
+  max-width: 14rem;
+  color: $color-text-muted;
+  font-size: $font-size-sm;
+  line-height: 1.35;
+
+  @media (max-width: 480px) {
+    font-size: $font-size-xs;
   }
 }
 

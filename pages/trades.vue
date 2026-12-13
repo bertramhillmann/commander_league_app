@@ -27,8 +27,14 @@
         <p v-else-if="section.failed" class="trades__empty trades__note--error">Could not load {{ selectedPlayer }}'s trades.</p>
         <p v-else-if="section.trades.length === 0" class="trades__empty">{{ section.empty }}</p>
 
-        <ol v-else class="trades__list">
-          <li v-for="trade in section.trades" :key="trade.id">
+        <ol v-else class="trades__list" :class="{ 'trades__list--ledger': section.key === 'past' }">
+          <li v-for="trade in section.trades" :key="trade.id" :class="{ trades__entry: section.key === 'past' }">
+            <!-- Past trades read like a player's shop history: the day it closed, on a timeline. -->
+            <div v-if="section.key === 'past'" class="trades__date">
+              <span class="trades__date-day">{{ dateParts(trade.closedAt ?? trade.updatedAt).day }}</span>
+              <span class="trades__date-month">{{ dateParts(trade.closedAt ?? trade.updatedAt).month }}</span>
+              <span class="trades__date-year">{{ dateParts(trade.closedAt ?? trade.updatedAt).year }}</span>
+            </div>
             <article class="trade" :class="[`trade--${trade.status}`, { 'trade--incoming': !isOutgoing(trade, section.viewer) }]">
               <NuxtLink :to="playerRoute(counterpart(trade, section.viewer))" class="trade__player">
                 <PlayersPlayerPortrait :name="counterpart(trade, section.viewer)" :src="portrait(counterpart(trade, section.viewer))" :size="72" class="trade__portrait" />
@@ -50,8 +56,7 @@
                   <span v-if="trade.demo" class="trade__demo" title="Seeded test data">Demo</span>
                   <span class="trade__dates">
                     Opened {{ formatDate(trade.createdAt) }}
-                    <template v-if="trade.status === 'closed'"> · Closed {{ formatDate(trade.closedAt ?? trade.updatedAt) }}</template>
-                    <template v-else-if="trade.updatedAt !== trade.createdAt"> · Updated {{ formatDate(trade.updatedAt) }}</template>
+                    <template v-if="trade.status === 'open' && trade.updatedAt !== trade.createdAt"> · Updated {{ formatDate(trade.updatedAt) }}</template>
                   </span>
                 </header>
 
@@ -211,8 +216,10 @@ watch(tradeRevision, () => {
 
 const byRecent = (left: TradeRecord, right: TradeRecord) => (right.updatedAt ?? '').localeCompare(left.updatedAt ?? '')
 const openTrades = computed(() => trades.value.filter((trade) => trade.status === 'open').sort(byRecent))
-const myPastTrades = computed(() => trades.value.filter((trade) => trade.status === 'closed').sort(byRecent))
-const pastTrades = computed(() => (viewingSelf.value ? myPastTrades.value : [...otherTrades.value].sort(byRecent)))
+// Cancelled trades are dropped: past trades lists only deals that went through.
+const isPastTrade = (trade: TradeRecord) => trade.status === 'closed' && trade.outcome !== 'cancelled'
+const myPastTrades = computed(() => trades.value.filter(isPastTrade).sort(byRecent))
+const pastTrades = computed(() => (viewingSelf.value ? myPastTrades.value : otherTrades.value.filter(isPastTrade).sort(byRecent)))
 const pastViewer = computed(() => (viewingSelf.value ? myName.value : selectedPlayer.value))
 
 const sections = computed(() => [
@@ -322,6 +329,14 @@ function playerRoute(name: string) {
 const dateFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
 function formatDate(value?: string) {
   return value ? dateFormat.format(new Date(value)) : '—'
+}
+
+// Day / month / year, stacked in the past trades' date column.
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+function dateParts(value?: string) {
+  const date = value ? new Date(value) : null
+  if (!date || Number.isNaN(date.getTime())) return { day: '—', month: '', year: '' }
+  return { day: String(date.getDate()).padStart(2, '0'), month: MONTHS[date.getMonth()], year: String(date.getFullYear()) }
 }
 
 // ── Card images (in the printing the trade names) ────────────────────────────
@@ -450,6 +465,57 @@ $faulty-color: #e0605a;
   flex-direction: column;
   gap: $spacing-3;
   list-style: none;
+}
+
+// Past trades: a date column on a timeline, as in a player's shop history.
+.trades__list--ledger {
+  position: relative;
+
+  &::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 2.75rem;
+    width: 1px;
+    background: linear-gradient(180deg, rgba($color-accent, 0.4), rgba($color-accent, 0.05));
+  }
+}
+
+.trades__entry {
+  position: relative;
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  gap: $spacing-4;
+}
+
+.trades__date {
+  position: relative;
+  z-index: 1;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: $spacing-2 0;
+  background: $color-bg;
+  line-height: 1.05;
+}
+
+.trades__date-day {
+  font-family: $font-family-display;
+  font-size: 1.6rem;
+  font-weight: $font-weight-semibold;
+  color: $color-accent;
+}
+
+.trades__date-month {
+  @include ui-label(0.66rem);
+  color: $color-text;
+}
+
+.trades__date-year {
+  font-size: $font-size-xs;
+  color: $color-text-muted;
 }
 
 // ── One trade ────────────────────────────────────────────────────────────────
@@ -695,6 +761,27 @@ $faulty-color: #e0605a;
 }
 
 @media (max-width: $breakpoint-md) {
+  .trades__list--ledger::before {
+    display: none;
+  }
+
+  .trades__entry {
+    grid-template-columns: 1fr;
+    gap: $spacing-1;
+  }
+
+  .trades__date {
+    flex-direction: row;
+    align-items: baseline;
+    gap: $spacing-2;
+    background: none;
+    padding: 0;
+  }
+
+  .trades__date-day {
+    font-size: 1.1rem;
+  }
+
   .trade {
     grid-template-columns: 48px minmax(0, 1fr);
     gap: $spacing-3;

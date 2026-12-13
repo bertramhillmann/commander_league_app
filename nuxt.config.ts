@@ -2,7 +2,12 @@
 export default defineNuxtConfig({
   compatibilityDate: '2024-04-03',
   devtools: { enabled: true },
-  nitro: { experimental: { websocket: true } },
+  nitro: {
+    experimental: { websocket: true },
+    // Gzip and Brotli copies of the static files, made at build time: the card
+    // scanner's OCR and OpenCV files shrink from about 25 MB to a third.
+    compressPublicAssets: true,
+  },
 
   devServer: {
     port: 3003,

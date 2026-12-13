@@ -80,6 +80,27 @@
             All trades <span aria-hidden="true">→</span>
           </NuxtLink>
         </div>
+
+        <!-- Camera permission, for scanning cards into the cardpool. -->
+        <button
+          type="button"
+          class="user-menu__item user-menu__camera"
+          :class="`user-menu__camera--${cameraAccess}`"
+          role="menuitem"
+          :disabled="cameraRequesting || cameraAccess === 'granted' || cameraAccess === 'unsupported'"
+          aria-describedby="user-menu-camera-hint"
+          @click="requestCameraAccess"
+        >
+          <svg class="user-menu__camera-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 8.5h3l1.6-2.5h6.8L17 8.5h3v10H4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+            <circle cx="12" cy="13.2" r="3.4" fill="none" stroke="currentColor" stroke-width="1.5" />
+          </svg>
+          <span class="user-menu__camera-text">
+            <span>{{ cameraRequesting ? 'Asking for camera…' : cameraLabel }}</span>
+            <small id="user-menu-camera-hint" class="user-menu__camera-hint">{{ cameraHint }}</small>
+          </span>
+          <span v-if="cameraAccess === 'granted'" class="user-menu__camera-state" aria-hidden="true">✓</span>
+        </button>
       </div>
     </Transition>
   </div>
@@ -96,6 +117,14 @@ const route = useRoute()
 const { user } = useAuth()
 const { openTrades } = useOpenTrades()
 const { openTrade, lastChanged } = useTradeDialog()
+const {
+  access: cameraAccess,
+  requesting: cameraRequesting,
+  label: cameraLabel,
+  hint: cameraHint,
+  refresh: refreshCameraAccess,
+  requestAccess: requestCameraAccess,
+} = useCameraAccess()
 
 const open = ref(false)
 const tradesExpanded = ref(false)
@@ -153,6 +182,7 @@ function onKey(event: KeyboardEvent) {
 watch(open, (isOpen) => {
   if (!import.meta.client) return
   if (isOpen) {
+    refreshCameraAccess()
     document.addEventListener('pointerdown', onDocumentPointer)
     document.addEventListener('keydown', onKey)
   } else {
@@ -428,6 +458,58 @@ function statusOf(trade: TradeRecord) {
   &:hover {
     color: $color-accent-light;
   }
+}
+
+// ── Camera permission ────────────────────────────────────────────────────────
+
+.user-menu__camera {
+  margin-top: 2px;
+  border-top: 1px solid $border-color;
+
+  &:disabled {
+    cursor: default;
+
+    &:hover {
+      background: none;
+      border-left-color: transparent;
+      color: $color-text-muted;
+    }
+  }
+
+  &--granted .user-menu__camera-icon,
+  &--granted .user-menu__camera-state {
+    color: $color-accent;
+  }
+
+  &--denied .user-menu__camera-icon {
+    color: $color-danger;
+  }
+}
+
+.user-menu__camera-icon {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+}
+
+.user-menu__camera-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.user-menu__camera-hint {
+  color: $color-text-muted;
+  font-family: $font-family-base;
+  font-size: $font-size-xs;
+  font-weight: normal;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.user-menu__camera-state {
+  margin-left: auto;
 }
 
 .user-menu-pop-enter-active,

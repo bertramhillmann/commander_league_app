@@ -22,7 +22,14 @@
       </div>
     </aside>
 
-    <div class="card-list__columns">
+    <div
+      ref="columnsRef"
+      class="card-list__columns"
+      @keydown="onListKeydown"
+      @focusin="onRowFocus"
+      @mouseover="onRowHover"
+      @mouseleave="hoverKey = null"
+    >
       <section
         v-for="group in visibleGroups"
         :key="group.name"
@@ -54,6 +61,8 @@
             ]"
             :style="row.decor?.accentColor ? { '--deck-color': row.decor.accentColor } : undefined"
             :data-card-key="row.entry.id"
+            data-list-row
+            :tabindex="row.entry.id === tabStopKey ? 0 : -1"
             :title="row.decor?.title ?? row.entry.name"
             :draggable="movable ? 'true' : undefined"
             @dragstart="onDragStart(row.entry.id, $event)"
@@ -164,6 +173,102 @@ function onDrop(group: string) {
   onDragEnd()
   if (key) emit('move', key, group)
 }
+
+// ── Keyboard: Tab to the first card, ↑/↓ through the list ───────────────────
+
+const columnsRef = ref<HTMLElement | null>(null)
+/** The row last focused: the list's one Tab stop (roving tabindex). */
+const activeKey = ref<string | null>(null)
+/** The row under the mouse, so ↑/↓ also start from a hovered card. */
+const hoverKey = ref<string | null>(null)
+
+const rowKeys = computed(() => visibleGroups.value.flatMap((group) => group.rows.map((row) => row.entry.id)))
+const tabStopKey = computed(() =>
+  activeKey.value && rowKeys.value.includes(activeKey.value) ? activeKey.value : rowKeys.value[0] ?? null,
+)
+
+function rowElements() {
+  return Array.from(columnsRef.value?.querySelectorAll<HTMLElement>('[data-list-row]') ?? [])
+}
+
+function focusRow(row: HTMLElement | undefined) {
+  if (!row) return
+  row.focus({ preventScroll: true })
+  row.scrollIntoView({ block: 'nearest' })
+}
+
+/** Moves focus `step` rows from the row with `fromKey` (the first row when there is none). */
+function moveFrom(fromKey: string | null, step: number) {
+  const rows = rowElements()
+  if (rows.length === 0) return
+  const index = fromKey ? rows.findIndex((row) => row.dataset.cardKey === fromKey) : -1
+  if (index === -1) return focusRow(rows[0])
+  focusRow(rows[Math.min(Math.max(index + step, 0), rows.length - 1)])
+}
+
+function arrowStep(event: KeyboardEvent) {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return 0
+  if (event.key === 'ArrowDown') return 1
+  if (event.key === 'ArrowUp') return -1
+  return 0
+}
+
+function onListKeydown(event: KeyboardEvent) {
+  const step = arrowStep(event)
+  if (!step) return
+  const row = (event.target as Element | null)?.closest?.<HTMLElement>('[data-list-row]')
+  if (!row) return
+  event.preventDefault()
+  moveFrom(row.dataset.cardKey ?? null, step)
+}
+
+function onRowFocus(event: FocusEvent) {
+  const key = (event.target as HTMLElement | null)?.dataset?.cardKey
+  if (key && (event.target as HTMLElement).hasAttribute('data-list-row')) activeKey.value = key
+}
+
+function onRowHover(event: MouseEvent) {
+  const row = (event.target as Element | null)?.closest?.<HTMLElement>('[data-list-row]')
+  hoverKey.value = row?.dataset.cardKey ?? null
+}
+
+function isTyping(element: Element | null) {
+  return !!element && (
+    element instanceof HTMLInputElement
+    || element instanceof HTMLTextAreaElement
+    || element instanceof HTMLSelectElement
+    || (element as HTMLElement).isContentEditable
+  )
+}
+
+// Keys pressed while focus is outside the list: ↑/↓ start from the hovered card,
+// Tab jumps to the first card.
+function onWindowKeydown(event: KeyboardEvent) {
+  if (event.defaultPrevented) return
+  const list = columnsRef.value
+  if (!list || list.getClientRects().length === 0) return
+  const focused = document.activeElement
+  if (focused && list.contains(focused)) return
+  if (isTyping(focused) || document.querySelector('[aria-modal="true"]')) return
+
+  const step = arrowStep(event)
+  if (step && hoverKey.value) {
+    event.preventDefault()
+    moveFrom(hoverKey.value, step)
+    return
+  }
+  if (event.key === 'Tab' && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
+    const first = rowElements()[0]
+    if (!first) return
+    event.preventDefault()
+    focusRow(first)
+  }
+}
+
+onMounted(() => window.addEventListener('keydown', onWindowKeydown))
+onBeforeUnmount(() => {
+  if (import.meta.client) window.removeEventListener('keydown', onWindowKeydown)
+})
 
 function rowQuantity(row: CardListRow) {
   return row.quantity ?? row.entry.quantity
@@ -302,6 +407,9 @@ $preview-width: 230px;
   line-height: 1.3;
   cursor: default;
   break-inside: avoid;
+  // Keyboard focus (↑/↓): the row stays clear of the sticky header when scrolled to.
+  scroll-margin-top: calc(var(--cardpool-sticky-top, 66px) + var(--cardpool-toolbar-height, 0px) + #{$spacing-2});
+  scroll-margin-bottom: $spacing-2;
 
   &[draggable='true'] {
     cursor: grab;
@@ -327,6 +435,16 @@ $preview-width: 230px;
 
   &:hover {
     background: rgba(255, 255, 255, 0.05);
+  }
+
+  &:focus {
+    outline: none;
+  }
+
+  &:focus-visible {
+    outline: 1px solid rgba($color-accent, 0.7);
+    outline-offset: -1px;
+    background: rgba(255, 255, 255, 0.07);
   }
 
   &--in-deck {

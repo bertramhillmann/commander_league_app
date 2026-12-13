@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {
   AREA_TEXT_MAX, CARD_BACK_IMAGE, LIBRARY_TOP, PLAY_ZONES, PT_COUNTERS, canHandle, formatCounter,
-  type CardToken, type LogPart, type PlayPlacement, type PlayZone, type TableAction, type TableArea, type TableCard,
+  type CardToken, type LogPart, type PlayEvent, type PlayPlacement, type PlayZone, type TableAction, type TableArea, type TableCard,
   type TableEvent, type TableFelt, type TablePlayer, type TableView,
 } from '~/utils/play'
 import { fetchCardByName, getCardImageUrl } from '~/services/scryfallService'
@@ -22,7 +22,9 @@ const { tokensOf, lookUp } = useCardTokens()
 const { connected, send } = usePlaySocket({
   table: String(route.params.id),
   receive(event) {
-    if (event.type === 'table') {
+    if (event.type === 'cursor') {
+      cursorLayer.value?.receive(event)
+    } else if (event.type === 'table') {
       if (state.value?.savedAt !== event.state.savedAt) savingTurn.value = false
       state.value = event.state
     } else if (event.type === 'error') {
@@ -46,6 +48,9 @@ const { connected, send } = usePlaySocket({
     savingTurn.value = false
     recording.value = false
     closeMenu()
+    // Whoever was pointing will point again once the table is back.
+    cursorLayer.value?.clear()
+    cursorShare.reset()
   },
 })
 
@@ -764,7 +769,34 @@ function startDrag(card: TableCard, event: DragEvent) {
   grab.y = rect.height ? (event.clientY - rect.top) / rect.height : 0.5
   event.dataTransfer.setData('text/plain', 'Commander card')
   event.dataTransfer.effectAllowed = 'move'
+  cursorShare.now()
 }
+
+// ── Live cursors ────────────────────────────────────────────────────────────
+
+// Everyone at the table sees where the others point and the cards they carry. A card from
+// your hand, library or scry travels face down until it lands.
+const PUBLIC_ZONES: readonly PlayZone[] = ['battlefield', 'graveyard', 'exile', 'command', 'stack']
+const cursorLayer = ref<{ receive: (event: Extract<PlayEvent, { type: 'cursor' }>) => void, clear: () => void }>()
+const cursorShare = useCursorShare({
+  send,
+  enabled: () => Boolean(state.value && connected.value && !spectating.value),
+  you: () => you.value,
+  drag() {
+    const card = dragging.value
+    if (!card) return undefined
+    const open = card.id !== LIBRARY_TOP && !card.faceDown && PUBLIC_ZONES.includes(card.zone)
+    const round = (value: number) => Math.round(Math.min(1, Math.max(0, value)) * 1000) / 1000
+    return { ...(open ? { id: card.id } : {}), gx: round(grab.x), gy: round(grab.y) }
+  },
+})
+// Cards others are carrying, and cards just dropped by anyone: they land without gliding.
+const remoteLifted = shallowRef<ReadonlySet<string>>(new Set())
+const landing = shallowRef<ReadonlySet<string>>(new Set())
+let landingTimer: ReturnType<typeof setTimeout> | undefined
+const stillCards = computed<ReadonlySet<string>>(() => landing.value.size
+  ? new Set([...landing.value, ...remoteLifted.value])
+  : remoteLifted.value)
 
 // Dropped somewhere that takes no cards, or cancelled with Esc: everything returns to how it was.
 function endDrag() {
@@ -784,6 +816,20 @@ function startTopDrag(event: DragEvent) {
 }
 
 function drop(event: DragEvent, zone: PlayZone, player?: string) {
+  const card = dragging.value
+  if (card) {
+    // The card appears where you let go of it, without gliding there from where it was; the
+    // rest of a dragged selection glides after it.
+    clearTimeout(landingTimer)
+    landing.value = new Set([card.id])
+    landingTimer = setTimeout(() => { landing.value = new Set() }, 1500)
+  }
+  dropCard(event, zone, player)
+  // Sent after the move, so the table moves the card before the others' carried copy disappears.
+  cursorShare.now()
+}
+
+function dropCard(event: DragEvent, zone: PlayZone, player?: string) {
   const card = dragging.value
   const group = dragGroup
   endDrag()
@@ -1181,13 +1227,14 @@ onBeforeUnmount(() => {
   window.removeEventListener('mousemove', trackPointer)
   window.removeEventListener('dragover', trackPointer)
   fieldObserver?.disconnect()
+  clearTimeout(landingTimer)
 })
 </script>
 
 <template>
   <main
     class="commander-table" :class="{ 'commander-table--settling': settling }"
-    @click="closeMenu(); settingsOpen = false" @dragend="endDrag"
+    @click="closeMenu(); settingsOpen = false" @dragend="endDrag(); cursorShare.now()"
   >
     <header class="table-bar">
       <NuxtLink to="/play" class="table-bar__back">‹ Play</NuxtLink>
@@ -1207,7 +1254,7 @@ onBeforeUnmount(() => {
 
       <div v-if="state" class="table-bar__tools">
         <button
-          type="button" class="stack-toggle" :class="{ 'stack-toggle--open': state.stackOpen, 'stack-toggle--busy': stack.length }"
+          type="button" class="stack-toggle" data-cursor-stack :class="{ 'stack-toggle--open': state.stackOpen, 'stack-toggle--busy': stack.length }"
           :aria-pressed="Boolean(state.stackOpen)" :disabled="!canPlay || stackLocked"
           :title="stackLocked ? 'The stack stays open while cards are on it' : `${state.stackOpen ? 'Close' : 'Open'} the stack for everyone · drop a card here to put it on the stack`"
           @click.stop="toggleStack" @dragover.prevent @drop.prevent.stop="drop($event, 'stack')"
@@ -1286,7 +1333,7 @@ onBeforeUnmount(() => {
                   v-for="(player, index) in row" :key="player.key" :top="rowIndex === 0" :mirrored="rowIndex === 0" :headless="player.key === you"
                   :zones="zoneSide(row, index)" :player="player" :you="you" :cards="cards"
                   :current="state.turn === player.key" :can-play="canPlay" :felt="felt" :playmat="playmatOf(player)" :selected="selected"
-                  :compact="!expandedSeats.includes(player.key)" :areas="areasOf(player.key)" :dragging-id="dragging?.id" :tokens-of="tokensOf"
+                  :compact="!expandedSeats.includes(player.key)" :areas="areasOf(player.key)" :dragging-id="dragging?.id" :lifted="remoteLifted" :still="stillCards" :tokens-of="tokensOf"
                   @compact="setCompact(player, $event)"
                   @menu="openMenu" @hover="hover" @drag="startDrag" @drop="drop" @view="view" @drag-top="startTopDrag"
                   @token="createTokenFrom" @area-edit="editArea" @area-delete="act({ type: 'areaDelete', id: $event })"
@@ -1318,7 +1365,7 @@ onBeforeUnmount(() => {
           <div class="stack-rail__cards">
             <GamesPlayCard
               v-for="card in stack" :key="card.id" :card="card" :movable="mine(card) && canPlay"
-              :class="{ 'table-card--dragging': dragging?.id === card.id }"
+              :class="{ 'table-card--dragging': dragging?.id === card.id || remoteLifted.has(card.id) }"
               :tokens="canPlay && mine(card) ? tokensOf(card) : undefined"
               @click.stop="openMenu(card, $event)" @contextmenu.prevent.stop="openMenu(card, $event)"
               @mouseenter="hover(card)" @mouseleave="hover(null)" @dragstart="startDrag(card, $event)" @token="createTokenFrom(card, $event)"
@@ -1563,6 +1610,11 @@ onBeforeUnmount(() => {
       <GamesPlayFinishDialog
         v-if="finishOpen" :players="players" :cards="cards" :connected="connected" :recording="recording" :message="message"
         @cancel="finishOpen = false" @submit="finishGame" @discard="discardGame"
+      />
+
+      <GamesPlayCursors
+        ref="cursorLayer" :players="players" :you="you" :cards="allVisibleCards" :viewport="viewport"
+        @lifted="remoteLifted = $event"
       />
 
       <Transition name="turn-banner">

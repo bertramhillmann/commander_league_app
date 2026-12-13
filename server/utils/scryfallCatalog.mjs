@@ -127,6 +127,26 @@ export async function autocompleteCardNames(db, query) {
   return Array.isArray(result?.data) ? result.data.slice(0, 12) : []
 }
 
+// Every English card name (Scryfall's catalog), for the card scanner to match what it
+// reads against. Asked of Scryfall at most once a day; between restarts it is kept in
+// the database, and an old list is served when Scryfall cannot be reached.
+let cardNamesMemo = null
+export async function cardNameCatalog(db) {
+  const state = db.collection('scryfallstate')
+  cardNamesMemo ??= await state.findOne({ _id: 'card-names' })
+  if (cardNamesMemo && Date.now() - new Date(cardNamesMemo.fetchedAt).getTime() < DAY) return cardNamesMemo
+  try {
+    const result = await upstream(db, '/catalog/card-names')
+    const names = Array.isArray(result?.data) ? result.data.filter(name => typeof name === 'string') : []
+    if (names.length < 1000) throw new Error('Scryfall sent too few card names')
+    cardNamesMemo = { _id: 'card-names', names, fetchedAt: new Date() }
+    await state.updateOne({ _id: 'card-names' }, { $set: { names, fetchedAt: cardNamesMemo.fetchedAt } }, { upsert: true })
+  } catch (error) {
+    if (!cardNamesMemo) throw error
+  }
+  return cardNamesMemo
+}
+
 async function saveCards(db, records) {
   if (!records.length) return
   await db.collection('scryfallcards').bulkWrite(records.map(card => ({

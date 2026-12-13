@@ -25,3 +25,7 @@ logs
 
 # Local database dumps
 db_dump
+
+# Scanner runtime files, copied from node_modules on install (scripts/copyScannerAssets.mjs)
+public/ocr
+public/opencv

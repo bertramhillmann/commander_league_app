@@ -212,6 +212,53 @@ export type PlayEvent =
   | { type: 'deleted' }
   | { type: 'error', message: string }
   | { type: 'notice', message: string }
+  | { type: 'cursor', player: string, spot: CursorSpot | null, drag?: CursorDrag }
+
+// ── Live cursors ────────────────────────────────────────────────────────────
+// Every player lays the seats out differently and has their own zoom, so a cursor travels
+// as a place on the table instead of a point on screen: a position on a seat's play area,
+// measured like card positions, or one of the piles it points at.
+export const CURSOR_ZONES = ['graveyard', 'exile', 'library', 'command', 'hand', 'stack'] as const
+export type CursorZone = typeof CURSOR_ZONES[number]
+export type CursorSpot =
+  | { seat: string, x: number, y: number }
+  | { seat?: string, zone: CursorZone }
+// The card a player is dragging, with where they hold it as a fraction of its size. Without
+// an id it shows as a card back: the card is hidden from the table until it lands.
+export type CursorDrag = { id?: string, gx: number, gy: number }
+// Cursors leave the play area a little, over the felt around it, but no further.
+const CURSOR_REACH = 25
+
+function fraction(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : undefined
+}
+
+// A cursor message from a browser, checked and trimmed to what the table relays; undefined if invalid.
+export function normalizeCursor(value: Record<string, unknown>, seats: readonly string[]): { spot: CursorSpot | null, drag?: CursorDrag } | undefined {
+  const raw = value.spot as Record<string, unknown> | null | undefined
+  if (raw === null || raw === undefined) return { spot: null }
+  if (typeof raw !== 'object') return undefined
+  const seat = typeof raw.seat === 'string' && seats.includes(raw.seat) ? raw.seat : undefined
+  let spot: CursorSpot
+  if (typeof raw.zone === 'string') {
+    const zone = CURSOR_ZONES.find(entry => entry === raw.zone)
+    if (!zone || (zone !== 'stack' && !seat)) return undefined
+    spot = zone === 'stack' ? { zone } : { seat, zone }
+  } else {
+    const x = typeof raw.x === 'number' && Number.isFinite(raw.x) ? raw.x : NaN
+    const y = typeof raw.y === 'number' && Number.isFinite(raw.y) ? raw.y : NaN
+    if (!seat || Number.isNaN(x) || Number.isNaN(y)) return undefined
+    const fit = (n: number) => Math.round(Math.min(100 + CURSOR_REACH, Math.max(-CURSOR_REACH, n)) * 100) / 100
+    spot = { seat, x: fit(x), y: fit(y) }
+  }
+  const drag = value.drag as Record<string, unknown> | undefined
+  if (!drag || typeof drag !== 'object') return { spot }
+  const gx = fraction(drag.gx)
+  const gy = fraction(drag.gy)
+  if (gx === undefined || gy === undefined) return { spot }
+  const id = typeof drag.id === 'string' && drag.id.length <= 80 ? drag.id : undefined
+  return { spot, drag: id ? { id, gx, gy } : { gx, gy } }
+}
 
 // eliminatedBy is the key of the player who knocked this one out, if anyone did.
 export type PlayPlacement = { key: string, placement: number, eliminations: number | null, eliminatedBy?: string | null }

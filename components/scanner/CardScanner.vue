@@ -1,0 +1,873 @@
+<template>
+  <div class="card-scanner" role="dialog" aria-modal="true" aria-labelledby="card-scanner-title" @keydown.esc="onEscape">
+    <video ref="video" class="card-scanner__video" autoplay muted playsinline />
+
+    <!-- Sweep: an outline around every card found; amber once its name is read, green once counted. -->
+    <svg v-if="activeMode === 'sweep'" class="card-scanner__outlines" aria-hidden="true">
+      <g v-for="box in sweepView" :key="box.key" :class="`card-scanner__outline card-scanner__outline--${box.state}`">
+        <polygon :points="box.polygon" />
+        <text v-if="box.name" :x="box.labelX" :y="box.labelY">{{ box.name }}</text>
+        <text v-else-if="debug && box.text" class="card-scanner__outline-read" :x="box.labelX" :y="box.labelY">“{{ box.text }}”</text>
+      </g>
+    </svg>
+
+    <!-- One by one: where to hold the card; its title bar and collector lines are read from these bands. -->
+    <div
+      v-show="activeMode === 'single'"
+      ref="guide"
+      class="card-scanner__guide"
+      :class="{
+        'card-scanner__guide--hit': hitFlash,
+        'card-scanner__guide--reading': scanState.phase === 'reading',
+      }"
+      aria-hidden="true"
+    >
+      <span class="card-scanner__band" :style="bandStyle(TITLE_BAND)" />
+      <span class="card-scanner__band" :style="bandStyle(COLLECTOR_BAND)" />
+    </div>
+
+    <header class="card-scanner__bar">
+      <h2
+        id="card-scanner-title"
+        class="card-scanner__title"
+        :class="{ 'card-scanner__title--beside-modes': !rescanTarget }"
+        @click="countDebugTap"
+      >
+        {{ rescanTarget ? 'Rescan card' : 'Scan cards' }}
+      </h2>
+      <div v-if="!rescanTarget" class="card-scanner__modes" role="radiogroup" aria-label="Scanning mode">
+        <button
+          v-for="option in SCAN_MODES"
+          :key="option.value"
+          type="button"
+          role="radio"
+          class="card-scanner__mode"
+          :class="{ 'card-scanner__mode--active': scanMode === option.value }"
+          :aria-checked="scanMode === option.value"
+          :title="option.hint"
+          @click="setScanMode(option.value)"
+        >
+          {{ option.label }}
+        </button>
+      </div>
+      <button ref="closeButton" type="button" class="card-scanner__close" :aria-label="cards.length ? 'Finish scanning' : 'Close the scanner'" @click="onEscape">✕</button>
+    </header>
+
+    <!-- Rescanning one card from the review: the next card read replaces it. -->
+    <div v-if="rescanTarget" class="card-scanner__rescan" role="status">
+      <img :src="rescanTarget.imageUrl || rescanTarget.thumbnail" alt="" />
+      <span v-if="rescanScanned">Got it: <strong>{{ rescanTarget.name }}</strong>.</span>
+      <span v-else>Hold up the right card instead of <strong>{{ rescanTarget.name }}</strong>.</span>
+      <button v-if="!rescanScanned" type="button" class="card-scanner__chip-button" @click="cancelRescan">Cancel</button>
+    </div>
+
+    <footer class="card-scanner__panel">
+      <p class="card-scanner__status" role="status" :class="{ 'card-scanner__status--error': Boolean(problem) }">{{ statusText }}</p>
+      <p v-if="debug && activeMode === 'single'" class="card-scanner__debug">
+        motion {{ scanState.motion.toFixed(1) }} · “{{ scanState.text ?? '' }}” → {{ scanState.match ?? '–' }}
+        <template v-if="scanState.cost !== undefined"> ({{ scanState.cost.toFixed(2) }})</template>
+      </p>
+      <p v-else-if="debug" class="card-scanner__debug">
+        motion {{ sweepState.motion.toFixed(1) }} · frame {{ sweepState.readMs ?? '–' }} ms ·
+        cards {{ sweepState.boxes.length }} · named {{ sweepState.boxes.filter((box) => box.state !== 'card').length }}
+      </p>
+
+      <div v-if="!rescanTarget" class="card-scanner__tray">
+        <div v-if="lastCard" class="card-scanner__last" :class="{ 'card-scanner__last--new': hitFlash }">
+          <img :src="lastCard.imageUrl || lastCard.thumbnail" alt="" />
+          <span class="card-scanner__last-text">
+            <strong>{{ lastCard.name }}</strong>
+            <small>{{ lastCard.status === 'resolving' ? 'Looking up…' : lastCard.setName ?? 'Default printing' }}</small>
+          </span>
+          <button
+            type="button"
+            class="card-scanner__chip-button"
+            title="Add another copy of this card"
+            :disabled="lastCard.status === 'resolving'"
+            @click="addCopyOfLast"
+          >
+            +1
+          </button>
+          <button type="button" class="card-scanner__chip-button" title="Take back the last card" @click="undoLast">Undo</button>
+        </div>
+        <span v-else class="card-scanner__hint">Scanned cards collect here.</span>
+
+        <button type="button" class="card-scanner__done" :disabled="!cards.length" @click="openReview">
+          Done<template v-if="cards.length"> · {{ cards.length }}</template>
+        </button>
+      </div>
+    </footer>
+
+    <ScannerScanReview
+      v-if="mode === 'review'"
+      :cards="cards"
+      :owned="ownedFlags"
+      :eyebrow="deckLabel ? `Deck · ${deckLabel}` : 'Cardpool'"
+      :deck-label="deckLabel"
+      :saving="saving"
+      :error="saveError"
+      :debug="debug"
+      @rescan="startRescan"
+      @printing="(uid) => (printingUid = uid)"
+      @remove="removeCard"
+      @more="resumeScanning"
+      @discard="emit('close')"
+      @confirm="confirm"
+    />
+
+    <PlayersCardpoolPrintingPicker
+      :card-name="printingCard?.name ?? null"
+      :current="printingCard?.printing"
+      @select="choosePrinting"
+      @close="printingUid = null"
+    />
+  </div>
+</template>
+
+<script setup lang="ts">
+import { getCardImageUrl, type ScryfallCard } from '~/services/scryfallService'
+import { cardNameKey, isFreeBasicLand } from '~/utils/cardpool'
+import { loadCardNames, type NameIndex } from '~/utils/scanner/cardNames'
+import { disposeCardDetector, loadCardDetector } from '~/utils/scanner/cardDetector'
+import { COLLECTOR_BAND, TITLE_BAND, videoRectToView, type Rect } from '~/utils/scanner/frames'
+import { disposeOcr, loadOcr, type OcrStatus } from '~/utils/scanner/ocr'
+import { COLLECTOR_WINDOW_MS, startPrintingSearch, type PrintingSearch } from '~/utils/scanner/printingSearch'
+import { createScanLoop, type ScanHit, type ScanLoop, type ScanState } from '~/utils/scanner/scanLoop'
+import { createSweepLoop, type SweepLoop, type SweepState } from '~/utils/scanner/sweepLoop'
+import type { ScannedCard, ScanSaveResult } from '~/utils/scanner/types'
+
+type ScanMode = 'single' | 'sweep'
+const SCAN_MODES: Array<{ value: ScanMode, label: string, hint: string }> = [
+  { value: 'single', label: 'One by one', hint: 'Hold one card at a time inside the frame' },
+  { value: 'sweep', label: 'Sweep', hint: 'Move slowly over several cards lying apart on a plain surface' },
+]
+const MODE_KEY = 'scanner:mode'
+
+const props = defineProps<{
+  /** The deck being built: the cards go into it as well. */
+  deckLabel?: string
+  /** Copies the player owns per card name key (cardNameKey), to tell new cards from owned ones. */
+  ownedCounts?: Record<string, number>
+  /** Adds the confirmed cards; throws with a message to show when it fails. */
+  save: (cards: ScannedCard[]) => Promise<ScanSaveResult>
+}>()
+
+const emit = defineEmits<{ close: [] }>()
+
+const { openCamera } = useCameraAccess()
+
+const video = ref<HTMLVideoElement | null>(null)
+const guide = ref<HTMLElement | null>(null)
+const closeButton = ref<HTMLButtonElement | null>(null)
+
+const mode = ref<'camera' | 'review'>('camera')
+const cameraReady = ref(false)
+const cameraError = ref('')
+const ocr = reactive({ status: 'idle' as OcrStatus, progress: 0 })
+const names = shallowRef<NameIndex | null>(null)
+const namesError = ref(false)
+const scanState = ref<ScanState>({ phase: 'searching', motion: 0 })
+const sweepState = shallowRef<SweepState>({ phase: 'searching', motion: 0, boxes: [] })
+const DEBUG_KEY = 'scanner:debug'
+const debug = ref(import.meta.client && localStorage.getItem(DEBUG_KEY) === '1')
+
+// Five quick taps on the title switch the debug lines on or off (no console needed on a phone).
+let debugTaps = 0
+let debugTapTimer: ReturnType<typeof setTimeout> | undefined
+function countDebugTap() {
+  debugTaps++
+  clearTimeout(debugTapTimer)
+  debugTapTimer = setTimeout(() => { debugTaps = 0 }, 1500)
+  if (debugTaps < 5) return
+  debugTaps = 0
+  debug.value = !debug.value
+  if (debug.value) localStorage.setItem(DEBUG_KEY, '1')
+  else localStorage.removeItem(DEBUG_KEY)
+}
+
+const scanMode = ref<ScanMode>(import.meta.client && localStorage.getItem(MODE_KEY) === 'sweep' ? 'sweep' : 'single')
+function setScanMode(value: ScanMode) {
+  scanMode.value = value
+  localStorage.setItem(MODE_KEY, value)
+}
+
+const cards = ref<ScannedCard[]>([])
+const lastCard = computed(() => cards.value.at(-1) ?? null)
+const rescanUid = ref<string | null>(null)
+const rescanTarget = computed(() => cards.value.find((card) => card.uid === rescanUid.value) ?? null)
+/** The replacement was just scanned; the list comes back in a moment. */
+const rescanScanned = ref(false)
+const printingUid = ref<string | null>(null)
+const printingCard = computed(() => cards.value.find((card) => card.uid === printingUid.value) ?? null)
+const saving = ref(false)
+const saveError = ref('')
+const hitFlash = ref(false)
+/** Rescanning one card always uses the frame: it is the more precise mode. */
+const activeMode = computed<ScanMode>(() => (rescanUid.value ? 'single' : scanMode.value))
+
+let stream: MediaStream | null = null
+let singleLoop: ScanLoop | null = null
+let sweepLoop: SweepLoop | null = null
+let closed = false
+let flashTimer: ReturnType<typeof setTimeout> | undefined
+let rescanTimer: ReturnType<typeof setTimeout> | undefined
+let uidCounter = 0
+
+function bandStyle(band: Rect) {
+  return { left: `${band.x * 100}%`, top: `${band.y * 100}%`, width: `${band.w * 100}%`, height: `${band.h * 100}%` }
+}
+
+/** The sweep outlines, from video pixels to positions on screen. */
+const sweepView = computed(() => {
+  const element = video.value
+  if (!element) return []
+  return sweepState.value.boxes.flatMap((box) => {
+    const points = box.points.flatMap((point) => {
+      const view = videoRectToView(element, { x: point.x, y: point.y, w: 0, h: 0 })
+      return view ? [view] : []
+    })
+    if (points.length !== 4) return []
+    return [{
+      ...box,
+      polygon: points.map((point) => `${point.x},${point.y}`).join(' '),
+      labelX: points[0]!.x + 4,
+      labelY: points[0]!.y - 6,
+    }]
+  })
+})
+
+// ── Status line ──────────────────────────────────────────────────────────────
+
+const problem = computed(() => {
+  if (cameraError.value) return cameraError.value
+  if (ocr.status === 'error') return 'Text recognition could not load. Close the scanner and try again.'
+  if (namesError.value) return 'The card names could not be loaded. Check your connection and try again.'
+  return ''
+})
+
+const statusText = computed(() => {
+  if (problem.value) return problem.value
+  if (!cameraReady.value) return 'Starting the camera…'
+  if (ocr.status !== 'ready') return `Getting ready… loading text recognition ${Math.round(ocr.progress * 100)}%`
+  if (!names.value) return 'Getting ready… loading card names'
+  if (activeMode.value === 'sweep') {
+    if (detector.value === 'error') return 'The card detection could not load. Use “One by one”, or close the scanner and try again.'
+    if (detector.value !== 'ready') return 'Getting ready… loading card detection'
+    if (sweepState.value.phase === 'reading') return 'Reading the cards in view…'
+    return 'Lay the cards apart on a plain surface, titles up, and move slowly over them.'
+  }
+  if (scanState.value.phase === 'waiting') return 'Got it. Take the card away, then hold up the next one.'
+  if (scanState.value.phase === 'reading') return 'Reading… hold still.'
+  return 'Hold a card inside the frame, title at the top.'
+})
+
+// ── Starting up ──────────────────────────────────────────────────────────────
+
+async function startCamera() {
+  try {
+    const opened = await openCamera()
+    if (closed) {
+      opened.getTracks().forEach((track) => track.stop())
+      return
+    }
+    stream = opened
+    if (video.value) {
+      video.value.srcObject = stream
+      await video.value.play().catch(() => {})
+    }
+    cameraReady.value = true
+  } catch (error: any) {
+    cameraError.value = error?.name === 'NotAllowedError'
+      ? 'The camera is blocked. Allow it in your browser or app settings.'
+      : 'The camera could not be started.'
+  }
+}
+
+async function startOcr() {
+  ocr.status = 'loading'
+  try {
+    await loadOcr((status, progress) => {
+      if (/load/i.test(status)) ocr.progress = progress
+    })
+    if (!closed) ocr.status = 'ready'
+  } catch (error) {
+    console.warn('[Scanner] OCR could not load', error)
+    if (!closed) ocr.status = 'error'
+  }
+}
+
+async function startNames() {
+  try {
+    names.value = await loadCardNames()
+  } catch (error) {
+    console.warn('[Scanner] Card names could not load', error)
+    namesError.value = true
+  }
+}
+
+// Card detection (OpenCV, about 3 MB) loads the first time sweep mode is used.
+const detector = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
+watch(activeMode, async (active) => {
+  if (active !== 'sweep' || detector.value === 'loading' || detector.value === 'ready') return
+  detector.value = 'loading'
+  try {
+    await loadCardDetector()
+    if (!closed) detector.value = 'ready'
+  } catch (error) {
+    console.warn('[Scanner] Card detection could not load', error)
+    if (!closed) detector.value = 'error'
+  }
+}, { immediate: true })
+
+// The loop of the active mode runs while the camera view is showing and everything has loaded.
+const canScan = computed(() => mode.value === 'camera' && cameraReady.value && ocr.status === 'ready' && Boolean(names.value))
+watch([canScan, activeMode, detector], ([scan, active, detection]) => {
+  if (scan && active === 'sweep' && detection !== 'ready') {
+    singleLoop?.stop()
+    sweepLoop?.stop()
+  } else if (scan && active === 'single') {
+    sweepLoop?.stop()
+    singleLoop ??= createScanLoop({
+      video: video.value!,
+      guide: guide.value!,
+      names: names.value!,
+      onHit,
+      onState: (state) => { scanState.value = state },
+    })
+    singleLoop.start()
+  } else if (scan && active === 'sweep') {
+    singleLoop?.stop()
+    sweepLoop ??= createSweepLoop({
+      video: video.value!,
+      names: names.value!,
+      onHit,
+      onState: (state) => { sweepState.value = state },
+    })
+    sweepLoop.start()
+  } else {
+    singleLoop?.stop()
+    sweepLoop?.stop()
+  }
+})
+
+// ── Scanned cards ────────────────────────────────────────────────────────────
+
+let audio: AudioContext | null = null
+function feedback() {
+  navigator.vibrate?.(60)
+  try {
+    audio ??= new AudioContext()
+    const oscillator = audio.createOscillator()
+    const gain = audio.createGain()
+    oscillator.frequency.value = 880
+    gain.gain.setValueAtTime(0.08, audio.currentTime)
+    gain.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + 0.12)
+    oscillator.connect(gain).connect(audio.destination)
+    oscillator.start()
+    oscillator.stop(audio.currentTime + 0.13)
+  } catch {
+    // No sound: the flash and vibration still tell the player.
+  }
+  hitFlash.value = true
+  clearTimeout(flashTimer)
+  flashTimer = setTimeout(() => { hitFlash.value = false }, 700)
+}
+
+function onHit(hit: ScanHit): PrintingSearch {
+  feedback()
+  const uid = `scan-${++uidCounter}`
+  const card: ScannedCard = { uid, name: hit.name, thumbnail: hit.thumbnail, status: 'resolving' }
+  const rescanning = Boolean(rescanUid.value)
+  if (rescanning) {
+    // Replaces the card being rescanned, in its place.
+    const index = cards.value.findIndex((entry) => entry.uid === rescanUid.value)
+    if (index >= 0) cards.value.splice(index, 1, card)
+    else cards.value.push(card)
+  } else {
+    cards.value.push(card)
+  }
+
+  // The printing: from the card's bottom line while it is still in view, else by picture.
+  const search = startPrintingSearch({
+    name: hit.name,
+    features: hit.features,
+    onResult: (result) => {
+      const current = cards.value.find((entry) => entry.uid === uid)
+      if (current) Object.assign(current, { ...result, status: 'ready' })
+    },
+    onError: () => {
+      const current = cards.value.find((entry) => entry.uid === uid)
+      if (current) current.status = 'failed'
+    },
+  })
+
+  if (rescanning) {
+    // Stay in the frame mode until the bottom line had its chance, then back to the list.
+    // Another card read meanwhile replaces this one again.
+    rescanUid.value = uid
+    rescanScanned.value = true
+    clearTimeout(rescanTimer)
+    rescanTimer = setTimeout(() => {
+      if (closed || rescanUid.value !== uid) return
+      rescanUid.value = null
+      if (mode.value === 'camera') openReview()
+    }, COLLECTOR_WINDOW_MS)
+  }
+  return search
+}
+
+function undoLast() {
+  cards.value.pop()
+}
+
+/** Another copy of the last card, with the same printing. */
+function addCopyOfLast() {
+  const last = lastCard.value
+  if (!last || last.status === 'resolving') return
+  cards.value.push({ ...last, uid: `scan-${++uidCounter}` })
+}
+
+function removeCard(uid: string) {
+  cards.value = cards.value.filter((card) => card.uid !== uid)
+}
+
+function choosePrinting(printing: ScryfallCard & { collector_number?: string }) {
+  const card = printingCard.value
+  printingUid.value = null
+  if (!card) return
+  Object.assign(card, {
+    printing: { id: printing.id, set: printing.set ?? '', ...(printing.collector_number ? { collectorNumber: printing.collector_number } : {}) },
+    setName: printing.set_name,
+    imageUrl: getCardImageUrl(printing) ?? card.imageUrl,
+    exact: true,
+    method: 'chosen',
+    status: 'ready',
+  })
+}
+
+/** Per card: whether the player already owns this copy, counting scanned copies in order. */
+const ownedFlags = computed(() => {
+  const seen = new Map<string, number>()
+  const result: Record<string, boolean> = {}
+  for (const card of cards.value) {
+    const key = cardNameKey(card.name)
+    const index = seen.get(key) ?? 0
+    seen.set(key, index + 1)
+    // Basic lands are in every cardpool already.
+    result[card.uid] = isFreeBasicLand(card.name) || index < (props.ownedCounts?.[key] ?? 0)
+  }
+  return result
+})
+
+// ── Camera view and review ───────────────────────────────────────────────────
+
+function openReview() {
+  mode.value = 'review'
+  saveError.value = ''
+  video.value?.pause()
+}
+
+function resumeScanning() {
+  mode.value = 'camera'
+  singleLoop?.rearm()
+  void video.value?.play().catch(() => {})
+}
+
+function startRescan(uid: string) {
+  rescanUid.value = uid
+  rescanScanned.value = false
+  resumeScanning()
+}
+
+function cancelRescan() {
+  clearTimeout(rescanTimer)
+  rescanUid.value = null
+  openReview()
+}
+
+function onEscape() {
+  if (printingUid.value) return
+  if (mode.value === 'review') return
+  if (rescanTarget.value) cancelRescan()
+  else if (cards.value.length) openReview()
+  else emit('close')
+}
+
+async function confirm() {
+  if (saving.value) return
+  saving.value = true
+  saveError.value = ''
+  try {
+    await props.save(cards.value)
+  } catch (error: any) {
+    saveError.value = error?.data?.statusMessage ?? error?.statusMessage ?? error?.message ?? 'The cards could not be added.'
+  } finally {
+    saving.value = false
+  }
+}
+
+onMounted(() => {
+  closeButton.value?.focus()
+  startCamera()
+  startOcr()
+  startNames()
+})
+
+onBeforeUnmount(() => {
+  closed = true
+  singleLoop?.stop()
+  sweepLoop?.stop()
+  clearTimeout(flashTimer)
+  clearTimeout(rescanTimer)
+  clearTimeout(debugTapTimer)
+  disposeCardDetector()
+  stream?.getTracks().forEach((track) => track.stop())
+  stream = null
+  void audio?.close().catch(() => {})
+  // Phones are short on memory: the engine is loaded again (from cache) next time.
+  disposeOcr()
+})
+</script>
+
+<style lang="scss" scoped>
+.card-scanner {
+  position: fixed;
+  inset: 0;
+  z-index: 10001;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: #000;
+  color: $color-text;
+}
+
+.card-scanner__video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+// A card's shape, centered; everything around it is dimmed. Leaves room for the panel below.
+.card-scanner__guide {
+  position: relative;
+  width: min(78vw, calc(64vh * 63 / 88));
+  aspect-ratio: 63 / 88;
+  margin-bottom: 12vh;
+  border: 2px solid rgba($color-accent, 0.85);
+  border-radius: 4.5% / 3.2%;
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+
+  &--reading {
+    border-color: $color-accent-light;
+  }
+
+  &--hit {
+    border-color: #4ade80;
+    box-shadow:
+      0 0 0 100vmax rgba(0, 0, 0, 0.55),
+      0 0 40px rgba(74, 222, 128, 0.6);
+  }
+}
+
+.card-scanner__band {
+  position: absolute;
+  border: 1px dashed rgba($color-accent, 0.6);
+  border-radius: 3px;
+}
+
+.card-scanner__bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: max($spacing-3, env(safe-area-inset-top)) $spacing-4 $spacing-3;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.75), transparent);
+}
+
+.card-scanner__title {
+  @include ui-label(0.8rem);
+  letter-spacing: 0.25em;
+  color: $color-accent;
+
+  user-select: none;
+
+  // Narrow phones: smaller, so the mode switch fits beside it (it stays tappable for debug).
+  @media (max-width: 420px) {
+    &--beside-modes {
+      font-size: 0.62rem;
+      letter-spacing: 0.08em;
+    }
+  }
+}
+
+.card-scanner__modes {
+  display: inline-flex;
+  margin: 0 auto 0 $spacing-4;
+  border: 1px solid rgba($color-accent, 0.45);
+  background: rgba(0, 0, 0, 0.55);
+
+  @media (max-width: 420px) {
+    margin-left: 0;
+  }
+}
+
+.card-scanner__mode {
+  padding: 7px 12px;
+  border: 0;
+  background: transparent;
+  color: $color-text-muted;
+  cursor: pointer;
+  @include ui-label(0.62rem);
+
+  &--active {
+    background: $color-accent;
+    color: $color-text-inverse;
+  }
+
+  &:focus-visible {
+    outline: 1px solid $color-accent;
+    outline-offset: -3px;
+  }
+}
+
+// Sweep: outlines of the cards found, over the video (same box as the video element).
+.card-scanner__outlines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.card-scanner__outline {
+  --outline: rgba(255, 255, 255, 0.75);
+
+  polygon {
+    fill: none;
+    stroke: var(--outline);
+    stroke-width: 2.5;
+    stroke-linejoin: round;
+    filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.8));
+  }
+
+  text {
+    fill: var(--outline);
+    font-family: $font-family-ui;
+    font-size: 12px;
+    font-weight: $font-weight-semibold;
+    paint-order: stroke;
+    stroke: rgba(0, 0, 0, 0.85);
+    stroke-width: 3px;
+  }
+
+  // Debug: what the OCR read on a card whose name was not recognised.
+  .card-scanner__outline-read {
+    font-style: italic;
+    font-weight: $font-weight-normal;
+    opacity: 0.85;
+  }
+
+  // Found, name not read (yet): a thin dashed line.
+  &--card polygon {
+    stroke-width: 1.5;
+    stroke-dasharray: 6 5;
+  }
+
+  &--seen {
+    --outline: #fbbf24;
+  }
+
+  &--counted {
+    --outline: #4ade80;
+  }
+}
+
+.card-scanner__close {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid rgba($color-accent, 0.4);
+  border-radius: $border-radius-full;
+  background: rgba(0, 0, 0, 0.5);
+  color: $color-text;
+  font-size: 1rem;
+  cursor: pointer;
+
+  &:hover,
+  &:focus-visible {
+    border-color: $color-accent;
+    color: $color-accent;
+    outline: none;
+  }
+}
+
+.card-scanner__rescan {
+  position: absolute;
+  top: calc(max(#{$spacing-3}, env(safe-area-inset-top)) + 52px);
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: $spacing-3;
+  width: min(30rem, calc(100vw - 2rem));
+  padding: $spacing-2 $spacing-3;
+  border: 1px solid rgba($color-accent, 0.5);
+  background: rgba(6, 5, 5, 0.9);
+  font-size: $font-size-sm;
+  transform: translateX(-50%);
+
+  img {
+    width: 32px;
+    aspect-ratio: 63 / 88;
+    object-fit: cover;
+    border-radius: 2px;
+  }
+
+  span {
+    flex: 1;
+  }
+}
+
+.card-scanner__panel {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-2;
+  padding: $spacing-6 $spacing-4 max($spacing-4, env(safe-area-inset-bottom));
+  background: linear-gradient(0deg, rgba(0, 0, 0, 0.9) 60%, transparent);
+}
+
+.card-scanner__status {
+  font-size: $font-size-sm;
+  text-align: center;
+
+  &--error {
+    color: $color-danger;
+  }
+}
+
+.card-scanner__debug {
+  color: $color-text-muted;
+  font-family: monospace;
+  font-size: 0.7rem;
+  text-align: center;
+  word-break: break-all;
+}
+
+.card-scanner__tray {
+  display: flex;
+  align-items: center;
+  gap: $spacing-3;
+  width: min(36rem, 100%);
+  margin: 0 auto;
+}
+
+.card-scanner__last {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: $spacing-2;
+  min-width: 0;
+  padding: 6px;
+  border: 1px solid $border-color-strong;
+  background: rgba(3, 3, 3, 0.8);
+  transition: border-color 0.2s ease;
+
+  &--new {
+    border-color: #4ade80;
+  }
+
+  img {
+    width: 34px;
+    aspect-ratio: 63 / 88;
+    object-fit: cover;
+    border-radius: 2px;
+  }
+}
+
+.card-scanner__last-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+
+  strong,
+  small {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  strong {
+    font-family: $font-family-ui;
+    font-size: $font-size-sm;
+  }
+
+  small {
+    color: $color-text-muted;
+    font-size: $font-size-xs;
+  }
+}
+
+.card-scanner__hint {
+  flex: 1;
+  color: $color-text-muted;
+  font-size: $font-size-xs;
+}
+
+.card-scanner__chip-button {
+  flex-shrink: 0;
+  padding: 6px 9px;
+  border: 1px solid $border-color-strong;
+  background: transparent;
+  color: $color-text-muted;
+  cursor: pointer;
+  @include ui-label(0.6rem);
+
+  &:hover:not(:disabled),
+  &:focus-visible {
+    border-color: $color-accent;
+    color: $color-accent;
+    outline: none;
+  }
+
+  &:disabled {
+    cursor: default;
+    opacity: 0.45;
+  }
+}
+
+.card-scanner__done {
+  flex-shrink: 0;
+  padding: 12px 18px;
+  border: 1px solid $color-accent;
+  background: $color-accent;
+  color: $color-text-inverse;
+  font-family: $font-family-ui;
+  font-size: $font-size-sm;
+  font-weight: $font-weight-semibold;
+  cursor: pointer;
+
+  &:hover:not(:disabled),
+  &:focus-visible {
+    background: $color-accent-light;
+    outline: none;
+  }
+
+  &:disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
+}
+</style>

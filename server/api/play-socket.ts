@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Peer } from 'crossws'
 import { normalizeDeckIdentityKey } from '../../utils/deckLinks'
-import { normalizePlaymat, type LiveTable, type PlayEvent, type PlayPresence, type PodMember, type PodPick } from '../../utils/play'
+import { normalizeCursor, normalizePlaymat, type LiveTable, type PlayEvent, type PlayPresence, type PodMember, type PodPick } from '../../utils/play'
 import { importPlayDecks } from '../utils/playDecks'
 import { applyTableAction, applyTablePrefs, createPlayTable, isPlayTableRunning, settleRestartVote, summarizePlayTable, viewPlayTable, type PlayTable } from '../utils/playTable'
 import { loadTablePrefs, savePlaymat, saveTapLeft } from '../utils/playmats'
@@ -12,7 +12,7 @@ import {
   listPlayCheckpoints, loadPlayCheckpoint, recordFinishedPlayTable, savedPlaySummary, savePlayCheckpoint,
 } from '../utils/runningGameStates'
 
-type PlayPeer = PlayPresence & { peer: Peer, active: boolean, seenAt: number, table?: string, spectator?: boolean, admin: boolean }
+type PlayPeer = PlayPresence & { peer: Peer, active: boolean, seenAt: number, table?: string, spectator?: boolean, admin: boolean, cursorAt?: number, cursorCount?: number, cursorShown?: boolean, cursorDragging?: boolean }
 type Pod = {
   id: string
   host: string
@@ -39,6 +39,8 @@ const TABLE_TTL = 24 * 60 * 60_000
 // A running game nobody has touched for this long drops off the public list; its
 // players still see it, so they can always get back in.
 const LISTED_IDLE = 3 * 60 * 60_000
+// Browsers send a cursor at most 20 times a second; past twice that, the rest of the second is dropped.
+const CURSOR_BUDGET = 40
 // Actions that change who is playing or reset the game: each is saved to MongoDB before anyone sees it.
 const CHECKPOINTED = new Set(['pass', 'concede', 'unconcede', 'restart', 'restartVote'])
 let lastPresence = ''
@@ -160,6 +162,43 @@ function prune() {
     for (const player of table.players) {
       if (recentTable.get(player.key) === id) recentTable.delete(player.key)
     }
+  }
+}
+
+// Cursors are relayed as they come: never stored, saved or checked against the game.
+function relayCursor(state: PlayPeer, table: PlayTable, payload: Record<string, unknown>) {
+  if (state.spectator) return
+  const cursor = normalizeCursor(payload, table.players.map(player => player.key))
+  if (!cursor) return
+  const now = Date.now()
+  if (now - (state.cursorAt ?? 0) >= 1000) {
+    state.cursorAt = now
+    state.cursorCount = 0
+  }
+  // A cursor leaving the table, or picking up or letting go of a card, always goes through,
+  // so no cursor or dragged card lingers on other screens.
+  const changes = !cursor.spot || Boolean(cursor.drag) !== Boolean(state.cursorDragging)
+  state.cursorCount = (state.cursorCount ?? 0) + 1
+  if (!changes && state.cursorCount > CURSOR_BUDGET) return
+  state.cursorShown = Boolean(cursor.spot)
+  state.cursorDragging = Boolean(cursor.drag)
+  // One frame for everyone: the message is the same for every viewer.
+  const frame = JSON.stringify({ type: 'cursor', player: state.key, ...cursor } satisfies PlayEvent)
+  for (const other of peers.values()) {
+    if (other.table !== table.id || other === state) continue
+    try {
+      if (hasRealtimeSession(other.peer)) other.peer.send(frame)
+    } catch {
+      other.peer.close()
+    }
+  }
+}
+
+function hideCursor(state: PlayPeer) {
+  if (!state.cursorShown || !state.table) return
+  state.cursorShown = false
+  for (const other of peers.values()) {
+    if (other.table === state.table && other !== state) send(other.peer, { type: 'cursor', player: state.key, spot: null })
   }
 }
 
@@ -516,6 +555,12 @@ export default defineWebSocketHandler({
       return peer.close(1008, 'Invalid message')
     }
     state.seenAt = Date.now()
+    // The hot path: up to 20 a second per player, so it skips pruning and every table check.
+    if (payload.type === 'cursor') {
+      const room = state.table ? tables.get(state.table) : undefined
+      if (room) relayCursor(state, room, payload)
+      return
+    }
     prune()
     if (!state.table) return await handlePod(state, payload)
     const table = tables.get(state.table)
@@ -549,6 +594,7 @@ export default defineWebSocketHandler({
     const state = peers.get(peer.id)
     if (!state) return
     peers.delete(peer.id)
+    hideCursor(state)
     const pod = pods.get(state.key)
     if (pod?.ready.get(state.key) === state) pod.ready.delete(state.key)
     const room = state.table ? tables.get(state.table) : undefined

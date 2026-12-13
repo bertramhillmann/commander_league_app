@@ -26,6 +26,11 @@ const props = defineProps<{
   areas?: TableArea[]
   // The card being dragged right now, dimmed where it was picked up.
   draggingId?: string
+  // Cards another player is dragging: dimmed the same way while their cursor carries them.
+  lifted?: ReadonlySet<string>
+  // Cards that move to where they were just dropped instead of gliding there: everyone
+  // already watched them travel under a cursor.
+  still?: ReadonlySet<string>
   tokensOf?: (card: TableCard) => CardToken[]
 }>()
 const emit = defineEmits<{
@@ -168,7 +173,7 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
       <!-- The table fills in this player's life and commander damage, right beside the name. -->
       <slot name="life" />
 
-      <div class="seat__hand" :data-hand="player.key" :title="`${player.handCount} card(s) in hand`">
+      <div class="seat__hand" :data-hand="player.key" data-zone="hand" :title="`${player.handCount} card(s) in hand`">
         <span class="seat__hand-backs" aria-hidden="true">
           <i v-for="n in Math.min(player.handCount, 7)" :key="n" :style="{ backgroundImage: `url(${CARD_BACK_IMAGE})` }" />
         </span>
@@ -208,7 +213,8 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
         <div
           v-for="(card, index) in field"
           :key="card.id"
-          class="seat__card" :class="{ 'seat__card--selected': selected?.has(card.id), 'seat__card--dragging': draggingId === card.id }" :data-card-id="card.id"
+          class="seat__card" :data-card-id="card.id"
+          :class="{ 'seat__card--selected': selected?.has(card.id), 'seat__card--dragging': draggingId === card.id || lifted?.has(card.id), 'seat__card--still': still?.has(card.id) }"
           :style="cardStyle(card, index)"
         >
           <GamesPlayCard
@@ -227,7 +233,7 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
     <div class="seat__dock">
     <div class="seat__zones">
       <section
-        v-for="pile in piles" :key="pile.zone" class="zone" :class="`zone--${pile.zone}`"
+        v-for="pile in piles" :key="pile.zone" class="zone" :class="`zone--${pile.zone}`" :data-zone="pile.zone"
         @dragover.prevent @drop.prevent.stop="emit('drop', $event, pile.zone, player.key)"
       >
         <h3 v-if="pile.zone === 'command'">{{ compact ? SHORT[pile.zone] : PLAY_ZONES[pile.zone] }} <span>{{ pile.cards.length }}</span></h3>
@@ -239,7 +245,7 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
         <div class="zone__cards">
           <GamesPlayCard
             v-for="(card, index) in pile.shown" :key="card.id" :card="card" :movable="canHandle(card, you)"
-            :class="{ 'table-card--dragging': draggingId === card.id }"
+            :class="{ 'table-card--dragging': draggingId === card.id || lifted?.has(card.id) }"
             :style="{ '--z': pile.shown.length - index }"
             :tokens="canPlay && pile.zone === 'command' && canHandle(card, you) ? tokensOf?.(card) : undefined"
             @contextmenu.prevent.stop="emit('menu', card, $event)" @click.stop="emit('menu', card, $event)"
@@ -249,7 +255,7 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
           <span v-if="!pile.cards.length" class="zone__empty" />
         </div>
       </section>
-      <section class="zone zone--library" @dragover.prevent @drop.prevent.stop="emit('drop', $event, 'library', player.key)">
+      <section class="zone zone--library" data-zone="library" @dragover.prevent @drop.prevent.stop="emit('drop', $event, 'library', player.key)">
         <h3 v-if="!mine || !canPlay">Library <span>{{ player.libraryCount }}</span></h3>
         <h3 v-else>
           <button type="button" class="zone__open" title="Show your library in order" @click.stop="emit('view', 'library', player.key)">
@@ -540,6 +546,12 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
 
 .seat__card {
   position: absolute;
+  // Moved from a menu, by another player's selection or by the table: the card glides to its new place.
+  transition: left 0.35s cubic-bezier(0.2, 0.7, 0.3, 1), top 0.35s cubic-bezier(0.2, 0.7, 0.3, 1), bottom 0.35s cubic-bezier(0.2, 0.7, 0.3, 1);
+
+  &--still { transition: none; }
+
+  @media (prefers-reduced-motion: reduce) { transition: none; }
 
   &:is(:hover, :focus-within) { z-index: 1; }
 
