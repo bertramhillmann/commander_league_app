@@ -1,17 +1,20 @@
-import { readText } from './ocr'
-import { isConfident, type NameIndex } from './cardNames'
+import { readText, warmOcr } from './ocr'
+import { isConfident, type NameIndex, type NameMatch } from './cardNames'
 import { DETECTED_CARD_HEIGHT, DETECTED_CARD_WIDTH, detectCards, type DetectedCard } from './cardDetector'
 import { parseCollectorLines } from './collector'
 import { collectorImage, difference, drawRegion, signature, tightTitleImage, titleImage, type Rect } from './frames'
-import { cardFeature } from './imageMatch'
+import { cardFeature, compareCards } from './imageMatch'
 import type { PrintingSearch } from './printingSearch'
 import type { ScanHit, ScanPhase } from './scanLoop'
-import { createSweepTracker, type SweepSighting } from './sweep'
+import { createSweepTracker, type SweepQuad, type SweepSighting, type SweepTrack } from './sweep'
 
 // The sweep loop: whenever the picture is steady enough to be sharp, find the cards
 // in the frame (OpenCV, see cardDetector), straighten each one and read its title
-// exactly like a card held in the frame. Cards are followed from frame to frame and
-// each one is reported once. Works best with cards lying apart on a plain surface.
+// exactly like a card held in the frame. Cards are followed from frame to frame
+// (see sweep.ts) and each one is reported once. Only cards worth reading are read:
+// not the ones already counted, which are known by where they lie, and not the ones
+// too small or too blurred for the letters to come out. Works best with cards lying
+// apart on a plain surface.
 
 export interface SweepBox {
   key: string
@@ -20,6 +23,12 @@ export interface SweepBox {
   name?: string
   /** What the OCR read on the title, for the debug view. */
   text?: string
+  /** How sharp the title band is (see cardDetector), for the debug view. */
+  sharpness?: number
+  /** Why the card was not read this frame, for the debug view. */
+  skipped?: 'small' | 'blurry' | 'counted' | 'queue'
+  /** How much the card looks like the one followed at its place, -1 to 1, for the debug view. */
+  likeness?: number
   /** The card's corners in video pixels (top left, top right, bottom right, bottom left). */
   points: Array<{ x: number, y: number }>
 }
@@ -41,25 +50,44 @@ export interface SweepLoopOptions {
 }
 
 const TICK_MS = 120
-/** Longest side of the frame searched for cards; cards are cut out of it at this size. */
-const MAX_SIDE = 1600
+/** Longest side of the frame handed to the detection: the camera's full picture, so titles keep every pixel they have. */
+const MAX_SIDE = 4096
 /** Picture change below which a frame is sharp enough to read (camera moving slowly). */
 const STEADY = 14
-/** Cards read per frame at most (biggest first): a title takes a tenth to a fifth of a second, twice if unclear. */
+/** Cards read per frame at most (sharpest first): a title takes a tenth to a fifth of a second, twice if unclear. */
 const MAX_READ = 6
+/** Cards narrower than this in the frame are too small for their letters to be read: outlined, not read. */
+const MIN_CARD_WIDTH = 200
+/** Title sharpness (see cardDetector) below which the letters are too blurred to read. Tune with the debug view. */
+const MIN_SHARPNESS = 7
 /** Boxes stay on screen this long after the frame they were found in. */
 const BOX_LINGER_MS = 1500
+/** A card looking less like the card followed at its place than this (see imageMatch) is another card. */
+const SAME_CARD = 0.7
 
 const WHOLE_CARD: Rect = { x: 0, y: 0, w: DETECTED_CARD_WIDTH, h: DETECTED_CARD_HEIGHT }
 
-function cardArea(points: DetectedCard['points']) {
-  let area = 0
-  for (let index = 0; index < points.length; index++) {
-    const a = points[index]!
-    const b = points[(index + 1) % points.length]!
-    area += a.x * b.y - b.x * a.y
+/** The canvases one card is read with; several cards are read at the same time, each on its own. */
+interface ReadCanvases {
+  card: HTMLCanvasElement
+  cardContext: CanvasRenderingContext2D
+  title: HTMLCanvasElement
+}
+
+function createReadCanvases(): ReadCanvases {
+  const card = document.createElement('canvas')
+  card.width = DETECTED_CARD_WIDTH
+  card.height = DETECTED_CARD_HEIGHT
+  return { card, cardContext: card.getContext('2d', { willReadFrequently: true })!, title: document.createElement('canvas') }
+}
+
+function quadOf(card: DetectedCard): SweepQuad {
+  const [topLeft, topRight, bottomRight, bottomLeft] = card.points as [DetectedCard['points'][number], DetectedCard['points'][number], DetectedCard['points'][number], DetectedCard['points'][number]]
+  return {
+    x: (topLeft.x + topRight.x + bottomRight.x + bottomLeft.x) / 4,
+    y: (topLeft.y + topRight.y + bottomRight.y + bottomLeft.y) / 4,
+    size: (Math.hypot(topRight.x - topLeft.x, topRight.y - topLeft.y) + Math.hypot(bottomRight.x - bottomLeft.x, bottomRight.y - bottomLeft.y)) / 2,
   }
-  return Math.abs(area) / 2
 }
 
 export function createSweepLoop(options: SweepLoopOptions) {
@@ -73,17 +101,29 @@ export function createSweepLoop(options: SweepLoopOptions) {
 
   const signatureCanvas = document.createElement('canvas')
   const frameCanvas = document.createElement('canvas')
-  const cardCanvas = document.createElement('canvas')
-  cardCanvas.width = DETECTED_CARD_WIDTH
-  cardCanvas.height = DETECTED_CARD_HEIGHT
-  const cardContext = cardCanvas.getContext('2d', { willReadFrequently: true })!
-  const titleCanvas = document.createElement('canvas')
+  const readCanvases: ReadCanvases[] = []
   const collectorCanvas = document.createElement('canvas')
   const thumbCanvas = document.createElement('canvas')
+
+  function readCanvasesFor(slot: number) {
+    return (readCanvases[slot] ??= createReadCanvases())
+  }
 
   function report(phase: ScanPhase, motion: number) {
     if (boxes.length && Date.now() - boxesAt > BOX_LINGER_MS) boxes = []
     options.onState?.({ phase, motion, boxes, readMs })
+  }
+
+  /** Reads a card's title, with a second, tighter look when the first is unclear. */
+  async function readTitle(card: DetectedCard, canvases: ReadCanvases): Promise<{ text: string, match: NameMatch | null }> {
+    canvases.cardContext.putImageData(card.image, 0, 0)
+    let title = await readText(titleImage(canvases.card, WHOLE_CARD, canvases.title), 'title')
+    let match = options.names.match(title.text)
+    if (running && !isConfident(match)) {
+      title = await readText(tightTitleImage(canvases.card, WHOLE_CARD, canvases.title), 'title')
+      match = options.names.match(title.text)
+    }
+    return { text: title.text, match: isConfident(match) ? match : null }
   }
 
   async function step() {
@@ -102,48 +142,71 @@ export function createSweepLoop(options: SweepLoopOptions) {
     report('reading', motion)
 
     const started = performance.now()
-    const cards = (await detectCards(frame)).sort((left, right) => cardArea(right.points) - cardArea(left.points))
+    const cards = await detectCards(frame)
+    if (!running) return
+    const quads = cards.map(quadOf)
+    let trackOf: SweepTrack[] = [...tracker.beginFrame(quads, Date.now())]
+
+    // Cards lying at even spacing look the same after the picture moved by one spacing:
+    // a card placed on a known track has to look like that card, or no placement is trusted.
+    const { card: checkCanvas, cardContext: checkContext } = readCanvasesFor(0)
+    const pictures = cards.map((card) => {
+      checkContext.putImageData(card.image, 0, 0)
+      return cardFeature(checkCanvas, 0, 0, DETECTED_CARD_WIDTH, DETECTED_CARD_HEIGHT)
+    })
+    const likeness = cards.map((_, index) => {
+      const known = trackOf[index]!.picture
+      return known ? compareCards(known, pictures[index]!) : undefined
+    })
+    if (likeness.some((value) => value !== undefined && value < SAME_CARD)) trackOf = [...tracker.distrust(Date.now())]
+    trackOf.forEach((track, index) => { track.picture = pictures[index] })
+
+    // Which cards to read: not the counted ones, nor those too small or blurred; the sharpest first.
+    const skipped = new Map<DetectedCard, SweepBox['skipped']>()
+    const readable: number[] = []
+    cards.forEach((card, index) => {
+      if (trackOf[index]!.counted) skipped.set(card, 'counted')
+      else if (quads[index]!.size < MIN_CARD_WIDTH) skipped.set(card, 'small')
+      else if (card.sharpness < MIN_SHARPNESS) skipped.set(card, 'blurry')
+      else readable.push(index)
+    })
+    readable.sort((left, right) => cards[right]!.sharpness - cards[left]!.sharpness)
+    const reading = readable.slice(0, MAX_READ)
+    for (const index of readable.slice(MAX_READ)) skipped.set(cards[index]!, 'queue')
+
+    // All at once: the OCR workers share the work (see ocr.ts).
+    const results = await Promise.all(reading.map((index, slot) => readTitle(cards[index]!, readCanvasesFor(slot))))
     if (!running) return
 
-    // Read the title of each card found, like a card held in the frame.
-    const sightings: SweepSighting[] = []
-    const cardOf = new Map<SweepSighting, DetectedCard>()
     const textOf = new Map<DetectedCard, string>()
-    for (const card of cards.slice(0, MAX_READ)) {
-      cardContext.putImageData(card.image, 0, 0)
-      let title = await readText(titleImage(cardCanvas, WHOLE_CARD, titleCanvas), 'title')
-      if (!running) return
-      let match = options.names.match(title.text)
-      if (!isConfident(match)) {
-        // A second look, tighter around the letters: reads some titles the first one misses.
-        title = await readText(tightTitleImage(cardCanvas, WHOLE_CARD, titleCanvas), 'title')
-        if (!running) return
-        match = options.names.match(title.text)
-      }
-      textOf.set(card, title.text)
-      if (!isConfident(match)) continue
-      const [topLeft, topRight, bottomRight, bottomLeft] = card.points as [DetectedCard['points'][number], DetectedCard['points'][number], DetectedCard['points'][number], DetectedCard['points'][number]]
-      const sighting: SweepSighting = {
-        name: match.name,
-        cost: match.cost,
-        x: (topLeft.x + topRight.x + bottomRight.x + bottomLeft.x) / 4,
-        y: (topLeft.y + topRight.y + bottomRight.y + bottomLeft.y) / 4,
-        size: (Math.hypot(topRight.x - topLeft.x, topRight.y - topLeft.y) + Math.hypot(bottomRight.x - bottomLeft.x, bottomRight.y - bottomLeft.y)) / 2,
-      }
-      sightings.push(sighting)
-      cardOf.set(sighting, card)
+    const named: Array<{ index: number, sighting: SweepSighting }> = []
+    results.forEach((result, slot) => {
+      const index = reading[slot]!
+      textOf.set(cards[index]!, result.text)
+      if (!result.match) return
+      named.push({
+        index,
+        sighting: { ...quads[index]!, name: result.match.name, cost: result.match.cost, margin: result.match.runnerUpCost - result.match.cost },
+      })
+    })
+
+    // Surest readings first: when two cards nearby were read the same, the better read keeps the older track.
+    named.sort((left, right) => left.sighting.cost - right.sighting.cost)
+    const now = Date.now()
+    const countedNow: Array<{ track: SweepTrack, card: DetectedCard }> = []
+    for (const { index, sighting } of named) {
+      const { track, counted } = tracker.sight(index, sighting, now)
+      trackOf[index] = track
+      if (counted) countedNow.push({ track, card: cards[index]! })
     }
+    tracker.endFrame(now)
 
-    const { counted, tracks } = tracker.update(sightings, Date.now())
-
-    for (const track of counted) {
-      const index = tracks.indexOf(track)
-      const card = cardOf.get(sightings[index]!)
-      if (!card) continue
+    const { card: cardCanvas, cardContext } = readCanvasesFor(0)
+    for (const { track, card } of countedNow) {
       cardContext.putImageData(card.image, 0, 0)
       drawRegion(cardCanvas, WHOLE_CARD, thumbCanvas, 200, (200 * DETECTED_CARD_HEIGHT) / DETECTED_CARD_WIDTH)
       const hit: ScanHit = {
-        name: track.name,
+        name: track.name!,
         thumbnail: thumbCanvas.toDataURL('image/jpeg', 0.72),
         // The card is cut out exactly: one picture is enough for the comparison.
         features: [cardFeature(cardCanvas, 0, 0, DETECTED_CARD_WIDTH, DETECTED_CARD_HEIGHT)],
@@ -158,19 +221,23 @@ export function createSweepLoop(options: SweepLoopOptions) {
     }
 
     readMs = Math.round(performance.now() - started)
-    const trackOf = new Map(sightings.map((sighting, index) => [cardOf.get(sighting), tracks[index]!]))
     boxes = cards.map((card, index) => {
-      const track = trackOf.get(card)
+      const track = trackOf[index]!
       return {
-        key: track ? `track-${track.id}` : `card-${index}`,
-        state: track ? (track.counted ? 'counted' : 'seen') : 'card',
-        name: track?.name,
+        key: `track-${track.id}`,
+        state: track.counted ? 'counted' : track.name ? 'seen' : 'card',
+        name: track.name ?? undefined,
         text: textOf.get(card),
+        sharpness: card.sharpness,
+        skipped: skipped.get(card),
+        likeness: likeness[index],
         points: card.points.map((point) => ({ x: point.x / scale, y: point.y / scale })),
       }
     })
     boxesAt = Date.now()
-    report(counted.length ? 'waiting' : 'searching', motion)
+    // The picture moved on while the cards were read: the next tick compares with now, not with before.
+    previous = signature(video, whole, signatureCanvas)
+    report(countedNow.length ? 'waiting' : 'searching', motion)
   }
 
   let run = 0
@@ -189,6 +256,7 @@ export function createSweepLoop(options: SweepLoopOptions) {
       if (running) return
       running = true
       previous = null
+      void warmOcr()
       void tick(++run)
     },
     stop() {

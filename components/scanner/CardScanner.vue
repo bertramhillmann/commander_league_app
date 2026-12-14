@@ -6,8 +6,11 @@
     <svg v-if="activeMode === 'sweep'" class="card-scanner__outlines" aria-hidden="true">
       <g v-for="box in sweepView" :key="box.key" :class="`card-scanner__outline card-scanner__outline--${box.state}`">
         <polygon :points="box.polygon" />
-        <text v-if="box.name" :x="box.labelX" :y="box.labelY">{{ box.name }}</text>
-        <text v-else-if="debug && box.text" class="card-scanner__outline-read" :x="box.labelX" :y="box.labelY">“{{ box.text }}”</text>
+        <text v-if="box.name" :x="box.labelX" :y="box.labelY">{{ box.name }}<template v-if="debug"> · {{ debugNumbers(box) }}</template></text>
+        <!-- Debug: what the OCR read, or why the card was not read, with sharpness and likeness. -->
+        <text v-else-if="debug" class="card-scanner__outline-read" :x="box.labelX" :y="box.labelY">
+          {{ box.skipped ?? (box.text !== undefined ? `“${box.text}”` : '') }} · {{ debugNumbers(box) }}
+        </text>
       </g>
     </svg>
 
@@ -68,8 +71,9 @@
         <template v-if="scanState.cost !== undefined"> ({{ scanState.cost.toFixed(2) }})</template>
       </p>
       <p v-else-if="debug" class="card-scanner__debug">
-        motion {{ sweepState.motion.toFixed(1) }} · frame {{ sweepState.readMs ?? '–' }} ms ·
-        cards {{ sweepState.boxes.length }} · named {{ sweepState.boxes.filter((box) => box.state !== 'card').length }}
+        motion {{ sweepState.motion.toFixed(1) }} · frame {{ sweepState.readMs ?? '–' }} ms · {{ videoSize }} ·
+        cards {{ sweepState.boxes.length }} · read {{ sweepState.boxes.filter((box) => box.text !== undefined).length }} ·
+        named {{ sweepState.boxes.filter((box) => box.state !== 'card').length }}
       </p>
 
       <div v-if="!rescanTarget" class="card-scanner__tray">
@@ -133,7 +137,7 @@ import { COLLECTOR_BAND, TITLE_BAND, videoRectToView, type Rect } from '~/utils/
 import { disposeOcr, loadOcr, type OcrStatus } from '~/utils/scanner/ocr'
 import { COLLECTOR_WINDOW_MS, startPrintingSearch, type PrintingSearch } from '~/utils/scanner/printingSearch'
 import { createScanLoop, type ScanHit, type ScanLoop, type ScanState } from '~/utils/scanner/scanLoop'
-import { createSweepLoop, type SweepLoop, type SweepState } from '~/utils/scanner/sweepLoop'
+import { createSweepLoop, type SweepBox, type SweepLoop, type SweepState } from '~/utils/scanner/sweepLoop'
 import type { ScannedCard, ScanSaveResult } from '~/utils/scanner/types'
 
 type ScanMode = 'single' | 'sweep'
@@ -162,6 +166,8 @@ const closeButton = ref<HTMLButtonElement | null>(null)
 
 const mode = ref<'camera' | 'review'>('camera')
 const cameraReady = ref(false)
+/** The camera's picture size, for the debug line (sweep reading depends on it). */
+const videoSize = ref('')
 const cameraError = ref('')
 const ocr = reactive({ status: 'idle' as OcrStatus, progress: 0 })
 const names = shallowRef<NameIndex | null>(null)
@@ -215,6 +221,11 @@ let uidCounter = 0
 
 function bandStyle(band: Rect) {
   return { left: `${band.x * 100}%`, top: `${band.y * 100}%`, width: `${band.w * 100}%`, height: `${band.h * 100}%` }
+}
+
+/** Sharpness of a card's title and how much it looks like the card followed at its place (debug). */
+function debugNumbers(box: SweepBox) {
+  return `s${box.sharpness?.toFixed(0) ?? '–'}` + (box.likeness !== undefined ? ` l${box.likeness.toFixed(2)}` : '')
 }
 
 /** The sweep outlines, from video pixels to positions on screen. */
@@ -274,6 +285,7 @@ async function startCamera() {
     if (video.value) {
       video.value.srcObject = stream
       await video.value.play().catch(() => {})
+      videoSize.value = `${video.value.videoWidth}×${video.value.videoHeight}`
     }
     cameraReady.value = true
   } catch (error: any) {

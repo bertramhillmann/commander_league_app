@@ -1,6 +1,7 @@
 // Finds the cards in a camera frame (sweep mode), in a worker running OpenCV.js
 // (public/scanner/card-detect.worker.js). Each card comes back straightened at
-// 488 x 680 pixels, ready to be read like a card held in the frame.
+// 488 x 680 pixels, ready to be read like a card held in the frame, with a measure
+// of how sharp its title is.
 
 export const DETECTED_CARD_WIDTH = 488
 export const DETECTED_CARD_HEIGHT = 680
@@ -10,12 +11,14 @@ export interface DetectedCard {
   points: Array<{ x: number, y: number }>
   /** The card, straightened. */
   image: ImageData
+  /** Spread of the Laplacian over the title band: about 20 and up for readable letters, below 7 blurred. */
+  sharpness: number
 }
 
 type WorkerReply =
   | { type: 'ready' }
   | { type: 'error', id?: number, message: string }
-  | { type: 'result', id: number, cards: Array<{ points: DetectedCard['points'], buffer: ArrayBuffer }> }
+  | { type: 'result', id: number, cards: Array<{ points: DetectedCard['points'], buffer: ArrayBuffer, sharpness: number }> }
 
 let worker: Worker | null = null
 let readyPromise: Promise<void> | null = null
@@ -30,6 +33,7 @@ function startWorker() {
       pending.get(reply.id)?.resolve(reply.cards.map((card) => ({
         points: card.points,
         image: new ImageData(new Uint8ClampedArray(card.buffer), DETECTED_CARD_WIDTH, DETECTED_CARD_HEIGHT),
+        sharpness: card.sharpness,
       })))
       pending.delete(reply.id)
     } else if (reply.type === 'error' && reply.id !== undefined) {

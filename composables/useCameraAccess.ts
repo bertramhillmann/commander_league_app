@@ -57,7 +57,11 @@ export function useCameraAccess() {
     return access.value
   }
 
-  /** Opens the back camera for scanning. The caller stops the stream's tracks when done. */
+  /**
+   * Opens the back camera for scanning. The caller stops the stream's tracks when done.
+   * The highest resolution the camera gives is asked for: in sweep mode several cards
+   * share one frame, and every pixel on a title helps the text recognition.
+   */
   async function openCamera(): Promise<MediaStream> {
     if (!cameraApiAvailable()) {
       access.value = 'unsupported'
@@ -65,7 +69,7 @@ export function useCameraAccess() {
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } },
         audio: false,
       })
       access.value = 'granted'
