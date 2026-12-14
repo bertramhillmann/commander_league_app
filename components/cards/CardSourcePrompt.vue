@@ -52,6 +52,21 @@
           </select>
         </label>
 
+        <!-- Draft, before scanning: the set, if the player knows it, makes the cards quicker to recognise. -->
+        <label v-if="kind === 'draft' && question.askSet" class="source-prompt__field">
+          <span>Set of the draft (optional: its cards are recognised faster)</span>
+          <input
+            v-model="draftSet"
+            class="source-prompt__input"
+            type="text"
+            maxlength="6"
+            autocapitalize="characters"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="Set code, e.g. FDN"
+          />
+        </label>
+
         <!-- Starting set: the last cards of the display close it. -->
         <label v-if="kind === 'initial'" class="source-prompt__check">
           <input v-model="finalize" type="checkbox" />
@@ -68,7 +83,7 @@
         <div class="source-prompt__actions">
           <button type="button" class="source-prompt__button" @click="cancel">Cancel</button>
           <button type="submit" class="source-prompt__button source-prompt__button--primary" :disabled="!canConfirm">
-            Add cards
+            {{ question.confirmLabel ?? 'Add cards' }}
           </button>
         </div>
       </form>
@@ -90,11 +105,13 @@ const loadError = ref('')
 const kind = ref<CardSource | null>(null)
 const purchaseId = ref('')
 const finalize = ref(false)
+const draftSet = ref('')
 
 watch(question, async (current) => {
   if (!current) return
   kind.value = null
   finalize.value = false
+  draftSet.value = ''
   loadError.value = ''
   if (!user.value) return
   loading.value = true
@@ -145,12 +162,30 @@ const canConfirm = computed(() => {
   return kind.value !== 'looster' || Boolean(purchaseId.value)
 })
 
+/** The set the cards come from, when the source tells it: the Looster's, the starting set's, or the one typed for a draft. */
+function chosenSet(): { set: string, setName?: string } | null {
+  if (kind.value === 'looster') {
+    const looster = options.value?.loosters.find((entry) => entry.id === purchaseId.value)
+    return looster?.set ? { set: looster.set, ...(looster.setName ? { setName: looster.setName } : {}) } : null
+  }
+  if (kind.value === 'initial') {
+    const initial = options.value?.initialSet
+    return initial?.set ? { set: initial.set, ...(initial.setName ? { setName: initial.setName } : {}) } : null
+  }
+  if (kind.value === 'draft' && question.value?.askSet) {
+    const code = draftSet.value.trim().toLowerCase()
+    return /^[a-z0-9]{2,6}$/.test(code) ? { set: code } : null
+  }
+  return null
+}
+
 function confirm() {
   if (!question.value || !kind.value || !canConfirm.value) return
   question.value.resolve({
     kind: kind.value,
     ...(kind.value === 'looster' ? { purchaseId: purchaseId.value } : {}),
     ...(kind.value === 'initial' && finalize.value ? { finalize: true } : {}),
+    ...(chosenSet() ?? {}),
   })
 }
 

@@ -1,5 +1,5 @@
 import { readText } from './ocr'
-import { isConfident, matchKey, type NameIndex } from './cardNames'
+import { isConfident, matchKey, matchTitle, type NameIndex, type SetIndex } from './cardNames'
 import { parseCollectorLines } from './collector'
 import { cardRectInVideo, collectorImage, difference, signature, titleImage, drawRegion, CARD_ASPECT } from './frames'
 import { cardFeature, type CardFeature } from './imageMatch'
@@ -11,7 +11,8 @@ import { COLLECTOR_WINDOW_MS, type PrintingSearch } from './printingSearch'
 // collector number) is read for a short while to find the exact printing. Then the
 // loop waits until the card leaves the guide before reading the next one, so a card
 // held up for a while counts once and cards can be scanned one after another
-// without touching the screen.
+// without touching the screen. A name read clearly once but not confirmed after a
+// moment is offered to the player to add by hand (see ScanState.candidate, accept).
 
 export interface ScanHit {
   name: string
@@ -38,12 +39,16 @@ export interface ScanState {
   text?: string
   match?: string
   cost?: number
+  /** A name read but not confirmed yet, and since when: the player may add it by hand. */
+  candidate?: { name: string, since: number }
 }
 
 export interface ScanLoopOptions {
   video: HTMLVideoElement
   guide: HTMLElement
   names: NameIndex
+  /** The set the player is scanning, once its names are loaded; null otherwise. */
+  set?: () => SetIndex | null
   /** A card was recognised. Return its printing search to receive bottom-line readings. */
   onHit: (hit: ScanHit) => PrintingSearch | void
   onState?: (state: ScanState) => void
@@ -54,6 +59,17 @@ const TICK_MS = 120
 const STEADY = 9
 /** Change from the scanned card's picture that means it left the guide. */
 const GONE = 24
+/** A card of the set the player is scanning counts on one reading this good. */
+const IN_SET_COST = 0.15
+
+/** A name read clearly once, waiting for a second reading, with what the hit needs if the player adds it by hand. */
+interface Candidate {
+  name: string
+  since: number
+  thumbnail: string
+  feature: CardFeature
+  picture: Uint8Array
+}
 
 export function createScanLoop(options: ScanLoopOptions) {
   let running = false
@@ -66,6 +82,7 @@ export function createScanLoop(options: ScanLoopOptions) {
   let search: PrintingSearch | null = null
   let goneFrames = 0
   let votes: string[] = []
+  let candidate: Candidate | null = null
 
   const signatureCanvas = document.createElement('canvas')
   const titleCanvas = document.createElement('canvas')
@@ -73,12 +90,22 @@ export function createScanLoop(options: ScanLoopOptions) {
   const cardCanvas = document.createElement('canvas')
 
   function report(state: ScanState) {
-    options.onState?.(state)
+    options.onState?.(candidate ? { ...state, candidate: { name: candidate.name, since: candidate.since } } : state)
   }
 
   function endSearch() {
     search?.close()
     search = null
+  }
+
+  /** The card is recognised: tell the scanner, and wait for it to leave the guide. */
+  function hit(name: string, thumbnail: string, feature: CardFeature, picture: Uint8Array) {
+    endSearch()
+    scanned = picture
+    scannedAt = Date.now()
+    votes = []
+    candidate = null
+    search = options.onHit({ name, thumbnail, features: [feature] }) ?? null
   }
 
   async function step() {
@@ -114,7 +141,10 @@ export function createScanLoop(options: ScanLoopOptions) {
     }
 
     if (motion > STEADY) {
-      if (motion > GONE) votes = []
+      if (motion > GONE) {
+        votes = []
+        candidate = null
+      }
       return report({ phase: 'searching', motion })
     }
 
@@ -125,7 +155,7 @@ export function createScanLoop(options: ScanLoopOptions) {
 
     const title = await readText(titleCanvas, 'title')
     if (!running) return
-    const match = options.names.match(title.text)
+    const match = matchTitle(title.text, options.names, options.set?.() ?? null)
     report({ phase: 'reading', motion, text: title.text, match: match?.name, cost: match?.cost })
     if (!isConfident(match)) {
       votes = []
@@ -134,19 +164,20 @@ export function createScanLoop(options: ScanLoopOptions) {
 
     votes = [...votes, match.name].slice(-3)
     const agreeing = votes.filter((name) => name === match.name).length
-    // One clean read of a longer name is enough; otherwise two readings have to agree.
-    const sure = agreeing >= 2 || (match.cost === 0 && title.confidence >= 75 && matchKey(match.name).length >= 6)
-    if (!sure) return
+    // One clean read of a longer name is enough, or a good read of a card of the set
+    // being scanned; otherwise two readings have to agree.
+    const sure = agreeing >= 2
+      || (match.cost === 0 && title.confidence >= 75 && matchKey(match.name).length >= 6)
+      || (match.inSet && match.cost <= IN_SET_COST)
+    const thumbnail = cardCanvas.toDataURL('image/jpeg', 0.72)
+    const feature = cardFeature(cardCanvas, 0, 0, cardCanvas.width, cardCanvas.height)
+    if (!sure) {
+      // Read once: offered to the player meanwhile, counted from the first reading.
+      candidate = { name: match.name, since: candidate?.name === match.name ? candidate.since : Date.now(), thumbnail, feature, picture: current }
+      return report({ phase: 'reading', motion, text: title.text, match: match.name, cost: match.cost })
+    }
 
-    endSearch()
-    scanned = current
-    scannedAt = Date.now()
-    votes = []
-    search = options.onHit({
-      name: match.name,
-      thumbnail: cardCanvas.toDataURL('image/jpeg', 0.72),
-      features: [cardFeature(cardCanvas, 0, 0, cardCanvas.width, cardCanvas.height)],
-    }) ?? null
+    hit(match.name, thumbnail, feature, current)
     report({ phase: 'waiting', motion, text: title.text, match: match.name, cost: match.cost })
   }
 
@@ -181,6 +212,14 @@ export function createScanLoop(options: ScanLoopOptions) {
       scanned = null
       goneFrames = 0
       votes = []
+      candidate = null
+    },
+    /** Adds the card read but not confirmed (see ScanState.candidate) on the player's word. False when there is none. */
+    accept() {
+      if (!candidate || scanned) return false
+      hit(candidate.name, candidate.thumbnail, candidate.feature, candidate.picture)
+      report({ phase: 'waiting', motion: 0 })
+      return true
     },
     get running() {
       return running

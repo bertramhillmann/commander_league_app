@@ -7,6 +7,9 @@ export interface CardSourceChoice {
   purchaseId?: string
   /** kind 'initial': these were the last cards of the starting set. */
   finalize?: boolean
+  /** The set the cards come from, when known (a Looster's, the starting set's, or typed for a draft): the scanner expects its cards. */
+  set?: string
+  setName?: string
 }
 
 /** What the source dialog offers: the player's Loosters, and their starting set while it is open. */

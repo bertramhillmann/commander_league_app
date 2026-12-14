@@ -6,6 +6,10 @@ export interface CardSourceQuestion {
   count?: number
   /** Shown above the title, e.g. "Cardpool" or "Deck · Atraxa". */
   context?: string
+  /** Asked before scanning: the set may be typed for a draft, so the scanner expects the set's cards. */
+  askSet?: boolean
+  /** The confirm button's text; "Add cards" by default. */
+  confirmLabel?: string
   resolve: (choice: CardSourceChoice | null) => void
 }
 

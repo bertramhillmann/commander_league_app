@@ -147,6 +147,47 @@ export async function cardNameCatalog(db) {
   return cardNamesMemo
 }
 
+// The cards of one set (the scanner knows the set the cards come from): their names,
+// for matching titles against a few hundred names instead of thirty thousand. The
+// set's printings are saved on the way, so each card's printing in that set is in the
+// catalog before it is scanned. Asked of Scryfall at most once a day per set; an older
+// list is served when Scryfall cannot be reached.
+const SET_PAGES_MAX = 8
+export async function setCardList(db, code) {
+  const key = normalize(code)
+  const sets = db.collection('scryfallsets')
+  const known = await sets.findOne({ _id: key }, { projection: { name: 1, cardNames: 1, cardNamesAt: 1 } })
+  if (known?.cardNames && Date.now() - new Date(known.cardNamesAt).getTime() < DAY) {
+    return { code: key, name: known.name ?? '', names: known.cardNames }
+  }
+  try {
+    const names = new Set()
+    let setName = known?.name ?? ''
+    for (let page = 1; page <= SET_PAGES_MAX; page++) {
+      const query = new URLSearchParams({ q: 'e:' + key + ' unique:prints', order: 'set', page: String(page) })
+      const result = await upstream(db, '/cards/search?' + query, undefined, true)
+      const cards = result?.data ?? []
+      await saveCards(db, cards)
+      for (const card of cards) {
+        if (!isPlayablePrinting(card)) continue
+        names.add(card.name)
+        setName ||= card.set_name ?? ''
+      }
+      if (!result?.has_more) break
+    }
+    if (!names.size) {
+      if (known?.cardNames) return { code: key, name: setName, names: known.cardNames }
+      return { code: key, name: setName, names: [] }
+    }
+    const cardNames = [...names]
+    await sets.updateOne({ _id: key }, { $set: { code: key, cardNames, cardNamesAt: new Date(), ...(setName && !known?.name ? { name: setName } : {}) } }, { upsert: true })
+    return { code: key, name: setName, names: cardNames }
+  } catch (error) {
+    if (known?.cardNames) return { code: key, name: known.name ?? '', names: known.cardNames }
+    throw error
+  }
+}
+
 async function saveCards(db, records) {
   if (!records.length) return
   await db.collection('scryfallcards').bulkWrite(records.map(card => ({

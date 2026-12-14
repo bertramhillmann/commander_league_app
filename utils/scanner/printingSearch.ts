@@ -11,6 +11,9 @@ import { compareCards, FEATURE_H, FEATURE_W, printingFeature, type CardFeature }
 //    sends each printing's picture as a tiny grid along with the printings; only a
 //    printing it has no grid for yet is downloaded by the phone itself.
 // 3. If that is not clear either, the closest printing stays, marked as guessed.
+// When the player named the set the cards come from (a Looster, the starting set, a
+// draft), the card's printing in that set is taken without looking at pictures, or
+// the pictures of only that set's printings are compared when it has several.
 
 /** How long after the name is recognised the bottom line may still be read. */
 export const COLLECTOR_WINDOW_MS = 1500
@@ -35,8 +38,8 @@ interface CatalogPrinting {
   feature?: string
 }
 
-/** collector: read off the card. image: matched by picture. only: the card has one printing. default: a guess. */
-export type PrintingMethod = 'collector' | 'image' | 'only' | 'default'
+/** collector: read off the card. image: matched by picture. only: the card has one printing. set: the set the player named. default: a guess. */
+export type PrintingMethod = 'collector' | 'image' | 'only' | 'set' | 'default'
 
 export interface PrintingResult {
   name: string
@@ -128,6 +131,8 @@ export function startPrintingSearch(options: {
   name: string
   /** The camera's picture of the card (see cardFeature), or several crops of it. */
   features: CardFeature[]
+  /** The set code the player said the cards come from, if any. */
+  preferredSet?: string | null
   onResult: (result: PrintingResult) => void
   onError: () => void
 }): PrintingSearch {
@@ -159,15 +164,22 @@ export function startPrintingSearch(options: {
 
   async function decide() {
     if (done || windowOpen || !printings) return
-    const candidates = readSet ?? printings
+    // The set the player named, unless the card's bottom line said otherwise.
+    const preferred = options.preferredSet?.toLowerCase()
+    const own = !readSet && preferred ? printings.filter((printing) => printing.set.toLowerCase() === preferred) : []
+    if (own.length === 1) {
+      finish(toResult(own[0]!, 'set', true))
+      return
+    }
+    const candidates = readSet ?? (own.length ? own : printings)
     const [best, second] = await compareByImage(candidates, options.features)
     if (done) return
     if (!best || best.score === -Infinity) {
-      finish(toResult(candidates[0]!, 'default', false))
+      finish(toResult(candidates[0]!, own.length ? 'set' : 'default', false))
       return
     }
     const sure = best.score >= IMAGE_SURE && best.score - (second?.score ?? -1) >= IMAGE_MARGIN
-    finish(toResult(best.card, sure ? 'image' : 'default', sure, best.score, second?.score))
+    finish(toResult(best.card, sure ? 'image' : own.length ? 'set' : 'default', sure, best.score, second?.score))
   }
 
   function close() {
@@ -185,7 +197,7 @@ export function startPrintingSearch(options: {
         const reading = readings.find((info) => info.set)
         const result = await $fetch<Omit<PrintingResult, 'method'>>('/api/card-catalog/scan-resolve', {
           method: 'POST',
-          body: { name: options.name, set: reading?.set, collectorNumber: reading?.collectorNumber },
+          body: { name: options.name, set: reading?.set ?? options.preferredSet ?? undefined, collectorNumber: reading?.collectorNumber },
         })
         finish({ ...result, method: result.exact ? 'collector' : 'default' })
         return

@@ -92,7 +92,17 @@
         cards {{ sweepState.boxes.length }} · read {{ sweepState.boxes.filter((box) => box.text !== undefined).length }} ·
         named {{ sweepState.boxes.filter((box) => box.state !== 'card').length }}
       </p>
-      <p v-if="debug" class="card-scanner__debug">camera “{{ cameraLabel }}” ({{ cameraChoice || '–' }}) · light {{ torchCheck || 'checking' }}</p>
+      <p v-if="debug" class="card-scanner__debug">
+        camera “{{ cameraLabel }}” ({{ cameraChoice || '–' }}) · light {{ torchCheck || 'checking' }} ·
+        set {{ preferredSet?.code ?? '–' }}<template v-if="preferredSet"> ({{ setIndex ? `${setIndex.names.size} names` : setError ? 'not loaded' : 'loading' }})</template>
+      </p>
+
+      <!-- Cards read but not confirmed after a moment: the player adds them by hand; the printing is found in the background. -->
+      <div v-if="pendingAdds.length" class="card-scanner__pending">
+        <button v-for="item in pendingAdds" :key="item.key" type="button" class="card-scanner__pending-button" @click="acceptPending(item)">
+          <span aria-hidden="true">+</span> Add {{ item.name }}
+        </button>
+      </div>
 
       <div v-if="!rescanTarget" class="card-scanner__tray">
         <div v-if="lastCard" class="card-scanner__last" :class="{ 'card-scanner__last--new': hitFlash }">
@@ -112,7 +122,7 @@
           </button>
           <button type="button" class="card-scanner__chip-button" title="Take back the last card" @click="undoLast">Undo</button>
         </div>
-        <span v-else class="card-scanner__hint">Scanned cards collect here.</span>
+        <span v-else class="card-scanner__hint">{{ preferredSet ? `Cards from ${preferredSet.name} collect here.` : 'Scanned cards collect here.' }}</span>
 
         <button type="button" class="card-scanner__done" :disabled="!cards.length" @click="openReview">
           Done<template v-if="cards.length"> · {{ cards.length }}</template>
@@ -149,7 +159,7 @@
 <script setup lang="ts">
 import { getCardImageUrl, type ScryfallCard } from '~/services/scryfallService'
 import { isFreeBasicLand } from '~/utils/cardpool'
-import { loadCardNames, type NameIndex } from '~/utils/scanner/cardNames'
+import { loadCardNames, loadSetNames, type NameIndex, type SetIndex } from '~/utils/scanner/cardNames'
 import { disposeCardDetector, loadCardDetector } from '~/utils/scanner/cardDetector'
 import { COLLECTOR_BAND, TITLE_BAND, videoRectToView, type Rect } from '~/utils/scanner/frames'
 import { disposeOcr, loadOcr, type OcrStatus } from '~/utils/scanner/ocr'
@@ -170,6 +180,8 @@ const props = defineProps<{
   deckLabel?: string
   /** Shown above the review's title, e.g. "Starting set"; else the deck or "Cardpool". */
   context?: string
+  /** The set the cards come from, when the player named it: its cards are recognised faster and get its printing. */
+  preferredSet?: { code: string, name: string } | null
   /** Adds the confirmed cards; throws with a message to show when it fails. */
   save: (cards: ScannedCard[]) => Promise<ScanSaveResult>
 }>()
@@ -203,8 +215,14 @@ const cameraError = ref('')
 const ocr = reactive({ status: 'idle' as OcrStatus, progress: 0 })
 const names = shallowRef<NameIndex | null>(null)
 const namesError = ref(false)
+/** The names of the set being scanned, once loaded (scanning does not wait for them). */
+const setIndex = shallowRef<SetIndex | null>(null)
+const setError = ref(false)
+/** Ticks while scanning, so the "Add" buttons appear on time without a frame being read. */
+const clock = ref(Date.now())
+let clockTimer: ReturnType<typeof setInterval> | undefined
 const scanState = ref<ScanState>({ phase: 'searching', motion: 0 })
-const sweepState = shallowRef<SweepState>({ phase: 'searching', motion: 0, boxes: [] })
+const sweepState = shallowRef<SweepState>({ phase: 'searching', motion: 0, boxes: [], pending: [] })
 const DEBUG_KEY = 'scanner:debug'
 const debug = ref(import.meta.client && localStorage.getItem(DEBUG_KEY) === '1')
 
@@ -436,6 +454,49 @@ async function startNames() {
   }
 }
 
+// The set's names, when the player named the set. Without them scanning works as usual.
+watch(() => props.preferredSet?.code, async (code) => {
+  setIndex.value = null
+  setError.value = false
+  if (!code) return
+  try {
+    const loaded = await loadSetNames(code)
+    if (!closed && props.preferredSet?.code === code) setIndex.value = loaded
+  } catch (error) {
+    console.warn('[Scanner] The set\'s card names could not load', error)
+    if (props.preferredSet?.code === code) setError.value = true
+  }
+}, { immediate: true })
+
+// ── Adding a card by hand ────────────────────────────────────────────────────
+
+/** A name read but not confirmed for this long is offered to the player to add. */
+const PENDING_AFTER_MS = 1500
+
+interface PendingAdd {
+  key: string
+  name: string
+  /** The sweep track to count; absent in the one-by-one mode. */
+  trackId?: number
+}
+
+const pendingAdds = computed<PendingAdd[]>(() => {
+  const now = clock.value
+  if (mode.value !== 'camera') return []
+  if (activeMode.value === 'sweep') {
+    return sweepState.value.pending
+      .filter((item) => now - item.since >= PENDING_AFTER_MS)
+      .map((item) => ({ key: `track-${item.id}`, name: item.name, trackId: item.id }))
+  }
+  const candidate = scanState.value.candidate
+  return candidate && now - candidate.since >= PENDING_AFTER_MS ? [{ key: 'single', name: candidate.name }] : []
+})
+
+function acceptPending(item: PendingAdd) {
+  if (item.trackId !== undefined) sweepLoop?.accept(item.trackId)
+  else singleLoop?.accept()
+}
+
 // Card detection (OpenCV, about 3 MB) loads the first time sweep mode is used.
 const detector = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
 watch(activeMode, async (active) => {
@@ -462,6 +523,7 @@ watch([canScan, activeMode, detector], ([scan, active, detection]) => {
       video: video.value!,
       guide: guide.value!,
       names: names.value!,
+      set: () => setIndex.value,
       onHit,
       onState: (state) => { scanState.value = state },
     })
@@ -471,6 +533,7 @@ watch([canScan, activeMode, detector], ([scan, active, detection]) => {
     sweepLoop ??= createSweepLoop({
       video: video.value!,
       names: names.value!,
+      set: () => setIndex.value,
       onHit,
       onState: (state) => { sweepState.value = state },
     })
@@ -601,6 +664,7 @@ function onHit(hit: ScanHit): PrintingSearch {
   const search = startPrintingSearch({
     name: hit.name,
     features: hit.features,
+    preferredSet: props.preferredSet?.code ?? null,
     onResult: (result) => {
       const current = cards.value.find((entry) => entry.uid === uid)
       if (current) Object.assign(current, { ...result, status: 'ready' })
@@ -716,6 +780,7 @@ onMounted(() => {
   startCamera()
   startOcr()
   startNames()
+  clockTimer = setInterval(() => { clock.value = Date.now() }, 300)
 })
 
 onBeforeUnmount(() => {
@@ -726,6 +791,7 @@ onBeforeUnmount(() => {
   clearTimeout(torchNoteTimer)
   clearTimeout(rescanTimer)
   clearTimeout(debugTapTimer)
+  clearInterval(clockTimer)
   disposeCardDetector()
   stream?.getTracks().forEach((track) => track.stop())
   stream = null
@@ -1048,6 +1114,39 @@ onBeforeUnmount(() => {
   flex: 1;
   color: $color-text-muted;
   font-size: $font-size-xs;
+}
+
+// Cards read but not confirmed: one button each, in the amber of their outline.
+.card-scanner__pending {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: $spacing-2;
+}
+
+.card-scanner__pending-button {
+  max-width: 100%;
+  padding: 9px 14px;
+  border: 1px solid #fbbf24;
+  background: rgba(251, 191, 36, 0.16);
+  color: #fbbf24;
+  font-family: $font-family-ui;
+  font-size: $font-size-sm;
+  font-weight: $font-weight-semibold;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+
+  &:hover,
+  &:focus-visible {
+    background: rgba(251, 191, 36, 0.3);
+    outline: none;
+  }
+
+  span {
+    margin-right: 4px;
+  }
 }
 
 .card-scanner__chip-button {

@@ -90,6 +90,7 @@ const METHOD_LABELS: Record<NonNullable<ScannedCard['method']>, string> = {
   collector: 'read from the card',
   image: 'matched by picture',
   only: 'only printing',
+  set: 'from the set you chose',
   default: '',
   chosen: 'chosen',
 }

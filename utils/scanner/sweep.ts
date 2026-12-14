@@ -28,6 +28,8 @@ export interface SweepSighting extends SweepQuad {
   cost: number
   /** How much worse the next best name fits (its cost minus this one's). */
   margin?: number
+  /** The name is a card of the set the player is scanning (see cardNames.matchTitle). */
+  inSet?: boolean
 }
 
 export interface SweepTrack {
@@ -48,8 +50,12 @@ export interface SweepTrack {
   sightings: number
   bestCost: number
   counted: boolean
+  /** When the card was first read as its current name; 0 while unnamed. */
+  namedAt: number
   /** A tiny picture of the card, to check that a card placed on this track by position is this card. */
   picture?: CardFeature
+  /** How the card looked when it was last read, in case the player adds it by hand (see count). */
+  preview?: { thumbnail: string, feature: CardFeature }
 }
 
 /** A card seen again after following was lost is the same card if seen this recently. */
@@ -58,8 +64,10 @@ const REVISIT_MS = 10_000
 const SAME_PLACE = 0.8
 /** A long name read perfectly counts at once; others need a second sighting... */
 const INSTANT_LETTERS = 6
-/** ...or a near-perfect read of a longer name that no other name comes close to. */
+/** ...or a near-perfect read of a longer name that no other name comes close to... */
 const INSTANT_NEAR = { letters: 8, cost: 0.1, margin: 0.15 }
+/** ...or a good read of a card of the set the player is scanning. */
+const INSTANT_IN_SET_COST = 0.15
 /** With one card on a side, its move is believed only if the camera did not jump further than this many card widths. */
 const MAX_SINGLE_MOVE = 2
 
@@ -167,6 +175,7 @@ export function createSweepTracker() {
           sightings: 0,
           bestCost: Infinity,
           counted: false,
+          namedAt: 0,
         }
         tracks.push(track)
       }
@@ -221,6 +230,7 @@ export function createSweepTracker() {
         track = earlier
       } else {
         track.name = name
+        track.namedAt = now
       }
       track.sightings++
       track.bestCost = Math.min(track.bestCost, cost)
@@ -230,6 +240,7 @@ export function createSweepTracker() {
     } else if (!track.counted && cost < track.bestCost) {
       // Read differently than before and more clearly: the better reading starts over.
       track.name = name
+      track.namedAt = now
       track.sightings = 1
       track.bestCost = cost
     } else {
@@ -240,6 +251,7 @@ export function createSweepTracker() {
     const count = letters(name)
     const instant = (cost === 0 && count >= INSTANT_LETTERS)
       || (cost <= INSTANT_NEAR.cost && count >= INSTANT_NEAR.letters && (sighting.margin ?? 0) >= INSTANT_NEAR.margin)
+      || (sighting.inSet === true && cost <= INSTANT_IN_SET_COST)
     if (!track.counted && (track.sightings >= 2 || instant)) {
       track.counted = true
       return { track, counted: true }
@@ -257,11 +269,26 @@ export function createSweepTracker() {
       .slice(-400)
   }
 
+  /** Cards read but not counted yet, seen this recently: the player may add one by hand. */
+  function unlocked(now: number) {
+    return tracks.filter((track) => track.name !== null && !track.counted && now - track.lastSeen < REVISIT_MS)
+  }
+
+  /** Counts a card on the player's word. Returns its track, or null when it is gone or counted already. */
+  function count(id: number) {
+    const track = tracks.find((candidate) => candidate.id === id)
+    if (!track || track.name === null || track.counted) return null
+    track.counted = true
+    return track
+  }
+
   return {
     beginFrame,
     distrust,
     sight,
     endFrame,
+    unlocked,
+    count,
     reset() {
       tracks = []
       placed = []

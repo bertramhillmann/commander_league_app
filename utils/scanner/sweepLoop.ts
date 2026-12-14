@@ -1,5 +1,5 @@
 import { readText, warmOcr } from './ocr'
-import { isConfident, type NameIndex, type NameMatch } from './cardNames'
+import { isConfident, matchTitle, type NameIndex, type SetIndex, type TitleMatch } from './cardNames'
 import { DETECTED_CARD_HEIGHT, DETECTED_CARD_WIDTH, detectCards, type DetectedCard } from './cardDetector'
 import { parseCollectorLines } from './collector'
 import { collectorImage, difference, drawRegion, signature, tightTitleImage, titleImage, type Rect } from './frames'
@@ -14,7 +14,8 @@ import { createSweepTracker, type SweepQuad, type SweepSighting, type SweepTrack
 // (see sweep.ts) and each one is reported once. Only cards worth reading are read:
 // not the ones already counted, which are known by where they lie, and not the ones
 // too small or too blurred for the letters to come out. Works best with cards lying
-// apart on a plain surface.
+// apart on a plain surface. A card read once but not counted after a moment is offered
+// to the player to add by hand (see SweepState.pending and accept).
 
 export interface SweepBox {
   key: string
@@ -33,11 +34,21 @@ export interface SweepBox {
   points: Array<{ x: number, y: number }>
 }
 
+/** A card read but not counted yet: the player may add it by hand. */
+export interface SweepPending {
+  id: number
+  name: string
+  /** When the card was read as this name first. */
+  since: number
+}
+
 export interface SweepState {
   phase: ScanPhase
   motion: number
   /** Cards found in the last frame read. */
   boxes: SweepBox[]
+  /** Cards read but not counted yet, seen lately. */
+  pending: SweepPending[]
   /** How long the last frame took (finding the cards and reading them), for tuning. */
   readMs?: number
 }
@@ -45,6 +56,8 @@ export interface SweepState {
 export interface SweepLoopOptions {
   video: HTMLVideoElement
   names: NameIndex
+  /** The set the player is scanning, once its names are loaded; null otherwise. */
+  set?: () => SetIndex | null
   onHit: (hit: ScanHit) => PrintingSearch | void
   onState?: (state: SweepState) => void
 }
@@ -98,6 +111,7 @@ export function createSweepLoop(options: SweepLoopOptions) {
   let boxes: SweepBox[] = []
   let boxesAt = 0
   let readMs: number | undefined
+  let lastMotion = 0
 
   const signatureCanvas = document.createElement('canvas')
   const frameCanvas = document.createElement('canvas')
@@ -110,20 +124,32 @@ export function createSweepLoop(options: SweepLoopOptions) {
   }
 
   function report(phase: ScanPhase, motion: number) {
-    if (boxes.length && Date.now() - boxesAt > BOX_LINGER_MS) boxes = []
-    options.onState?.({ phase, motion, boxes, readMs })
+    const now = Date.now()
+    if (boxes.length && now - boxesAt > BOX_LINGER_MS) boxes = []
+    lastMotion = motion
+    const pending = tracker.unlocked(now).map((track) => ({ id: track.id, name: track.name!, since: track.namedAt }))
+    options.onState?.({ phase, motion, boxes, pending, readMs })
   }
 
   /** Reads a card's title, with a second, tighter look when the first is unclear. */
-  async function readTitle(card: DetectedCard, canvases: ReadCanvases): Promise<{ text: string, match: NameMatch | null }> {
+  async function readTitle(card: DetectedCard, canvases: ReadCanvases): Promise<{ text: string, match: TitleMatch | null }> {
+    const set = options.set?.() ?? null
     canvases.cardContext.putImageData(card.image, 0, 0)
     let title = await readText(titleImage(canvases.card, WHOLE_CARD, canvases.title), 'title')
-    let match = options.names.match(title.text)
+    let match = matchTitle(title.text, options.names, set)
     if (running && !isConfident(match)) {
       title = await readText(tightTitleImage(canvases.card, WHOLE_CARD, canvases.title), 'title')
-      match = options.names.match(title.text)
+      match = matchTitle(title.text, options.names, set)
     }
     return { text: title.text, match: isConfident(match) ? match : null }
+  }
+
+  /** A small picture of a card as the camera saw it. */
+  function thumbnailOf(card: DetectedCard) {
+    const { card: cardCanvas, cardContext } = readCanvasesFor(0)
+    cardContext.putImageData(card.image, 0, 0)
+    drawRegion(cardCanvas, WHOLE_CARD, thumbCanvas, 200, (200 * DETECTED_CARD_HEIGHT) / DETECTED_CARD_WIDTH)
+    return thumbCanvas.toDataURL('image/jpeg', 0.72)
   }
 
   async function step() {
@@ -189,7 +215,13 @@ export function createSweepLoop(options: SweepLoopOptions) {
       if (!result.match) return
       named.push({
         index,
-        sighting: { ...quads[index]!, name: result.match.name, cost: result.match.cost, margin: result.match.runnerUpCost - result.match.cost },
+        sighting: {
+          ...quads[index]!,
+          name: result.match.name,
+          cost: result.match.cost,
+          margin: result.match.runnerUpCost - result.match.cost,
+          inSet: result.match.inSet,
+        },
       })
     })
 
@@ -201,6 +233,8 @@ export function createSweepLoop(options: SweepLoopOptions) {
       const { track, counted } = tracker.sight(index, sighting, now)
       trackOf[index] = track
       if (counted) countedNow.push({ track, card: cards[index]! })
+      // Not counted yet: keep how it looks, in case the player adds it by hand.
+      else if (!track.counted) track.preview = { thumbnail: thumbnailOf(cards[index]!), feature: pictures[index]! }
     }
     tracker.endFrame(now)
 
@@ -269,6 +303,21 @@ export function createSweepLoop(options: SweepLoopOptions) {
     stop() {
       running = false
       clearTimeout(timer)
+    },
+    /**
+     * Adds a card the player pointed at (see SweepState.pending) on their word, with
+     * the camera's last picture of it. Its printing is found by picture and set only;
+     * the bottom line is not read. False when the card is gone or counted meanwhile.
+     */
+    accept(id: number) {
+      const track = tracker.count(id)
+      if (!track?.preview) return false
+      const search = options.onHit({ name: track.name!, thumbnail: track.preview.thumbnail, features: [track.preview.feature] })
+      search?.close()
+      const key = `track-${id}`
+      boxes = boxes.map((box) => (box.key === key ? { ...box, state: 'counted' } : box))
+      report('waiting', lastMotion)
+      return true
     },
     /** Forgets which cards were seen: everything in view counts again. */
     reset() {

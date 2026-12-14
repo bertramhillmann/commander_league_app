@@ -26,6 +26,26 @@ export interface NameIndex {
   match(text: string): NameMatch | null
 }
 
+interface StoredSet {
+  code: string
+  name: string
+  savedAt: number
+  names: string[]
+}
+
+/** The cards of the set the player is scanning (see loadSetNames): an index of their own, and the names for lookup. */
+export interface SetIndex {
+  code: string
+  name: string
+  index: NameIndex
+  names: Set<string>
+}
+
+export interface TitleMatch extends NameMatch {
+  /** The name is a card of the set the player is scanning. */
+  inSet: boolean
+}
+
 const CACHE_KEY = 'card-names'
 const MAX_AGE = 3 * 86_400_000
 /** Candidates the trigram filter passes on to the exact comparison. */
@@ -158,6 +178,20 @@ export function isConfident(match: NameMatch | null): match is NameMatch {
   return match.cost <= CONFIDENT_COST && match.runnerUpCost - match.cost >= CONFIDENT_MARGIN
 }
 
+/**
+ * Matches a title against every name, and against the set's names when the player
+ * named the set the cards come from: a title misread by a letter or two is still
+ * found among a few hundred names where it drowns among thirty thousand. A clearer
+ * match outside the set still wins (a card from elsewhere, in a draft).
+ */
+export function matchTitle(text: string, names: NameIndex, set: SetIndex | null): TitleMatch | null {
+  const all = names.match(text)
+  if (!set) return all && { ...all, inSet: false }
+  const own = set.index.match(text)
+  if (isConfident(own) && (!isConfident(all) || set.names.has(all.name) || own.cost <= all.cost)) return { ...own, inSet: true }
+  return all && { ...all, inSet: set.names.has(all.name) }
+}
+
 let indexPromise: Promise<NameIndex> | null = null
 
 /** The name index, from the device's copy (refreshed every few days) or the server. */
@@ -181,4 +215,21 @@ export function loadCardNames(): Promise<NameIndex> {
     throw error
   })
   return indexPromise
+}
+
+/** The names of a set's cards, from the device's copy (refreshed every few days) or the server. */
+export async function loadSetNames(code: string): Promise<SetIndex> {
+  const key = `set-names:${code.toLowerCase()}`
+  const cached = await readStored<StoredSet>(key)
+  let list = cached
+  if (!cached || Date.now() - cached.savedAt > MAX_AGE) {
+    try {
+      const fresh = await $fetch<{ code: string, name: string, names: string[] }>('/api/card-catalog/set-names', { query: { set: code } })
+      list = { ...fresh, savedAt: Date.now() }
+      void writeStored(key, list satisfies StoredSet)
+    } catch (error) {
+      if (!list?.names.length) throw error
+    }
+  }
+  return { code: list!.code, name: list!.name, index: createNameIndex(list!.names), names: new Set(list!.names) }
 }
