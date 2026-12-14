@@ -1,7 +1,7 @@
 <template>
   <div v-if="record" class="game-info">
     <div class="game-info__heading">
-      <span class="game-info__player">{{ playerName }}</span>
+      <span class="game-info__player">{{ displayName(playerName) }}</span>
       <span class="game-info__game-id">{{ gameId }}</span>
     </div>
     <div class="game-info__commander-row">
@@ -94,6 +94,8 @@
 import { computed } from 'vue'
 import { TIER_META, type Tier } from '~/utils/tiers'
 import { getCommanderTierFromMMR } from '~/composables/useCommanderMMR'
+
+const { displayName } = usePlayerNames()
 
 const props = defineProps<{
   playerName: string

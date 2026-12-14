@@ -10,6 +10,7 @@ export function formatNotification(doc: Omit<AppNotification, 'id' | 'createdAt'
     title: doc.title,
     message: doc.message,
     tradeId: doc.tradeId,
+    ...(doc.players?.length ? { players: doc.players } : {}),
     createdAt: doc.createdAt.toISOString(),
   }
 }

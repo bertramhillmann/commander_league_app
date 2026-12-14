@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { TablePlayer } from '~/utils/play'
 
+const { displayName } = usePlayerNames()
+
 type Threat = { id: string, name: string, image?: string, owner: string, ownerKey: string }
 
 const props = defineProps<{
@@ -20,7 +22,7 @@ const own = computed(() => props.player.key === props.you)
 const locked = computed(() => Boolean(props.player.lifeLocked))
 // Others cannot touch a locked life total; its player always can.
 const disabled = computed(() => !props.canPlay || props.player.conceded || (locked.value && !own.value))
-const lockedNote = computed(() => locked.value && !own.value ? ` · ${props.player.name} locked their life total` : '')
+const lockedNote = computed(() => locked.value && !own.value ? ` · ${displayName(props.player.name)} locked their life total` : '')
 
 // 0 at full health, 1 at death: the nearer of 0 life or 21 damage from one commander.
 // Squared, so the tile warms slowly at first and turns red fast near the end.
@@ -49,7 +51,7 @@ function damageStep(commander: string, sign: 1 | -1) {
 
 <template>
   <article
-    :aria-label="`Life and commander damage: ${player.name}`"
+    :aria-label="`Life and commander damage: ${displayName(player.name)}`"
     class="life-tile"
     :class="{
       'life-tile--current': current,
@@ -61,9 +63,9 @@ function damageStep(commander: string, sign: 1 | -1) {
     :style="{ '--danger': danger }"
   >
     <div class="life-tile__life">
-      <button type="button" :aria-label="`Remove life from ${player.name} (Shift: 5)`" :title="`−1 · Shift −5${lockedNote}`" :disabled="disabled" @click="lifeStep(-1, $event)">−</button>
+      <button type="button" :aria-label="`Remove life from ${displayName(player.name)} (Shift: 5)`" :title="`−1 · Shift −5${lockedNote}`" :disabled="disabled" @click="lifeStep(-1, $event)">−</button>
       <strong>{{ player.life }}</strong>
-      <button type="button" :aria-label="`Add life to ${player.name} (Shift: 5)`" :title="`+1 · Shift +5${lockedNote}`" :disabled="disabled" @click="lifeStep(1, $event)">+</button>
+      <button type="button" :aria-label="`Add life to ${displayName(player.name)} (Shift: 5)`" :title="`+1 · Shift +5${lockedNote}`" :disabled="disabled" @click="lifeStep(1, $event)">+</button>
       <button
         v-if="own && big" type="button" class="life-tile__lock" :class="{ 'life-tile__lock--on': locked }"
         :aria-pressed="locked" :disabled="!canPlay"
@@ -78,7 +80,7 @@ function damageStep(commander: string, sign: 1 | -1) {
       </button>
     </div>
     <!-- Every commander at once, the player's own last: its art, and the damage it has dealt this player. -->
-    <ul v-if="threats.length" class="life-tile__cmd" :aria-label="`Commander damage taken by ${player.name}`">
+    <ul v-if="threats.length" class="life-tile__cmd" :aria-label="`Commander damage taken by ${displayName(player.name)}`">
       <!-- Hover events sit on the item: a disabled chip may not report them itself. -->
       <li v-for="commander in threats" :key="commander.id" @mouseenter="emit('inspect', commander)" @mouseleave="emit('inspect', null)">
         <button
@@ -90,8 +92,8 @@ function damageStep(commander: string, sign: 1 | -1) {
             'cmd-chip--lethal': (player.damage[commander.id] ?? 0) >= 21,
           }"
           :style="artStyle(commander.image)"
-          :title="`${commander.name} · ${commander.owner}`"
-          :aria-label="`${commander.name} commander damage to ${player.name}: ${player.damage[commander.id] ?? 0}. Click to add one, right-click to remove one.`"
+          :title="`${commander.name} · ${displayName(commander.owner)}`"
+          :aria-label="`${commander.name} commander damage to ${displayName(player.name)}: ${player.damage[commander.id] ?? 0}. Click to add one, right-click to remove one.`"
           :disabled="disabled"
           @click="damageStep(commander.id, $event.shiftKey ? -1 : 1)"
           @contextmenu.prevent="damageStep(commander.id, -1)"

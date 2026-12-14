@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { PlayPlacement, TableCard, TablePlayer } from '~/utils/play'
 
+const { displayName } = usePlayerNames()
+
 const props = defineProps<{
   players: TablePlayer[]
   cards: TableCard[]
@@ -19,7 +21,7 @@ const places = ref<Record<string, number | ''>>(Object.fromEntries(props.players
 // Victim key → the key of the player who eliminated them.
 const kills = ref<Record<string, string>>({})
 const killCount = (key: string) => Object.values(kills.value).filter(killer => killer === key).length
-const nameOf = (key: string) => props.players.find(player => player.key === key)?.name ?? ''
+const nameOf = (key: string) => displayName(props.players.find(player => player.key === key)?.name ?? '')
 
 // Each player's commander faces: the art saved with the seat, else a visible copy of the card.
 const faces = computed(() => props.players.map(player => ({
@@ -185,14 +187,14 @@ onMounted(() => form.value?.querySelector<HTMLInputElement>('input')?.focus())
           <button
             type="button" class="finish__card" :data-player="player.key"
             :class="{ 'finish__card--source': drag?.from === player.key, 'finish__card--partner': commanders.length > 1 }"
-            :aria-label="`${player.name}: drag to the player they eliminated`" :disabled="recording"
+            :aria-label="`${displayName(player.name)}: drag to the player they eliminated`" :disabled="recording"
             @pointerdown="startLine(player.key, $event)"
           >
             <span v-for="(commander, index) in commanders" :key="commander.id" class="finish__face" :style="{ '--i': index }">
               <img v-if="commander.image" :src="commander.image" :alt="commander.name" draggable="false">
               <span v-else class="finish__plate">{{ commander.name }}</span>
             </span>
-            <span class="finish__label">{{ player.name }}</span>
+            <span class="finish__label">{{ displayName(player.name) }}</span>
             <span v-if="killCount(player.key)" class="finish__kills" :title="`${killCount(player.key)} elimination(s)`">
               ☠ {{ killCount(player.key) }}
             </span>
@@ -207,7 +209,7 @@ onMounted(() => form.value?.querySelector<HTMLInputElement>('input')?.focus())
             <span>Eliminated by</span>
             <select :value="kills[player.key] ?? ''" :disabled="recording" @change="setKiller(player.key, ($event.target as HTMLSelectElement).value)">
               <option value="">Nobody</option>
-              <option v-for="other in players.filter(entry => entry.key !== player.key)" :key="other.key" :value="other.key">{{ other.name }}</option>
+              <option v-for="other in players.filter(entry => entry.key !== player.key)" :key="other.key" :value="other.key">{{ displayName(other.name) }}</option>
             </select>
           </label>
         </div>

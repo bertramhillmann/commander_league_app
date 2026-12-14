@@ -3,6 +3,7 @@
 
   <div class="page page--admin-settings">
     <div class="settings-shell">
+      <AdminNav />
       <header class="settings-hero">
         <div>
           <p class="settings-hero__eyebrow">Admin Controls</p>

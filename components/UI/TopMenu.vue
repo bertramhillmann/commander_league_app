@@ -43,19 +43,19 @@
                   class="players-menu__player"
                   :class="{ 'players-menu__player--active': isPlayerActive(name, 'commanders') }"
                   role="menuitem"
-                  :title="`${name}'s commanders`"
+                  :title="`${displayName(name)}'s commanders`"
                   @click="playersOpen = false"
                 >
                   <PlayersPlayerPortrait :name="name" :src="portrait(name)" :size="28" alt="" />
-                  <span class="players-menu__name">{{ name }}</span>
+                  <span class="players-menu__name">{{ displayName(name) }}</span>
                 </NuxtLink>
                 <NuxtLink
                   :to="{ path: playerPath(name), query: { tab: 'cardpool' } }"
                   class="players-menu__cardpool"
                   :class="{ 'players-menu__cardpool--active': isPlayerActive(name, 'cardpool') }"
                   role="menuitem"
-                  :title="`${name}'s cardpool`"
-                  :aria-label="`${name}'s cardpool`"
+                  :title="`${displayName(name)}'s cardpool`"
+                  :aria-label="`${displayName(name)}'s cardpool`"
                   @click="playersOpen = false"
                 >
                   <svg viewBox="0 0 20 20" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.4"><rect x="6.5" y="4" width="9" height="13" /><path d="M4 14.5 V2.5 H12" /></g></svg>
@@ -116,7 +116,7 @@
 
     <!-- Mobile: compact header row (avatar + name + hamburger) -->
     <div class="top-menu__mobile-bar">
-      <NuxtLink v-if="user" :to="profileRoute" class="top-menu__user" :aria-label="`View ${user}'s profile`">
+      <NuxtLink v-if="user" :to="profileRoute" class="top-menu__user" :aria-label="`View ${shownName}'s profile`">
         <PlayersPlayerPortrait
           v-if="userImageUrl"
           :name="user"
@@ -124,7 +124,8 @@
           :size="38"
           class="top-menu__user-avatar"
         />
-        <span class="top-menu__user-name">{{ user }}</span>
+        <span class="top-menu__user-name">{{ shownName }}</span>
+        <span v-if="mustChangePassword" class="top-menu__badge top-menu__badge--alert" aria-label="Password change required">!</span>
       </NuxtLink>
       <button
         type="button"
@@ -182,6 +183,15 @@
         >
           {{ tradeLabel(trade) }} <span aria-hidden="true">→</span>
         </button>
+        <NuxtLink
+          to="/account"
+          class="top-menu__drawer-link"
+          :class="{ 'top-menu__drawer-link--active': route.path === '/account' }"
+          @click="menuOpen = false"
+        >
+          My account
+          <span v-if="mustChangePassword" class="top-menu__badge top-menu__badge--alert">New password needed</span>
+        </NuxtLink>
       </template>
       <NuxtLink
         v-if="isAdmin"
@@ -201,6 +211,15 @@
       >
         Settings
       </NuxtLink>
+      <NuxtLink
+        v-if="isAdmin"
+        to="/admin/players"
+        class="top-menu__drawer-link"
+        :class="{ 'top-menu__drawer-link--active': route.path === '/admin/players' }"
+        @click="menuOpen = false"
+      >
+        Players &amp; passwords
+      </NuxtLink>
       <div class="top-menu__drawer-divider" />
       <button type="button" class="top-menu__drawer-logout" @click="() => { signOut(); menuOpen = false }">
         Logout
@@ -215,7 +234,9 @@ import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import type { TradeRecord } from '~/utils/cardpool'
 
 const route = useRoute()
-const { user, isAdmin, logout } = useAuth()
+const { user, displayName: ownDisplayName, isAdmin, mustChangePassword, logout } = useAuth()
+const { displayName } = usePlayerNames()
+const shownName = computed(() => ownDisplayName.value || user.value || '')
 
 const menuOpen = ref(false)
 
@@ -258,7 +279,7 @@ const { openTrade } = useTradeDialog()
 
 function tradeLabel(trade: TradeRecord) {
   const asked = normalizeDeckIdentityKey(trade.requester) === normalizeDeckIdentityKey(user.value ?? '')
-  return asked ? `You asked ${trade.owner}` : `${trade.requester} asked you`
+  return asked ? `You asked ${displayName(trade.owner)}` : `${displayName(trade.requester)} asked you`
 }
 
 function isActive(item: (typeof items)[number]) {
@@ -702,6 +723,11 @@ async function signOut() {
   letter-spacing: 0;
   line-height: 1;
   box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.6);
+}
+
+// Password change required (admin reset): same pill, warning colour.
+.top-menu__badge--alert {
+  background: $color-warning;
 }
 
 // ── Auth ──────────────────────────────────────────────────────────────────────

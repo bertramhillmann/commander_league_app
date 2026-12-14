@@ -13,7 +13,7 @@
 
     <!-- Identity -->
     <div class="cmd-meta__header">
-      <span class="cmd-meta__player">{{ playerName }}</span>
+      <span class="cmd-meta__player">{{ displayName(playerName) }}</span>
       <span class="cmd-meta__name">{{ commanderName }}</span>
       <span v-if="showCommanderTitles" class="cmd-meta__title">{{ commanderTitle.name }}</span>
     </div>
@@ -74,6 +74,8 @@ import { compareGamesChronological } from '~/composables/useLeagueState'
 import { getCommanderTierFromMMR, type CommanderMMRTier } from '~/composables/useCommanderMMR'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { getCommanderTitleSummary } from '~/utils/titles'
+
+const { displayName } = usePlayerNames()
 
 const props = defineProps<{
   playerName: string

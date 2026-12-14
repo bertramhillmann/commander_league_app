@@ -2,6 +2,8 @@
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import type { PodPick } from '~/utils/play'
 
+const { displayName } = usePlayerNames()
+
 // Mounted once in app.vue: keeps the Play lobby connected on every page, shows
 // incoming invitations and drives the waiting tab.
 startPlayLobby()
@@ -41,10 +43,11 @@ watch([self, commanders], ([member, options]) => {
   if (member?.accepted && !member.commander && options[0]) pick(options[0])
 })
 
-const hostName = computed(() => invitation.value?.members.find(member => member.key === invitation.value?.host)?.name ?? 'A player')
+const hostMember = computed(() => invitation.value?.members.find(member => member.key === invitation.value?.host))
+const hostName = computed(() => (hostMember.value ? displayName(hostMember.value.name) : 'A player'))
 const others = computed(() => invitation.value?.members
   .filter(member => member.key !== you.value && member.key !== invitation.value?.host)
-  .map(member => member.name) ?? [])
+  .map(member => displayName(member.name)) ?? [])
 
 // Short notices (someone declined, an invitation was withdrawn) fade on their own.
 let noticeTimer: ReturnType<typeof setTimeout> | undefined

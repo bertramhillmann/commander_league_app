@@ -154,7 +154,7 @@
                 @mousemove="onMouseMove($event)"
                 @mouseleave="onPlayerLeave"
                 @contextmenu.prevent="onPlayerContextMenu(row, $event)"
-              >{{ row.name }}</NuxtLink>
+              >{{ displayName(row.name) }}</NuxtLink>
             </span>
           </td>
           <td
@@ -273,7 +273,7 @@
                 <span class="looster-table__player">
                   <PlayersPlayerPortrait :name="row.name" :size="34" />
                   <NuxtLink class="looster-table__player-link" :to="`/players/${encodeURIComponent(row.name)}`">
-                    {{ row.name }}
+                    {{ displayName(row.name) }}
                   </NuxtLink>
                 </span>
               </td>
@@ -352,11 +352,11 @@
         <img
           v-if="featuredPlayer.imageUrl"
           :src="featuredPlayer.imageUrl"
-          :alt="featuredPlayer.name"
+          :alt="displayName(featuredPlayer.name)"
           class="dashboard__spotlight-art-img"
         />
         <div v-else class="dashboard__spotlight-art-placeholder">
-          {{ featuredPlayer.initials }}
+          {{ displayName(featuredPlayer.name).slice(0, 2).toUpperCase() }}
         </div>
         <div class="dashboard__spotlight-art-overlay" />
       </div>
@@ -367,15 +367,15 @@
           <NuxtLink
             class="dashboard__spotlight-name"
             :to="`/players/${encodeURIComponent(featuredPlayer.name)}`"
-          >{{ featuredPlayer.name }}</NuxtLink>
+          >{{ displayName(featuredPlayer.name) }}</NuxtLink>
           <div class="dashboard__spotlight-player-title">{{ featuredPlayer.title }}</div>
-          <p class="dashboard__spotlight-summary">{{ featuredPlayer.summary }}</p>
+          <p class="dashboard__spotlight-summary">{{ withKnownDisplayNames(featuredPlayer.summary) }}</p>
           <ul class="dashboard__spotlight-reasons">
             <li
               v-for="reason in featuredPlayer.reasons"
               :key="reason"
               class="dashboard__spotlight-reason"
-            >{{ reason }}</li>
+            >{{ withKnownDisplayNames(reason) }}</li>
           </ul>
           <div v-if="featuredPlayer.relevantGameIds.length" class="dashboard__spotlight-games">
             <button
@@ -399,7 +399,7 @@
             >
               <div class="dashboard__spotlight-mention-rank">#{{ index + 2 }}</div>
               <div class="dashboard__spotlight-mention-header">
-                <div class="dashboard__spotlight-mention-name">{{ player.name }}</div>
+                <div class="dashboard__spotlight-mention-name">{{ displayName(player.name) }}</div>
                 <div class="dashboard__spotlight-mention-title">{{ player.title }}</div>
               </div>
               <div class="dashboard__spotlight-mention-stats">
@@ -408,7 +408,7 @@
                 <span>{{ player.winRate }}% win</span>
                 <span>{{ fmt(player.avgPerGame) }} avg pts</span>
               </div>
-              <p class="dashboard__spotlight-mention-summary">{{ player.summary }}</p>
+              <p class="dashboard__spotlight-mention-summary">{{ withKnownDisplayNames(player.summary) }}</p>
               <div v-if="player.relevantGameIds.length" class="dashboard__spotlight-games">
                 <button
                   v-for="gameId in player.relevantGameIds"
@@ -441,10 +441,10 @@
           <div class="dashboard__spotlight-stat-label">{{ tile.label }}</div>
           <div class="dashboard__spotlight-stat-player">
             <PlayersPlayerPortrait :name="tile.name" :src="tile.imageUrl || null" :size="42" />
-            <span class="dashboard__spotlight-stat-name">{{ tile.name }}</span>
+            <span class="dashboard__spotlight-stat-name">{{ displayName(tile.name) }}</span>
           </div>
           <div class="dashboard__spotlight-stat-value">{{ tile.value }}</div>
-          <div class="dashboard__spotlight-stat-detail">{{ tile.detail }}</div>
+          <div class="dashboard__spotlight-stat-detail">{{ withKnownDisplayNames(tile.detail) }}</div>
         </NuxtLink>
       </div>
     </section>
@@ -552,7 +552,7 @@
             :size="36"
             :tone="rankTone(player.rank)"
           />
-          <span class="dashboard__perf-player-name">{{ player.name }}</span>
+          <span class="dashboard__perf-player-name">{{ displayName(player.name) }}</span>
           <span
             class="dashboard__perf-player-points"
             :title="player.pointsTitle"
@@ -580,7 +580,7 @@
               :class="{ 'dash-toggle__option--active': !commanderHiddenPlayers.has(row.name) }"
               :aria-pressed="!commanderHiddenPlayers.has(row.name)"
               @click="toggleCommanderPlayer(row.name)"
-            >{{ row.name }}</button>
+            >{{ displayName(row.name) }}</button>
           </div>
         </div>
         <ChartsPerformanceTimeline
@@ -612,13 +612,13 @@
               <td class="mult-tooltip__label">Target</td>
               <td class="mult-tooltip__op"></td>
               <td class="mult-tooltip__detail">current rating</td>
-              <td class="mult-tooltip__value">{{ catchupHover.targetName }} · {{ Math.round(catchupHover.targetRating) }}</td>
+              <td class="mult-tooltip__value">{{ displayName(catchupHover.targetName) }} · {{ Math.round(catchupHover.targetRating) }}</td>
             </tr>
             <tr>
               <td class="mult-tooltip__label">You</td>
               <td class="mult-tooltip__op"></td>
               <td class="mult-tooltip__detail">current rating</td>
-              <td class="mult-tooltip__value">{{ catchupHover.viewerName }} · {{ Math.round(catchupHover.viewerRating) }}</td>
+              <td class="mult-tooltip__value">{{ displayName(catchupHover.viewerName) }} · {{ Math.round(catchupHover.viewerRating) }}</td>
             </tr>
             <tr
               v-for="entry in catchupHover.strongerFactors"
@@ -671,7 +671,7 @@
         :style="{ top: `${loosterHover.y}px`, left: `${loosterHover.x}px` }"
       >
         <div class="mult-tooltip__title">{{ loosterHover.title }}</div>
-        <div class="mult-tooltip__summary">{{ loosterHover.playerName }}</div>
+        <div class="mult-tooltip__summary">{{ displayName(loosterHover.playerName) }}</div>
         <table class="mult-tooltip__table">
           <tbody>
             <tr v-for="entry in loosterHover.entries" :key="entry.label">
@@ -710,7 +710,7 @@
         class="floating-panel mult-tooltip"
         :style="{ top: `${ratingHover.y}px`, left: `${ratingHover.x}px` }"
       >
-        <div class="mult-tooltip__title">{{ ratingHover.playerName }}'s Player Rating</div>
+        <div class="mult-tooltip__title">{{ displayName(ratingHover.playerName) }}'s Player Rating</div>
         <div v-if="ratingHoverRows.length" class="rating-hover">
           <div
             class="rating-hover__pie"
@@ -742,7 +742,7 @@
         class="floating-panel mult-tooltip"
         :style="{ top: `${participationHover.y}px`, left: `${participationHover.x}px` }"
       >
-        <div class="mult-tooltip__title">{{ participationHover.playerName }}'s Participation</div>
+        <div class="mult-tooltip__title">{{ displayName(participationHover.playerName) }}'s Participation</div>
         <table class="mult-tooltip__table">
           <tbody>
             <tr>
@@ -773,7 +773,7 @@
         class="floating-panel mult-tooltip"
         :style="{ top: `${averageCommanderMmrHover.y}px`, left: `${averageCommanderMmrHover.x}px` }"
       >
-        <div class="mult-tooltip__title">{{ averageCommanderMmrHover.playerName }}'s Average Commander MMR</div>
+        <div class="mult-tooltip__title">{{ displayName(averageCommanderMmrHover.playerName) }}'s Average Commander MMR</div>
         <table class="mult-tooltip__table">
           <tbody>
             <tr
@@ -803,7 +803,7 @@
         class="floating-panel mult-tooltip"
         :style="{ top: `${seasonGamesHover.y}px`, left: `${seasonGamesHover.x}px` }"
       >
-        <div class="mult-tooltip__title">{{ seasonGamesHover.playerName }} · {{ seasonGamesHover.seasonLabel }}</div>
+        <div class="mult-tooltip__title">{{ displayName(seasonGamesHover.playerName) }} · {{ seasonGamesHover.seasonLabel }}</div>
         <div class="mult-tooltip__summary season-games-tooltip__value" :class="{ 'season-games-tooltip__value--prejoin': seasonGamesHover.preJoin }">
           <template v-if="seasonGamesHover.preJoin">Joined on {{ seasonGamesHover.joinDate }} after {{ seasonGamesHover.seasonLabel }}</template>
           <template v-else>{{ seasonGamesHover.gamesPlayed }} / 10 games played</template>
@@ -834,7 +834,7 @@
               <span class="form-label">Player</span>
               <select v-model="prizePoolForm.playerName" class="form-input" required>
                 <option value="" disabled>Select a player</option>
-                <option v-for="name in prizePoolPlayerOptions" :key="name" :value="name">{{ name }}</option>
+                <option v-for="name in prizePoolPlayerOptions" :key="name" :value="name">{{ displayName(name) }}</option>
               </select>
             </label>
             <label class="form-field">
@@ -860,7 +860,7 @@
           <div v-if="prizePoolItems.length" class="prize-pool-items">
             <h3>Recorded items</h3>
             <div v-for="item in prizePoolItems" :key="item.id" class="prize-pool-items__row">
-              <div><strong>{{ item.playerName }}</strong><span>{{ formatSeasonDate(item.date) }} · {{ item.description }}</span></div>
+              <div><strong>{{ displayName(item.playerName) }}</strong><span>{{ formatSeasonDate(item.date) }} · {{ item.description }}</span></div>
               <strong>{{ fmtEuro(item.priceEuro) }}</strong>
               <button type="button" class="prize-pool-items__delete" :disabled="deletingPrizePoolItemId === item.id" aria-label="Delete item" @click="deletePrizePoolItem(item)">×</button>
             </div>
@@ -888,7 +888,7 @@
               <tbody>
                 <tr v-for="item in prizePoolItems" :key="item.id">
                   <td>{{ formatSeasonDate(item.date) }}</td>
-                  <td>{{ item.playerName }}</td>
+                  <td>{{ displayName(item.playerName) }}</td>
                   <td>{{ item.description }}</td>
                   <td>{{ fmtEuro(item.priceEuro) }}</td>
                 </tr>
@@ -921,6 +921,8 @@ import { formatLoosterPoints, roundLoosterPoints } from '~/utils/loosterPoints'
 import { formatPlayerName } from '~/utils/playerNames'
 import type { LoosterPurchaseRecord } from '~/utils/loosterPurchases'
 import type { PrizePoolItemRecord } from '~/utils/prizePoolItems'
+
+const { displayName, withKnownDisplayNames } = usePlayerNames()
 
 const { gameRecords, games, leagueSnapshots, players, standings, loading, loaded, progress, checkNewGames } = useLeagueState()
 const { settings } = useLeagueSettings()

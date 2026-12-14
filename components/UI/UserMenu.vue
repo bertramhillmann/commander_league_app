@@ -7,7 +7,7 @@
       :aria-expanded="open"
       aria-haspopup="menu"
       aria-controls="user-menu-panel"
-      :aria-label="`${user} — open player menu`"
+      :aria-label="`${shownName} — open player menu${mustChangePassword ? ' (password change required)' : ''}`"
       @click="open = !open"
     >
       <PlayersPlayerPortrait
@@ -17,13 +17,14 @@
         :size="38"
         class="user-menu__avatar"
       />
-      <span class="user-menu__name">{{ user }}</span>
+      <span class="user-menu__name">{{ shownName }}</span>
       <span v-if="openTrades.length" class="user-menu__dot" :aria-label="`${openTrades.length} open trades`">{{ openTrades.length }}</span>
+      <span v-if="mustChangePassword" class="user-menu__dot user-menu__dot--alert" aria-hidden="true">!</span>
       <span class="user-menu__chevron" aria-hidden="true">{{ open ? '▴' : '▾' }}</span>
     </button>
 
     <Transition name="user-menu-pop">
-      <div v-if="open" id="user-menu-panel" class="user-menu__panel" role="menu" :aria-label="`${user}'s menu`">
+      <div v-if="open" id="user-menu-panel" class="user-menu__panel" role="menu" :aria-label="`${shownName}'s menu`">
         <span class="user-menu__corner user-menu__corner--tl" aria-hidden="true" />
         <span class="user-menu__corner user-menu__corner--br" aria-hidden="true" />
 
@@ -65,7 +66,7 @@
                 <span class="menu-trade__body">
                   <span class="menu-trade__title">
                     <span class="menu-trade__direction" aria-hidden="true">{{ isOutgoing(trade) ? '→' : '←' }}</span>
-                    {{ isOutgoing(trade) ? `You asked ${trade.owner}` : `${trade.requester} asked you` }}
+                    {{ isOutgoing(trade) ? `You asked ${displayName(trade.owner)}` : `${displayName(trade.requester)} asked you` }}
                   </span>
                   <span class="menu-trade__cards">
                     You get {{ cardsFor(trade).get }} · you give {{ cardsFor(trade).give }}
@@ -101,6 +102,17 @@
           </span>
           <span v-if="cameraAccess === 'granted'" class="user-menu__camera-state" aria-hidden="true">✓</span>
         </button>
+
+        <NuxtLink
+          to="/account"
+          class="user-menu__item user-menu__account"
+          :class="{ 'user-menu__item--active': route.path === '/account' }"
+          role="menuitem"
+          @click="open = false"
+        >
+          My account
+          <span v-if="mustChangePassword" class="user-menu__badge user-menu__badge--alert">New password needed</span>
+        </NuxtLink>
       </div>
     </Transition>
   </div>
@@ -114,7 +126,9 @@ import type { TradeRecord } from '~/utils/cardpool'
 type ProfileTab = 'commanders' | 'cardpool' | 'shop'
 
 const route = useRoute()
-const { user } = useAuth()
+const { user, displayName: ownDisplayName, mustChangePassword } = useAuth()
+const { displayName } = usePlayerNames()
+const shownName = computed(() => ownDisplayName.value || user.value || '')
 const { openTrades } = useOpenTrades()
 const { openTrade, lastChanged } = useTradeDialog()
 const {
@@ -267,6 +281,23 @@ function statusOf(trade: TradeRecord) {
 .user-menu__name {
   color: $color-accent;
   @include ui-label(0.8rem);
+}
+
+// Password change required: warns on the trigger, like the open-trades count.
+.user-menu__dot--alert,
+.user-menu__badge--alert {
+  background: $color-warning;
+}
+
+.user-menu__badge--alert {
+  margin-left: auto;
+  padding: 0 7px;
+  letter-spacing: 0.04em;
+}
+
+.user-menu__account {
+  margin-top: 2px;
+  border-top: 1px solid $border-color;
 }
 
 .user-menu__chevron {

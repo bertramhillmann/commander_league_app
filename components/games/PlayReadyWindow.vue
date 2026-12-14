@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { PlayPresence, ReadyPod } from '~/utils/play'
 
+const { displayName } = usePlayerNames()
+
 const props = defineProps<{
   target: HTMLElement
   pod: ReadyPod | null
@@ -99,7 +101,7 @@ const status = computed(() => {
         <li v-for="seat in seats" :key="seat.key" class="ready__seat" :class="`ready__seat--${seat.state}`">
           <span class="ready__pip" aria-hidden="true" />
           <div class="ready__who">
-            <strong>{{ seat.name }}<template v-if="seat.key === you"> (you)</template></strong>
+            <strong>{{ displayName(seat.name) }}<template v-if="seat.key === you"> (you)</template></strong>
             <span>{{ seat.commander || (seat.accepted ? 'Choosing a commander…' : 'Has not answered yet') }}</span>
           </div>
           <span class="ready__state">{{ seat.status }}</span>

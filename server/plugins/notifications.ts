@@ -70,6 +70,8 @@ async function notifyTrade(change: {
           title: text?.title ?? (created ? 'New trade' : 'Trade updated'),
           message: text?.message ?? (created ? `A trade with ${counterpart} was opened.` : `Your trade with ${counterpart} changed.`),
           tradeId: trade._id.toString(),
+          // The text keeps internal names; clients show display names for these.
+          players: [...new Set([lastEvent.actor, trade.requester, trade.owner].filter(name => typeof name === 'string' && name))],
           createdAt: new Date(),
         },
       }, { upsert: true })

@@ -15,10 +15,10 @@
               <img
                 v-if="playerPortraitUrl"
                 :src="playerPortraitUrl"
-                :alt="displayPlayerName"
+                :alt="shownPlayerName"
                 class="player-hero__portrait-img"
               />
-              <span v-else class="player-hero__portrait-fallback">{{ displayPlayerName.slice(0, 2).toUpperCase() }}</span>
+              <span v-else class="player-hero__portrait-fallback">{{ shownPlayerName.slice(0, 2).toUpperCase() }}</span>
               <span class="player-hero__rank-seal" :class="currentLeagueRank <= 3 ? `player-hero__rank-seal--${currentLeagueRank}` : ''">
                 {{ currentLeagueRank }}
               </span>
@@ -28,7 +28,7 @@
               <p class="player-hero__eyebrow">
                 Rank {{ currentLeagueRank }} of {{ standings.length }} · Season 2027
               </p>
-              <h1 class="player-hero__name">{{ displayPlayerName }}</h1>
+              <h1 class="player-hero__name">{{ shownPlayerName }}</h1>
               <div class="player-hero__tags">
                 <span v-if="playerStanding?.provisional" class="player-hero__tag player-hero__tag--warn">Provisional rating</span>
                 <NuxtLink
@@ -597,7 +597,7 @@
     </template>
 
     <div v-else class="player__not-found">
-      Player "{{ displayPlayerName }}" not found.
+      Player "{{ shownPlayerName }}" not found.
     </div>
   </div>
 
@@ -819,6 +819,8 @@ import { getCommanderTierFromMMR, type CommanderMMRTier } from '~/composables/us
 
 import { getCommanderTitleSummary, type CommanderTitleResult } from '~/utils/titles'
 
+const { displayName } = usePlayerNames()
+
 const route = useRoute()
 const leagueSettings = computed(() => getResolvedLeagueSettings())
 // Uses the reactive settings composable (not the getResolvedLeagueSettings() cache above) because
@@ -826,7 +828,10 @@ const leagueSettings = computed(() => getResolvedLeagueSettings())
 const { settings: reactiveLeagueSettings } = useLeagueSettings()
 const leagueSeasons = computed(() => buildLeagueSeasonRanges(reactiveLeagueSettings.value.seasons))
 const playerId = computed(() => route.params.playerId as string)
+// The internal name from the URL: the key for every request on this page.
 const displayPlayerName = computed(() => formatPlayerName(playerId.value))
+// What people read.
+const shownPlayerName = computed(() => displayName(displayPlayerName.value))
 const { user, isAdmin, ensureSession } = useAuth()
 
 await ensureSession()

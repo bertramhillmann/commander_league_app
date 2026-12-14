@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { MAX_DIE_SIDES, PLAYMAT_MAX_LENGTH, normalizePlaymat, type TableAction, type TableEvent, type TableFelt } from '~/utils/play'
 
+const { withKnownDisplayNames } = usePlayerNames()
+
 const props = defineProps<{
   // False for spectators and conceded players: they only get their own view settings.
   canPlay: boolean
@@ -65,7 +67,7 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
       <ol v-if="recent.length" class="settings__log" aria-label="Recent rolls">
         <li v-for="event in recent" :key="event.id">
           <time>{{ timeFormat.format(event.at) }}</time>
-          <span><strong>{{ event.by }}</strong> {{ event.text }}</span>
+          <span><strong>{{ withKnownDisplayNames(event.by) }}</strong> {{ withKnownDisplayNames(event.text) }}</span>
         </li>
       </ol>
     </section>

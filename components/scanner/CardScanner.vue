@@ -53,7 +53,24 @@
           {{ option.label }}
         </button>
       </div>
-      <button ref="closeButton" type="button" class="card-scanner__close" :aria-label="cards.length ? 'Finish scanning' : 'Close the scanner'" @click="onEscape">✕</button>
+      <div class="card-scanner__actions">
+        <!-- The phone's light, where the camera offers it (Android; iPhones do not expose it to web pages). -->
+        <button
+          v-if="torchAvailable"
+          type="button"
+          class="card-scanner__round"
+          :class="{ 'card-scanner__round--on': torchOn }"
+          :aria-pressed="torchOn"
+          :aria-label="torchOn ? 'Turn the light off' : 'Turn the light on'"
+          :title="torchOn ? 'Light off' : 'Light on'"
+          @click="toggleTorch"
+        >
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+            <path fill="currentColor" d="M6 2h12v3l-3 4v13H9V9L6 5V2zm2 2v.6l3 4V20h2V8.6l3-4V4H8zm4 7a1.2 1.2 0 1 1 0 2.4A1.2 1.2 0 0 1 12 11z" />
+          </svg>
+        </button>
+        <button ref="closeButton" type="button" class="card-scanner__round" :aria-label="cards.length ? 'Finish scanning' : 'Close the scanner'" @click="onEscape">✕</button>
+      </div>
     </header>
 
     <!-- Rescanning one card from the review: the next card read replaces it. -->
@@ -168,6 +185,9 @@ const mode = ref<'camera' | 'review'>('camera')
 const cameraReady = ref(false)
 /** The camera's picture size, for the debug line (sweep reading depends on it). */
 const videoSize = ref('')
+/** The camera has a light the page may switch (Chrome on Android; not Safari on iOS). */
+const torchAvailable = ref(false)
+const torchOn = ref(false)
 const cameraError = ref('')
 const ocr = reactive({ status: 'idle' as OcrStatus, progress: 0 })
 const names = shallowRef<NameIndex | null>(null)
@@ -288,6 +308,7 @@ async function startCamera() {
       videoSize.value = `${video.value.videoWidth}×${video.value.videoHeight}`
     }
     cameraReady.value = true
+    checkTorch()
   } catch (error: any) {
     cameraError.value = error?.name === 'NotAllowedError'
       ? 'The camera is blocked. Allow it in your browser or app settings.'
@@ -361,6 +382,35 @@ watch([canScan, activeMode, detector], ([scan, active, detection]) => {
     sweepLoop?.stop()
   }
 })
+
+// ── Light ────────────────────────────────────────────────────────────────────
+
+/** The capabilities of the camera's track, with the light ("torch") lib.dom does not know. */
+type TorchCapabilities = MediaTrackCapabilities & { torch?: boolean }
+
+function checkTorch() {
+  const track = stream?.getVideoTracks()[0]
+  // Some phones only report the light once the stream runs; look again shortly.
+  const capabilities = track?.getCapabilities?.() as TorchCapabilities | undefined
+  torchAvailable.value = Boolean(capabilities?.torch)
+  if (!torchAvailable.value && track && !closed) setTimeout(() => {
+    if (closed || torchAvailable.value) return
+    torchAvailable.value = Boolean((track.getCapabilities?.() as TorchCapabilities | undefined)?.torch)
+  }, 1500)
+}
+
+async function toggleTorch() {
+  const track = stream?.getVideoTracks()[0]
+  if (!track) return
+  const next = !torchOn.value
+  try {
+    await track.applyConstraints({ advanced: [{ torch: next } as MediaTrackConstraintSet] })
+    torchOn.value = next
+  } catch (error) {
+    console.warn('[Scanner] The light could not be switched', error)
+    torchAvailable.value = false
+  }
+}
 
 // ── Scanned cards ────────────────────────────────────────────────────────────
 
@@ -702,7 +752,13 @@ onBeforeUnmount(() => {
   }
 }
 
-.card-scanner__close {
+.card-scanner__actions {
+  display: flex;
+  gap: $spacing-2;
+  flex-shrink: 0;
+}
+
+.card-scanner__round {
   display: grid;
   place-items: center;
   width: 40px;
@@ -719,6 +775,18 @@ onBeforeUnmount(() => {
     border-color: $color-accent;
     color: $color-accent;
     outline: none;
+  }
+
+  // The light is on.
+  &--on {
+    border-color: $color-accent;
+    background: $color-accent;
+    color: $color-text-inverse;
+
+    &:hover,
+    &:focus-visible {
+      color: $color-text-inverse;
+    }
   }
 }
 

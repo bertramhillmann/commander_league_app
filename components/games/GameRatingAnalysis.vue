@@ -8,6 +8,8 @@ import { compareGamesChronological, type ProcessedGame } from '~/composables/use
 import { formatPlayerName } from '~/utils/playerNames'
 import { getResolvedLeagueSettings } from '~/utils/leagueSettings'
 
+const { displayName } = usePlayerNames()
+
 const props = defineProps<{
   game: ProcessedGame | null
 }>()
@@ -149,7 +151,7 @@ function toRatingContribution(snapshot: PlayerRatingSnapshot, key: PlayerRatingB
         >
           <header class="game-rating-analysis__player-header">
             <div>
-              <strong class="game-rating-analysis__player-name">{{ player.name }}</strong>
+              <strong class="game-rating-analysis__player-name">{{ displayName(player.name) }}</strong>
               <span class="game-rating-analysis__player-commander">{{ player.commander }}</span>
             </div>
             <span class="game-rating-analysis__placement">{{ placementLabel(player.placement) }}</span>

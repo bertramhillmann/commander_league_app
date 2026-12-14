@@ -1,0 +1,393 @@
+<template>
+  <UITopMenu />
+
+  <div class="page page--admin-players">
+    <div class="players-shell">
+      <AdminNav />
+
+      <header class="players-hero">
+        <p class="players-hero__eyebrow">Admin Controls</p>
+        <h1 class="players-hero__title">Players</h1>
+        <p class="players-hero__subtitle">
+          Login names never change. Reset a password to give a player a temporary one they must replace at their next sign-in;
+          it is shown here once. The shared password from <code>playerLogins</code> keeps working alongside it.
+        </p>
+      </header>
+
+      <p v-if="message" class="form-msg" :class="`form-msg--${message.tone}`" role="status">{{ message.text }}</p>
+
+      <section class="players-card" aria-label="Player accounts">
+        <p v-if="error" class="players-card__empty">Could not load the players. Reload the page to try again.</p>
+        <p v-else-if="!players?.length" class="players-card__empty">No players yet.</p>
+
+        <table v-else class="players-table">
+          <thead>
+            <tr>
+              <th scope="col">Login name</th>
+              <th scope="col">Display name</th>
+              <th scope="col">Password</th>
+              <th scope="col"><span class="visually-hidden">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="player in players" :key="player.name">
+              <th scope="row" class="players-table__login">{{ player.name }}</th>
+              <td>
+                <span v-if="player.displayName" class="players-table__display">{{ player.displayName }}</span>
+                <span v-else class="players-table__muted">—</span>
+              </td>
+              <td>
+                <span class="players-table__chips">
+                  <span v-if="player.hasDatabasePassword" class="chip chip--ok">Own password</span>
+                  <span v-if="player.hasSharedPassword" class="chip">Shared password</span>
+                  <span v-if="player.mustChangePassword" class="chip chip--warn">Must change</span>
+                  <span v-if="!player.hasDatabasePassword && !player.hasSharedPassword" class="chip chip--danger">No password</span>
+                </span>
+              </td>
+              <td class="players-table__actions">
+                <button
+                  v-if="player.displayName"
+                  type="button"
+                  class="btn btn--muted"
+                  :disabled="busy"
+                  @click="confirm = { kind: 'clear', player: player.name, displayName: player.displayName }"
+                >
+                  Clear display name
+                </button>
+                <button type="button" class="btn btn--ghost" :disabled="busy" @click="confirm = { kind: 'reset', player: player.name }">
+                  Reset password
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+    </div>
+
+    <AdminDialog
+      id="admin-players-confirm"
+      :open="Boolean(confirm)"
+      eyebrow="Please confirm"
+      :title="confirm?.kind === 'reset' ? `Reset ${confirm.player}'s password?` : `Clear ${confirm?.player}'s display name?`"
+      @close="confirm = null"
+    >
+      <p v-if="confirm?.kind === 'reset'" class="admin-dialog__note">
+        {{ confirm.player }} is signed out on every device and gets a temporary password, which you will see once.
+        They have to choose a new password when they next sign in.
+      </p>
+      <p v-else-if="confirm" class="admin-dialog__note">
+        “{{ confirm.displayName }}” is removed and {{ confirm.player }} is shown by their login name again. They can pick a new display name.
+      </p>
+      <template #actions>
+        <button type="button" class="btn btn--muted" :disabled="busy" @click="confirm = null">Cancel</button>
+        <button type="button" class="btn btn--primary" :disabled="busy" @click="runConfirmed">
+          {{ busy ? 'Working…' : confirm?.kind === 'reset' ? 'Reset password' : 'Clear display name' }}
+        </button>
+      </template>
+    </AdminDialog>
+
+    <AdminDialog
+      id="admin-players-temporary"
+      :open="Boolean(issued)"
+      eyebrow="Shown once"
+      :title="`Temporary password for ${issued?.player}`"
+      @close="closeIssued"
+    >
+      <p class="admin-dialog__note">Pass it on privately. It is not stored in readable form and cannot be shown again.</p>
+      <div class="temporary">
+        <code class="temporary__value">{{ issued?.password }}</code>
+        <button type="button" class="btn btn--muted" @click="copyIssued">{{ copied ? 'Copied ✓' : 'Copy' }}</button>
+      </div>
+      <template #actions>
+        <button type="button" class="btn btn--primary" @click="closeIssued">Done</button>
+      </template>
+    </AdminDialog>
+  </div>
+</template>
+
+<script setup lang="ts">
+type AdminPlayer = {
+  name: string
+  displayName: string
+  hasDatabasePassword: boolean
+  hasSharedPassword: boolean
+  mustChangePassword: boolean
+  passwordChangedAt: string | null
+}
+type Confirm = { kind: 'reset', player: string } | { kind: 'clear', player: string, displayName: string }
+
+definePageMeta({ middleware: [] })
+useHead({ title: 'Players · Admin' })
+
+const { refreshSession, isAdmin } = useAuth()
+await refreshSession()
+if (!isAdmin.value) await navigateTo('/login')
+
+const { data: players, error, refresh } = await useFetch<AdminPlayer[]>('/api/admin/players', { key: 'admin-players' })
+
+const confirm = ref<Confirm | null>(null)
+const issued = ref<{ player: string, password: string } | null>(null)
+const busy = ref(false)
+const copied = ref(false)
+const message = ref<{ tone: 'success' | 'error', text: string } | null>(null)
+
+function playerPath(name: string) {
+  return `/api/admin/players/${encodeURIComponent(name)}`
+}
+
+async function runConfirmed() {
+  const action = confirm.value
+  if (!action) return
+  busy.value = true
+  message.value = null
+  try {
+    if (action.kind === 'reset') {
+      const result = await $fetch<{ temporaryPassword: string }>(`${playerPath(action.player)}/reset-password`, { method: 'POST' })
+      issued.value = { player: action.player, password: result.temporaryPassword }
+      copied.value = false
+    } else {
+      await $fetch(`${playerPath(action.player)}/display-name`, { method: 'DELETE' })
+      usePlayerNames().setDisplayName(action.player, null)
+      message.value = { tone: 'success', text: `${action.player} is shown by their login name again.` }
+    }
+    confirm.value = null
+    await refresh()
+  } catch (failure: any) {
+    confirm.value = null
+    message.value = { tone: 'error', text: failure?.data?.statusMessage ?? 'That did not work. Try again.' }
+    if (failure?.statusCode === 403 || failure?.statusCode === 401) {
+      await refreshSession()
+      if (!isAdmin.value) await navigateTo('/login')
+    }
+  } finally {
+    busy.value = false
+  }
+}
+
+async function copyIssued() {
+  if (!issued.value) return
+  try {
+    await navigator.clipboard.writeText(issued.value.password)
+    copied.value = true
+  } catch {
+    message.value = { tone: 'error', text: 'Copying is blocked here: select the password and copy it by hand.' }
+  }
+}
+
+function closeIssued() {
+  // Forget it: it only ever lived in this dialog.
+  if (issued.value) message.value = { tone: 'success', text: `${issued.value.player} must choose a new password at their next sign-in.` }
+  issued.value = null
+  copied.value = false
+}
+</script>
+
+<style lang="scss" scoped>
+.players-shell {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: $spacing-6 $spacing-6 $spacing-12;
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-6;
+
+  @media (max-width: 760px) {
+    padding-inline: $spacing-3;
+  }
+}
+
+.players-hero,
+.players-card {
+  background: rgba($color-bg-card, 0.58);
+  backdrop-filter: blur(10px);
+  box-shadow: $shadow-md;
+}
+
+.players-hero {
+  padding: $spacing-6;
+}
+
+.players-hero__eyebrow {
+  margin: 0 0 $spacing-2;
+  font-size: 11px;
+  font-weight: $font-weight-semibold;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba($color-primary-light, 0.8);
+}
+
+.players-hero__title {
+  margin: 0;
+  color: $color-accent;
+}
+
+.players-hero__subtitle {
+  max-width: 720px;
+  margin: $spacing-2 0 0;
+  color: $color-text-muted;
+}
+
+.players-card {
+  padding: $spacing-4;
+  overflow-x: auto;
+}
+
+.players-card__empty {
+  color: $color-text-muted;
+}
+
+.players-table {
+  width: 100%;
+  border-collapse: collapse;
+
+  th,
+  td {
+    padding: $spacing-3;
+    border-bottom: 1px solid $border-color;
+    text-align: left;
+    vertical-align: middle;
+  }
+
+  thead th {
+    font-size: $font-size-xs;
+    font-weight: $font-weight-semibold;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: $color-text-muted;
+  }
+
+  &__login {
+    font-family: $font-family-ui;
+    font-weight: $font-weight-semibold;
+  }
+
+  &__display {
+    color: $color-accent;
+  }
+
+  &__muted {
+    color: $color-text-muted;
+  }
+
+  &__chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: $spacing-2;
+  }
+}
+
+.chip {
+  padding: 2px 8px;
+  border: 1px solid $border-color-strong;
+  color: $color-text-muted;
+  white-space: nowrap;
+  @include ui-label(0.6rem);
+
+  &--ok {
+    border-color: rgba($color-success, 0.6);
+    color: $color-success;
+  }
+
+  &--warn {
+    border-color: rgba($color-warning, 0.7);
+    color: $color-warning;
+  }
+
+  &--danger {
+    border-color: rgba($color-danger, 0.7);
+    color: #e06a5c;
+  }
+}
+
+.temporary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: $spacing-3;
+}
+
+.temporary__value {
+  padding: 10px $spacing-4;
+  border: 1px solid rgba($color-accent, 0.6);
+  background: rgba(3, 3, 3, 0.8);
+  color: $color-accent-light;
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 1.25rem;
+  letter-spacing: 0.08em;
+  user-select: all;
+}
+
+.btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 14px;
+  border: 1px solid transparent;
+  border-radius: $border-radius-md;
+  font: inherit;
+  font-size: $font-size-sm;
+  font-weight: $font-weight-semibold;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background $transition-fast, color $transition-fast, border-color $transition-fast;
+}
+
+.btn--primary {
+  background: $color-primary;
+  border-color: rgba($color-primary-light, 0.4);
+  color: $color-text;
+}
+
+.btn--muted {
+  background: rgba($color-bg-elevated, 0.68);
+  border-color: rgba($border-color, 0.75);
+  color: $color-text-muted;
+}
+
+.btn--ghost {
+  background: transparent;
+  border-color: rgba($color-danger, 0.35);
+  color: $color-danger;
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.form-msg {
+  padding: $spacing-3 $spacing-4;
+  font-size: $font-size-sm;
+  font-weight: $font-weight-semibold;
+}
+
+.form-msg--success {
+  border: 1px solid rgba($color-success, 0.3);
+  background: rgba($color-success, 0.12);
+  color: $color-success;
+}
+
+.form-msg--error {
+  border: 1px solid rgba($color-danger, 0.3);
+  background: rgba($color-danger, 0.12);
+  color: $color-danger;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+</style>

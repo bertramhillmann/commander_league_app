@@ -21,6 +21,10 @@ export interface IPlayerPurchase {
 export interface IPlayer extends Document {
   name: string
   nameKey: string
+  // Shown to people instead of name. name / nameKey never change: they stay the key everywhere.
+  displayName?: string
+  // impersonationKey(displayName), unique among players, see utils/displayNames.ts
+  displayNameKey?: string
   purchases: IPlayerPurchase[]
   // Image URL shown behind the player's battlefield at the Commander table.
   playmat?: string
@@ -57,11 +61,19 @@ const PlayerSchema = new Schema<IPlayer>(
   {
     name: { type: String, required: true, unique: true, index: true },
     nameKey: { type: String, required: true, unique: true, index: true },
+    displayName: { type: String },
+    displayNameKey: { type: String },
     purchases: { type: [PlayerPurchaseSchema], default: [] },
     playmat: { type: String, default: '' },
     tapLeft: { type: Boolean, default: false },
   },
   { timestamps: true }
+)
+
+// Two players can never pick the same display name, even in a race.
+PlayerSchema.index(
+  { displayNameKey: 1 },
+  { unique: true, partialFilterExpression: { displayNameKey: { $type: 'string' } } },
 )
 
 export const Player: Model<IPlayer> =

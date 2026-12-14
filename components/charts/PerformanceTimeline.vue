@@ -19,7 +19,7 @@
           @contextmenu.prevent="soloSeries(s.name)"
         >
           <span class="perf-chart__legend-dot" :style="{ background: s.color }" />
-          {{ s.name }}
+          {{ displayName(s.name) }}
         </button>
       </div>
     </div>
@@ -51,6 +51,8 @@
 
 <script setup lang="ts">
 import type { Chart, ChartConfiguration, TooltipItem } from 'chart.js'
+
+const { displayName } = usePlayerNames()
 
 export interface PerformancePlayerSeries {
   name: string
@@ -281,7 +283,7 @@ function buildConfig(): ChartConfiguration<'line'> {
     data: {
       labels: displayLabels.value,
       datasets: displaySeries.value.map((s) => ({
-        label: s.name,
+        label: displayName(s.name),
         data: s.data,
         borderColor: s.color,
         backgroundColor: props.filled ? withAlpha(s.color, 0.15) : 'transparent',

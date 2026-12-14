@@ -10,12 +10,12 @@
       <img
         v-if="imageUrl"
         :src="imageUrl"
-        :alt="alt ?? name"
+        :alt="alt ?? shownName"
         loading="lazy"
         decoding="async"
         class="player-portrait__img"
       />
-      <span v-else class="player-portrait__initials" :aria-label="alt ?? name">{{ initials }}</span>
+      <span v-else class="player-portrait__initials" :aria-label="alt ?? shownName">{{ initials }}</span>
     </span>
   </span>
 </template>
@@ -56,7 +56,10 @@ const imageUrl = computed(() => {
   return portraits[props.name.trim().toLowerCase()] ?? null
 })
 
-const initials = computed(() => props.name.slice(0, 2).toUpperCase())
+// Images are found by internal name; initials and labels use the display name.
+const { displayName } = usePlayerNames()
+const shownName = computed(() => displayName(props.name))
+const initials = computed(() => shownName.value.slice(0, 2).toUpperCase())
 </script>
 
 <style lang="scss" scoped>

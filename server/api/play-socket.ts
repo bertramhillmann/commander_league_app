@@ -5,7 +5,7 @@ import { normalizeCursor, normalizePlaymat, type LiveTable, type PlayEvent, type
 import { importPlayDecks } from '../utils/playDecks'
 import { applyTableAction, applyTablePrefs, createPlayTable, isPlayTableRunning, settleRestartVote, summarizePlayTable, viewPlayTable, type PlayTable } from '../utils/playTable'
 import { loadTablePrefs, savePlaymat, saveTapLeft } from '../utils/playmats'
-import { authorizeRealtime, hasRealtimeSession } from '../utils/realtime'
+import { authenticateRealtimeMessage, authorizeRealtime, clearRealtimeAuthTimer, hasRealtimeSession, startRealtimeAuthTimer } from '../utils/realtime'
 import { isAdminUser } from '../utils/playerAuth'
 import {
   CheckpointConflictError, PlayStateError, deletePlayCheckpoint, findRecordedPlayGame, insertPlayCheckpoint,
@@ -472,78 +472,97 @@ async function handlePod(state: PlayPeer, payload: Record<string, unknown>) {
   publishPresence()
 }
 
+// Which table the socket opens, once the player is known. A Response is the refusal.
+async function prepareTable(context: Record<string, unknown>, url: string): Promise<Response | undefined> {
+  const admin = isAdminUser(useRuntimeConfig().admins, context.playerName as string)
+  context.playAdmin = admin
+  prune()
+  const tableId = new URL(url).searchParams.get('table')
+  if (!tableId) return
+  if (!/^[\da-f-]{36}$/i.test(tableId)) return new Response('Table unavailable', { status: 404 })
+  let table = tables.get(tableId)
+  if (!table) {
+    try {
+      const saved = await loadPlayCheckpoint(tableId)
+      table = finishedIds.has(tableId) ? undefined : tables.get(tableId) ?? saved
+      if (!table) {
+        const gameId = await findRecordedPlayGame(tableId)
+        if (!gameId) return new Response('Table unavailable', { status: 404 })
+        context.recordedGame = gameId
+        return
+      }
+      if (!admin && !table.players.some(player => player.key === context.playerKey)) {
+        return new Response('Table unavailable', { status: 404 })
+      }
+      await refreshTablePrefs(table)
+      tables.set(tableId, tables.get(tableId) ?? table)
+      table = tables.get(tableId)!
+      checkpoints.set(tableId, savedPlaySummary(table))
+    } catch {
+      return new Response('Could not load the saved table', { status: 503 })
+    }
+  }
+  // Players reconnect to their seat; anyone else may watch a running game.
+  const seated = table.players.some(player => player.key === context.playerKey)
+  if (!seated && !admin && !isPlayTableRunning(table)) return new Response('Table unavailable', { status: 404 })
+  context.table = tableId
+  context.spectator = !seated
+}
+
+async function admit(peer: Peer) {
+  const recorded = peer.context.recordedGame
+  if (typeof recorded === 'string') {
+    send(peer, { type: 'finished', gameId: recorded })
+    return peer.close(1000)
+  }
+  const key = peer.context.playerKey as string
+  const name = peer.context.playerName as string
+  const table = peer.context.table as string | undefined
+  const spectator = peer.context.spectator === true
+  const admin = peer.context.playAdmin === true
+  const state: PlayPeer = { peer, key, name, table, spectator, admin, active: false, seenAt: Date.now() }
+  peers.set(peer.id, state)
+  if (table) {
+    const room = tables.get(table)
+    if (!room) return peer.close(1008, 'Table unavailable')
+    room.updatedAt = Date.now()
+    if (!spectator) recentTable.set(key, room.id)
+    // Everyone at the table sees who came back or who is watching now.
+    broadcastTable(room)
+    publishPresence()
+  } else {
+    publishPresence(state)
+    try {
+      for (const summary of await listPlayCheckpoints(key, admin)) {
+        if (!finishedIds.has(summary.id) && !checkpoints.has(summary.id)) checkpoints.set(summary.id, summary)
+      }
+      publishPresence()
+    } catch {
+      send(peer, { type: 'error', message: 'Could not load saved games. Reload Play to try again.' })
+    }
+  }
+}
+
 export default defineWebSocketHandler({
   async upgrade(request) {
-    const rejection = authorizeRealtime(request)
+    const rejection = await authorizeRealtime(request)
     if (rejection) return rejection
-    const admin = isAdminUser(useRuntimeConfig().admins, request.context.playerName as string)
-    request.context.playAdmin = admin
-    prune()
-    const tableId = new URL(request.url).searchParams.get('table')
-    if (!tableId) return
-    if (!/^[\da-f-]{36}$/i.test(tableId)) return new Response('Table unavailable', { status: 404 })
-    let table = tables.get(tableId)
-    if (!table) {
-      try {
-        const saved = await loadPlayCheckpoint(tableId)
-        table = finishedIds.has(tableId) ? undefined : tables.get(tableId) ?? saved
-        if (!table) {
-          const gameId = await findRecordedPlayGame(tableId)
-          if (!gameId) return new Response('Table unavailable', { status: 404 })
-          request.context.recordedGame = gameId
-          return
-        }
-        if (!admin && !table.players.some(player => player.key === request.context.playerKey)) {
-          return new Response('Table unavailable', { status: 404 })
-        }
-        await refreshTablePrefs(table)
-        tables.set(tableId, tables.get(tableId) ?? table)
-        table = tables.get(tableId)!
-        checkpoints.set(tableId, savedPlaySummary(table))
-      } catch {
-        return new Response('Could not load the saved table', { status: 503 })
-      }
-    }
-    // Players reconnect to their seat; anyone else may watch a running game.
-    const seated = table.players.some(player => player.key === request.context.playerKey)
-    if (!seated && !admin && !isPlayTableRunning(table)) return new Response('Table unavailable', { status: 404 })
-    request.context.table = tableId
-    request.context.spectator = !seated
+    // An app that authenticates with its first message gets its table checked then.
+    request.context.upgradeUrl = request.url
+    if (request.context.awaitingAuth) return
+    return await prepareTable(request.context, request.url)
   },
   async open(peer) {
-    const recorded = peer.context.recordedGame
-    if (typeof recorded === 'string') {
-      send(peer, { type: 'finished', gameId: recorded })
-      return peer.close(1000)
-    }
-    const key = peer.context.playerKey as string
-    const name = peer.context.playerName as string
-    const table = peer.context.table as string | undefined
-    const spectator = peer.context.spectator === true
-    const admin = peer.context.playAdmin === true
-    const state: PlayPeer = { peer, key, name, table, spectator, admin, active: false, seenAt: Date.now() }
-    peers.set(peer.id, state)
-    if (table) {
-      const room = tables.get(table)
-      if (!room) return peer.close(1008, 'Table unavailable')
-      room.updatedAt = Date.now()
-      if (!spectator) recentTable.set(key, room.id)
-      // Everyone at the table sees who came back or who is watching now.
-      broadcastTable(room)
-      publishPresence()
-    } else {
-      publishPresence(state)
-      try {
-        for (const summary of await listPlayCheckpoints(key, admin)) {
-          if (!finishedIds.has(summary.id) && !checkpoints.has(summary.id)) checkpoints.set(summary.id, summary)
-        }
-        publishPresence()
-      } catch {
-        send(peer, { type: 'error', message: 'Could not load saved games. Reload Play to try again.' })
-      }
-    }
+    if (peer.context.awaitingAuth) return startRealtimeAuthTimer(peer)
+    await admit(peer)
   },
   async message(peer, message) {
+    if (peer.context.awaitingAuth) {
+      if (!await authenticateRealtimeMessage(peer, message)) return
+      const rejection = await prepareTable(peer.context, String(peer.context.upgradeUrl ?? peer.request.url))
+      if (rejection) return peer.close(1008, await rejection.text())
+      return await admit(peer)
+    }
     const state = peers.get(peer.id)
     if (!state || !hasRealtimeSession(peer)) return peer.close(1008, 'Session expired')
     if (message.uint8Array().length > 4096) return peer.close(1009, 'Message too large')
@@ -591,6 +610,7 @@ export default defineWebSocketHandler({
     publishPresence()
   },
   close(peer) {
+    clearRealtimeAuthTimer(peer)
     const state = peers.get(peer.id)
     if (!state) return
     peers.delete(peer.id)

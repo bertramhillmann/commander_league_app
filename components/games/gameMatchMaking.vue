@@ -4,6 +4,8 @@ import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { formatPlayerName } from '~/utils/playerNames'
 import type { PodPick } from '~/utils/play'
 
+const { displayName } = usePlayerNames()
+
 const props = withDefaults(defineProps<{
   allowCreate?: boolean
   showHeader?: boolean
@@ -27,12 +29,12 @@ const portraits = Object.fromEntries(
   Object.entries(portraitModules).map(([path, url]) => [path.split('/').pop()?.replace(/\.png$/i, '').toLowerCase() ?? '', url]),
 )
 const getPortrait = (name: string) => portraits[name.toLowerCase()] ?? null
-const initials = (name: string) => name.slice(0, 2).toUpperCase()
+const initials = (name: string) => displayName(name).slice(0, 2).toUpperCase()
 // Partners are joined with " / "; the first one stands for the seat.
 const leadCommander = (commander: string) => commander.split(' / ')[0] ?? ''
 
 function deleteGame(game: { id: string, players: Array<{ name: string }> }) {
-  const names = game.players.map(player => player.name).join(', ')
+  const names = game.players.map(player => displayName(player.name)).join(', ')
   if (!window.confirm(`Delete the running game of ${names}? No result is recorded and the table closes for everyone.`)) return
   deleteTable(game.id)
 }
@@ -358,7 +360,7 @@ watch(
         <h2>{{ isHost ? 'Your pod' : 'Pod invitation' }}</h2>
         <ul class="mm__placement-grid">
           <li v-for="member in pod.members" :key="member.key" class="mm__placement-row">
-            <span class="mm__placement-player">{{ member.name }}</span>
+            <span class="mm__placement-player">{{ displayName(member.name) }}</span>
             <span class="mm__placement-commander">{{ member.commander || (member.accepted ? 'Choosing a commander…' : 'Invitation sent') }}</span>
             <span class="mm__presence" :class="{ 'mm__presence--active': pod.ready.includes(member.key) }">
               {{ pod.ready.includes(member.key) ? 'Ready' : member.accepted ? 'Accepted' : 'Invited' }}
@@ -415,7 +417,7 @@ watch(
               class="mm__live-delete"
               :disabled="!connected"
               title="Delete this game (admin)"
-              :aria-label="`Delete the game of ${game.players.map(player => player.name).join(', ')}`"
+              :aria-label="`Delete the game of ${game.players.map(player => displayName(player.name)).join(', ')}`"
               @click="deleteGame(game)"
             >
               <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square">
@@ -442,7 +444,7 @@ watch(
               >
                 <PlayersPlayerPortrait :name="player.name" :src="getPortrait(player.name)" :size="34" alt="" class="mm__live-avatar" />
                 <span class="mm__live-seat-text">
-                  <strong>{{ player.name }}</strong>
+                  <strong>{{ displayName(player.name) }}</strong>
                   <span>{{ player.conceded ? 'Conceded' : player.commander }}</span>
                 </span>
                 <i
@@ -488,7 +490,7 @@ watch(
           }"
           :disabled="isDisabled(opt.name) || isMine(opt.name)"
           :aria-pressed="isSelected(opt.name)"
-          :title="isMine(opt.name) ? 'You are always in your own pod' : podMember(opt.name) ? 'Click to withdraw the invitation' : isSelected(opt.name) ? 'Click to deselect' : isPresent(opt.name) ? 'Click to select, then send the invitations' : `${opt.name} is offline`"
+          :title="isMine(opt.name) ? 'You are always in your own pod' : podMember(opt.name) ? 'Click to withdraw the invitation' : isSelected(opt.name) ? 'Click to deselect' : isPresent(opt.name) ? 'Click to select, then send the invitations' : `${displayName(opt.name)} is offline`"
           @click="togglePlayer(opt.name)"
         >
           <span class="mm__pcard-portrait">
@@ -497,7 +499,7 @@ watch(
           </span>
           <span v-if="isSelected(opt.name)" class="mm__pcard-seal" aria-hidden="true">✓</span>
           <span class="mm__pcard-body">
-            <span class="mm__pcard-name">{{ opt.name }}</span>
+            <span class="mm__pcard-name">{{ displayName(opt.name) }}</span>
             <span v-if="playerStatus(opt.name)" class="mm__pcard-status" :class="`mm__pcard-status--${playerStatus(opt.name)!.kind}`">
               <i aria-hidden="true" />{{ playerStatus(opt.name)!.label }}
             </span>
@@ -608,13 +610,13 @@ watch(
               <div class="mm__content-top">
                 <div class="mm__player-block">
                   <div class="mm__player-row">
-                    <div class="mm__player">{{ suggestion.playerName }}</div>
+                    <div class="mm__player">{{ displayName(suggestion.playerName) }}</div>
                     <span v-if="!isMine(suggestion.playerName) && memberStatus(suggestion.playerName)" class="mm__member-status">
                       {{ memberStatus(suggestion.playerName) }}
                     </span>
                   </div>
                   <p v-if="!isMine(suggestion.playerName) && podMember(suggestion.playerName) && !podMember(suggestion.playerName)?.commander" class="mm__member-note">
-                    Suggested pick · {{ suggestion.playerName }} chooses their own commander
+                    Suggested pick · {{ displayName(suggestion.playerName) }} chooses their own commander
                   </p>
               </div>
 

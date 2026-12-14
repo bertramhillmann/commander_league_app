@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { CARD_BACK_IMAGE, PLAY_ZONES, canHandle, type CardToken, type PlayZone, type TableArea, type TableCard, type TableFelt, type TablePlayer } from '~/utils/play'
 
+const { displayName } = usePlayerNames()
+
 const props = defineProps<{
   player: TablePlayer
   you: string
@@ -161,7 +163,7 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
       />
       <div class="seat__who">
         <h2>
-          {{ player.name }}
+          {{ displayName(player.name) }}
           <span v-if="mine" class="seat__tag seat__tag--you">You</span>
           <span v-if="player.conceded" class="seat__tag">Conceded</span>
           <span v-else-if="player.online === false" class="seat__tag seat__tag--offline" title="This player's table is closed. They can rejoin from Play.">Disconnected</span>
@@ -189,7 +191,7 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
       <span v-if="playmat && !matFailed" class="seat__mat" aria-hidden="true">
         <img :src="playmat" alt="" referrerpolicy="no-referrer" draggable="false" @error="matFailed = true">
       </span>
-      <span class="seat__mark" aria-hidden="true">{{ player.name }}</span>
+      <span class="seat__mark" aria-hidden="true">{{ displayName(player.name) }}</span>
       <!-- Every battlefield shares one shape, so a layout reads the same at every seat. Where
            this seat is wider or taller than that shape, the dashed outline marks the play area. -->
       <div ref="area" class="seat__area" :class="{ 'seat__area--mirrored': mirrored }">
@@ -238,7 +240,7 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
       >
         <h3 v-if="pile.zone === 'command'">{{ compact ? SHORT[pile.zone] : PLAY_ZONES[pile.zone] }} <span>{{ pile.cards.length }}</span></h3>
         <h3 v-else>
-          <button type="button" class="zone__open" :title="`Show ${player.name}'s ${PLAY_ZONES[pile.zone].toLowerCase()} in order`" @click.stop="emit('view', pile.zone, player.key)">
+          <button type="button" class="zone__open" :title="`Show ${displayName(player.name)}'s ${PLAY_ZONES[pile.zone].toLowerCase()} in order`" @click.stop="emit('view', pile.zone, player.key)">
             {{ compact ? SHORT[pile.zone] : PLAY_ZONES[pile.zone] }} <span>{{ pile.cards.length }}</span>
           </button>
         </h3>

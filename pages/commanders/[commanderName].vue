@@ -87,7 +87,7 @@
                 <NuxtLink
                   class="player-row__name"
                   :to="`/players/${encodeURIComponent(row.playerName)}`"
-                >{{ row.playerName }}</NuxtLink>
+                >{{ displayName(row.playerName) }}</NuxtLink>
                 <button
                   v-if="showCommanderTitles"
                   type="button"
@@ -184,6 +184,8 @@ import { formatLoosterPoints } from '~/utils/loosterPoints'
 import { TIER_META, blendScore, getTier, smoothedTierScore } from '~/utils/tiers'
 import { getCommanderTitleSummary, type CommanderTitleResult } from '~/utils/titles'
 import type { Tier } from '~/utils/tiers'
+
+const { displayName } = usePlayerNames()
 
 const route = useRoute()
 const commanderName = computed(() => route.params.commanderName as string)

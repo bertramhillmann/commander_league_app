@@ -16,7 +16,7 @@
         <div class="top-commander__eyebrow">Top Commander Pairing</div>
         <h2 class="top-commander__title">
           <NuxtLink class="top-commander__player" :to="`/players/${encodeURIComponent(topEntry.player)}`">
-            {{ topEntry.player }}
+            {{ displayName(topEntry.player) }}
           </NuxtLink>
           <span class="top-commander__title-sep">×</span>
           <NuxtLink class="top-commander__commander" :to="`/commanders/${encodeURIComponent(topEntry.commander)}`">
@@ -100,7 +100,7 @@
       <div class="top-commander__peak-title">
         Highest ever MMR:
         <NuxtLink class="top-commander__peak-player" :to="`/players/${encodeURIComponent(peakEntry.player)}`">
-          {{ peakEntry.player }}
+          {{ displayName(peakEntry.player) }}
         </NuxtLink>
         <span class="top-commander__peak-sep">×</span>
         <NuxtLink class="top-commander__peak-commander" :to="`/commanders/${encodeURIComponent(peakEntry.commander)}`">
@@ -150,7 +150,7 @@
         <div class="top-commander__runner-rank">#{{ index + 2 }}</div>
         <div class="top-commander__runner-header">
           <NuxtLink class="top-commander__runner-player" :to="`/players/${encodeURIComponent(entry.player)}`">
-            {{ entry.player }}
+            {{ displayName(entry.player) }}
           </NuxtLink>
           <span class="top-commander__runner-sep">×</span>
           <NuxtLink class="top-commander__runner-commander" :to="`/commanders/${encodeURIComponent(entry.commander)}`">
@@ -208,6 +208,8 @@
 import { compareGamesChronological } from '~/composables/useLeagueState'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { getCommanderTitleSummary, type CommanderTitleResult } from '~/utils/titles'
+
+const { displayName } = usePlayerNames()
 
 type PairStats = {
   player: string
@@ -300,7 +302,7 @@ const rankedEntries = computed<PairStats[]>(() => {
       const peakGame = peakRecord ? gamesById.value.get(peakRecord.gameId) : null
       const peakPod = (peakGame?.players ?? [])
         .filter((podPlayer) => podPlayer.name !== player)
-        .map((podPlayer) => `${podPlayer.name} (${podPlayer.commander})`)
+        .map((podPlayer) => `${displayName(podPlayer.name)} (${podPlayer.commander})`)
 
       pairStats.push({
         player,

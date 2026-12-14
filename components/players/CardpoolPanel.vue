@@ -15,9 +15,9 @@
       <header class="cardpool__header">
         <div>
           <p class="cardpool__eyebrow">
-            <template v-if="building">Deck building · {{ playerName }}</template>
-            <template v-else-if="selectedDeck">Deck · {{ playerName }}<template v-if="selectedDeck.name"> · {{ deckCommanderName(selectedDeck) }}</template></template>
-            <template v-else>{{ playerName }}'s collection</template>
+            <template v-if="building">Deck building · {{ shownPlayerName }}</template>
+            <template v-else-if="selectedDeck">Deck · {{ shownPlayerName }}<template v-if="selectedDeck.name"> · {{ deckCommanderName(selectedDeck) }}</template></template>
+            <template v-else>{{ shownPlayerName }}'s collection</template>
           </p>
           <h2 id="cardpool-title" class="cardpool__title">
             <template v-if="building?.step === 'commander'">New deck</template>
@@ -95,7 +95,7 @@
         <span class="cardpool-trade-bar__sigil" aria-hidden="true">⇄</span>
         <div class="cardpool-trade-bar__text">
           <p class="cardpool-trade-bar__title">
-            Trade in progress with <strong>{{ playerName }}</strong>
+            Trade in progress with <strong>{{ shownPlayerName }}</strong>
             <span class="cardpool-trade-bar__count">{{ requestedKeys.size }} picked</span>
           </p>
           <p class="cardpool-trade-bar__hint">Click cards to select them and request them together, or right-click a card and choose “Request for trade”.</p>
@@ -167,7 +167,7 @@
         <p class="cardpool__empty-text">
           <template v-if="loading">Opening the vault…</template>
           <template v-else-if="isOwner">Cards you own appear here once they are added to your cardpool.</template>
-          <template v-else>{{ playerName }} has no free cards in the cardpool right now.</template>
+          <template v-else>{{ shownPlayerName }} has no free cards in the cardpool right now.</template>
         </p>
       </div>
 
@@ -655,6 +655,10 @@ const props = withDefaults(defineProps<{
   loading: false,
 })
 
+// The player is shown by display name; playerName stays the key for API calls.
+const { displayName } = usePlayerNames()
+const shownPlayerName = computed(() => displayName(props.playerName))
+
 const emit = defineEmits<{
   /** The cardpool changed on the server (import, renamed card): load it again. */
   refresh: []
@@ -890,13 +894,13 @@ function decorateCard(card: CardpoolEntry): CardTileDecor {
 function decorateOthersCard(card: CardpoolEntry): CardTileDecor {
   const requested = requestedKeys.value.has(card.id)
   const trade = requested ? 'Requested' : undefined
-  const tradeLine = requested ? `\nIn your open trade with ${props.playerName}` : ''
+  const tradeLine = requested ? `\nIn your open trade with ${shownPlayerName.value}` : ''
   if (card.unlimited) return { highlight: null, label: '', title: `${card.name}\nBasic land: every player has as many as they need`, dots: [] }
   if (card.inDeck) {
     return {
       highlight: 'in-deck',
       label: 'In deck',
-      title: `${card.name}\nIn one of ${props.playerName}'s decks. You can still ask for it: if they agree, it leaves their deck.${tradeLine}`,
+      title: `${card.name}\nIn one of ${shownPlayerName.value}'s decks. You can still ask for it: if they agree, it leaves their deck.${tradeLine}`,
       dots: [],
       trade,
     }
@@ -905,7 +909,7 @@ function decorateOthersCard(card: CardpoolEntry): CardTileDecor {
     ? {
         highlight: 'reserved',
         label: 'Reserved',
-        title: `${card.name}\nReserved: on the Maybeboard of one of ${props.playerName}'s decks${tradeLine}`,
+        title: `${card.name}\nReserved: on the Maybeboard of one of ${shownPlayerName.value}'s decks${tradeLine}`,
         dots: [],
         trade,
       }
@@ -1148,12 +1152,12 @@ const cardMenuItems = computed<CardMenuItem[]>(() => {
   }
   return [
     requested
-      ? { key: 'trade', label: 'Requested for trade', icon: '✓', hint: `In your open trade with ${props.playerName}`, done: true, disabled: true }
+      ? { key: 'trade', label: 'Requested for trade', icon: '✓', hint: `In your open trade with ${shownPlayerName.value}`, done: true, disabled: true }
       : {
           key: 'trade',
           label: 'Request for trade',
           icon: '⇄',
-          hint: entry.inDeck ? `In one of ${props.playerName}'s decks; it would leave it` : `Ask ${props.playerName} for this card`,
+          hint: entry.inDeck ? `In one of ${shownPlayerName.value}'s decks; it would leave it` : `Ask ${shownPlayerName.value} for this card`,
           disabled: requestingKey.value !== null,
         },
     scryfall,
@@ -1311,7 +1315,7 @@ function onTradePickClick(event: MouseEvent) {
     return
   }
   if (requestedKeys.value.has(key)) {
-    showToast(`${entry.name} is already in your open trade with ${props.playerName}.`)
+    showToast(`${entry.name} is already in your open trade with ${shownPlayerName.value}.`)
     return
   }
   next.add(key)
@@ -1340,8 +1344,8 @@ async function requestSelectedCards() {
     const added = result.added.length
     const skipped = result.skipped.length ? ` ${result.skipped.length} could not be requested.` : ''
     showToast(added
-      ? `Requested ${added === 1 ? result.added[0] : `${added} cards`} from ${props.playerName}. ${added === 1 ? 'It is' : 'They are'} in your open trade with them.${skipped}`
-      : `These cards are already in your open trade with ${props.playerName}.${skipped}`)
+      ? `Requested ${added === 1 ? result.added[0] : `${added} cards`} from ${shownPlayerName.value}. ${added === 1 ? 'It is' : 'They are'} in your open trade with them.${skipped}`
+      : `These cards are already in your open trade with ${shownPlayerName.value}.${skipped}`)
   } catch (error: any) {
     showToast(error?.data?.statusMessage ?? 'Could not request these cards.')
   } finally {
@@ -1360,8 +1364,8 @@ async function requestTrade(entry: CardpoolEntry) {
     tradeWithPlayer.value = result.trade
     if (!pickingFor.value) pickingFor.value = { tradeId: result.trade.id, player: props.playerName }
     showToast(result.alreadyRequested
-      ? `${entry.name} is already in your open trade with ${props.playerName}.`
-      : `Requested ${entry.name} from ${props.playerName}. It's in your open trade with them.`)
+      ? `${entry.name} is already in your open trade with ${shownPlayerName.value}.`
+      : `Requested ${entry.name} from ${shownPlayerName.value}. It's in your open trade with them.`)
   } catch (error: any) {
     showToast(error?.data?.statusMessage ?? 'Could not request this card.')
   } finally {

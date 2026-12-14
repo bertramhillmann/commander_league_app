@@ -8,6 +8,8 @@ export interface INotification {
   title: string
   message: string
   tradeId?: string
+  /** Internal names the title and message mention (shown as display names). */
+  players?: string[]
   createdAt: Date
   readAt?: Date
 }
@@ -19,6 +21,7 @@ const NotificationSchema = new Schema<INotification>({
   title: { type: String, required: true },
   message: { type: String, required: true },
   tradeId: String,
+  players: { type: [String], default: undefined },
   createdAt: { type: Date, required: true, default: Date.now },
   readAt: Date,
 }, { collection: 'notifications', versionKey: false })

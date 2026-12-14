@@ -130,7 +130,7 @@
           <div class="shop-history__filter-actions">
             <select v-model="selectedHistoryPlayer" class="shop-history__filter">
               <option value="">All players</option>
-              <option v-for="playerName in purchasePlayerOptions" :key="playerName" :value="playerName">{{ playerName }}</option>
+              <option v-for="playerName in purchasePlayerOptions" :key="playerName" :value="playerName">{{ displayName(playerName) }}</option>
             </select>
             <select v-model="selectedHistorySet" class="shop-history__filter">
               <option value="">All sets</option>
@@ -197,7 +197,7 @@
                     >
                   </a>
                   <div>
-                    <p class="purchase-card__player">{{ purchase.playerName }}</p>
+                    <p class="purchase-card__player">{{ displayName(purchase.playerName) }}</p>
                     <h3 class="purchase-card__title">{{ purchase.name }}</h3>
                   </div>
                 </div>
@@ -312,9 +312,9 @@
                 <label class="form-field">
                   <span class="form-label">Player</span>
                   <select v-if="isAdmin && !editingPurchaseId" v-model="form.playerName" class="form-input">
-                    <option v-for="name in selectablePlayers" :key="name" :value="name">{{ name }}</option>
+                    <option v-for="name in selectablePlayers" :key="name" :value="name">{{ displayName(name) }}</option>
                   </select>
-                  <input v-else :value="form.playerName" class="form-input" readonly />
+                  <input v-else :value="displayName(form.playerName)" class="form-input" readonly />
                 </label>
 
                 <label class="form-field">
@@ -461,6 +461,8 @@ import { formatPlayerName } from '~/utils/playerNames'
 import type { LoosterCardPrinting, LoosterPurchaseRecord } from '~/utils/loosterPurchases'
 import type { ScryfallCard } from '~/services/scryfallService'
 import { getShopItems, getStartedSeasonCount, type ShopItem } from '~/utils/shopOptions'
+
+const { displayName } = usePlayerNames()
 
 type PurchaseFormState = {
   playerName: string
@@ -1234,7 +1236,7 @@ function cancelEditPurchase() {
 }
 
 async function deletePurchase(purchase: LoosterPurchaseRecord) {
-  const confirmed = window.confirm(`Delete purchase for ${purchase.playerName} from ${purchase.date}?`)
+  const confirmed = window.confirm(`Delete purchase for ${displayName(purchase.playerName)} from ${purchase.date}?`)
   if (!confirmed) return
 
   successMessage.value = ''

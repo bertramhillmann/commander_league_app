@@ -107,7 +107,7 @@
                 class="commander-row__leader-name"
                 :to="`/players/${encodeURIComponent(selectedLeader(row)!.playerName)}`"
               >
-                {{ selectedLeader(row)!.playerName }}
+                {{ displayName(selectedLeader(row)!.playerName) }}
               </NuxtLink>
               <span v-if="selectedLeader(row)!.tier" class="commander-row__leader-tier">
                 <IconsTierIcon :tier="selectedLeader(row)!.tier!" :size="12" />
@@ -127,7 +127,7 @@
                     class="commander-row__leader-other-name"
                     :to="`/players/${encodeURIComponent(player.playerName)}`"
                   >
-                    {{ player.playerName }}
+                    {{ displayName(player.playerName) }}
                   </NuxtLink>
                   <span v-if="index < otherPlayers(row).length - 1" class="commander-row__leader-others-separator">, </span>
                 </template>
@@ -158,6 +158,8 @@
 import { formatLoosterPoints, roundLoosterPoints } from '~/utils/loosterPoints'
 
 import { TIER_META, blendScore, getTier, computeGlobalCommanderBaseline, computePlayerCommanderTier, type Tier } from '~/utils/tiers'
+
+const { displayName } = usePlayerNames()
 
 type SortKey = 'plays' | 'winRate' | 'avgPoints'
 type LeaderMode = 'overall' | 'pairing'

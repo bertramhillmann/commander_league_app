@@ -12,7 +12,7 @@
         <select v-model="selectedPlayerFilter" class="pairings__filter-select">
           <option value="">All Players</option>
           <option v-for="playerName in availablePlayers" :key="playerName" :value="playerName">
-            {{ playerName }}
+            {{ displayName(playerName) }}
           </option>
         </select>
       </label>
@@ -95,7 +95,7 @@
             <td class="standings__td standings__td--name">
               <div class="standings__pairing-name">
                 <PlayersPlayerPortrait :name="row.playerName" :size="34" :tone="rankTone(row.rank)" />
-                <NuxtLink class="standings__player-link" :to="`/players/${encodeURIComponent(row.playerName)}`">{{ row.playerName }}</NuxtLink>
+                <NuxtLink class="standings__player-link" :to="`/players/${encodeURIComponent(row.playerName)}`">{{ displayName(row.playerName) }}</NuxtLink>
               </div>
             </td>
             <td class="standings__td standings__td--name">
@@ -194,6 +194,8 @@ import { getPlayerCommanderMetrics } from '~/composables/useLeagueState'
 import { getCommanderTierFromMMR, type CommanderMMRTier } from '~/composables/useCommanderMMR'
 import { formatLoosterPoints } from '~/utils/loosterPoints'
 import { formatPlayerName } from '~/utils/playerNames'
+
+const { displayName } = usePlayerNames()
 
 const { gameRecords } = useLeagueState()
 const { user, ensureSession } = useAuth()

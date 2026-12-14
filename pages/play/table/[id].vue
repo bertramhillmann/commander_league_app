@@ -7,6 +7,8 @@ import {
 import { fetchCardByName, getCardImageUrl } from '~/services/scryfallService'
 import { vDraggablePanel } from '~/composables/useDraggablePanel'
 
+const { displayName, withKnownDisplayNames } = usePlayerNames()
+
 useHead({ title: 'Commander Table · LCL' })
 
 const state = shallowRef<TableView>()
@@ -28,7 +30,7 @@ const { connected, send } = usePlaySocket({
       if (state.value?.savedAt !== event.state.savedAt) savingTurn.value = false
       state.value = event.state
     } else if (event.type === 'error') {
-      message.value = event.message
+      message.value = withKnownDisplayNames(event.message)
       savingTurn.value = false
       recording.value = false
     } else if (event.type === 'finished') {
@@ -274,7 +276,7 @@ function dismissTurnBanner() {
 function showTurnBanner() {
   hideTurnBanner()
   const yours = yourTurn.value && !spectating.value
-  turnBanner.value = { id: ++turnBannerId, name: turnPlayer.value?.name ?? '—', number: state.value?.turnNumber ?? 0, yours }
+  turnBanner.value = { id: ++turnBannerId, name: displayName(turnPlayer.value?.name) || '—', number: state.value?.turnNumber ?? 0, yours }
   turnBannerSince = Date.now()
   if (yours) for (const type of TURN_BANNER_EVENTS) window.addEventListener(type, dismissTurnBanner, { capture: true, passive: true })
   else turnBannerTimer = setTimeout(hideTurnBanner, TURN_BANNER_MS)
@@ -288,7 +290,12 @@ onBeforeUnmount(hideTurnBanner)
 // ── Game log ────────────────────────────────────────────────────────────────
 
 const logOpen = ref(false)
-const log = computed(() => state.value?.log ?? [])
+// The server writes names into the log; show display names instead.
+const log = computed(() => (state.value?.log ?? []).map(entry => ({
+  ...entry,
+  by: withKnownDisplayNames(entry.by),
+  parts: entry.parts.map(part => (typeof part === 'string' ? withKnownDisplayNames(part) : part)),
+})))
 const logList = ref<HTMLElement>()
 // The card under the pointer in the log, shown beside it.
 const logCard = ref<Exclude<LogPart, string>>()
@@ -917,7 +924,7 @@ const pile = computed(() => {
   if (!showing) return undefined
   const owner = players.value.find(player => player.key === showing.player)
   return {
-    title: `${owner?.key === you.value ? 'Your' : `${owner?.name}'s`} ${PLAY_ZONES[showing.zone].toLowerCase()}`,
+    title: `${owner?.key === you.value ? 'Your' : `${displayName(owner?.name)}'s`} ${PLAY_ZONES[showing.zone].toLowerCase()}`,
     library: false,
     // Cards enter a zone at the end of the list, so the newest is the top card.
     cards: cards.value.filter(card => card.zone === showing.zone && card.owner === showing.player).reverse(),
@@ -1242,7 +1249,7 @@ onBeforeUnmount(() => {
 
       <div v-if="state" class="table-bar__turn">
         <span class="table-bar__eyebrow">Turn {{ state.turnNumber }}</span>
-        <strong>{{ turnPlayer?.name }}</strong>
+        <strong>{{ displayName(turnPlayer?.name) }}</strong>
         <span v-if="yourTurn" class="table-bar__yours">Your turn</span>
       </div>
       <span v-if="spectating" class="table-bar__spectating">Spectating</span>
@@ -1397,7 +1404,7 @@ onBeforeUnmount(() => {
             <PlayersPlayerPortrait :name="self.name" :size="44" alt="" :tone="yourTurn ? 'gold' : 'default'" :muted="self.conceded" />
             <div class="self-panel__who">
               <h2>
-                {{ self.name }}
+                {{ displayName(self.name) }}
                 <span class="self-panel__tag self-panel__tag--you">You</span>
                 <span v-if="self.conceded" class="self-panel__tag">Conceded</span>
                 <span v-else-if="yourTurn" class="self-panel__tag self-panel__tag--turn">On turn</span>
@@ -1439,7 +1446,7 @@ onBeforeUnmount(() => {
             :disabled="!canPlay || !yourTurn" @click.stop="act({ type: 'pass' })"
           >
             <span class="pass-turn__label">{{ savingTurn ? 'Saving…' : yourTurn ? 'Pass turn' : 'Waiting' }}</span>
-            <small>{{ yourTurn ? `Next: ${nextPlayer?.name ?? '—'}` : `${turnPlayer?.name ?? '—'} is on turn` }}</small>
+            <small>{{ yourTurn ? `Next: ${displayName(nextPlayer?.name) || '—'}` : `${displayName(turnPlayer?.name) || '—'} is on turn` }}</small>
           </button>
         </div>
 

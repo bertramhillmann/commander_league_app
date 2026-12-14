@@ -7,7 +7,7 @@
         <div class="rating-sidebar__header">
           <div>
             <div class="rating-sidebar__eyebrow">{{ sidebarEyebrow }}</div>
-            <h2 class="rating-sidebar__title">{{ playerName }}</h2>
+            <h2 class="rating-sidebar__title">{{ displayName(playerName) }}</h2>
             <p class="rating-sidebar__meta">
               {{ sidebarMeta }}
             </p>
@@ -26,11 +26,11 @@
             <div class="rating-sidebar__stats">
               <div class="rating-sidebar__stat">
                 <span class="rating-sidebar__stat-value"><IconsPlayerRatingIcon :size="13" />{{ Math.round(comparisonDetail.target.rating) }}</span>
-                <span class="rating-sidebar__stat-label">{{ comparisonDetail.target.playerName }} Rating</span>
+                <span class="rating-sidebar__stat-label">{{ displayName(comparisonDetail.target.playerName) }} Rating</span>
               </div>
               <div class="rating-sidebar__stat">
                 <span class="rating-sidebar__stat-value"><IconsPlayerRatingIcon :size="13" />{{ Math.round(comparisonDetail.viewer.rating) }}</span>
-                <span class="rating-sidebar__stat-label">{{ comparisonDetail.viewer.playerName }} Rating</span>
+                <span class="rating-sidebar__stat-label">{{ displayName(comparisonDetail.viewer.playerName) }} Rating</span>
               </div>
               <div class="rating-sidebar__stat">
                 <span class="rating-sidebar__stat-value">{{ fmt(comparisonDetail.ratingGap) }}</span>
@@ -78,10 +78,10 @@
                 </div>
                 <div class="rating-sidebar__factor-stats">
                   <span class="rating-sidebar__factor-pill rating-sidebar__factor-pill--target">
-                    {{ comparisonDetail.target.playerName }} {{ fmt(factor.targetContribution) }}
+                    {{ displayName(comparisonDetail.target.playerName) }} {{ fmt(factor.targetContribution) }}
                   </span>
                   <span class="rating-sidebar__factor-pill rating-sidebar__factor-pill--viewer">
-                    {{ comparisonDetail.viewer.playerName }} {{ fmt(factor.viewerContribution) }}
+                    {{ displayName(comparisonDetail.viewer.playerName) }} {{ fmt(factor.viewerContribution) }}
                   </span>
                   <span class="rating-sidebar__factor-pill rating-sidebar__factor-pill--accent">
                     Gap {{ factor.delta > 0 ? '+' : '' }}{{ fmt(factor.delta) }}
@@ -219,6 +219,8 @@ import { useLeagueSettings } from '~/composables/useLeagueSettings'
 import { buildAveragePlayerRatingSeries } from '~/utils/playerRatingTimeline'
 import { buildLeagueSeasonRanges, hasActiveSeasons } from '~/utils/leagueSettings'
 
+const { displayName } = usePlayerNames()
+
 const props = defineProps<{
   modelValue: boolean
   playerName: string
@@ -238,7 +240,7 @@ const sidebarEyebrow = computed(() => {
   return 'Player Rating Breakdown'
 })
 const sidebarMeta = computed(() => {
-  if (mode.value === 'compare') return `Detailed Player Rating comparison against ${props.comparePlayerName ?? 'the selected player'}.`
+  if (mode.value === 'compare') return `Detailed Player Rating comparison against ${props.comparePlayerName ? displayName(props.comparePlayerName) : 'the selected player'}.`
   return 'Clickable factors use the same live data as the standings.'
 })
 
@@ -627,8 +629,8 @@ const comparisonDetail = computed(() => {
     leadingFactors,
     viewerAdvantages,
     summary: topLabels.length > 0
-      ? `${detail.value.playerName} currently pulls ahead through ${joinNaturalLanguage(topLabels)}.`
-      : `${compareDetail.value.playerName} already matches or exceeds ${detail.value.playerName} across the main rating factors.`,
+      ? `${displayName(detail.value.playerName)} currently pulls ahead through ${joinNaturalLanguage(topLabels)}.`
+      : `${displayName(compareDetail.value.playerName)} already matches or exceeds ${displayName(detail.value.playerName)} across the main rating factors.`,
     improvementIdeas: leadingFactors.slice(0, 4).map((entry) => PLAYER_RATING_FACTOR_META[entry.key].tip),
   }
 })
@@ -690,9 +692,9 @@ const comparisonFactorPanels = computed(() => {
         series: key === 'seasonPoints'
           ? [
               ...buildSeasonScoreSeries(comparisonDetail.value.target.playerName, COMPARISON_TARGET_COLOR)
-                .map((series) => ({ ...series, name: `${comparisonDetail.value.target.playerName} · ${series.name}` })),
+                .map((series) => ({ ...series, name: `${displayName(comparisonDetail.value.target.playerName)} · ${series.name}` })),
               ...buildSeasonScoreSeries(comparisonDetail.value.viewer.playerName, COMPARISON_VIEWER_COLOR)
-                .map((series) => ({ ...series, name: `${comparisonDetail.value.viewer.playerName} · ${series.name}` })),
+                .map((series) => ({ ...series, name: `${displayName(comparisonDetail.value.viewer.playerName)} · ${series.name}` })),
               {
                 name: 'League Avg',
                 color: 'rgba(148, 163, 184, 0.3)',

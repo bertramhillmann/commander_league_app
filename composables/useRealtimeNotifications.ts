@@ -17,6 +17,7 @@ export function useRealtimeNotifications() {
 export function startRealtimeNotifications() {
   const { user } = useAuth()
   const { notifications, tradeRevision, cardpoolChange } = useRealtimeNotifications()
+  const { setDisplayName } = usePlayerNames()
 
   watch(user, (username, _, onCleanup) => {
     notifications.value = []
@@ -60,6 +61,9 @@ export function startRealtimeNotifications() {
           const message = JSON.parse(data) as RealtimeEvent
           alive = true
           if (message.version === 1 && message.type === 'notification.created') receive([message.data])
+          if (message.version === 1 && message.type === 'player.renamed' && !stopped) {
+            setDisplayName(message.data.name, message.data.displayName)
+          }
           if (message.version === 1 && message.type === 'cardpool.changed' && !stopped) {
             cardpoolChange.value = { playerKey: message.data.playerKey, seq: cardpoolChange.value.seq + 1 }
           }

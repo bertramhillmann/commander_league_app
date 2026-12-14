@@ -38,6 +38,8 @@
 import { formatPlayerName } from '~/utils/playerNames'
 import type { ArchEnemySummary } from '~/utils/archEnemy'
 
+const { displayName } = usePlayerNames()
+
 const props = defineProps<{
   summary: ArchEnemySummary
 }>()
@@ -45,7 +47,7 @@ const props = defineProps<{
 const playerImages = import.meta.glob('../../assets/img/*.png', { eager: true, import: 'default' }) as Record<string, string>
 
 const enemyLabel = computed(() =>
-  props.summary.enemyName ? formatPlayerName(props.summary.enemyName) : '',
+  props.summary.enemyName ? displayName(formatPlayerName(props.summary.enemyName)) : '',
 )
 
 const enemyImageUrl = computed(() => {

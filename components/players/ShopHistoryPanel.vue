@@ -2,7 +2,7 @@
   <section class="ledger" aria-labelledby="ledger-title">
     <header class="ledger__header">
       <div>
-        <p class="ledger__eyebrow">{{ playerName }}'s ledger</p>
+        <p class="ledger__eyebrow">{{ displayName(playerName) }}'s ledger</p>
         <h2 id="ledger-title" class="ledger__title">Shop history</h2>
       </div>
       <dl class="ledger__summary">
@@ -37,7 +37,7 @@
         </g>
       </svg>
       <h3 class="ledger__empty-title">Nothing bought yet</h3>
-      <p class="ledger__empty-text">{{ playerName }} has not spent any L-Points in the shop.</p>
+      <p class="ledger__empty-text">{{ displayName(playerName) }} has not spent any L-Points in the shop.</p>
     </div>
 
     <ol v-else class="ledger__list">
@@ -104,6 +104,8 @@
 <script setup lang="ts">
 import { fetchCardsByIdentifiers, fetchSetByCode, getCardImageUrl } from '~/services/scryfallService'
 import type { LoosterCardPrinting, LoosterPurchaseRecord } from '~/utils/loosterPurchases'
+
+const { displayName } = usePlayerNames()
 
 type ShopHistoryPurchase = LoosterPurchaseRecord & { cardPrintings?: LoosterCardPrinting[] }
 

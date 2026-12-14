@@ -69,6 +69,8 @@ function openWaiting() {
 }
 
 export function startPlayLobby() {
+  // Server messages name players by internal name.
+  const { withKnownDisplayNames } = usePlayerNames()
   const { connected, send } = usePlaySocket({
     heartbeat: reportPresence,
     disconnected() {
@@ -99,9 +101,9 @@ export function startPlayLobby() {
           waitingFor = undefined
         }
       } else if (event.type === 'error') {
-        lobby.error.value = event.message
+        lobby.error.value = withKnownDisplayNames(event.message)
       } else if (event.type === 'notice') {
-        lobby.notice.value = event.message
+        lobby.notice.value = withKnownDisplayNames(event.message)
       }
     },
   })

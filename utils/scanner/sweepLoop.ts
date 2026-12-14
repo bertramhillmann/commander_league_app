@@ -161,7 +161,8 @@ export function createSweepLoop(options: SweepLoopOptions) {
     if (likeness.some((value) => value !== undefined && value < SAME_CARD)) trackOf = [...tracker.distrust(Date.now())]
     trackOf.forEach((track, index) => { track.picture = pictures[index] })
 
-    // Which cards to read: not the counted ones, nor those too small or blurred; the sharpest first.
+    // Which cards to read: not the counted ones, nor those too small or blurred. Cards read
+    // once already come first (a second reading counts them), then the sharpest.
     const skipped = new Map<DetectedCard, SweepBox['skipped']>()
     const readable: number[] = []
     cards.forEach((card, index) => {
@@ -170,7 +171,9 @@ export function createSweepLoop(options: SweepLoopOptions) {
       else if (card.sharpness < MIN_SHARPNESS) skipped.set(card, 'blurry')
       else readable.push(index)
     })
-    readable.sort((left, right) => cards[right]!.sharpness - cards[left]!.sharpness)
+    readable.sort((left, right) =>
+      Number(trackOf[right]!.name !== null) - Number(trackOf[left]!.name !== null)
+      || cards[right]!.sharpness - cards[left]!.sharpness)
     const reading = readable.slice(0, MAX_READ)
     for (const index of readable.slice(MAX_READ)) skipped.set(cards[index]!, 'queue')
 
@@ -211,10 +214,14 @@ export function createSweepLoop(options: SweepLoopOptions) {
         // The card is cut out exactly: one picture is enough for the comparison.
         features: [cardFeature(cardCanvas, 0, 0, DETECTED_CARD_WIDTH, DETECTED_CARD_HEIGHT)],
       }
-      // The bottom line is small in a frame with several cards; try it once, then decide by picture.
-      const collector = await readText(collectorImage(cardCanvas, WHOLE_CARD, collectorCanvas), 'collector').catch(() => null)
-      if (!running) return
+      // The player hears of the card at once; its bottom line (small in a frame with several
+      // cards) is tried once after that, then the printing is decided by picture.
       const search = options.onHit(hit)
+      const collector = await readText(collectorImage(cardCanvas, WHOLE_CARD, collectorCanvas), 'collector').catch(() => null)
+      if (!running) {
+        search?.close()
+        return
+      }
       const info = collector ? parseCollectorLines(collector.text) : {}
       if (info.set) search?.collector(info)
       search?.close()

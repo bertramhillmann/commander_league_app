@@ -14,14 +14,14 @@
           <img
             v-if="getPortrait(entry.player.name)"
             :src="getPortrait(entry.player.name)!"
-            :alt="entry.player.name"
+            :alt="displayName(entry.player.name)"
             class="podium__portrait-img"
           />
-          <span v-else class="podium__portrait-fallback">{{ initials(entry.player.name) }}</span>
+          <span v-else class="podium__portrait-fallback">{{ initials(displayName(entry.player.name)) }}</span>
         </div>
         <span class="podium__seal">{{ entry.player.rank }}</span>
         <div class="podium__body">
-          <span class="podium__name">{{ entry.player.name }}</span>
+          <span class="podium__name">{{ displayName(entry.player.name) }}</span>
           <span class="podium__rating">
             <IconsPlayerRatingIcon :size="22" />{{ Math.round(entry.player.totalScore) }}
           </span>
@@ -98,7 +98,7 @@
               :tone="rankTone(row.player.rank)"
             />
             <span class="roster__identity">
-              <NuxtLink class="roster__name" :to="playerRoute(row.player.name)" @click.stop>{{ row.player.name }}</NuxtLink>
+              <NuxtLink class="roster__name" :to="playerRoute(row.player.name)" @click.stop>{{ displayName(row.player.name) }}</NuxtLink>
               <span v-if="row.signal" class="roster__signal" :title="row.signal.summary">{{ row.signal.title }}</span>
               <span v-else-if="row.player.provisional" class="roster__signal roster__signal--muted">Provisional</span>
             </span>
@@ -170,6 +170,8 @@ import { calculateAverageCommanderMMRScore, calculateCommanderSlotReduction } fr
 import { getCommanderTierFromMMR, type CommanderMMRTier } from '~/composables/useCommanderMMR'
 import { buildLeagueSeasonRanges, hasActiveSeasons, type LeagueSeasonRange } from '~/utils/leagueSettings'
 import { formatPlayerName } from '~/utils/playerNames'
+
+const { displayName } = usePlayerNames()
 
 // embers: red glow and sparks radiating from behind the podium (dashboard only).
 defineProps<{ embers?: boolean }>()
@@ -348,7 +350,7 @@ const rows = computed(() => {
       case 'mmr': return right.averageMmr.value - left.averageMmr.value || byRank(left, right)
       case 'allSeasons': return (allSeasonsAverage(right.player) ?? -Infinity) - (allSeasonsAverage(left.player) ?? -Infinity) || byRank(left, right)
       case 'season': return seasonAverage(right.player) - seasonAverage(left.player) || byRank(left, right)
-      case 'name': return left.player.name.localeCompare(right.player.name)
+      case 'name': return displayName(left.player.name).localeCompare(displayName(right.player.name))
       default: return byRank(left, right)
     }
   })

@@ -47,6 +47,8 @@ export default defineNuxtConfig({
     mongodbUri: process.env.MONGODB_URI,
     playerLogins: process.env.playerLogins,
     admins: process.env.admins ?? '',
+    // Origins of the mobile app's bundled pages allowed to call /api with a Bearer token (comma separated).
+    appOrigins: process.env.appOrigins ?? '',
     environment: process.env.environment ?? process.env.NODE_ENV ?? 'development',
     public: {
       environment: process.env.environment ?? process.env.NODE_ENV ?? 'development',

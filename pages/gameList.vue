@@ -5,6 +5,8 @@ import type { GameDocument } from '~/utils/gameTypes'
 import { compareGamesForDisplay, type ProcessedGame, type ProcessedGamePlayer } from '~/composables/useLeagueState'
 import { formatPlayerName } from '~/utils/playerNames'
 
+const { displayName } = usePlayerNames()
+
 const { ensureSession, isAdmin } = useAuth()
 await ensureSession()
 const runtimeConfig = useRuntimeConfig()
@@ -347,7 +349,7 @@ function sampleGames<T>(items: T[], count: number) {
           <span class="game-list__filter-label">Player</span>
           <select v-model="selectedPlayer" class="game-list__select">
             <option :value="null">All players</option>
-            <option v-for="name in playerNames" :key="name" :value="name">{{ name }}</option>
+            <option v-for="name in playerNames" :key="name" :value="name">{{ displayName(name) }}</option>
           </select>
         </label>
         <label class="game-list__filter">
@@ -411,7 +413,7 @@ function sampleGames<T>(items: T[], count: number) {
         <div class="game-list__grid">
           <div class="game-list__section-head">
             <h2 class="game-list__section-title">
-              <span class="game-list__section-text">{{ selectedPlayer ? `${selectedPlayer}${selectedCommander ? ` · ${selectedCommander}` : ''}` : 'All games' }}</span>
+              <span class="game-list__section-text">{{ selectedPlayer ? `${displayName(selectedPlayer)}${selectedCommander ? ` · ${selectedCommander}` : ''}` : 'All games' }}</span>
             </h2>
             <span class="game-list__count"><strong>{{ filteredGames.length }}</strong> {{ filteredGames.length === 1 ? 'game' : 'games' }}</span>
           </div>

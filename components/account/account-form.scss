@@ -1,0 +1,112 @@
+// Fields and buttons of the account forms, in the commander dialog's language.
+@use "~/assets/styles/variables.scss" as *;
+
+.account-form {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-4;
+  max-width: 30rem;
+}
+
+.account-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  &__label {
+    @include ui-label(0.62rem);
+    color: $color-text-muted;
+  }
+
+  &__input {
+    width: 100%;
+    padding: 9px $spacing-3;
+    border: 1px solid $border-color-strong;
+    background: rgba(3, 3, 3, 0.75);
+    color: $color-text;
+    font: inherit;
+    transition: border-color $transition-fast, background $transition-fast;
+
+    &:focus {
+      outline: none;
+      border-color: rgba($color-accent, 0.7);
+      background: rgba($color-accent, 0.05);
+    }
+
+    &[readonly] {
+      border-style: dashed;
+      color: $color-text-muted;
+      cursor: default;
+    }
+
+    &--invalid,
+    &--invalid:focus {
+      border-color: rgba($color-danger, 0.8);
+    }
+  }
+
+  &__hint {
+    color: $color-text-muted;
+    font-size: $font-size-xs;
+  }
+
+  &__error {
+    color: #e06a5c;
+    font-size: $font-size-xs;
+  }
+}
+
+.account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $spacing-3;
+}
+
+.account-button {
+  padding: 9px 18px;
+  border: 1px solid $border-color-strong;
+  background: rgba(3, 3, 3, 0.7);
+  color: $color-text;
+  font-family: $font-family-ui;
+  font-size: $font-size-sm;
+  font-weight: $font-weight-semibold;
+  cursor: pointer;
+  transition: border-color $transition-fast, color $transition-fast, background $transition-fast, opacity $transition-fast;
+
+  &:hover:not(:disabled),
+  &:focus-visible {
+    border-color: $color-accent;
+    color: $color-accent;
+    outline: none;
+  }
+
+  &--primary {
+    border-color: $color-accent;
+    background: $color-accent;
+    color: $color-text-inverse;
+
+    &:hover:not(:disabled),
+    &:focus-visible {
+      background: $color-accent-light;
+      color: $color-text-inverse;
+    }
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
+.account-status {
+  font-size: $font-size-sm;
+
+  &--ok {
+    color: $color-success;
+  }
+
+  &--error {
+    color: #e06a5c;
+  }
+}

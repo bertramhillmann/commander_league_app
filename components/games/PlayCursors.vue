@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { CARD_BACK_IMAGE, type CursorDrag, type CursorSpot, type TableCard, type TablePlayer } from '~/utils/play'
 
+const { displayName } = usePlayerNames()
+
 // The other players' pointers, and the cards they drag, drawn over the table.
 const props = defineProps<{
   players: TablePlayer[]
@@ -197,7 +199,7 @@ onBeforeUnmount(() => {
       <svg class="play-cursor__arrow" viewBox="0 0 16 22" width="16" height="22">
         <path d="M1 1 L1 17 L5.2 13.2 L8.2 20.4 L11 19.2 L8 12.2 L14 12.2 Z" />
       </svg>
-      <span class="play-cursor__name">{{ cursor.name }}</span>
+      <span class="play-cursor__name">{{ displayName(cursor.name) }}</span>
     </div>
   </div>
 </template>

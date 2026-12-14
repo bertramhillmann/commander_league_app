@@ -37,8 +37,8 @@
               <div class="trade-dialog__duel">
                 <div v-for="party in parties" :key="party.name" class="trade-dialog__party" :class="{ 'trade-dialog__party--confirmed': party.confirmed }">
                   <span class="trade-dialog__portrait-frame">
-                    <img v-if="portrait(party.name)" :src="portrait(party.name)!" :alt="party.name" class="trade-dialog__portrait" />
-                    <span v-else class="trade-dialog__portrait trade-dialog__portrait--initials">{{ party.name.slice(0, 2).toUpperCase() }}</span>
+                    <img v-if="portrait(party.name)" :src="portrait(party.name)!" :alt="displayName(party.name)" class="trade-dialog__portrait" />
+                    <span v-else class="trade-dialog__portrait trade-dialog__portrait--initials">{{ displayName(party.name).slice(0, 2).toUpperCase() }}</span>
                     <span v-if="party.confirmed" class="trade-dialog__seal" :title="`${party.label} confirmed`">✓</span>
                   </span>
                   <span class="trade-dialog__party-name">{{ party.label }}</span>
@@ -51,7 +51,7 @@
                   <path d="M60 22 L66 30 L60 38 L54 30 Z" fill="currentColor" opacity="0.85" />
                 </svg>
               </div>
-              <h2 id="trade-dialog-title" class="trade-dialog__title">You &amp; {{ them }}</h2>
+              <h2 id="trade-dialog-title" class="trade-dialog__title">You &amp; {{ themShown }}</h2>
               <p class="trade-dialog__status" :class="`trade-dialog__status--${statusTone}`">{{ statusText }}</p>
             </header>
 
@@ -103,7 +103,7 @@
                   class="trade-side__browse"
                   @click="startPicking"
                 >
-                  <span aria-hidden="true">⌕</span> Pick from {{ them }}'s cardpool
+                  <span aria-hidden="true">⌕</span> Pick from {{ themShown }}'s cardpool
                 </NuxtLink>
               </section>
             </div>
@@ -162,11 +162,11 @@
                 >
                   <span class="trade-comment__avatar" aria-hidden="true">
                     <img v-if="portrait(comment.author)" :src="portrait(comment.author)!" alt="" class="trade-comment__portrait" />
-                    <span v-else class="trade-comment__portrait trade-comment__portrait--initials">{{ comment.author.slice(0, 2).toUpperCase() }}</span>
+                    <span v-else class="trade-comment__portrait trade-comment__portrait--initials">{{ displayName(comment.author).slice(0, 2).toUpperCase() }}</span>
                   </span>
                   <div class="trade-comment__bubble">
                     <p class="trade-comment__meta">
-                      <strong>{{ isMe(comment.author) ? 'You' : comment.author }}</strong>
+                      <strong>{{ isMe(comment.author) ? 'You' : displayName(comment.author) }}</strong>
                       <time :datetime="comment.createdAt">{{ formatDateTime(comment.createdAt) }}</time>
                     </p>
                     <p class="trade-comment__text">
@@ -193,7 +193,7 @@
                   class="trade-talk__input"
                   rows="3"
                   :maxlength="TRADE_COMMENT_MAX_LENGTH"
-                  :placeholder="`Write to ${them}… [Card name] links a card`"
+                  :placeholder="`Write to ${themShown}… [Card name] links a card`"
                   @keydown.enter.ctrl.prevent="sendComment"
                   @keydown.enter.meta.prevent="sendComment"
                 />
@@ -277,6 +277,8 @@ import {
   type TradeCard,
   type TradeRecord,
 } from '~/utils/cardpool'
+
+const { displayName } = usePlayerNames()
 
 const { user } = useAuth()
 const { openTradeId, pickingFor, lastChanged, closeTrade } = useTradeDialog()
@@ -376,6 +378,7 @@ const myKey = computed(() => normalizeDeckIdentityKey(user.value ?? ''))
 const isMe = (name: string) => normalizeDeckIdentityKey(name) === myKey.value
 const iAmRequester = computed(() => Boolean(trade.value && isMe(trade.value.requester)))
 const them = computed(() => (trade.value ? (iAmRequester.value ? trade.value.owner : trade.value.requester) : ''))
+const themShown = computed(() => displayName(them.value))
 const isOpen = computed(() => trade.value?.status === 'open')
 const myConfirmed = computed(() => Boolean(trade.value && (iAmRequester.value ? trade.value.requesterConfirmed : trade.value.ownerConfirmed)))
 const theirConfirmed = computed(() => Boolean(trade.value && (iAmRequester.value ? trade.value.ownerConfirmed : trade.value.requesterConfirmed)))
@@ -383,7 +386,7 @@ const cardCount = computed(() => (trade.value ? trade.value.requestedCards.lengt
 
 const parties = computed(() => [
   { name: user.value ?? '', label: 'You', confirmed: myConfirmed.value },
-  { name: them.value, label: them.value, confirmed: theirConfirmed.value },
+  { name: them.value, label: themShown.value, confirmed: theirConfirmed.value },
 ])
 
 /** requestedCards go from owner to requester; offeredCards the other way. */
@@ -399,17 +402,17 @@ const sides = computed(() => {
       key: toMeKey as 'requested' | 'offered',
       mine: false,
       title: `You get`,
-      subtitle: `from ${them.value}'s cardpool`,
+      subtitle: `from ${themShown.value}'s cardpool`,
       cards: toMe,
-      empty: `Nothing picked from ${them.value} yet.`,
+      empty: `Nothing picked from ${themShown.value} yet.`,
     },
     {
       key: fromMeKey as 'requested' | 'offered',
       mine: true,
-      title: `${them.value} gets`,
+      title: `${themShown.value} gets`,
       subtitle: 'from your cardpool',
       cards: fromMe,
-      empty: `${them.value} has not picked any of your cards yet. Suggest some in the talk below.`,
+      empty: `${themShown.value} has not picked any of your cards yet. Suggest some in the talk below.`,
     },
   ]
 })
@@ -425,8 +428,8 @@ const statusText = computed(() => {
     }
     return `Closed ${formatDate(current.updatedAt)}.`
   }
-  if (myConfirmed.value) return `You confirmed. Waiting for ${them.value}.`
-  if (theirConfirmed.value) return `${them.value} confirmed. Your turn.`
+  if (myConfirmed.value) return `You confirmed. Waiting for ${themShown.value}.`
+  if (theirConfirmed.value) return `${themShown.value} confirmed. Your turn.`
   if (cardCount.value === 0) return 'No cards in this trade yet.'
   return 'Pick cards, talk it through, then confirm.'
 })

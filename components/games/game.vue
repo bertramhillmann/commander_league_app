@@ -120,7 +120,7 @@
               @mouseenter="onPlayerEnter(player.name, $event)"
               @mousemove="onMouseMove($event)"
               @mouseleave="onPlayerLeave"
-            >{{ player.name }}</NuxtLink>
+            >{{ displayName(player.name) }}</NuxtLink>
             <span
               v-if="rankDelta(player.name) !== 0"
               class="game-card__rank-delta"
@@ -238,6 +238,8 @@ import type { EditableGamePlayer, GameDocument } from '~/utils/gameTypes'
 import { TIER_META, type Tier } from '~/utils/tiers'
 import { getCommanderTierFromMMR } from '~/composables/useCommanderMMR'
 import { formatPlayerName } from '~/utils/playerNames'
+
+const { displayName } = usePlayerNames()
 
 const props = withDefaults(defineProps<{
   game: ProcessedGame

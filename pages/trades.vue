@@ -18,13 +18,13 @@
             <span class="trades__filter-label">Player</span>
             <select v-model="selectedPlayer" class="trades__filter-select">
               <option value="">You</option>
-              <option v-for="name in otherPlayers" :key="name" :value="name">{{ name }}</option>
+              <option v-for="name in otherPlayers" :key="name" :value="name">{{ displayName(name) }}</option>
             </select>
           </label>
         </header>
 
-        <p v-if="section.loading" class="trades__empty">Unrolling {{ selectedPlayer }}'s trades…</p>
-        <p v-else-if="section.failed" class="trades__empty trades__note--error">Could not load {{ selectedPlayer }}'s trades.</p>
+        <p v-if="section.loading" class="trades__empty">Unrolling {{ displayName(selectedPlayer) }}'s trades…</p>
+        <p v-else-if="section.failed" class="trades__empty trades__note--error">Could not load {{ displayName(selectedPlayer) }}'s trades.</p>
         <p v-else-if="section.trades.length === 0" class="trades__empty">{{ section.empty }}</p>
 
         <ol v-else class="trades__list" :class="{ 'trades__list--ledger': section.key === 'past' }">
@@ -47,10 +47,10 @@
                       {{ isOutgoing(trade, section.viewer) ? '→' : '←' }}
                     </span>
                     <template v-if="isMe(trade.requester)">You</template>
-                    <NuxtLink v-else :to="playerRoute(trade.requester)">{{ trade.requester }}</NuxtLink>
+                    <NuxtLink v-else :to="playerRoute(trade.requester)">{{ displayName(trade.requester) }}</NuxtLink>
                     asked
                     <template v-if="isMe(trade.owner)">you</template>
-                    <NuxtLink v-else :to="playerRoute(trade.owner)">{{ trade.owner }}</NuxtLink>
+                    <NuxtLink v-else :to="playerRoute(trade.owner)">{{ displayName(trade.owner) }}</NuxtLink>
                   </p>
                   <span class="trade__status" :class="`trade__status--${statusOf(trade).tone}`">{{ statusOf(trade).label }}</span>
                   <span v-if="trade.demo" class="trade__demo" title="Seeded test data">Demo</span>
@@ -94,7 +94,7 @@
                     </span>
                     <span v-if="trade.status === 'open'" class="trade__confirms">
                       <span :class="{ 'trade__confirm--on': confirmedBy(trade).me }">You {{ confirmedBy(trade).me ? '✓' : '·' }}</span>
-                      <span :class="{ 'trade__confirm--on': confirmedBy(trade).them }">{{ counterpart(trade, myName) }} {{ confirmedBy(trade).them ? '✓' : '·' }}</span>
+                      <span :class="{ 'trade__confirm--on': confirmedBy(trade).them }">{{ displayName(counterpart(trade, myName)) }} {{ confirmedBy(trade).them ? '✓' : '·' }}</span>
                     </span>
                   </span>
                   <!-- Only the two players can open a trade (and read its conversation). -->
@@ -133,6 +133,8 @@ import {
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { formatPlayerName } from '~/utils/playerNames'
 import type { TradeCard, TradeRecord } from '~/utils/cardpool'
+
+const { displayName } = usePlayerNames()
 
 useHead({ title: 'Trades' })
 
@@ -239,7 +241,7 @@ const sections = computed(() => [
     trades: pastTrades.value,
     loading: !viewingSelf.value && otherLoading.value,
     failed: !viewingSelf.value && otherFailed.value,
-    empty: viewingSelf.value ? 'No finished trades yet.' : `${selectedPlayer.value} has no finished trades yet.`,
+    empty: viewingSelf.value ? 'No finished trades yet.' : `${displayName(selectedPlayer.value)} has no finished trades yet.`,
   },
 ])
 
@@ -257,7 +259,7 @@ function isMe(name: string) {
 
 /** "You" for yourself, else the player's name. */
 function who(name: string) {
-  return isMe(name) ? 'You' : name
+  return isMe(name) ? 'You' : displayName(name)
 }
 
 function isParticipant(trade: TradeRecord) {
@@ -273,7 +275,7 @@ function counterpart(trade: TradeRecord, viewer: string) {
 }
 
 function gets(name: string) {
-  return isMe(name) ? 'You get' : `${name} gets`
+  return isMe(name) ? 'You get' : `${displayName(name)} gets`
 }
 
 /** requestedCards go from owner to requester, offeredCards the other way. */

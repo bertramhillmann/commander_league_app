@@ -36,10 +36,10 @@
         <span class="notice__icon" aria-hidden="true"><span>{{ icon(item) }}</span></span>
         <div class="notice__body">
           <p class="notice__title">
-            {{ item.title }}
+            {{ withDisplayNames(item.title, item.players) }}
             <time class="notice__time" :datetime="item.createdAt">{{ timeAgo(item.createdAt) }}</time>
           </p>
-          <p class="notice__message">{{ item.message }}</p>
+          <p class="notice__message">{{ withDisplayNames(item.message, item.players) }}</p>
           <button v-if="item.tradeId" type="button" class="notice__open" @click="openTrade(item.tradeId)">
             <UITradeCardsIcon />
             Open trade
@@ -48,7 +48,7 @@
         <button
           type="button"
           class="notice__dismiss"
-          :aria-label="`Dismiss ${item.title}`"
+          :aria-label="`Dismiss ${withDisplayNames(item.title, item.players)}`"
           title="Dismiss"
           @click="dismissNotification(item.id)"
         >×</button>
@@ -64,6 +64,8 @@
 
 <script setup lang="ts">
 import type { AppNotification } from '~/utils/realtime'
+
+const { withDisplayNames } = usePlayerNames()
 
 const MAX_SHOWN = 5
 
