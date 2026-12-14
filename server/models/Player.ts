@@ -18,6 +18,16 @@ export interface IPlayerPurchase {
   updatedAt?: Date
 }
 
+/** The booster display a player started the league with (see server/utils/cardSources.ts). */
+export interface IPlayerInitialSet {
+  /** Set code, read off the scanned cards (the set most of them belong to). */
+  set?: string
+  setName?: string
+  startedAt?: Date
+  /** Once finalized, no more cards can be added as the starting set. */
+  finalizedAt?: Date | null
+}
+
 export interface IPlayer extends Document {
   name: string
   nameKey: string
@@ -30,6 +40,7 @@ export interface IPlayer extends Document {
   playmat?: string
   // Taps their cards at the Commander table to the left (-90°) instead of the right.
   tapLeft?: boolean
+  initialSet?: IPlayerInitialSet
   createdAt: Date
   updatedAt: Date
 }
@@ -66,6 +77,15 @@ const PlayerSchema = new Schema<IPlayer>(
     purchases: { type: [PlayerPurchaseSchema], default: [] },
     playmat: { type: String, default: '' },
     tapLeft: { type: Boolean, default: false },
+    initialSet: {
+      type: new Schema<IPlayerInitialSet>({
+        set: { type: String, default: '' },
+        setName: { type: String, default: '' },
+        startedAt: { type: Date },
+        finalizedAt: { type: Date, default: null },
+      }, { _id: false }),
+      default: undefined,
+    },
   },
   { timestamps: true }
 )

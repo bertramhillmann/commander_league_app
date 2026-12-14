@@ -12,6 +12,9 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ cancel: [], submit: [placements: PlayPlacement[]], discard: [] }>()
 
+// Shown only while open: the table behind stays put.
+useScrollLock(true)
+
 // Closes the table for everyone and writes nothing to the game history.
 function discard() {
   if (window.confirm('End this game without recording a result? The table closes for everyone and nothing is saved to the game history.')) emit('discard')

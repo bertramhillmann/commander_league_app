@@ -3,6 +3,7 @@
   <div class="page page--create-game">
 
     <div class="page-inner">
+      <AdminNav class="create-game-admin-nav" />
       <div class="page-header">
         <h1 class="page-title">Create Game</h1>
         <div class="form-field form-field--date">
@@ -393,6 +394,10 @@ async function submitGame() {
   max-width: 1280px;
   margin: 0 auto;
   padding: $spacing-6 $spacing-6 $spacing-12;
+}
+
+.create-game-admin-nav {
+  margin-bottom: $spacing-6;
 }
 
 // ── Header ───────────────────────────────────────────────────────────────────

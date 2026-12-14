@@ -51,6 +51,9 @@ const BASE_ANGLE = (-34 * Math.PI) / 180
 const ANGLE_JITTER = (9 * Math.PI) / 180
 
 let ctx: CanvasRenderingContext2D | null = null
+// The window the canvas lives in. Usually this one, but the ready check is
+// teleported into its own tab, whose frames and resizes are its own.
+let view: Window | null = null
 let sparks: Spark[] = []
 let sprites: HTMLCanvasElement[] = []
 let width = 0
@@ -71,7 +74,7 @@ function pickColor() {
 
 function makeSprite([r, g, b]: [number, number, number]) {
   const size = 64
-  const c = document.createElement('canvas')
+  const c = (canvas.value?.ownerDocument ?? document).createElement('canvas')
   c.width = c.height = size
   const g2 = c.getContext('2d')!
   const grad = g2.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2)
@@ -147,7 +150,7 @@ function sparkCount() {
 function resize() {
   const el = canvas.value
   if (!el) return
-  const dpr = Math.min(window.devicePixelRatio || 1, 2)
+  const dpr = Math.min(view?.devicePixelRatio || 1, 2)
   width = el.clientWidth
   height = el.clientHeight
   el.width = Math.round(width * dpr)
@@ -254,20 +257,25 @@ function frame(now: number) {
   lastTime = now
   elapsed += dt
   draw(dt)
-  rafId = requestAnimationFrame(frame)
+  rafId = view?.requestAnimationFrame(frame) ?? 0
 }
 
 onMounted(() => {
-  reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  view = canvas.value?.ownerDocument.defaultView ?? window
+  reducedMotion = view.matchMedia('(prefers-reduced-motion: reduce)').matches
   sprites = COLORS.map(makeSprite)
   resize()
-  window.addEventListener('resize', resize)
-  if (!reducedMotion) rafId = requestAnimationFrame(frame)
+  view.addEventListener('resize', resize)
+  if (!reducedMotion) rafId = view.requestAnimationFrame(frame)
 })
 
 onBeforeUnmount(() => {
-  cancelAnimationFrame(rafId)
-  window.removeEventListener('resize', resize)
+  // The ready tab may already be closed or navigated away by now.
+  try {
+    view?.cancelAnimationFrame(rafId)
+    view?.removeEventListener('resize', resize)
+  } catch {}
+  view = null
   sparks = []
   ctx = null
 })

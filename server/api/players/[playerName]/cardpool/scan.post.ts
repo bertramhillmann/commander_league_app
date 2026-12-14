@@ -3,21 +3,23 @@ import { getPlayerSession } from '../../../../utils/playerAuth'
 import { normalizePrinting } from '../../../../utils/cardpoolCards'
 import { assertOwnCardpool, importCardsIntoCardpool } from '../../../../utils/cardpoolImport'
 import type { ImportListCard } from '../../../../utils/cardImport'
+import { parseSourceChoice } from '../../../../utils/cardSources'
 
 const MAX_SCANNED_CARDS = 500
 
 /**
- * Adds the cards the player scanned with the camera and confirmed: one entry per
- * physical card. Like the list import, a card is added only as often as the player
- * owns fewer copies than they scanned, so scanning a collection twice adds nothing.
- * With commanderName (scanning while building a deck) the cards go into that deck too.
+ * Adds the cards the player scanned with the camera and confirmed: one copy per
+ * physical card, tagged with where the cards came from (source: Looster, draft,
+ * starting set or irregular). With commanderName (scanning while building a
+ * deck) the cards go into that deck too, unless they are irregular.
  */
 export default defineEventHandler(async (event) => {
   const session = getPlayerSession(event)
   const playerName = decodeURIComponent(getRouterParam(event, 'playerName') ?? '').trim()
   assertOwnCardpool(session?.user, playerName)
 
-  const body = await readBody<{ cards?: unknown, commanderName?: unknown }>(event)
+  const body = await readBody<{ cards?: unknown, commanderName?: unknown, source?: unknown }>(event)
+  const source = parseSourceChoice(body?.source)
   const commanderName = typeof body?.commanderName === 'string' ? body.commanderName.trim() : ''
   const scanned = Array.isArray(body?.cards) ? body.cards : []
   if (!scanned.length) {
@@ -38,6 +40,6 @@ export default defineEventHandler(async (event) => {
   }
 
   await connectToDatabase()
-  const { added, deck } = await importCardsIntoCardpool(playerName, cards, commanderName)
+  const { added, deck } = await importCardsIntoCardpool(playerName, cards, source, commanderName)
   return { ok: true, cards: cards.length, added, deck }
 })

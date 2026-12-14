@@ -93,25 +93,16 @@
     <div class="top-menu__auth">
       <!-- Player menu: My Commanders / Cardpool / Shop History / Open Trades -->
       <UIUserMenu v-if="user" />
+      <!-- Create Game, Settings and Players live behind one entry, switched by the admin nav. -->
       <NuxtLink
         v-if="isAdmin"
-        to="/admin/createGame"
+        :to="adminItem.to"
         class="top-menu__link"
-        :class="{ 'top-menu__link--active': route.path === '/admin/createGame' }"
+        :class="{ 'top-menu__link--active': isActive(adminItem) }"
       >
-        Create Game
+        {{ adminItem.label }}
       </NuxtLink>
       <button type="button" class="top-menu__logout" @click="signOut">Logout</button>
-      <NuxtLink
-        v-if="isAdmin"
-        to="/admin/settings"
-        class="top-menu__icon-link"
-        :class="{ 'top-menu__icon-link--active': route.path === '/admin/settings' }"
-        aria-label="Settings"
-        title="Settings"
-      >
-        ⚙
-      </NuxtLink>
     </div>
 
     <!-- Mobile: compact header row (avatar + name + hamburger) -->
@@ -140,98 +131,111 @@
       </button>
     </div>
 
-    <!-- Mobile dropdown drawer (full-width, flex-basis 100%) -->
-    <div v-show="menuOpen" class="top-menu__drawer">
-      <NuxtLink
-        v-for="item in items"
-        :key="item.to"
-        :to="item.to"
-        class="top-menu__drawer-link"
-        :class="{ 'top-menu__drawer-link--active': isActive(item), 'top-menu__play': item.to === '/play' }"
-        @click="menuOpen = false"
+    <!-- Mobile drawer: the player's own menu and the main menu side by side.
+         A sideways swipe (either way) or the rails switch between them. -->
+    <Transition name="drawer-drop">
+      <div
+        v-if="menuOpen"
+        class="top-menu__drawer"
+        @touchstart="onSwipeStart"
+        @touchmove="onSwipeMove"
+        @touchend="onSwipeEnd"
+        @touchcancel="onSwipeCancel"
       >
-        {{ item.label }}
-        <span
-          v-if="item.to === '/trades' && openTradeCount > 0"
-          class="top-menu__badge"
-          :aria-label="`${openTradeCount} open trade${openTradeCount === 1 ? '' : 's'}`"
-        >{{ openTradeCount }}</span>
-      </NuxtLink>
-      <template v-if="user">
-        <div class="top-menu__drawer-divider" />
-        <NuxtLink
-          v-for="link in profileLinks"
-          :key="link.tab"
-          :to="link.tab === 'commanders' ? profileRoute : { path: profileRoute, query: { tab: link.tab } }"
-          class="top-menu__drawer-link"
-          :class="{ 'top-menu__drawer-link--active': route.path === profileRoute && (route.query.tab ?? 'commanders') === link.tab }"
-          @click="menuOpen = false"
-        >
-          {{ link.label }}
-        </NuxtLink>
-        <p class="top-menu__drawer-label">
-          My Open Trades
-          <span v-if="openTradeCount > 0" class="top-menu__badge">{{ openTradeCount }}</span>
-        </p>
-        <p v-if="openTradeCount === 0" class="top-menu__drawer-empty">No open trades.</p>
-        <button
-          v-for="trade in openTrades"
-          :key="trade.id"
-          type="button"
-          class="top-menu__drawer-trade"
-          @click="() => { openTrade(trade.id); menuOpen = false }"
-        >
-          {{ tradeLabel(trade) }} <span aria-hidden="true">→</span>
-        </button>
-        <NuxtLink
-          to="/account"
-          class="top-menu__drawer-link"
-          :class="{ 'top-menu__drawer-link--active': route.path === '/account' }"
-          @click="menuOpen = false"
-        >
-          My account
-          <span v-if="mustChangePassword" class="top-menu__badge top-menu__badge--alert">New password needed</span>
-        </NuxtLink>
-      </template>
-      <NuxtLink
-        v-if="isAdmin"
-        to="/admin/createGame"
-        class="top-menu__drawer-link"
-        :class="{ 'top-menu__drawer-link--active': route.path === '/admin/createGame' }"
-        @click="menuOpen = false"
-      >
-        Create Game
-      </NuxtLink>
-      <NuxtLink
-        v-if="isAdmin"
-        to="/admin/settings"
-        class="top-menu__drawer-link"
-        :class="{ 'top-menu__drawer-link--active': route.path === '/admin/settings' }"
-        @click="menuOpen = false"
-      >
-        Settings
-      </NuxtLink>
-      <NuxtLink
-        v-if="isAdmin"
-        to="/admin/players"
-        class="top-menu__drawer-link"
-        :class="{ 'top-menu__drawer-link--active': route.path === '/admin/players' }"
-        @click="menuOpen = false"
-      >
-        Players &amp; passwords
-      </NuxtLink>
-      <div class="top-menu__drawer-divider" />
-      <button type="button" class="top-menu__drawer-logout" @click="() => { signOut(); menuOpen = false }">
-        Logout
-      </button>
-    </div>
+        <div ref="stage" class="drawer-stage" :class="{ 'drawer-stage--settling': settling }">
+          <!-- 1 · The user menu, with the main menu's icons as a rail on the right. -->
+          <section
+            v-if="user"
+            class="drawer-pane drawer-pane--user"
+            :style="paneStyle('user')"
+            :inert="pane !== 'user'"
+            aria-label="Your menu"
+          >
+            <div class="drawer-pane__body">
+              <UIUserMenu inline @close="menuOpen = false" />
+              <div class="top-menu__drawer-divider" />
+              <button type="button" class="top-menu__drawer-logout" @click="() => { signOut(); menuOpen = false }">
+                Logout
+              </button>
+            </div>
+            <nav class="drawer-rail drawer-rail--right" aria-label="Main menu">
+              <button type="button" class="drawer-rail__switch" aria-label="Show the main menu" @click="slideTo('main', -1)">
+                <span aria-hidden="true">‹</span>
+              </button>
+              <NuxtLink
+                v-for="item in navItems"
+                :key="item.to"
+                :to="item.to"
+                class="drawer-rail__icon"
+                :class="{ 'drawer-rail__icon--active': isActive(item) }"
+                :aria-label="item.label"
+                :title="item.label"
+                @click="menuOpen = false"
+              >
+                <svg class="menu-icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="item.icon" /></svg>
+                <span v-if="item.to === '/trades' && openTradeCount > 0" class="drawer-rail__dot" aria-hidden="true" />
+              </NuxtLink>
+            </nav>
+          </section>
+
+          <!-- 2 · The main menu, with the player's portrait as the way back. -->
+          <section
+            class="drawer-pane drawer-pane--main"
+            :style="paneStyle('main')"
+            :inert="pane !== 'main'"
+            aria-label="Main menu"
+          >
+            <div v-if="user" class="drawer-rail drawer-rail--left">
+              <button type="button" class="drawer-rail__back" :aria-label="`Back to ${shownName}'s menu`" @click="slideTo('user', 1)">
+                <PlayersPlayerPortrait v-if="userImageUrl" :name="user" :src="userImageUrl" :size="30" alt="" />
+                <span class="drawer-rail__back-arrow" aria-hidden="true">›</span>
+              </button>
+            </div>
+            <div class="drawer-pane__body">
+              <NuxtLink
+                v-for="item in navItems"
+                :key="item.to"
+                :to="item.to"
+                class="top-menu__drawer-link"
+                :class="{ 'top-menu__drawer-link--active': isActive(item), 'top-menu__play': item.to === '/play' }"
+                @click="menuOpen = false"
+              >
+                <svg class="menu-icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="item.icon" /></svg>
+                <span>{{ item.label }}</span>
+                <span
+                  v-if="item.to === '/trades' && openTradeCount > 0"
+                  class="top-menu__badge"
+                  :aria-label="`${openTradeCount} open trade${openTradeCount === 1 ? '' : 's'}`"
+                >{{ openTradeCount }}</span>
+              </NuxtLink>
+              <template v-if="!user">
+                <div class="top-menu__drawer-divider" />
+                <button type="button" class="top-menu__drawer-logout" @click="() => { signOut(); menuOpen = false }">
+                  Logout
+                </button>
+              </template>
+            </div>
+          </section>
+        </div>
+
+        <!-- Which of the two panes is showing; follows the finger while swiping. -->
+        <div v-if="user" class="drawer-pager" aria-hidden="true">
+          <span class="drawer-pager__dot" :style="{ opacity: 1 - progress * 0.65, transform: `scaleX(${1.8 - progress * 0.8})` }" />
+          <span class="drawer-pager__dot" :style="{ opacity: 0.35 + progress * 0.65, transform: `scaleX(${1 + progress * 0.8})` }" />
+        </div>
+      </div>
+    </Transition>
+    <Teleport to="body">
+      <Transition name="drawer-fade">
+        <div v-if="menuOpen" class="top-menu-backdrop" aria-hidden="true" @click="menuOpen = false" />
+      </Transition>
+    </Teleport>
   </nav>
 </template>
 
 <script setup lang="ts">
 import { formatPlayerName } from '~/utils/playerNames'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
-import type { TradeRecord } from '~/utils/cardpool'
 
 const route = useRoute()
 const { user, displayName: ownDisplayName, isAdmin, mustChangePassword, logout } = useAuth()
@@ -244,8 +248,11 @@ const profileRoute = computed(() =>
   user.value ? `/players/${encodeURIComponent(formatPlayerName(user.value))}` : '/players',
 )
 
-// Close drawer on route change
-watch(() => route.path, () => { menuOpen.value = false })
+// Close the drawer on any navigation, a change of profile tab included.
+watch(() => route.fullPath, () => { menuOpen.value = false })
+
+// The page behind the open drawer stays put.
+useScrollLock(menuOpen)
 
 const playerImages = import.meta.glob('../../assets/img/*.png', { eager: true, import: 'default' }) as Record<string, string>
 
@@ -255,49 +262,192 @@ const userImageUrl = computed(() => {
   return playerImages[key] ?? null
 })
 
-const items = [
-  { label: 'Dashboard', to: '/dashboard', match: ['/dashboard'] },
-  { label: 'Play a game', to: '/play', match: ['/play', '/mmr-pod-finder'] },
-  { label: 'Games', to: '/gameList', match: ['/games', '/gameList'] },
-  { label: 'Players', to: '/players', match: ['/players'] },
-  { label: 'Commanders', to: '/commanders/pairings', match: ['/commanders', '/commanders/pairings'] },
-  { label: 'Statistics', to: '/statistics', match: ['/statistics'] },
-  { label: 'Shop', to: '/shop', match: ['/shop'] },
-  { label: 'Trades', to: '/trades', match: ['/trades'] },
-] as const
-
-const profileLinks = [
-  { tab: 'commanders', label: 'My Commanders' },
-  { tab: 'cardpool', label: 'My Cardpool' },
-  { tab: 'shop', label: 'My Shop History' },
-] as const
-
-// Open trades the player takes part in, as a small count next to "Trades".
-const { openCount: openTradeCount, openTrades } = useOpenTrades()
-if (import.meta.client) watchOpenTrades()
-const { openTrade } = useTradeDialog()
-
-function tradeLabel(trade: TradeRecord) {
-  const asked = normalizeDeckIdentityKey(trade.requester) === normalizeDeckIdentityKey(user.value ?? '')
-  return asked ? `You asked ${displayName(trade.owner)}` : `${displayName(trade.requester)} asked you`
+interface NavItem {
+  label: string
+  to: string
+  match: readonly string[]
+  /** Path data for a 24×24 line icon (mobile drawer). */
+  icon: string
 }
 
-function isActive(item: (typeof items)[number]) {
+const items: readonly NavItem[] = [
+  { label: 'Dashboard', to: '/dashboard', match: ['/dashboard'], icon: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z' },
+  { label: 'Play a game', to: '/play', match: ['/play', '/mmr-pod-finder'], icon: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM10 8.5l5.5 3.5-5.5 3.5z' },
+  { label: 'Games', to: '/gameList', match: ['/games', '/gameList'], icon: 'M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01' },
+  { label: 'Players', to: '/players', match: ['/players'], icon: 'M9 11a3.5 3.5 0 1 0 0-7a3.5 3.5 0 1 0 0 7zM2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 4.5a3.3 3.3 0 0 1 0 6.3M18 14.4c2 .8 3.5 2.8 3.5 5.6' },
+  { label: 'Commanders', to: '/commanders/pairings', match: ['/commanders', '/commanders/pairings'], icon: 'M3 8l4.5 4L12 5l4.5 7L21 8l-2 10H5z' },
+  { label: 'Statistics', to: '/statistics', match: ['/statistics'], icon: 'M4 20h16M7 16v-5M12 16V6M17 16v-8' },
+  { label: 'Shop', to: '/shop', match: ['/shop'], icon: 'M5 8h14l-1 12H6zM9 8V6.5a3 3 0 0 1 6 0V8' },
+  { label: 'Trades', to: '/trades', match: ['/trades'], icon: 'M4 8h14l-3.5-3.5M20 16H6l3.5 3.5' },
+]
+
+/** Create Game, Settings and Players & passwords: one entry, Create Game first. */
+const adminItem: NavItem = {
+  label: 'Admin Options',
+  to: '/admin/createGame',
+  match: ['/admin/createGame', '/admin/settings', '/admin/players', '/admin/createPlayer'],
+  icon: 'M12 3l7 3v5c0 4.5-3 8.2-7 10c-4-1.8-7-5.5-7-10V6zM9.5 12l2 2 3.5-4',
+}
+
+const navItems = computed(() => (isAdmin.value ? [...items, adminItem] : items))
+
+// Open trades the player takes part in, as a small count next to "Trades".
+const { openCount: openTradeCount } = useOpenTrades()
+if (import.meta.client) watchOpenTrades()
+
+function isActive(item: NavItem) {
   const path = route.path
-  const matchLen = (i: (typeof items)[number]) =>
+  const matchLen = (i: NavItem) =>
     i.match.reduce((best, prefix) => {
       if (path === prefix || path.startsWith(`${prefix}/`)) return Math.max(best, prefix.length)
       return best
     }, 0)
   const myLen = matchLen(item)
   if (myLen === 0) return false
-  return (items as readonly (typeof items)[number][]).every((other) => matchLen(other) <= myLen)
+  return [...items, adminItem].every((other) => matchLen(other) <= myLen)
 }
+
+// ── Mobile drawer: two panes, swiped between ────────────────────────────────
+// The showing pane follows the finger; the other one rides in beside it from
+// whichever side the swipe opens up, so either direction switches.
+
+type Pane = 'user' | 'main'
+
+const pane = ref<Pane>('user')
+/** Offset of the showing pane, in px. */
+const dragX = ref(0)
+/** Animating to rest after a swipe or a tap on a rail. */
+const settling = ref(false)
+const stage = ref<HTMLElement | null>(null)
+let stageWidth = 1
+let settleTimer: ReturnType<typeof setTimeout> | undefined
+
+const SETTLE_MS = 300
+
+function measure() {
+  stageWidth = stage.value?.clientWidth || window.innerWidth || 1
+}
+
+function paneStyle(which: Pane) {
+  if (which === pane.value) return { transform: `translate3d(${dragX.value}px, 0, 0)` }
+  if (dragX.value === 0) return { transform: 'translate3d(100%, 0, 0)', visibility: 'hidden' as const }
+  const side = dragX.value < 0 ? 1 : -1
+  return { transform: `translate3d(${side * stageWidth + dragX.value}px, 0, 0)` }
+}
+
+/** 0 = the user menu shows, 1 = the main menu. */
+const progress = computed(() => {
+  const moved = Math.min(1, Math.abs(dragX.value) / stageWidth)
+  return pane.value === 'user' ? moved : 1 - moved
+})
+
+const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+
+/**
+ * Slide to `target`; `direction` is where the showing pane goes (-1 left, 1 right).
+ * Sliding to the pane already showing springs it back into place.
+ */
+async function slideTo(target: Pane, direction: -1 | 1) {
+  if (settling.value) return
+  measure()
+  if (target === pane.value) {
+    if (dragX.value === 0) return
+    settling.value = true
+    dragX.value = 0
+    settleTimer = setTimeout(() => (settling.value = false), SETTLE_MS)
+    return
+  }
+  // A tap: put the incoming pane on its side first, then let it travel.
+  if (dragX.value === 0) {
+    dragX.value = direction * 0.01
+    await nextFrame()
+  }
+  settling.value = true
+  dragX.value = direction * stageWidth
+  settleTimer = setTimeout(() => {
+    pane.value = target
+    dragX.value = 0
+    settling.value = false
+  }, SETTLE_MS)
+}
+
+let swipe: { x: number, y: number, time: number, axis: 'x' | 'y' | null } | null = null
+
+function onSwipeStart(event: TouchEvent) {
+  const touch = event.touches[0]
+  if (!user.value || settling.value || event.touches.length !== 1 || !touch) {
+    swipe = null
+    return
+  }
+  measure()
+  swipe = { x: touch.clientX, y: touch.clientY, time: event.timeStamp, axis: null }
+}
+
+function onSwipeMove(event: TouchEvent) {
+  const touch = event.touches[0]
+  if (!swipe || !touch) return
+  const dx = touch.clientX - swipe.x
+  const dy = touch.clientY - swipe.y
+  if (!swipe.axis) {
+    if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return
+    swipe.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'
+  }
+  if (swipe.axis !== 'x') return
+  if (event.cancelable) event.preventDefault()
+  dragX.value = Math.max(-stageWidth, Math.min(stageWidth, dx))
+}
+
+function onSwipeEnd(event: TouchEvent) {
+  if (!swipe || swipe.axis !== 'x') {
+    swipe = null
+    return
+  }
+  const dx = dragX.value
+  const speed = Math.abs(dx) / Math.max(1, event.timeStamp - swipe.time)
+  swipe = null
+  const direction = dx < 0 ? -1 : 1
+  const flicked = speed > 0.35 && Math.abs(dx) > 24
+  if (Math.abs(dx) > stageWidth * 0.22 || flicked) void slideTo(pane.value === 'user' ? 'main' : 'user', direction)
+  else void slideTo(pane.value, direction)
+}
+
+function onSwipeCancel() {
+  if (swipe?.axis === 'x') void slideTo(pane.value, 1)
+  swipe = null
+}
+
+// Every opening starts on the player's own menu.
+watch(menuOpen, () => {
+  clearTimeout(settleTimer)
+  swipe = null
+  settling.value = false
+  dragX.value = 0
+  pane.value = user.value ? 'user' : 'main'
+})
+
+// Wider than the mobile breakpoint the drawer is not shown: do not leave it open.
+let desktopQuery: MediaQueryList | undefined
+const closeOnDesktop = (event: MediaQueryListEvent) => { if (event.matches) menuOpen.value = false }
+onMounted(() => {
+  desktopQuery = window.matchMedia('(min-width: 541px)')
+  desktopQuery.addEventListener('change', closeOnDesktop)
+})
+onBeforeUnmount(() => {
+  clearTimeout(settleTimer)
+  desktopQuery?.removeEventListener('change', closeOnDesktop)
+})
 
 // ── Players dropdown ─────────────────────────────────────────────────────────
 
 const { standings } = useLeagueState()
-const playerNames = computed(() => standings.value.map((player) => player.name).sort((left, right) => left.localeCompare(right)))
+// Everyone but the logged-in player: their own pages are in the user menu.
+const playerNames = computed(() => {
+  const own = normalizeDeckIdentityKey(user.value ?? '')
+  return standings.value
+    .map((player) => player.name)
+    .filter((name) => !own || normalizeDeckIdentityKey(name) !== own)
+    .sort((left, right) => left.localeCompare(right))
+})
 const playersOpen = ref(false)
 let playersCloseTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -784,31 +934,6 @@ async function signOut() {
   }
 }
 
-.top-menu__icon-link {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  color: $color-text-muted;
-  text-decoration: none;
-  font-size: 17px;
-  line-height: 1;
-  transition: color $transition-fast, border-color $transition-fast, transform $transition-base;
-
-  &:hover {
-    color: $color-accent;
-    border-color: rgba($color-accent, 0.5);
-    transform: rotate(45deg);
-  }
-
-  &--active {
-    color: $color-accent;
-    border-color: rgba($color-accent, 0.7);
-    background: rgba($color-accent, 0.08);
-  }
-}
-
 // ── Mobile hamburger (hidden on desktop) ──────────────────────────────────────
 
 .top-menu__mobile-bar {
@@ -895,41 +1020,6 @@ async function signOut() {
     display: none;
   }
 
-  .top-menu__drawer-label {
-    display: flex;
-    align-items: center;
-    padding: 10px $spacing-3 4px;
-    color: $color-accent;
-    @include ui-label($font-size-xs);
-  }
-
-  .top-menu__drawer-empty {
-    padding: 2px $spacing-3 6px;
-    color: $color-text-muted;
-    font-size: $font-size-sm;
-  }
-
-  .top-menu__drawer-trade {
-    appearance: none;
-    display: block;
-    width: 100%;
-    padding: 8px $spacing-3 8px $spacing-6;
-    border: 0;
-    border-left: 2px solid transparent;
-    background: transparent;
-    color: $color-text-muted;
-    font-family: $font-family-ui;
-    font-size: $font-size-sm;
-    text-align: left;
-    cursor: pointer;
-    transition: color $transition-fast, background $transition-fast;
-
-    &:hover {
-      color: $color-text;
-      background: rgba($color-primary, 0.08);
-    }
-  }
-
   .top-menu__mobile-bar {
     display: flex;
     width: 100%;
@@ -938,18 +1028,24 @@ async function signOut() {
     gap: $spacing-2;
   }
 
+  // Holds both panes; scrolls on its own when taller than the screen, never the page.
   .top-menu__drawer {
     display: flex;
     flex-direction: column;
     width: 100%;
-    padding: $spacing-2 0;
-    border-top: 1px solid rgba($color-accent, 0.18);
+    max-height: calc(100dvh - 64px);
     margin-top: $spacing-2;
-    gap: 2px;
+    padding: $spacing-2 0 $spacing-1;
+    border-top: 1px solid rgba($color-accent, 0.18);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
   }
 
   .top-menu__drawer-link {
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: $spacing-3;
     padding: 10px $spacing-3;
     border-left: 2px solid transparent;
     color: $color-text-muted;
@@ -992,6 +1088,214 @@ async function signOut() {
       color: $color-text;
       background: rgba($color-primary, 0.08);
     }
+  }
+
+  // ── Panes ──
+  // Stacked in one grid cell: the drawer keeps the height of the taller one, so
+  // it does not jump while they trade places.
+  .drawer-stage {
+    display: grid;
+    overflow: hidden;
+    overflow: clip;
+  }
+
+  .drawer-pane {
+    display: grid;
+    grid-area: 1 / 1;
+    min-width: 0;
+    will-change: transform;
+  }
+
+  .drawer-stage--settling .drawer-pane {
+    transition: transform 300ms cubic-bezier(0.22, 0.8, 0.24, 1);
+  }
+
+  .drawer-pane--user {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .drawer-pane--main {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .drawer-pane__body {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  // ── Rails: the other pane, peeking in at the edge ──
+  .drawer-rail {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    width: 46px;
+    padding: 2px 0;
+
+    &--right {
+      border-left: 1px solid rgba($color-accent, 0.16);
+      background: linear-gradient(90deg, rgba($color-accent, 0.04), transparent);
+    }
+
+    &--left {
+      border-right: 1px solid rgba($color-accent, 0.16);
+      background: linear-gradient(270deg, rgba($color-accent, 0.04), transparent);
+    }
+  }
+
+  .drawer-rail__switch,
+  .drawer-rail__back {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    border: 0;
+    background: none;
+    color: $color-accent;
+    cursor: pointer;
+  }
+
+  .drawer-rail__switch {
+    width: 36px;
+    height: 30px;
+    font-size: 1.3rem;
+    line-height: 1;
+    animation: drawer-nudge-left 2.4s ease-in-out infinite;
+  }
+
+  .drawer-rail__back {
+    flex-direction: column;
+    padding: 6px 0;
+  }
+
+  .drawer-rail__back-arrow {
+    font-size: 1.3rem;
+    line-height: 1;
+    animation: drawer-nudge-right 2.4s ease-in-out infinite;
+  }
+
+  .drawer-rail__icon {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    color: rgba($color-text-muted, 0.8);
+    transition: color $transition-fast, background $transition-fast;
+
+    &:hover {
+      color: $color-text;
+      background: rgba($color-primary, 0.1);
+    }
+
+    &--active {
+      color: $color-accent;
+      background: rgba($color-primary, 0.16);
+      box-shadow: inset -2px 0 0 $color-primary-light;
+    }
+  }
+
+  // Open trades waiting: a dot on the Trades icon.
+  .drawer-rail__dot {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: $color-accent;
+    box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.7);
+  }
+
+  .menu-icon {
+    flex-shrink: 0;
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .top-menu__drawer-link .top-menu__badge {
+    margin-left: auto;
+  }
+
+  // ── Pager: two pills, the wide one marks the showing pane ──
+  .drawer-pager {
+    display: flex;
+    justify-content: center;
+    gap: 6px;
+    padding: $spacing-2 0 2px;
+  }
+
+  .drawer-pager__dot {
+    width: 10px;
+    height: 3px;
+    border-radius: $border-radius-full;
+    background: $color-accent;
+  }
+
+  .drawer-stage--settling + .drawer-pager .drawer-pager__dot {
+    transition: transform 300ms cubic-bezier(0.22, 0.8, 0.24, 1), opacity 300ms ease;
+  }
+}
+
+// Behind the open drawer: dims the page, a tap closes the menu.
+.top-menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 39;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.drawer-fade-enter-active,
+.drawer-fade-leave-active {
+  transition: opacity 180ms ease;
+}
+
+.drawer-fade-enter-from,
+.drawer-fade-leave-to {
+  opacity: 0;
+}
+
+.drawer-drop-enter-active,
+.drawer-drop-leave-active {
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.drawer-drop-enter-from,
+.drawer-drop-leave-to {
+  opacity: 0;
+  transform: translateY(-6px);
+}
+
+@keyframes drawer-nudge-left {
+  0%, 70%, 100% { transform: translateX(0); }
+  80% { transform: translateX(-4px); }
+  90% { transform: translateX(1px); }
+}
+
+@keyframes drawer-nudge-right {
+  0%, 70%, 100% { transform: translateX(0); }
+  80% { transform: translateX(4px); }
+  90% { transform: translateX(-1px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drawer-stage--settling .drawer-pane,
+  .drawer-stage--settling + .drawer-pager .drawer-pager__dot {
+    transition-duration: 1ms;
+  }
+
+  .drawer-rail__switch,
+  .drawer-rail__back-arrow {
+    animation: none;
   }
 }
 </style>

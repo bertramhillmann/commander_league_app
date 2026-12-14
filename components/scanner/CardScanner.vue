@@ -124,7 +124,7 @@
       v-if="mode === 'review'"
       :cards="cards"
       :owned="ownedFlags"
-      :eyebrow="deckLabel ? `Deck · ${deckLabel}` : 'Cardpool'"
+      :eyebrow="context || (deckLabel ? `Deck · ${deckLabel}` : 'Cardpool')"
       :deck-label="deckLabel"
       :saving="saving"
       :error="saveError"
@@ -148,7 +148,7 @@
 
 <script setup lang="ts">
 import { getCardImageUrl, type ScryfallCard } from '~/services/scryfallService'
-import { cardNameKey, isFreeBasicLand } from '~/utils/cardpool'
+import { isFreeBasicLand } from '~/utils/cardpool'
 import { loadCardNames, type NameIndex } from '~/utils/scanner/cardNames'
 import { disposeCardDetector, loadCardDetector } from '~/utils/scanner/cardDetector'
 import { COLLECTOR_BAND, TITLE_BAND, videoRectToView, type Rect } from '~/utils/scanner/frames'
@@ -168,8 +168,8 @@ const MODE_KEY = 'scanner:mode'
 const props = defineProps<{
   /** The deck being built: the cards go into it as well. */
   deckLabel?: string
-  /** Copies the player owns per card name key (cardNameKey), to tell new cards from owned ones. */
-  ownedCounts?: Record<string, number>
+  /** Shown above the review's title, e.g. "Starting set"; else the deck or "Cardpool". */
+  context?: string
   /** Adds the confirmed cards; throws with a message to show when it fails. */
   save: (cards: ScannedCard[]) => Promise<ScanSaveResult>
 }>()
@@ -532,10 +532,13 @@ async function checkTorch() {
   torchCheck.value = how ?? (torchCheck.value || 'none')
 }
 
-async function toggleTorch() {
+function toggleTorch() {
+  return setTorch(!torchOn.value)
+}
+
+async function setTorch(next: boolean) {
   const track = stream?.getVideoTracks()[0]
   if (!track) return
-  const next = !torchOn.value
   try {
     await track.applyConstraints({ advanced: [{ torch: next } as MediaTrackConstraintSet] })
     // A constraint the camera cannot meet is ignored without an error: check that it took.
@@ -547,7 +550,7 @@ async function toggleTorch() {
     console.warn('[Scanner] The light could not be switched', error)
     torchCheck.value = `switch failed ${(error as Error)?.name ?? ''}`
     torchOn.value = false
-    showTorchNote('This browser does not let the page switch on the light. Turn on more light in the room instead.')
+    if (next) showTorchNote('This browser does not let the page switch on the light. Turn on more light in the room instead.')
   }
 }
 
@@ -652,19 +655,12 @@ function choosePrinting(printing: ScryfallCard & { collector_number?: string }) 
   })
 }
 
-/** Per card: whether the player already owns this copy, counting scanned copies in order. */
-const ownedFlags = computed(() => {
-  const seen = new Map<string, number>()
-  const result: Record<string, boolean> = {}
-  for (const card of cards.value) {
-    const key = cardNameKey(card.name)
-    const index = seen.get(key) ?? 0
-    seen.set(key, index + 1)
-    // Basic lands are in every cardpool already.
-    result[card.uid] = isFreeBasicLand(card.name) || index < (props.ownedCounts?.[key] ?? 0)
-  }
-  return result
-})
+/**
+ * Per card: whether it is not added. Every scanned copy is a card the player
+ * got (a Looster, a draft …), so only basic lands, in every cardpool already, are left out.
+ */
+const ownedFlags = computed(() =>
+  Object.fromEntries(cards.value.map((card) => [card.uid, isFreeBasicLand(card.name)])))
 
 // ── Camera view and review ───────────────────────────────────────────────────
 
@@ -672,6 +668,8 @@ function openReview() {
   mode.value = 'review'
   saveError.value = ''
   video.value?.pause()
+  // No light while reviewing; the player switches it on again if they scan more.
+  if (torchOn.value) void setTorch(false)
 }
 
 function resumeScanning() {

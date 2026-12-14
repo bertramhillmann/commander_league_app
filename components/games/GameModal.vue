@@ -30,6 +30,7 @@ const emit = defineEmits<{
 
 const { games } = useLeagueState()
 const modalRef = ref<HTMLElement | null>(null)
+useScrollLock(() => Boolean(props.gameId))
 
 const game = computed(() => {
   if (!props.gameId) return null

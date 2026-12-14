@@ -15,10 +15,35 @@ export interface CardPrinting {
   collectorNumber?: string
 }
 
+/**
+ * Where a copy came from, when the player said so on adding it. Looster copies
+ * also remember their purchase (purchaseId).
+ * - looster: opened from a Looster bought in the shop
+ * - draft: picked at a league draft
+ * - initial: the booster display the player started the league with
+ * - irregular: from outside the league; an admin has to confirm it (see irregular)
+ */
+export type CardSource = 'looster' | 'draft' | 'initial' | 'irregular'
+
+export const CARD_SOURCES: CardSource[] = ['looster', 'draft', 'initial', 'irregular']
+
+export const CARD_SOURCE_LABELS: Record<CardSource, string> = {
+  looster: 'Looster',
+  draft: 'Draft',
+  initial: 'Starting set',
+  irregular: 'Irregular',
+}
+
 /** One physical copy in a cardpool. Looster cards remember the purchase they came from. */
 export interface CardpoolCardRecord {
   name: string
   printing?: CardPrinting
+  source?: CardSource
+  /**
+   * Irregular copy waiting for an admin to confirm its legality. Until then it
+   * cannot go into a deck. Confirming removes the flag (the source stays).
+   */
+  irregular?: boolean
   purchaseId?: string
   /**
    * The copy was in the pool before its purchase was tracked, so it may have
@@ -50,6 +75,8 @@ export interface CardpoolEntry {
   inDeck?: boolean
   /** Basic lands: every player has as many as they need. */
   unlimited?: boolean
+  /** Copies still waiting for an admin to confirm them (irregular cards). */
+  irregular?: number
   /** The card data could not be found on Scryfall (usually a typo in the name). */
   missing?: boolean
   /** Commander colour identity; undefined until the card data has loaded. */
@@ -388,9 +415,21 @@ export interface CardpoolResponse {
     reserved?: boolean
     inDeck?: boolean
     unlimited?: boolean
+    /** Copies waiting for an admin's confirmation. */
+    irregular?: number
     printing?: CardPrinting
   }>
   decks?: CardpoolDeck[]
+}
+
+/**
+ * A card whose copies are all irregular: it cannot go into a deck until an
+ * admin confirms one of them. A single regular copy is enough for any deck.
+ */
+export function isIrregularCard(card: { quantity?: number, irregular?: number, unlimited?: boolean }) {
+  if (card.unlimited) return false
+  const irregular = card.irregular ?? 0
+  return irregular > 0 && irregular >= (card.quantity ?? 0)
 }
 
 export function cardNameKey(name: string) {
@@ -528,8 +567,11 @@ export interface CardTileDot {
   maybe?: boolean
 }
 
-/** in-deck: the owner plays it in a deck. maybe: Maybeboard only. reserved: what others see for a Maybeboard card. */
-export type CardTileHighlight = 'in-deck' | 'maybe' | 'reserved' | 'faulty' | null
+/**
+ * in-deck: the owner plays it in a deck. maybe: Maybeboard only. reserved: what others see for a Maybeboard card.
+ * irregular: every copy waits for an admin's confirmation.
+ */
+export type CardTileHighlight = 'in-deck' | 'maybe' | 'reserved' | 'faulty' | 'irregular' | null
 
 export interface CardTileDecor {
   highlight: CardTileHighlight
@@ -547,6 +589,7 @@ export interface CardTileDecor {
 // ── Commander rules ──────────────────────────────────────────────────────────
 
 export type DeckCardData = Pick<CardpoolEntry, 'typeLine' | 'colorIdentity' | 'canBeCommander' | 'pairing'>
+  & Partial<Pick<CardpoolEntry, 'quantity' | 'irregular' | 'unlimited'>>
 
 export interface DeckValidation {
   valid: boolean
@@ -641,6 +684,16 @@ export function validateDeck(
     }
     if (outside) issues.push(`${outside} card${outside === 1 ? '' : 's'} outside ${commanderLabel}'s colour identity`)
   }
+
+  // Irregular cards (commanders included) wait for an admin before they may be played.
+  let irregular = 0
+  for (const card of [...playing, ...commanders.map((name) => ({ name }))]) {
+    const data = cardData.get(cardNameKey(card.name))
+    if (!data || !isIrregularCard(data)) continue
+    irregular++
+    faultyCards.set(cardNameKey(card.name), 'Irregular: waiting for an admin to confirm it')
+  }
+  if (irregular) issues.push(`${irregular} irregular card${irregular === 1 ? '' : 's'} waiting for an admin's confirmation`)
 
   // Size
   const mainCount = playing.reduce((sum, card) => sum + deckCardQuantity(card), 0)

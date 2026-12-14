@@ -10,6 +10,7 @@ import {
   deckCardQuantity,
   FREE_BASIC_LANDS,
   isBasicLand,
+  isIrregularCard,
   isValidDeckColor,
   MAX_DECK_NAME_LENGTH,
   normalizeDeckGroups,
@@ -112,7 +113,8 @@ export function sanitizeDeckName(value: unknown) {
   return String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, MAX_DECK_NAME_LENGTH)
 }
 
-export type CardpoolCopies = { name: string, quantity: number, printing?: CardPrinting, unlimited?: boolean }
+/** irregular: copies still waiting for an admin's confirmation. */
+export type CardpoolCopies = { name: string, quantity: number, printing?: CardPrinting, unlimited?: boolean, irregular?: number }
 
 /**
  * Copies per card name, with the printing of the first copy (stored cards may
@@ -123,9 +125,10 @@ export function countCardpoolCopies(cards: unknown) {
   const copies = new Map<string, CardpoolCopies>()
   for (const card of normalizeStoredCards(cards)) {
     const key = cardNameKey(card.name)
-    const entry = copies.get(key)
-    if (entry) entry.quantity += 1
-    else copies.set(key, { name: card.name, quantity: 1, ...(card.printing ? { printing: card.printing } : {}) })
+    const entry = copies.get(key) ?? { name: card.name, quantity: 0, ...(card.printing ? { printing: card.printing } : {}) }
+    entry.quantity += 1
+    if (card.irregular) entry.irregular = (entry.irregular ?? 0) + 1
+    copies.set(key, entry)
   }
   for (const land of FREE_BASIC_LANDS) {
     const entry = copies.get(cardNameKey(land))
@@ -230,7 +233,26 @@ export function publicCardpoolCards(copies: CardpoolCopies[], decks: CardpoolDec
       ...(inDeck ? { inDeck: true } : {}),
       ...(!inDeck && cardUsage?.maybeboards.length && !card.unlimited ? { reserved: true } : {}),
       ...(card.unlimited ? { unlimited: true } : {}),
+      ...(card.irregular ? { irregular: card.irregular } : {}),
       ...(card.printing ? { printing: card.printing } : {}),
     }
+  })
+}
+
+/**
+ * Deck cards that may be saved: a card whose copies are all irregular only
+ * stays in a deck that held it already (a deck import the player accepted it
+ * for); it cannot be added anew until an admin confirms it.
+ */
+export function withoutNewIrregularCards<T extends { name: string }>(
+  cards: T[],
+  poolCopies: Map<string, CardpoolCopies>,
+  previousCards: Array<{ name: string }> = [],
+) {
+  const before = new Set(previousCards.map((card) => cardNameKey(card.name)))
+  return cards.filter((card) => {
+    const key = cardNameKey(card.name)
+    const copies = poolCopies.get(key)
+    return !copies || !isIrregularCard(copies) || before.has(key)
   })
 }

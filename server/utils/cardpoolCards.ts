@@ -2,7 +2,7 @@ import { Cardpool } from '../models/Cardpool'
 import { cardCatalogDatabase, enqueueCardNames } from './cardCatalog'
 import { requestCards } from './scryfallCatalog.mjs'
 import { ensurePlayerExists, formatCardName } from './playerData'
-import { cardNameKey, type CardPrinting, type CardpoolCardRecord } from '~/utils/cardpool'
+import { CARD_SOURCES, cardNameKey, type CardPrinting, type CardpoolCardRecord, type CardSource } from '~/utils/cardpool'
 import type { LoosterCardPrinting } from '~/utils/loosterPurchases'
 
 const MAX_WRITE_ATTEMPTS = 5
@@ -27,9 +27,12 @@ export function normalizeStoredCards(cards: unknown): CardpoolCardRecord[] {
     if (!card || typeof card !== 'object' || typeof card.name !== 'string' || !card.name.trim()) return []
     const printing = normalizePrinting(card.printing)
     const purchaseId = typeof card.purchaseId === 'string' && card.purchaseId ? card.purchaseId : undefined
+    const source = CARD_SOURCES.includes(card.source) ? card.source as CardSource : undefined
     return [{
       name: formatCardName(card.name),
       ...(printing ? { printing } : {}),
+      ...(source ? { source } : {}),
+      ...(card.irregular === true ? { irregular: true } : {}),
       ...(purchaseId ? { purchaseId } : {}),
       ...(purchaseId && card.claimed === true ? { claimed: true } : {}),
     }]
@@ -94,51 +97,6 @@ export async function ensureCardsInPool(playerName: string, names: string[]) {
   await queueCardData(wanted)
 }
 
-/**
- * Imported cards (Archidekt, Moxfield, a pasted list): the pool ends up with at
- * least as many copies of each card as the list names, so importing the same
- * list again adds nothing. New copies keep the printing the list names.
- * Returns how many copies were added.
- */
-export async function addImportedCards(
-  playerName: string,
-  cards: Array<{ name: string, quantity: number, printing?: CardPrinting }>,
-) {
-  const player = await ensurePlayerExists(playerName)
-  const wanted = new Map<string, { name: string, quantity: number, printing?: CardPrinting }>()
-  for (const card of cards) {
-    const name = formatCardName(card.name)
-    if (!name) continue
-    const key = cardNameKey(name)
-    const entry = wanted.get(key)
-    if (entry) {
-      entry.quantity += card.quantity
-      entry.printing ??= card.printing
-    } else {
-      wanted.set(key, { name, quantity: card.quantity, printing: card.printing })
-    }
-  }
-  if (!wanted.size) return 0
-
-  let added = 0
-  await mutateCardpool(player, (current) => {
-    added = 0
-    const owned = new Map<string, number>()
-    for (const card of current) owned.set(cardNameKey(card.name), (owned.get(cardNameKey(card.name)) ?? 0) + 1)
-    const next = [...current]
-    for (const [key, card] of wanted) {
-      const missing = Math.min(card.quantity, 250) - (owned.get(key) ?? 0)
-      for (let copy = 0; copy < missing; copy++) {
-        next.push({ name: card.name, ...(card.printing ? { printing: card.printing } : {}) })
-        added++
-      }
-    }
-    return added ? next : null
-  })
-  await queueCardData([...wanted.values()].map((card) => card.name))
-  return added
-}
-
 /** Printing of a looster card: its chosen printing, else the looster's set. */
 export function loosterCardPrinting(name: string, printings: LoosterCardPrinting[], loosterSet: string): CardPrinting | undefined {
   const chosen = printings.find((printing) => cardNameKey(printing.name) === cardNameKey(name))
@@ -192,7 +150,7 @@ export function applyPurchaseCards(
       if (printing) unclaimed.printing = printing
       continue
     }
-    next.push({ name, purchaseId, ...(printing ? { printing } : {}) })
+    next.push({ name, purchaseId, source: 'looster', ...(printing ? { printing } : {}) })
   }
   return next
 }

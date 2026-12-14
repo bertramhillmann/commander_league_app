@@ -1,14 +1,21 @@
 <template>
-  <div ref="root" class="user-menu">
+  <div
+    ref="root"
+    class="user-menu"
+    :class="{ 'user-menu--inline': inline }"
+    @pointerenter="onPointerEnter"
+    @pointerleave="onPointerLeave"
+  >
     <button
+      v-if="!inline"
       type="button"
       class="user-menu__trigger"
       :class="{ 'user-menu__trigger--open': open }"
       :aria-expanded="open"
       aria-haspopup="menu"
-      aria-controls="user-menu-panel"
+      :aria-controls="panelId"
       :aria-label="`${shownName} — open player menu${mustChangePassword ? ' (password change required)' : ''}`"
-      @click="open = !open"
+      @click="onTriggerClick"
     >
       <PlayersPlayerPortrait
         v-if="portraitUrl"
@@ -24,9 +31,17 @@
     </button>
 
     <Transition name="user-menu-pop">
-      <div v-if="open" id="user-menu-panel" class="user-menu__panel" role="menu" :aria-label="`${shownName}'s menu`">
-        <span class="user-menu__corner user-menu__corner--tl" aria-hidden="true" />
-        <span class="user-menu__corner user-menu__corner--br" aria-hidden="true" />
+      <div
+        v-if="open || inline"
+        :id="panelId"
+        class="user-menu__panel"
+        :role="inline ? undefined : 'menu'"
+        :aria-label="`${shownName}'s menu`"
+      >
+        <template v-if="!inline">
+          <span class="user-menu__corner user-menu__corner--tl" aria-hidden="true" />
+          <span class="user-menu__corner user-menu__corner--br" aria-hidden="true" />
+        </template>
 
         <NuxtLink
           v-for="link in links"
@@ -34,8 +49,8 @@
           :to="link.to"
           class="user-menu__item"
           :class="{ 'user-menu__item--active': isActive(link.tab) }"
-          role="menuitem"
-          @click="open = false"
+          :role="itemRole"
+          @click="close"
         >
           {{ link.label }}
         </NuxtLink>
@@ -44,9 +59,9 @@
           type="button"
           class="user-menu__item user-menu__item--toggle"
           :class="{ 'user-menu__item--expanded': tradesExpanded }"
-          role="menuitem"
+          :role="itemRole"
           :aria-expanded="tradesExpanded"
-          aria-controls="user-menu-trades"
+          :aria-controls="tradesId"
           @click="tradesExpanded = !tradesExpanded"
         >
           My Open Trades
@@ -54,7 +69,7 @@
           <span class="user-menu__item-chevron" aria-hidden="true">{{ tradesExpanded ? '▴' : '▾' }}</span>
         </button>
 
-        <div v-if="tradesExpanded" id="user-menu-trades" class="user-menu__trades">
+        <div v-if="tradesExpanded" :id="tradesId" class="user-menu__trades">
           <p v-if="!openTrades.length" class="user-menu__empty">
             No open trades. Right-click a card in another player's cardpool to ask for it.
           </p>
@@ -77,18 +92,37 @@
             </li>
           </ul>
 
-          <NuxtLink to="/trades" class="user-menu__all" @click="open = false">
+          <NuxtLink to="/trades" class="user-menu__all" @click="close">
             All trades <span aria-hidden="true">→</span>
           </NuxtLink>
         </div>
 
-        <!-- Camera permission, for scanning cards into the cardpool. -->
+        <!-- Card scanner: once the camera is allowed on this device, straight into it. -->
         <button
+          v-if="cameraAccess === 'granted'"
+          type="button"
+          class="user-menu__item user-menu__camera user-menu__camera--granted"
+          :role="itemRole"
+          @click="openScanner"
+        >
+          <svg class="user-menu__camera-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 8.5h3l1.6-2.5h6.8L17 8.5h3v10H4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+            <circle cx="12" cy="13.2" r="3.4" fill="none" stroke="currentColor" stroke-width="1.5" />
+          </svg>
+          <span class="user-menu__camera-text">
+            <span>Import cards</span>
+            <small class="user-menu__camera-hint">Scan cards into your cardpool</small>
+          </span>
+        </button>
+
+        <!-- Until then: the camera permission (also on the account page). -->
+        <button
+          v-else
           type="button"
           class="user-menu__item user-menu__camera"
           :class="`user-menu__camera--${cameraAccess}`"
-          role="menuitem"
-          :disabled="cameraRequesting || cameraAccess === 'granted' || cameraAccess === 'unsupported'"
+          :role="itemRole"
+          :disabled="cameraRequesting || cameraAccess === 'unsupported'"
           aria-describedby="user-menu-camera-hint"
           @click="requestCameraAccess"
         >
@@ -100,15 +134,14 @@
             <span>{{ cameraRequesting ? 'Asking for camera…' : cameraLabel }}</span>
             <small id="user-menu-camera-hint" class="user-menu__camera-hint">{{ cameraHint }}</small>
           </span>
-          <span v-if="cameraAccess === 'granted'" class="user-menu__camera-state" aria-hidden="true">✓</span>
         </button>
 
         <NuxtLink
           to="/account"
           class="user-menu__item user-menu__account"
           :class="{ 'user-menu__item--active': route.path === '/account' }"
-          role="menuitem"
-          @click="open = false"
+          :role="itemRole"
+          @click="close"
         >
           My account
           <span v-if="mustChangePassword" class="user-menu__badge user-menu__badge--alert">New password needed</span>
@@ -140,8 +173,37 @@ const {
   requestAccess: requestCameraAccess,
 } = useCameraAccess()
 
+const { openCardImport } = useCardImport()
+
+const props = defineProps<{
+  /** Render the panel in place, always open, without the trigger (the mobile drawer). */
+  inline?: boolean
+}>()
+const emit = defineEmits<{ close: [] }>()
+
 const open = ref(false)
+// Collapsed by default, every time the menu opens.
 const tradesExpanded = ref(false)
+/** Opened by hovering with a mouse: then the page behind may still scroll. */
+const hoverOpened = ref(false)
+
+const panelId = useId()
+const tradesId = useId()
+const itemRole = computed(() => (props.inline ? undefined : 'menuitem'))
+
+// A menu opened by a tap or click holds the page behind it still.
+useScrollLock(() => open.value && !hoverOpened.value)
+
+/** A link or action was chosen: close the dropdown, or tell the drawer to. */
+function close() {
+  open.value = false
+  emit('close')
+}
+
+function openScanner() {
+  close()
+  void openCardImport()
+}
 const root = ref<HTMLElement | null>(null)
 
 const profilePath = computed(() =>
@@ -179,8 +241,39 @@ const byRecent = (left: TradeRecord, right: TradeRecord) => (right.updatedAt ?? 
 const sortedTrades = computed(() => [...openTrades.value].sort(byRecent))
 
 function openFromMenu(id: string) {
-  open.value = false
+  close()
   openTrade(id)
+}
+
+// ── Open on hover (mouse), click still toggles (touch, keyboard) ─────────────
+
+let closeTimer: ReturnType<typeof setTimeout> | undefined
+/** Opened by hovering: the click that usually follows should not close it again. */
+let openedByHover = false
+
+function onPointerEnter(event: PointerEvent) {
+  if (props.inline || event.pointerType !== 'mouse') return
+  clearTimeout(closeTimer)
+  if (!open.value) {
+    open.value = true
+    openedByHover = true
+    hoverOpened.value = true
+  }
+}
+
+/** A short grace period, so the pointer can cross the gap into the panel. */
+function onPointerLeave(event: PointerEvent) {
+  if (props.inline || event.pointerType !== 'mouse') return
+  clearTimeout(closeTimer)
+  closeTimer = setTimeout(() => (open.value = false), 180)
+}
+
+function onTriggerClick() {
+  if (openedByHover && open.value) {
+    openedByHover = false
+    return
+  }
+  open.value = !open.value
 }
 
 // ── Close on outside click, Escape and page change ───────────────────────────
@@ -200,6 +293,8 @@ watch(open, (isOpen) => {
     document.addEventListener('pointerdown', onDocumentPointer)
     document.addEventListener('keydown', onKey)
   } else {
+    openedByHover = false
+    hoverOpened.value = false
     tradesExpanded.value = false
     document.removeEventListener('pointerdown', onDocumentPointer)
     document.removeEventListener('keydown', onKey)
@@ -208,7 +303,11 @@ watch(open, (isOpen) => {
 
 watch(() => route.fullPath, () => { open.value = false })
 
+// Known before the menu opens, so it shows the right camera entry right away.
+onMounted(() => void refreshCameraAccess())
+
 onBeforeUnmount(() => {
+  clearTimeout(closeTimer)
   if (!import.meta.client) return
   document.removeEventListener('pointerdown', onDocumentPointer)
   document.removeEventListener('keydown', onKey)
@@ -343,6 +442,48 @@ function statusOf(trade: TradeRecord) {
     inset 0 0 0 3px rgba(10, 9, 8, 0.9),
     inset 0 0 0 4px rgba($color-accent, 0.1);
   color: $color-text;
+
+  // Invisible bridge over the gap above, so hovering into the panel keeps it open.
+  &::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 100%;
+    height: 9px;
+  }
+}
+
+// In the mobile drawer: the same entries, laid flat into the drawer.
+.user-menu--inline {
+  display: block;
+  width: 100%;
+
+  .user-menu__panel {
+    position: static;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+
+    &::before {
+      display: none;
+    }
+  }
+
+  .user-menu__item {
+    padding: 10px $spacing-3;
+    font-size: $font-size-sm;
+  }
+
+  .menu-trade {
+    padding: $spacing-2 $spacing-3;
+  }
+
+  .user-menu__list {
+    max-height: none;
+  }
 }
 
 .user-menu__corner {
@@ -507,8 +648,7 @@ function statusOf(trade: TradeRecord) {
     }
   }
 
-  &--granted .user-menu__camera-icon,
-  &--granted .user-menu__camera-state {
+  &--granted .user-menu__camera-icon {
     color: $color-accent;
   }
 
@@ -537,10 +677,6 @@ function statusOf(trade: TradeRecord) {
   font-weight: normal;
   letter-spacing: 0;
   text-transform: none;
-}
-
-.user-menu__camera-state {
-  margin-left: auto;
 }
 
 .user-menu-pop-enter-active,

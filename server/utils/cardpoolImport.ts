@@ -1,7 +1,7 @@
 import { Cardpool } from '../models/Cardpool'
 import { Decklist } from '../models/Decklist'
 import { ensurePlayerExists } from './playerData'
-import { addImportedCards, pinCardpoolPrintings } from './cardpoolCards'
+import { addSourcedCards, type SourceChoice } from './cardSources'
 import type { ImportListCard } from './cardImport'
 import {
   countCardpoolCopies,
@@ -9,12 +9,12 @@ import {
   formatCardpoolDeck,
   sanitizeDeckCards,
   sanitizeDeckCommander,
+  withoutNewIrregularCards,
 } from './decklists'
 import {
   cardNameKey,
   deckCardQuantity,
   isBasicLand,
-  isFreeBasicLand,
   MAYBEBOARD_GROUP,
   normalizeDeckGroups,
 } from '~/utils/cardpool'
@@ -31,58 +31,85 @@ export function assertOwnCardpool(sessionUser: string | undefined, playerName: s
 }
 
 /**
- * Adds a card list to a player's cardpool: cards they own fewer copies of than
- * the list names are added. With commanderName, the cards also go into that deck
- * (cards already in it stay). Maybeboard cards are not added to the cardpool; a
- * deck only takes them onto its Maybeboard when they are owned. Shared by the
- * list import and the card scanner.
+ * Adds a card list to a player's cardpool, every copy tagged with where it came
+ * from (see addSourcedCards). With commanderName, the cards also go into that
+ * deck (cards already in it stay); irregular cards do not, they wait for an
+ * admin first. Maybeboard and sideboard cards are not added to the cardpool.
+ * Shared by the list import and the card scanner.
  */
-export async function importCardsIntoCardpool(playerName: string, cards: ImportListCard[], commanderName = '') {
-  const player = await ensurePlayerExists(playerName)
-
-  // Basic lands are in every cardpool already.
-  const owned = cards.filter((card) => card.board !== 'maybe' && !isFreeBasicLand(card.name))
-  const added = await addImportedCards(player.name, owned)
-  await pinCardpoolPrintings(player).catch((error) => console.warn('[Cardpool] Could not pin printings', error?.message))
-
-  let deck = null
-  if (commanderName) {
-    const identity = decklistIdentity(player, commanderName)
-    const [existing, pool] = await Promise.all([
-      Decklist.findOne(identity).select('cards groups commander').lean(),
-      Cardpool.findOne({ playerNameKey: player.nameKey }).select('cards').lean(),
-    ])
-    const groups = normalizeDeckGroups(existing?.groups)
-    const storedCards: Array<{ name: string, group?: string, quantity?: number }> = existing?.cards ?? []
-    const deckCards = storedCards.map((card) => ({ name: card.name, group: card.group ?? '', quantity: card.quantity ?? 1 }))
-    for (const card of cards) {
-      if (card.board === 'side') continue
-      const maybe = card.board === 'maybe'
-      const inDeck = deckCards.find((entry) => cardNameKey(entry.name) === cardNameKey(card.name))
-      if (!inDeck) {
-        deckCards.push({ name: card.name, group: maybe ? MAYBEBOARD_GROUP : '', quantity: card.quantity })
-        continue
-      }
-      if (!maybe && inDeck.group === MAYBEBOARD_GROUP) inDeck.group = ''
-      if (!maybe && isBasicLand(card.name)) {
-        inDeck.quantity = deckCardQuantity({ name: card.name, quantity: Math.max(inDeck.quantity, card.quantity) })
-      }
-    }
-    const poolCopies = countCardpoolCopies(pool?.cards ?? [])
-    const commanders = cards.filter((card) => card.board === 'commander')
-    const commander = existing?.commander
-      || (commanders.length ? sanitizeDeckCommander(commanders.map((card) => card.name).join(' & '), poolCopies) : '')
-
-    const saved = await Decklist.findOneAndUpdate(
-      identity,
-      {
-        $set: { cards: sanitizeDeckCards(deckCards, poolCopies, groups), groups, commander },
-        $setOnInsert: { playerName: player.name, commanderName },
-      },
-      { upsert: true, new: true },
-    ).lean()
-    deck = formatCardpoolDeck(saved!)
-  }
-
+export async function importCardsIntoCardpool(
+  playerName: string,
+  cards: ImportListCard[],
+  choice: SourceChoice,
+  commanderName = '',
+) {
+  const owned = cards.filter((card) => card.board === 'main' || card.board === 'commander')
+  const { added } = await addSourcedCards(playerName, owned, choice)
+  const deck = commanderName && choice.kind !== 'irregular'
+    ? await addCardsToDeck(playerName, owned, commanderName)
+    : null
   return { added, deck }
+}
+
+/**
+ * Puts cards into one of the player's decks (cards already in it stay). Only
+ * cards in the cardpool go in, and cards whose copies are all irregular only
+ * if the deck held them already. The deck's commander is set from the list's
+ * commander cards when it has none yet.
+ */
+export async function addCardsToDeck(
+  playerName: string,
+  cards: ImportListCard[],
+  commanderName: string,
+  options: {
+    /** Irregular cards the player accepted for this deck (a deck import): they may go in. */
+    allowIrregular?: string[]
+    /** A new deck's own name (an imported deck keeps the name it had). */
+    name?: string
+  } = {},
+) {
+  const player = await ensurePlayerExists(playerName)
+  const identity = decklistIdentity(player, commanderName)
+  const [existing, pool] = await Promise.all([
+    Decklist.findOne(identity).select('cards groups commander').lean(),
+    Cardpool.findOne({ playerNameKey: player.nameKey }).select('cards').lean(),
+  ])
+  const groups = normalizeDeckGroups(existing?.groups)
+  const storedCards: Array<{ name: string, group?: string, quantity?: number }> = existing?.cards ?? []
+  const deckCards = storedCards.map((card) => ({ name: card.name, group: card.group ?? '', quantity: card.quantity ?? 1 }))
+  for (const card of cards) {
+    if (card.board === 'side') continue
+    const maybe = card.board === 'maybe'
+    const inDeck = deckCards.find((entry) => cardNameKey(entry.name) === cardNameKey(card.name))
+    if (!inDeck) {
+      deckCards.push({ name: card.name, group: maybe ? MAYBEBOARD_GROUP : '', quantity: card.quantity })
+      continue
+    }
+    if (!maybe && inDeck.group === MAYBEBOARD_GROUP) inDeck.group = ''
+    if (!maybe && isBasicLand(card.name)) {
+      inDeck.quantity = deckCardQuantity({ name: card.name, quantity: Math.max(inDeck.quantity, card.quantity) })
+    }
+  }
+  const poolCopies = countCardpoolCopies(pool?.cards ?? [])
+  const commanders = cards.filter((card) => card.board === 'commander')
+  const commander = existing?.commander
+    || (commanders.length ? sanitizeDeckCommander(commanders.map((card) => card.name).join(' & '), poolCopies) : '')
+
+  const saved = await Decklist.findOneAndUpdate(
+    identity,
+    {
+      $set: {
+        cards: withoutNewIrregularCards(
+          sanitizeDeckCards(deckCards, poolCopies, groups),
+          poolCopies,
+          [...storedCards, ...(options.allowIrregular ?? []).map((name) => ({ name }))],
+        ),
+        groups,
+        commander,
+      },
+      $setOnInsert: { playerName: player.name, commanderName, ...(options.name ? { name: options.name } : {}) },
+    },
+    { upsert: true, new: true },
+  ).lean()
+  return formatCardpoolDeck(saved!)
 }

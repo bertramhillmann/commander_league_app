@@ -24,8 +24,10 @@
 </template>
 
 <script setup lang="ts">
-defineProps<{ open: boolean, id: string, title: string, eyebrow?: string }>()
+const props = defineProps<{ open: boolean, id: string, title: string, eyebrow?: string }>()
 defineEmits<{ close: [] }>()
+
+useScrollLock(() => props.open)
 </script>
 
 <style lang="scss" scoped>

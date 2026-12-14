@@ -499,6 +499,11 @@ $preview-width: 230px;
     color: $faulty-color;
   }
 
+  .card-list__row--irregular & {
+    border-color: rgba($color-warning, 0.5);
+    color: $color-warning;
+  }
+
   &--trade {
     border-color: rgba($color-accent-light, 0.6);
     color: $color-accent-light;

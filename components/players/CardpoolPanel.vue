@@ -32,6 +32,18 @@
         </dl>
       </header>
 
+      <!-- Phones: Import sits above the filters, full width, instead of inside them. -->
+      <button
+        v-if="isOwner"
+        type="button"
+        class="cardpool-import-wide"
+        :title="importTitle"
+        @click="openImportChooser"
+      >
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3 V13 M5.5 8.5 L10 13 L14.5 8.5 M3.5 16.5 H16.5" fill="none" stroke="currentColor" stroke-width="1.8" /></svg>
+        {{ buildingDeck ? 'Import cards into deck' : 'Import cards' }}
+      </button>
+
       <!-- Filters, view switch and the mode bars stay pinned under the top menu. -->
       <div ref="toolbarEl" class="cardpool__toolbar" :class="{ 'cardpool__toolbar--stuck': toolbarStuck }">
       <PlayersCardpoolFilters
@@ -73,8 +85,8 @@
           <button
             v-if="isOwner"
             type="button"
-            class="cardpool-action"
-            :title="buildingDeck ? `Import cards into your cardpool and ${deckDisplayName(buildingDeck)}` : 'Scan cards with your camera, or import them from Archidekt, Moxfield or a list'"
+            class="cardpool-action cardpool-action--primary cardpool-action--import"
+            :title="importTitle"
             @click="openImportChooser"
           >
             Import
@@ -263,7 +275,34 @@
 
     </div>
 
-    <div v-if="isOwner" class="cardpool__aside">
+    <!-- Narrow screens: the deck list is a drawer off the right edge, opened by a tab. -->
+    <div
+      v-if="isOwner"
+      class="cardpool__aside-backdrop"
+      :class="{ 'cardpool__aside-backdrop--open': asideOpen }"
+      aria-hidden="true"
+      @click="asideOpen = false"
+    />
+    <button
+      v-if="isOwner"
+      type="button"
+      class="cardpool-aside-toggle"
+      :class="{ 'cardpool-aside-toggle--open': asideOpen }"
+      aria-controls="cardpool-aside"
+      :aria-expanded="asideOpen"
+      :aria-label="asideOpen ? 'Close the deck list' : 'Open the deck list'"
+      @click="asideOpen = !asideOpen"
+    >
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 4.5 L7 10 L12.5 15.5" fill="none" stroke="currentColor" stroke-width="2" /></svg>
+      <span class="cardpool-aside-toggle__label">{{ building ? 'Deck' : 'Decks' }}</span>
+    </button>
+    <div
+      v-if="isOwner"
+      id="cardpool-aside"
+      class="cardpool__aside"
+      :class="{ 'cardpool__aside--open': asideOpen }"
+      :inert="(asideDrawer && !asideOpen) || undefined"
+    >
       <PlayersCardpoolDeckBuilder
         v-if="building"
         :deck="buildingDeck"
@@ -292,7 +331,7 @@
         :saving-state="saveState"
         :highlighted="hoveredDecks"
         @select="selectedKey = $event"
-        @new-deck="startNewDeck"
+        @new-deck="openNewDeckChooser"
         @menu="openDeckListMenu"
       />
     </div>
@@ -468,8 +507,10 @@
                   <text x="33" y="44" text-anchor="middle" fill="currentColor" font-size="12" font-weight="700" font-family="Jost, sans-serif" letter-spacing="1">CSV</text>
                   <path d="M22 50h22" stroke="currentColor" stroke-width="2" stroke-linecap="round" opacity="0.5" />
                 </svg>
-                <span class="import-choice__title">Paste a list or link</span>
-                <span class="import-choice__text">An Archidekt or Moxfield deck link, or a card list.</span>
+                <span class="import-choice__title">{{ buildingDeck ? 'Import a deck' : 'Paste a list or link' }}</span>
+                <span class="import-choice__text">
+                  {{ buildingDeck ? 'An Archidekt or Moxfield deck link, or a list: its cards from your cardpool go into the deck.' : 'An Archidekt or Moxfield deck link, or a card list.' }}
+                </span>
               </button>
             </div>
 
@@ -484,25 +525,122 @@
         </div>
       </Transition>
 
-      <!-- Import by camera: the card scanner. -->
-      <ScannerCardScanner
-        v-if="scannerOpen"
-        :deck-label="buildingDeck ? deckDisplayName(buildingDeck) : undefined"
-        :owned-counts="ownedCounts"
-        :save="saveScannedCards"
-        @close="scannerOpen = false"
-      />
+      <!-- New deck: pick its commander from the cardpool, or import a deck from Archidekt or Moxfield. -->
+      <Transition name="commander-dialog">
+        <div
+          v-if="newDeckChooserOpen"
+          class="commander-dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="new-deck-choice-title"
+          @click.self="newDeckChooserOpen = false"
+          @keydown.esc="newDeckChooserOpen = false"
+        >
+          <div class="commander-dialog__panel">
+            <p class="commander-dialog__eyebrow">New deck</p>
+            <h2 id="new-deck-choice-title" class="commander-dialog__title">How do you want to start?</h2>
 
-      <!-- Import: a deck link or a pasted list, into the cardpool (and the deck being built). -->
+            <div class="commander-dialog__cards import-choice__cards">
+              <button ref="newDeckChoicePick" type="button" class="import-choice" @click="chooseCommanderPick">
+                <span class="import-choice__frame" aria-hidden="true" />
+                <svg class="import-choice__icon" viewBox="0 0 64 64" aria-hidden="true">
+                  <path d="M14 46l4-22 9 9 5-15 5 15 9-9 4 22z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" />
+                  <path d="M14 52h36" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
+                </svg>
+                <span class="import-choice__title">Choose a commander</span>
+                <span class="import-choice__text">Pick a legendary creature from your cardpool and build around it.</span>
+              </button>
+
+              <button type="button" class="import-choice" @click="chooseDeckImport">
+                <span class="import-choice__frame" aria-hidden="true" />
+                <svg class="import-choice__icon" viewBox="0 0 64 64" aria-hidden="true">
+                  <path d="M32 8v30M20 27l12 12 12-12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                  <path d="M12 42v12h40V42" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" />
+                </svg>
+                <span class="import-choice__title">Import a deck</span>
+                <span class="import-choice__text">From Archidekt or Moxfield. Its commander has to be in your cardpool.</span>
+              </button>
+            </div>
+
+            <div class="commander-dialog__actions">
+              <button type="button" class="commander-dialog__button" @click="newDeckChooserOpen = false">Cancel</button>
+            </div>
+          </div>
+        </div>
+      </Transition>
+
+      <!-- Deck import: check the list against the cardpool, then decide about the missing cards. -->
+      <div v-if="deckImport.open" class="cardpool-modal" role="dialog" aria-modal="true" aria-labelledby="deck-import-title" @mousedown.self="closeDeckImport">
+        <form v-if="deckImport.step === 'source'" class="cardpool-modal__panel" @submit.prevent="checkDeckImport">
+          <p class="cardpool-modal__eyebrow">{{ deckImport.commanderName ? `Deck · ${deckImport.label}` : 'New deck' }}</p>
+          <h2 id="deck-import-title" class="cardpool-modal__title">{{ deckImport.commanderName ? 'Import into this deck' : 'Import a deck' }}</h2>
+          <p class="cardpool-modal__text">
+            Paste an <strong>Archidekt</strong> or <strong>Moxfield</strong> deck link (or a deck list with a Commander section).
+            <template v-if="!deckImport.commanderName">The deck's commander has to be in your cardpool.</template>
+            Cards from your cardpool go into the deck; none are added to your cardpool again.
+            Cards your cardpool lacks are listed next, for you to decide about.
+          </p>
+          <textarea
+            ref="deckImportInput"
+            v-model="deckImport.source"
+            class="cardpool-modal__input cardpool-modal__input--area"
+            rows="6"
+            placeholder="https://archidekt.com/decks/…  ·  https://moxfield.com/decks/…"
+            :disabled="deckImport.busy"
+          />
+          <p v-if="deckImport.error" class="cardpool-modal__error" role="alert">{{ deckImport.error }}</p>
+          <div class="cardpool-modal__actions">
+            <button type="button" class="commander-dialog__button" :disabled="deckImport.busy" @click="closeDeckImport">Cancel</button>
+            <button type="submit" class="commander-dialog__button commander-dialog__button--primary" :disabled="deckImport.busy || !deckImport.source.trim()">
+              {{ deckImport.busy ? 'Checking…' : 'Import deck' }}
+            </button>
+          </div>
+        </form>
+
+        <form v-else-if="deckImport.check" class="cardpool-modal__panel" @submit.prevent="commitDeckImport">
+          <p class="cardpool-modal__eyebrow">{{ deckImport.commanderName ? `Deck · ${deckImport.label}` : deckImport.check.name || deckImport.check.commanders.join(' & ') }}</p>
+          <h2 id="deck-import-title" class="cardpool-modal__title">
+            {{ deckImport.check.missing.length }} card{{ deckImport.check.missing.length === 1 ? ' is' : 's are' }} not in your cardpool
+          </h2>
+          <p class="cardpool-modal__text">
+            {{ deckImport.check.owned }} card{{ deckImport.check.owned === 1 ? '' : 's' }} of the deck {{ deckImport.check.owned === 1 ? 'is' : 'are' }} in your cardpool and go into the deck.
+            Ticked cards below are added to your cardpool as <strong>irregular</strong>: they stay in the deck but wait for an admin's confirmation,
+            and the deck is not legal until then. Unticked cards are left out of the deck.
+          </p>
+          <div class="deck-import__bulk">
+            <button type="button" class="deck-import__link" @click="setAllDeckImportCards(true)">Tick all</button>
+            <button type="button" class="deck-import__link" @click="setAllDeckImportCards(false)">Untick all</button>
+            <span>{{ deckImport.accept.size }} of {{ deckImport.check.missing.length }} added as irregular</span>
+          </div>
+          <ul class="deck-import__list">
+            <li v-for="card in deckImport.check.missing" :key="card.name">
+              <label class="deck-import__row" :class="{ 'deck-import__row--off': !deckImport.accept.has(card.name) }">
+                <input type="checkbox" :checked="deckImport.accept.has(card.name)" @change="toggleDeckImportCard(card.name)" />
+                <span class="deck-import__name">{{ card.quantity > 1 ? `${card.quantity}× ` : '' }}{{ card.name }}</span>
+                <span class="deck-import__state">{{ deckImport.accept.has(card.name) ? 'Add as irregular' : 'Leave out' }}</span>
+              </label>
+            </li>
+          </ul>
+          <p v-if="deckImport.error" class="cardpool-modal__error" role="alert">{{ deckImport.error }}</p>
+          <div class="cardpool-modal__actions">
+            <button type="button" class="commander-dialog__button" :disabled="deckImport.busy" @click="deckImport.step = 'source'">Back</button>
+            <button type="submit" class="commander-dialog__button commander-dialog__button--primary" :disabled="deckImport.busy">
+              {{ deckImport.busy ? 'Importing…' : deckImport.commanderName ? 'Import into deck' : 'Create deck' }}
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Import: a deck link or a pasted list, into the cardpool. -->
       <div v-if="importDialog.open" class="cardpool-modal" role="dialog" aria-modal="true" aria-labelledby="cardpool-import-title" @mousedown.self="closeImport">
         <form class="cardpool-modal__panel" @submit.prevent="runImport">
-          <p class="cardpool-modal__eyebrow">{{ importDialog.commanderName ? `Deck · ${importDialog.label}` : 'Cardpool' }}</p>
+          <p class="cardpool-modal__eyebrow">Cardpool</p>
           <h2 id="cardpool-import-title" class="cardpool-modal__title">Import cards</h2>
           <p class="cardpool-modal__text">
             Paste an <strong>Archidekt</strong> or <strong>Moxfield</strong> deck link, or a card list
             (“1 Sol Ring (CMR) 472”, one card per line, or comma separated rows with a Name column).
-            Cards you own fewer copies of than the list names are added to your cardpool<template v-if="importDialog.commanderName">, and every card goes into {{ importDialog.label }}</template>.
-            Maybeboard cards are not added to your cardpool.
+            Every card the list names is added to your cardpool; next you say where the cards came from.
+            Maybeboard and sideboard cards are not added.
           </p>
           <textarea
             ref="importInput"
@@ -516,7 +654,7 @@
           <div class="cardpool-modal__actions">
             <button type="button" class="commander-dialog__button" :disabled="importDialog.busy" @click="closeImport">Cancel</button>
             <button type="submit" class="commander-dialog__button commander-dialog__button--primary" :disabled="importDialog.busy || !importDialog.source.trim()">
-              {{ importDialog.busy ? 'Importing…' : importDialog.commanderName ? 'Import into cardpool and deck' : 'Import into cardpool' }}
+              {{ importDialog.busy ? 'Importing…' : 'Import into cardpool' }}
             </button>
           </div>
         </form>
@@ -599,7 +737,7 @@ import {
   type ScryfallCardIdentifier,
 } from '~/services/scryfallService'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
-import type { ScannedCard, ScanSaveResult } from '~/utils/scanner/types'
+import type { ExternalDeckCheck, ExternalDeckResult } from '~/utils/cardSourceOptions'
 import {
   availableCopies,
   buildCardDeckUsage,
@@ -619,7 +757,7 @@ import {
   filterCardpool,
   groupEntriesByType,
   isBasicLand,
-  isFreeBasicLand,
+  isIrregularCard,
   MAYBEBOARD_GROUP,
   resolveDeckColors,
   splitCommanderNames,
@@ -752,6 +890,7 @@ function toEntry(card: CardpoolResponse['cards'][number]): CardpoolEntry {
     reserved: card.reserved,
     inDeck: card.inDeck,
     unlimited: card.unlimited,
+    irregular: card.irregular,
     // Looked up and not found (only known once the card data has loaded).
     missing: scryfallCards.value.has(key) && scryfall === null,
     printing: printingOverrides.value.get(key) ?? card.printing,
@@ -896,6 +1035,15 @@ function decorateOthersCard(card: CardpoolEntry): CardTileDecor {
   const trade = requested ? 'Requested' : undefined
   const tradeLine = requested ? `\nIn your open trade with ${shownPlayerName.value}` : ''
   if (card.unlimited) return { highlight: null, label: '', title: `${card.name}\nBasic land: every player has as many as they need`, dots: [] }
+  if (card.irregular) {
+    return {
+      highlight: 'irregular',
+      label: irregularLabel(card),
+      title: `${card.name}\n${irregularLine(card)}${isAdmin.value ? '\nRight-click → Confirm legality' : ''}${tradeLine}`,
+      dots: [],
+      trade,
+    }
+  }
   if (card.inDeck) {
     return {
       highlight: 'in-deck',
@@ -932,6 +1080,15 @@ function decorateOwnCard(card: CardpoolEntry): CardTileDecor {
   }
 
   const cardUsage = usage.value.get(card.id)
+  if (card.irregular) {
+    return {
+      highlight: 'irregular',
+      label: irregularLabel(card),
+      title: `${card.name}\n${irregularLine(card)}${cardUsage?.decks.length ? `\nIn: ${cardUsage.decks.join(', ')}` : ''}${tradeLine}`,
+      dots: cardUsage ? cardUsage.decks.map((name) => ({ color: deckColorByName.value.get(name) ?? DECK_COLOR_PALETTE[0]!, label: name })) : [],
+      trade,
+    }
+  }
   if (!cardUsage) return { highlight: null, label: '', title: card.name + tradeLine, dots: [], trade }
 
   const dots: CardTileDot[] = [
@@ -957,6 +1114,18 @@ function decorateOwnCard(card: CardpoolEntry): CardTileDecor {
     }
   }
   return { highlight: 'maybe', label: 'Maybe', title: lines.join('\n'), dots, trade }
+}
+
+/** "Irregular", or "1 irregular" when confirmed copies are there too. */
+function irregularLabel(card: CardpoolEntry) {
+  return isIrregularCard(card) ? 'Irregular' : `${card.irregular} irregular`
+}
+
+function irregularLine(card: CardpoolEntry) {
+  const copies = card.irregular ?? 0
+  return isIrregularCard(card)
+    ? 'Irregular: waits for an admin to confirm it. Until then it cannot go into a deck.'
+    : `${copies} of ${card.quantity} copies are irregular and wait for an admin's confirmation.`
 }
 
 // ── Hover preview: the card, bigger, beside the cursor ───────────────────────
@@ -1102,7 +1271,24 @@ function ownCardMenuItems(entry: CardpoolEntry): CardMenuItem[] {
   const rename: CardMenuItem | null = entry.unlimited
     ? null
     : { key: 'rename', label: 'Fix card name…', icon: '✎', hint: entry.missing ? 'Not found on Scryfall' : undefined }
-  return [printing, ...(rename ? [rename] : []), scryfallMenuItem(entry)]
+  return [...legalityMenuItems(entry), printing, ...(rename ? [rename] : []), scryfallMenuItem(entry)]
+}
+
+/** Irregular copies: admins confirm them; their owner sees that they wait. */
+function legalityMenuItems(entry: CardpoolEntry): CardMenuItem[] {
+  if (!entry.irregular) return []
+  if (isAdmin.value) {
+    return [{
+      key: 'confirm-legality',
+      label: 'Confirm legality',
+      icon: '✓',
+      hint: `${entry.irregular} irregular cop${entry.irregular === 1 ? 'y' : 'ies'}`,
+      disabled: confirmingKey.value !== null,
+    }]
+  }
+  return isOwner.value
+    ? [{ key: 'irregular', label: 'Waiting for an admin', icon: '!', hint: 'Irregular: not playable in decks yet', disabled: true }]
+    : []
 }
 
 /** The deck view's menu: the same own-card actions, below its Maybeboard and group moves. */
@@ -1117,8 +1303,32 @@ function onOwnCardAction(action: string, entry: CardpoolEntry) {
     printingPicker.error = ''
   } else if (action === 'rename') {
     openRename(entry)
+  } else if (action === 'confirm-legality') {
+    void confirmLegality(entry)
   } else if (action === 'scryfall' && entry.scryfallUri) {
     window.open(entry.scryfallUri, '_blank', 'noopener')
+  }
+}
+
+// ── Confirming irregular cards (admins) ──────────────────────────────────────
+
+const { isAdmin } = useAuth()
+const confirmingKey = ref<string | null>(null)
+
+async function confirmLegality(entry: CardpoolEntry) {
+  if (confirmingKey.value) return
+  confirmingKey.value = entry.id
+  try {
+    await $fetch(`/api/players/${encodeURIComponent(props.playerName)}/cardpool/confirm`, {
+      method: 'POST',
+      body: { cardName: entry.name },
+    })
+    showToast(`Confirmed ${entry.name} for ${shownPlayerName.value}. It can go into decks now.`)
+    emit('refresh')
+  } catch (error: any) {
+    showToast(error?.data?.statusMessage ?? 'Could not confirm this card.')
+  } finally {
+    confirmingKey.value = null
   }
 }
 
@@ -1151,6 +1361,7 @@ const cardMenuItems = computed<CardMenuItem[]>(() => {
     return [{ key: 'trade', label: 'Basic lands are free', icon: '⇄', hint: 'Every player has as many as they need', disabled: true }, scryfall]
   }
   return [
+    ...legalityMenuItems(entry),
     requested
       ? { key: 'trade', label: 'Requested for trade', icon: '✓', hint: `In your open trade with ${shownPlayerName.value}`, done: true, disabled: true }
       : {
@@ -1175,6 +1386,8 @@ function onCardMenuSelect(action: string) {
     removeFromBuildingDeck(entry.id)
   } else if (action === 'trade') {
     void requestTrade(entry)
+  } else if (action === 'confirm-legality') {
+    void confirmLegality(entry)
   } else {
     onOwnCardAction(action, entry)
   }
@@ -1521,6 +1734,51 @@ onBeforeUnmount(() => {
   if (import.meta.client) window.removeEventListener('keydown', onCommanderDialogKey)
 })
 
+// ── Narrow screens: the deck list as a drawer ──────────────────────────────
+// Below the large breakpoint the aside leaves the grid and waits off the right
+// edge; the tab beside it slides it in over the cards.
+const asideOpen = ref(false)
+const asideDrawer = ref(false)
+let asideQuery: MediaQueryList | null = null
+
+function onAsideQuery() {
+  asideDrawer.value = Boolean(asideQuery?.matches)
+  if (!asideDrawer.value) asideOpen.value = false
+}
+
+function onAsideKey(event: KeyboardEvent) {
+  if (event.key === 'Escape') asideOpen.value = false
+}
+
+watch(asideOpen, (open) => {
+  if (!import.meta.client) return
+  if (open) window.addEventListener('keydown', onAsideKey)
+  else window.removeEventListener('keydown', onAsideKey)
+})
+
+// Picking a deck, or moving on in deck building, shows the cards: the drawer gets out of the way.
+watch([selectedKey, () => building.value?.step], () => {
+  if (asideDrawer.value) asideOpen.value = false
+})
+
+onMounted(() => {
+  asideQuery = window.matchMedia('(max-width: 1024px)')
+  onAsideQuery()
+  asideQuery.addEventListener('change', onAsideQuery)
+})
+
+onBeforeUnmount(() => {
+  if (!import.meta.client) return
+  asideQuery?.removeEventListener('change', onAsideQuery)
+  window.removeEventListener('keydown', onAsideKey)
+})
+
+const importTitle = computed(() =>
+  buildingDeck.value
+    ? `Import cards into your cardpool and ${deckDisplayName(buildingDeck.value)}`
+    : 'Scan cards with your camera, or import them from Archidekt, Moxfield or a list',
+)
+
 // Sticky bars sit below the top menu. The menu wraps on narrower screens, so
 // its height is measured instead of assumed.
 const stickyTop = ref<number | null>(null)
@@ -1755,6 +2013,10 @@ function addToBuildingDeck(key: string, group: string) {
   const entry = entriesByKey.value.get(key)
   if (!deck || !entry) return
   const inDeck = buildingDeckCards.value.get(key)
+  if (!inDeck && isIrregularCard(entry)) {
+    showToast(`${entry.name} is irregular: an admin has to confirm it before it can go into a deck.`)
+    return
+  }
   let cards: DeckCard[]
   if (!inDeck) {
     cards = [...deck.cards, { name: entry.name, group }]
@@ -1996,14 +2258,19 @@ function exportDeckCsv(deck: CardpoolDeck) {
 
 const importChooserOpen = ref(false)
 const importChoiceCamera = ref<HTMLButtonElement | null>(null)
-const scannerOpen = ref(false)
 const {
   access: cameraAccess,
   requesting: cameraRequesting,
   hint: cameraHint,
   refresh: refreshCameraAccess,
-  requestAccess: requestCameraAccess,
 } = useCameraAccess()
+const { openCardImport, completed: importsCompleted } = useCardImport()
+const { askCardSource } = useCardSourcePrompt()
+
+// The scanner runs app-wide (ScannerImportHost): reload once it added cards.
+watch(importsCompleted, () => {
+  if (isOwner.value) emit('refresh')
+})
 
 function openImportChooser() {
   hidePreview()
@@ -2014,57 +2281,29 @@ function openImportChooser() {
 }
 
 async function chooseCameraImport() {
-  const access = cameraAccess.value === 'granted' ? 'granted' : await requestCameraAccess()
-  if (access !== 'granted') return
-  importChooserOpen.value = false
-  scannerOpen.value = true
+  const deck = buildingDeck.value
+  // The server adds to the saved deck: everything changed here has to be there first.
+  if (deck) await flushDeckSaves()
+  const opened = await openCardImport(deck ? { deck: { commanderName: deck.commanderName, label: deckDisplayName(deck) } } : {})
+  if (opened) importChooserOpen.value = false
 }
 
+/** A list into the cardpool; while building a deck, a deck import into that deck. */
 function chooseTextImport() {
   importChooserOpen.value = false
-  openImport()
-}
-
-/** Copies owned per card, so the scanner can tell new cards from ones already in the cardpool. */
-const ownedCounts = computed(() => Object.fromEntries(allEntries.value.map((entry) => [entry.id, entry.quantity])))
-
-/** Adds the cards confirmed in the scanner (and to the deck being built). Errors go back to the scanner. */
-async function saveScannedCards(cards: ScannedCard[]): Promise<ScanSaveResult> {
   const deck = buildingDeck.value
-  const commanderName = deck?.commanderName ?? ''
-  const deckLabel = deck ? deckDisplayName(deck) : ''
-  // The server adds to the saved deck: everything changed here has to be there first.
-  if (commanderName) await flushDeckSaves()
-  const result = await $fetch<{ cards: number, added: number, deck: CardpoolDeck | null }>(
-    `/api/players/${encodeURIComponent(props.playerName)}/cardpool/scan`,
-    {
-      method: 'POST',
-      body: {
-        cards: cards.map((card) => ({ name: card.name, ...(card.printing ? { printing: card.printing } : {}) })),
-        ...(commanderName ? { commanderName } : {}),
-      },
-    },
-  )
-  if (result.deck) {
-    const key = result.deck.commanderNameKey
-    decks.value = decks.value.map((entry) => (entry.commanderNameKey === key ? { ...entry, ...result.deck! } : entry))
-    saveState[key] = 'saved'
-  }
-  scannerOpen.value = false
-  const what = result.added ? `Added ${result.added} new cop${result.added === 1 ? 'y' : 'ies'} to your cardpool` : 'Your cardpool already held every scanned card'
-  showToast(`${what}${commanderName ? ` and updated ${deckLabel}` : ''}.`)
-  emit('refresh')
-  return result
+  if (deck) openDeckImport(deck)
+  else openImport()
 }
 
-// ── Import (Archidekt, Moxfield, pasted list) ────────────────────────────────
+// ── Import into the cardpool (Archidekt, Moxfield, pasted list) ──────────────
 
-const importDialog = reactive({ open: false, source: '', busy: false, error: '', commanderName: '', label: '' })
+const importDialog = reactive({ open: false, source: '', busy: false, error: '' })
 const importInput = ref<HTMLTextAreaElement | null>(null)
 
 function openImport() {
   hidePreview()
-  Object.assign(importDialog, { open: true, busy: false, error: '', commanderName: buildingDeck.value?.commanderName ?? '', label: buildingDeck.value ? deckDisplayName(buildingDeck.value) : '' })
+  Object.assign(importDialog, { open: true, busy: false, error: '' })
   nextTick(() => importInput.value?.focus())
 }
 
@@ -2077,30 +2316,163 @@ async function runImport() {
   if (!source || importDialog.busy) return
   importDialog.busy = true
   importDialog.error = ''
-  const commanderName = importDialog.commanderName
-  const deckLabel = importDialog.label
   try {
-    // The server adds to the saved deck: everything changed here has to be there first.
-    if (commanderName) await flushDeckSaves()
-    const result = await $fetch<{ cards: number, added: number, skippedMaybe: number, deck: CardpoolDeck | null, name?: string }>(
+    // Every card added says where it came from.
+    const from = await askCardSource({ context: 'Cardpool' })
+    if (!from) return
+    const result = await $fetch<{ cards: number, added: number, skippedMaybe: number, name?: string }>(
       `/api/players/${encodeURIComponent(props.playerName)}/cardpool/import`,
-      { method: 'POST', body: { source, ...(commanderName ? { commanderName } : {}) } },
+      { method: 'POST', body: { source, from } },
     )
-    if (result.deck) {
-      const key = result.deck.commanderNameKey
-      decks.value = decks.value.map((deck) => (deck.commanderNameKey === key ? { ...deck, ...result.deck! } : deck))
-      saveState[key] = 'saved'
-    }
     importDialog.open = false
     importDialog.source = ''
-    const what = result.added ? `Added ${result.added} new cop${result.added === 1 ? 'y' : 'ies'} to your cardpool` : 'Your cardpool already held every card'
-    showToast(`${what}${commanderName ? ` and updated ${deckLabel}` : ''}.${result.skippedMaybe ? ` ${result.skippedMaybe} Maybeboard card${result.skippedMaybe === 1 ? ' was' : 's were'} skipped.` : ''}`)
+    const what = from.kind === 'irregular'
+      ? `Added ${result.added} irregular card${result.added === 1 ? '' : 's'}. An admin has to confirm them before they can go into a deck`
+      : `Added ${result.added} card${result.added === 1 ? '' : 's'} to your cardpool`
+    showToast(`${what}.${result.skippedMaybe ? ` ${result.skippedMaybe} Maybeboard or sideboard card${result.skippedMaybe === 1 ? ' was' : 's were'} skipped.` : ''}`)
     emit('refresh')
   } catch (error: any) {
     importDialog.error = error?.data?.statusMessage ?? error?.statusMessage ?? 'Could not import these cards.'
   } finally {
     importDialog.busy = false
   }
+}
+
+// ── New deck: pick a commander, or import a deck ─────────────────────────────
+
+const newDeckChooserOpen = ref(false)
+const newDeckChoicePick = ref<HTMLButtonElement | null>(null)
+
+function openNewDeckChooser() {
+  hidePreview()
+  newDeckChooserOpen.value = true
+  nextTick(() => newDeckChoicePick.value?.focus())
+}
+
+function chooseCommanderPick() {
+  newDeckChooserOpen.value = false
+  startNewDeck()
+}
+
+function chooseDeckImport() {
+  newDeckChooserOpen.value = false
+  openDeckImport()
+}
+
+// ── Deck import (Archidekt, Moxfield): a new deck, or into the deck being built ─
+// The commander has to be in the cardpool. Cards in the cardpool go in as they
+// are; missing ones are listed, and go in as irregular cards only if the
+// player accepts them (they are left out otherwise).
+
+const deckImport = reactive({
+  open: false,
+  step: 'source' as 'source' | 'missing',
+  source: '',
+  busy: false,
+  error: '',
+  /** The deck imported into; '' for a new deck. */
+  commanderName: '',
+  label: '',
+  check: null as ExternalDeckCheck | null,
+  accept: new Set<string>(),
+})
+const deckImportInput = ref<HTMLTextAreaElement | null>(null)
+
+function openDeckImport(deck?: CardpoolDeck) {
+  hidePreview()
+  Object.assign(deckImport, {
+    open: true,
+    step: 'source',
+    busy: false,
+    error: '',
+    commanderName: deck?.commanderName ?? '',
+    label: deck ? deckDisplayName(deck) : '',
+    check: null,
+    accept: new Set<string>(),
+  })
+  nextTick(() => deckImportInput.value?.focus())
+}
+
+function closeDeckImport() {
+  if (!deckImport.busy) deckImport.open = false
+}
+
+function toggleDeckImportCard(name: string) {
+  const accept = new Set(deckImport.accept)
+  if (accept.has(name)) accept.delete(name)
+  else accept.add(name)
+  deckImport.accept = accept
+}
+
+function setAllDeckImportCards(on: boolean) {
+  deckImport.accept = new Set(on ? deckImport.check?.missing.map((card) => card.name) ?? [] : [])
+}
+
+async function requestDeckImport(commit: boolean) {
+  const source = deckImport.source.trim()
+  if (!source) return null
+  // The server adds to the saved deck: everything changed here has to be there first.
+  if (deckImport.commanderName) await flushDeckSaves()
+  return await $fetch<ExternalDeckResult>(`/api/players/${encodeURIComponent(props.playerName)}/decklists/external`, {
+    method: 'POST',
+    body: {
+      source,
+      commit,
+      ...(deckImport.commanderName ? { commanderName: deckImport.commanderName } : {}),
+      ...(commit ? { accept: [...deckImport.accept] } : {}),
+    },
+  })
+}
+
+/** Step 1: check the list. Every card in the cardpool: import right away; else list the missing ones. */
+async function checkDeckImport() {
+  if (deckImport.busy || !deckImport.source.trim()) return
+  deckImport.busy = true
+  deckImport.error = ''
+  try {
+    const result = await requestDeckImport(false)
+    if (!result) return
+    deckImport.check = result.check
+    if (result.check.missing.length) {
+      deckImport.accept = new Set(result.check.missing.map((card) => card.name))
+      deckImport.step = 'missing'
+      return
+    }
+    await finishDeckImport(await requestDeckImport(true))
+  } catch (error: any) {
+    deckImport.error = error?.data?.statusMessage ?? error?.statusMessage ?? 'Could not import this deck.'
+  } finally {
+    deckImport.busy = false
+  }
+}
+
+/** Step 2: import, with the missing cards the player accepted as irregular. */
+async function commitDeckImport() {
+  if (deckImport.busy) return
+  deckImport.busy = true
+  deckImport.error = ''
+  try {
+    await finishDeckImport(await requestDeckImport(true))
+  } catch (error: any) {
+    deckImport.error = error?.data?.statusMessage ?? error?.statusMessage ?? 'Could not import this deck.'
+  } finally {
+    deckImport.busy = false
+  }
+}
+
+async function finishDeckImport(result: ExternalDeckResult | null) {
+  if (!result?.deck) return
+  const deck = result.deck
+  deckImport.open = false
+  deckImport.source = ''
+  saveState[deck.commanderNameKey] = 'saved'
+  decks.value = [...decks.value.filter((entry) => entry.commanderNameKey !== deck.commanderNameKey), deck].sort(byDeckName)
+  startEditing(deck.commanderNameKey)
+  const parts = [`Imported ${deckDisplayName(deck)}.`]
+  if (result.added) parts.push(`${result.added} irregular card${result.added === 1 ? '' : 's'} added; ${result.added === 1 ? 'it waits' : 'they wait'} for an admin.`)
+  if (result.dropped) parts.push(`${result.dropped} card${result.dropped === 1 ? '' : 's'} left out.`)
+  showToast(parts.join(' '))
+  emit('refresh')
 }
 
 // ── Renaming a deck (its own name, not its commander) ───────────────────────
@@ -2133,7 +2505,7 @@ function runDeckRename() {
 
 const renameDialog = reactive({ key: null as string | null, from: '', to: '', busy: false, error: '', suggestions: [] as string[] })
 const renameInput = ref<HTMLInputElement | null>(null)
-useScrollLock(() => (commanderDialogOpen.value && commanderPicks.value.length > 0) || importChooserOpen.value || scannerOpen.value || importDialog.open || Boolean(renameDialog.key) || Boolean(deckRename.key))
+useScrollLock(() => (commanderDialogOpen.value && commanderPicks.value.length > 0) || importChooserOpen.value || newDeckChooserOpen.value || importDialog.open || deckImport.open || Boolean(renameDialog.key) || Boolean(deckRename.key))
 let suggestTimer: ReturnType<typeof setTimeout> | undefined
 let suggestRequest = 0
 
@@ -2469,16 +2841,127 @@ $cardpool-half-max: 1040px;
   }
 }
 
-// Narrow screens: the deck list moves above the cards and scrolls with the page.
+// Narrow screens: the deck list is a drawer waiting off the right edge. The tab
+// on the edge slides it in over the cards; the tab or a click outside closes it.
+$aside-drawer-width: 86vw;
+$aside-drawer-speed: 280ms;
+
+.cardpool__aside-backdrop,
+.cardpool-aside-toggle {
+  display: none;
+}
+
 @media (max-width: $breakpoint-lg) {
   .cardpool--with-decks {
     grid-template-columns: minmax(0, 1fr);
   }
 
   .cardpool__aside {
-    position: static;
-    order: -1;
-    max-height: 22rem;
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 1100;
+    width: $aside-drawer-width;
+    max-height: none;
+    padding: $spacing-4 $spacing-3;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-left: 1px solid rgba($color-accent, 0.45);
+    background: rgba(10, 9, 8, 0.78);
+    backdrop-filter: blur(16px) saturate(1.2);
+    -webkit-backdrop-filter: blur(16px) saturate(1.2);
+    box-shadow: -24px 0 48px -12px rgba(0, 0, 0, 0.85);
+    transform: translateX(100vw);
+    visibility: hidden;
+    transition:
+      transform $aside-drawer-speed ease,
+      visibility 0s linear $aside-drawer-speed;
+
+    &--open {
+      transform: none;
+      visibility: visible;
+      transition: transform $aside-drawer-speed ease;
+    }
+  }
+
+  .cardpool__aside-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 1099;
+    background: rgba(3, 3, 3, 0.45);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity $aside-drawer-speed ease;
+
+    &--open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+  }
+
+  // The tab rides on the drawer's left edge: at the screen edge while closed,
+  // carried in with the drawer while open.
+  .cardpool-aside-toggle {
+    position: fixed;
+    top: 50%;
+    right: 0;
+    z-index: 1101;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: $spacing-2;
+    padding: $spacing-3 6px;
+    border: 1px solid $color-accent;
+    border-right: 0;
+    background: rgba(10, 9, 8, 0.9);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    color: $color-accent;
+    box-shadow: -6px 0 18px -6px rgba(0, 0, 0, 0.9), 0 0 14px -4px rgba($color-accent, 0.5);
+    cursor: pointer;
+    transform: translateY(-50%);
+    transition:
+      right $aside-drawer-speed ease,
+      background $transition-fast;
+
+    svg {
+      width: 16px;
+      height: 16px;
+      transition: transform $aside-drawer-speed ease;
+    }
+
+    &:hover,
+    &:focus-visible {
+      background: rgba($color-accent, 0.18);
+    }
+
+    &--open {
+      right: $aside-drawer-width;
+
+      svg {
+        transform: rotate(180deg);
+      }
+    }
+  }
+
+  .cardpool-aside-toggle__label {
+    @include ui-label(0.62rem);
+    letter-spacing: 0.18em;
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+  }
+}
+
+@media (max-width: $breakpoint-lg) and (prefers-reduced-motion: reduce) {
+  .cardpool__aside,
+  .cardpool__aside-backdrop,
+  .cardpool-aside-toggle,
+  .cardpool-aside-toggle svg {
+    transition: none;
   }
 }
 
@@ -2719,6 +3202,47 @@ $cardpool-half-max: 1040px;
   &:focus-visible {
     border-color: $color-accent;
     color: $color-accent;
+  }
+
+  // Import: the main way cards get in, so it is the one gilt button.
+  &--primary {
+    @include button-minor(0.62rem);
+    letter-spacing: 0.14em;
+  }
+}
+
+// Phones: Import above the filters, full width. Hidden on larger screens, where
+// it sits in the filter bar.
+.cardpool-import-wide {
+  @include button-minor(0.72rem);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: $spacing-2;
+  width: 100%;
+  padding: 12px $spacing-4;
+  letter-spacing: 0.16em;
+
+  svg {
+    width: 16px;
+    height: 16px;
+  }
+}
+
+@media (max-width: $breakpoint-md) {
+  .cardpool-import-wide {
+    display: flex;
+  }
+
+  .cardpool-action--import {
+    display: none;
+  }
+}
+
+@media (max-width: $breakpoint-sm) {
+  .cardpool-import-wide {
+    width: auto;
+    margin-inline: $spacing-3;
   }
 }
 
@@ -3072,6 +3596,79 @@ $cardpool-half-max: 1040px;
 
   .commander-dialog__panel {
     transform: scale(0.96);
+  }
+}
+
+// Deck import: the cards the cardpool lacks, each ticked to be added as irregular.
+.deck-import__bulk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $spacing-3;
+  color: $color-text-muted;
+  font-size: $font-size-xs;
+
+  span {
+    margin-left: auto;
+  }
+}
+
+.deck-import__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: $color-accent;
+  font: inherit;
+  cursor: pointer;
+
+  &:hover,
+  &:focus-visible {
+    text-decoration: underline;
+  }
+}
+
+.deck-import__list {
+  max-height: min(45vh, 22rem);
+  overflow-y: auto;
+  border: 1px solid $border-color;
+  list-style: none;
+}
+
+.deck-import__row {
+  display: flex;
+  align-items: center;
+  gap: $spacing-3;
+  padding: 6px $spacing-3;
+  border-bottom: 1px solid $border-color;
+  font-size: $font-size-sm;
+  cursor: pointer;
+
+  &:hover {
+    background: rgba($color-accent, 0.05);
+  }
+
+  input {
+    accent-color: $color-warning;
+  }
+
+  &--off .deck-import__name {
+    color: $color-text-muted;
+    text-decoration: line-through;
+  }
+}
+
+.deck-import__name {
+  flex: 1;
+  min-width: 0;
+}
+
+.deck-import__state {
+  color: $color-warning;
+  white-space: nowrap;
+  @include ui-label(0.6rem);
+
+  .deck-import__row--off & {
+    color: $color-text-muted;
   }
 }
 

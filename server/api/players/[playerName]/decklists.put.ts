@@ -11,6 +11,7 @@ import {
   sanitizeDeckCards,
   sanitizeDeckCommander,
   sanitizeDeckName,
+  withoutNewIrregularCards,
 } from '../../../utils/decklists'
 import { isValidDeckColor, normalizeDeckGroups } from '~/utils/cardpool'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
@@ -53,13 +54,18 @@ export default defineEventHandler(async (event) => {
 
   await connectToDatabase()
   const player = await ensurePlayerExists(playerName)
-  const pool = await Cardpool.findOne({ playerNameKey: player.nameKey }).select('cards').lean()
+  const identity = decklistIdentity(player, commanderName)
+  const [pool, existing] = await Promise.all([
+    Cardpool.findOne({ playerNameKey: player.nameKey }).select('cards').lean(),
+    Decklist.findOne(identity).select('cards').lean(),
+  ])
   const poolCopies = countCardpoolCopies(pool?.cards ?? [])
-  const cards = sanitizeDeckCards(body.cards, poolCopies, groups)
+  // Irregular cards wait for an admin: only those the deck held already may stay.
+  const cards = withoutNewIrregularCards(sanitizeDeckCards(body.cards, poolCopies, groups), poolCopies, existing?.cards ?? [])
   const commander = sanitizeDeckCommander(body.commander, poolCopies)
 
   const deck = await Decklist.findOneAndUpdate(
-    decklistIdentity(player, commanderName),
+    identity,
     {
       $set: {
         cards,

@@ -48,6 +48,7 @@ const emit = defineEmits<{
 }>()
 
 const menu = ref<HTMLElement | null>(null)
+useScrollLock(() => props.open)
 const position = reactive({ x: 0, y: 0 })
 
 // Opens at the cursor, kept inside the viewport.

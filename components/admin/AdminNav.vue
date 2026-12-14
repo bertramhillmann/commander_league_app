@@ -15,10 +15,11 @@
 
 <script setup lang="ts">
 const route = useRoute()
+// "Admin Options" in the top menu opens Create Game; the others are a tab away.
 const links = [
-  { to: '/admin/settings', label: 'League Settings' },
-  { to: '/admin/players', label: 'Players' },
   { to: '/admin/createGame', label: 'Create Game' },
+  { to: '/admin/settings', label: 'League Settings' },
+  { to: '/admin/players', label: 'Players & Passwords' },
 ]
 </script>
 

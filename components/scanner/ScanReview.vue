@@ -27,7 +27,7 @@
             picture {{ card.score.toFixed(2) }} vs {{ card.runnerUp?.toFixed(2) ?? '–' }}
           </span>
           <span class="scan-review__tags">
-            <span v-if="owned[card.uid]" class="scan-review__tag scan-review__tag--muted">Already in cardpool</span>
+            <span v-if="owned[card.uid]" class="scan-review__tag scan-review__tag--muted">Basic land, always in your cardpool</span>
             <span v-if="card.status === 'ready' && !card.exact" class="scan-review__tag" title="The set could not be read from the card">Printing guessed</span>
             <span v-if="card.status === 'failed'" class="scan-review__tag scan-review__tag--danger">Printing not found</span>
           </span>
@@ -75,7 +75,7 @@ import type { ScannedCard } from '~/utils/scanner/types'
 
 const props = defineProps<{
   cards: ScannedCard[]
-  /** Per scanned card: true when the player already owns that copy (it is not added again). */
+  /** Per scanned card: true for a basic land, which every cardpool holds already (it is not added). */
   owned: Record<string, boolean>
   eyebrow: string
   /** The deck being built, which the cards also go into. */
@@ -111,10 +111,10 @@ const summary = computed(() => {
   if (!props.cards.length) return 'Scan more cards, or close the scanner.'
   const parts = [
     newCount.value
-      ? `${newCount.value} new cop${newCount.value === 1 ? 'y' : 'ies'} will be added to your cardpool.`
-      : 'You already own every card you scanned.',
+      ? `${newCount.value} card${newCount.value === 1 ? '' : 's'} will be added to your cardpool.`
+      : 'Basic lands are in every cardpool already.',
   ]
-  if (ownedCount.value && newCount.value) parts.push(`${ownedCount.value} you already own.`)
+  if (ownedCount.value && newCount.value) parts.push(`${ownedCount.value} basic land${ownedCount.value === 1 ? ' is' : 's are'} free already.`)
   parts.push('A card is wrong? Rescan just that one.')
   return parts.join(' ')
 })
@@ -126,7 +126,7 @@ const confirmLabel = computed(() => {
   if (props.saving) return 'Adding…'
   if (resolving.value) return 'Looking up cards…'
   if (props.deckLabel) return `Add to cardpool and ${props.deckLabel}`
-  if (!newCount.value) return 'Nothing new to add'
+  if (!newCount.value) return 'Only basic lands scanned'
   return `Add ${newCount.value} card${newCount.value === 1 ? '' : 's'} to cardpool`
 })
 

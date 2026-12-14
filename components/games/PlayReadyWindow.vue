@@ -55,6 +55,10 @@ const status = computed(() => {
 
 <template>
   <Teleport :to="target">
+    <!-- The login page's ember storm, filling the whole tab behind the card. -->
+    <div class="ready-backdrop">
+      <UIFirestormBackground />
+    </div>
     <main class="ready" :class="{ 'ready--busy': busy, 'ready--go': canLaunch }">
       <p class="ready__eyebrow">Commander table</p>
       <h1 class="ready__title">{{ self && !locallyReady ? 'Choose your commander' : 'Ready check' }}</h1>
@@ -123,8 +127,21 @@ const status = computed(() => {
 </template>
 
 <style lang="scss" scoped>
+// Same ground as the login page; fixed, so it covers the tab however the card scrolls.
+.ready-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(60% 55% at 50% 0%, rgba($color-primary-dark, 0.16), transparent 70%),
+    radial-gradient(70% 50% at 50% 100%, rgba($color-primary-dark, 0.2), transparent 70%),
+    #050404;
+}
+
 .ready {
   position: relative;
+  z-index: 1;
   width: min(34rem, calc(100vw - 2rem));
   padding: $spacing-6 $spacing-6 $spacing-4;
   background: linear-gradient(180deg, rgba(18, 16, 14, 0.95), rgba(11, 10, 9, 0.97));

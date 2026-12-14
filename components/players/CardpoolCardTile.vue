@@ -160,6 +160,11 @@ $card-radius: unquote("4.5% / 3.2%");
     outline: 2px solid rgba($faulty-color, 0.9);
   }
 
+  // Irregular: waits for an admin's confirmation.
+  .card-tile--irregular & {
+    outline: 2px dashed rgba($color-warning, 0.9);
+  }
+
   // Picked for a trade request: a bright gilt edge and glow, over any other mark.
   .card-tile--selected & {
     outline: 3px solid $color-accent-light;
@@ -318,6 +323,10 @@ $card-radius: unquote("4.5% / 3.2%");
 
   .card-tile--faulty & {
     color: $faulty-color;
+  }
+
+  .card-tile--irregular & {
+    color: $color-warning;
   }
 }
 

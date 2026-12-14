@@ -77,14 +77,20 @@ function moveCards(giver: TradeSideState, receiver: TradeSideState, cards: Trade
     if (copies.length < 1) {
       throw new TradeTransferError(`${giver.name} does not own ${card.name} any more`)
     }
-    const pick = copies.find((entry) => samePrinting(entry, card.printing) && !entry.purchaseId)
-      ?? copies.find((entry) => samePrinting(entry, card.printing))
-      ?? copies.find((entry) => !entry.purchaseId)
-      ?? copies[0]!
+    // Confirmed copies go first; an irregular copy stays irregular with its new owner.
+    const ordered = [...copies.filter((entry) => !entry.irregular), ...copies.filter((entry) => entry.irregular)]
+    const pick = ordered.find((entry) => samePrinting(entry, card.printing) && !entry.purchaseId)
+      ?? ordered.find((entry) => samePrinting(entry, card.printing))
+      ?? ordered.find((entry) => !entry.purchaseId)
+      ?? ordered[0]!
     giver.cards.splice(giver.cards.indexOf(pick), 1)
 
     const printing = pick.printing ?? card.printing
-    receiver.cards.push({ name: pick.name, ...(printing ? { printing } : {}) })
+    receiver.cards.push({
+      name: pick.name,
+      ...(printing ? { printing } : {}),
+      ...(pick.irregular ? { source: 'irregular' as const, irregular: true } : {}),
+    })
 
     if (copies.length === 1) {
       for (const deck of giver.decks) {

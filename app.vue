@@ -7,6 +7,11 @@
     <UIAppFooter v-if="showTopMenu" />
     <UINotifications v-if="user" />
     <TradesTradeDialog v-if="user" />
+    <!-- Card scanner (user menu, dashboard, cardpool) and its "where do these cards come from?" question. -->
+    <ClientOnly>
+      <ScannerImportHost v-if="user" />
+      <CardsCardSourcePrompt v-if="user" />
+    </ClientOnly>
     <!-- The Play lobby stays connected on every page so invitations arrive anywhere.
          A table runs its own connection, so the lobby steps aside there. -->
     <ClientOnly><GamesPlayLobby v-if="user && !route.path.startsWith('/play/table/')" /></ClientOnly>

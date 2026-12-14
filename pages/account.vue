@@ -32,6 +32,37 @@
             The password the league organiser gave you may keep working alongside your own. That is intended.
           </p>
         </AccountPanel>
+
+        <AccountPanel id="account-camera" eyebrow="This device" title="Camera">
+          <template #intro>The card scanner reads your cards with this device's camera. The permission is kept per device and browser.</template>
+          <div class="account__camera" :class="`account__camera--${cameraAccess}`">
+            <svg class="account__camera-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 8.5h3l1.6-2.5h6.8L17 8.5h3v10H4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+              <circle cx="12" cy="13.2" r="3.4" fill="none" stroke="currentColor" stroke-width="1.5" />
+            </svg>
+            <span class="account__camera-text">
+              <strong>{{ cameraRequesting ? 'Asking for camera…' : cameraLabel }}</strong>
+              <small>{{ cameraHint }}</small>
+            </span>
+            <button
+              v-if="cameraAccess === 'granted'"
+              type="button"
+              class="account__button"
+              @click="openCardImport()"
+            >
+              Import cards
+            </button>
+            <button
+              v-else
+              type="button"
+              class="account__button"
+              :disabled="cameraRequesting || cameraAccess === 'unsupported'"
+              @click="requestCameraAccess"
+            >
+              {{ cameraAccess === 'denied' ? 'Ask again' : 'Allow camera' }}
+            </button>
+          </div>
+        </AccountPanel>
       </template>
     </div>
   </div>
@@ -53,6 +84,17 @@ const { user, displayName: authDisplayName, mustChangePassword } = useAuth()
 const { setDisplayName } = usePlayerNames()
 
 const { data: account, error, refresh } = await useFetch<Account>('/api/account', { key: 'account' })
+
+const {
+  access: cameraAccess,
+  requesting: cameraRequesting,
+  label: cameraLabel,
+  hint: cameraHint,
+  refresh: refreshCameraAccess,
+  requestAccess: requestCameraAccess,
+} = useCameraAccess()
+const { openCardImport } = useCardImport()
+onMounted(() => void refreshCameraAccess())
 
 const shownName = computed(() => authDisplayName.value ?? user.value ?? '')
 
@@ -109,6 +151,67 @@ function formatDate(value: string) {
   margin-bottom: 2px;
   color: $color-warning;
   @include ui-label(0.74rem);
+}
+
+.account__camera {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $spacing-3;
+
+  &--granted .account__camera-icon {
+    color: $color-accent;
+  }
+
+  &--denied .account__camera-icon {
+    color: $color-danger;
+  }
+}
+
+.account__camera-icon {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  color: $color-text-muted;
+}
+
+.account__camera-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 12rem;
+
+  strong {
+    @include ui-label(0.74rem);
+  }
+
+  small {
+    color: $color-text-muted;
+    font-size: $font-size-xs;
+  }
+}
+
+.account__button {
+  padding: 8px 16px;
+  border: 1px solid $color-accent;
+  background: rgba($color-accent, 0.08);
+  color: $color-accent;
+  font-family: $font-family-ui;
+  font-size: $font-size-sm;
+  font-weight: $font-weight-semibold;
+  cursor: pointer;
+
+  &:hover:not(:disabled),
+  &:focus-visible {
+    background: $color-accent;
+    color: $color-text-inverse;
+  }
+
+  &:disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
 }
 
 .account__note {

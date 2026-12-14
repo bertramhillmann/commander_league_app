@@ -1,13 +1,15 @@
 import type { CardPrinting } from '~/utils/cardpool'
 import type { CollectorInfo } from './collector'
-import { compareCards, printingFeature, type CardFeature } from './imageMatch'
+import { compareCards, FEATURE_H, FEATURE_W, printingFeature, type CardFeature } from './imageMatch'
 
 // Finding the printing of a scanned card:
 // 1. The set code and collector number from the card's bottom line (cards since
 //    2014), read for a short while after the name, and checked against the
 //    card's real printings, so a misread never picks a printing that does not exist.
 // 2. Otherwise the camera's picture is compared with every printing's image (or
-//    those of the read set, when only the number could not be read).
+//    those of the read set, when only the number could not be read). The server
+//    sends each printing's picture as a tiny grid along with the printings; only a
+//    printing it has no grid for yet is downloaded by the phone itself.
 // 3. If that is not clear either, the closest printing stays, marked as guessed.
 
 /** How long after the name is recognised the bottom line may still be read. */
@@ -29,6 +31,8 @@ interface CatalogPrinting {
   collector_number?: string
   image_uris?: { small?: string, normal?: string }
   card_faces?: Array<{ image_uris?: { small?: string, normal?: string } }>
+  /** The grid of the printing's picture (see imageMatch), base64, from the server. */
+  feature?: string
 }
 
 /** collector: read off the card. image: matched by picture. only: the card has one printing. default: a guess. */
@@ -74,7 +78,7 @@ function toResult(card: CatalogPrinting, method: PrintingMethod, exact: boolean,
 async function fetchPrintings(name: string, isCancelled: () => boolean) {
   const until = Date.now() + PRINTINGS_WAIT_MS
   while (!isCancelled()) {
-    const printings = await $fetch<CatalogPrinting[]>('/api/card-catalog/printings', { query: { name } })
+    const printings = await $fetch<CatalogPrinting[]>('/api/card-catalog/printings', { query: { name, features: 1 } })
     if (printings.length || Date.now() >= until) return printings
     await new Promise((resolve) => setTimeout(resolve, PRINTINGS_RETRY_MS))
   }
@@ -93,11 +97,22 @@ function fromCollector(printings: CatalogPrinting[], info: CollectorInfo) {
   return { set: inSet }
 }
 
+/** The server's grid of a printing's picture, or null when it is missing or not of the expected size. */
+function serverFeature(card: CatalogPrinting): CardFeature | null {
+  if (!card.feature) return null
+  try {
+    const bytes = Uint8ClampedArray.from(atob(card.feature), (char) => char.charCodeAt(0))
+    return bytes.length === FEATURE_W * FEATURE_H * 3 ? bytes : null
+  } catch {
+    return null
+  }
+}
+
 /** Each printing's best score over the camera crops (one, or several when the outline is estimated). */
 async function compareByImage(candidates: CatalogPrinting[], camera: CardFeature[]) {
   const scored = await Promise.all(candidates.slice(0, MAX_COMPARED).map(async (card) => {
     const url = imageOf(card, 'small')
-    const feature = url ? await printingFeature(card.id, url) : null
+    const feature = serverFeature(card) ?? (url ? await printingFeature(card.id, url) : null)
     const score = feature ? Math.max(...camera.map((crop) => compareCards(crop, feature))) : -Infinity
     return { card, score }
   }))
