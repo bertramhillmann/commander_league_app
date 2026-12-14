@@ -2,7 +2,7 @@
   <!-- A player's starting booster display: choose it from the allowed starter sets,
        then add its boosters one by one. While an admin starts the league, players
        see nothing else until it is complete (middleware/auth.global.ts). -->
-  <div class="starting-display">
+  <div class="starting-display" :class="{ 'starting-display--under-bar': locked }">
     <UIFirestormBackground />
 
     <div class="starting-display__inner">
@@ -146,7 +146,8 @@ import { boosterKindLabel, type StarterSetView } from '~/utils/starterSets'
 useHead({ title: 'Your starting display' })
 
 const { user } = useAuth()
-const { status, refresh } = useStarterStatus()
+// While locked, the starter bar floats over this page (components/UI/StarterBar.vue).
+const { status, refresh, locked } = useStarterStatus()
 const { openCardImport, completed } = useCardImport()
 const { access: cameraAccess, requesting: cameraRequesting, hint: cameraHint } = useCameraAccess()
 const { askConfirm } = useConfirmDialog()
@@ -332,6 +333,12 @@ watch(completed, () => void refresh())
   position: relative;
   min-height: calc(100vh - 66px);
   padding: $spacing-8 $spacing-4 $spacing-12;
+
+  // The floating starter bar has no ground of its own: the page runs up behind it.
+  &--under-bar {
+    min-height: 100vh;
+    padding-top: calc(66px + #{$spacing-6});
+  }
   overflow: hidden;
   isolation: isolate;
   background:

@@ -78,6 +78,12 @@ useScrollLock(() => props.open)
   flex-wrap: wrap;
   justify-content: center;
   gap: $spacing-3;
+
+  // On phones the buttons stack, the main action (always last in the slot) on top.
+  @media (max-width: $breakpoint-sm) {
+    flex-direction: column-reverse;
+    align-items: center;
+  }
 }
 
 :slotted(.admin-dialog__note) {
