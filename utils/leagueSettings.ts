@@ -2,6 +2,7 @@ import {
   DEFAULT_BASE_RATINGS,
   type PlacementRating,
 } from '~/utils/scoringDefaults'
+import { normalizeStarterSets, type StarterSet } from '~/utils/starterSets'
 
 export const DEFAULT_LOOSTER_COST = 2.4
 export const DEFAULT_COMMANDER_SLOT_2_COST = 5
@@ -124,7 +125,27 @@ export interface LeagueSettingsDocument {
     loosterCost?: number
     commanderSlot2Cost?: number
     commanderSlot3Cost?: number
+    /** Loosters, drafts and starting sets only from sets that were once Standard legal (utils/standardSets). */
+    standardSetsOnly?: boolean
   }
+  /** Starting booster displays (utils/starterSets). */
+  starter?: {
+    /** "Allowed Starter Sets": the displays players choose from. */
+    sets?: StarterSet[]
+    /** "Start the league": players see only their starting display until it is complete. */
+    leagueStart?: boolean
+  }
+  /** Show the games of a past league instead of the games in the league window. */
+  demo?: {
+    enabled?: boolean
+    year?: number | null
+  }
+}
+
+export interface DemoConfig {
+  enabled: boolean
+  /** League year (the `league` field of games) shown while demo mode is on. */
+  year: number | null
 }
 
 export interface ResolvedLeagueSettings {
@@ -135,7 +156,13 @@ export interface ResolvedLeagueSettings {
     loosterCost: number
     commanderSlot2Cost: number
     commanderSlot3Cost: number
+    standardSetsOnly: boolean
   }
+  starter: {
+    sets: StarterSet[]
+    leagueStart: boolean
+  }
+  demo: DemoConfig
 }
 
 let runtimeLeagueSettings: LeagueSettingsDocument | null = null
@@ -223,7 +250,40 @@ export function getResolvedLeagueSettings(settings?: LeagueSettingsDocument | nu
       loosterCost: toNumberOr(source?.shop?.loosterCost, DEFAULT_LOOSTER_COST),
       commanderSlot2Cost: toNumberOr(source?.shop?.commanderSlot2Cost, DEFAULT_COMMANDER_SLOT_2_COST),
       commanderSlot3Cost: toNumberOr(source?.shop?.commanderSlot3Cost, DEFAULT_COMMANDER_SLOT_3_COST),
+      standardSetsOnly: source?.shop?.standardSetsOnly === true,
     },
+    starter: {
+      sets: normalizeStarterSets(source?.starter?.sets),
+      leagueStart: source?.starter?.leagueStart === true,
+    },
+    demo: {
+      enabled: source?.demo?.enabled === true,
+      year: normalizeLeagueYear(source?.demo?.year),
+    },
+  }
+}
+
+/** The league a game belongs to: the (UTC) year of its date. */
+export function leagueYearForDate(value: Date | string | number) {
+  const year = new Date(value).getUTCFullYear()
+  return Number.isFinite(year) ? year : null
+}
+
+export function normalizeLeagueYear(value: unknown) {
+  const year = typeof value === 'string' && value.trim() ? Number(value) : value
+  return typeof year === 'number' && Number.isInteger(year) && year >= 2000 && year <= 2100 ? year : null
+}
+
+/**
+ * The league window as timestamps: games outside it are not counted or shown.
+ * A missing start or end date leaves that side open.
+ */
+export function getLeagueWindow(config?: Partial<SeasonConfig> | null) {
+  const start = parseDateInput(config?.leagueStartDate)
+  const end = parseDateInput(config?.leagueEndDate)
+  return {
+    startMs: start ? start.getTime() : null,
+    endMs: end ? end.getTime() + 86_400_000 - 1 : null,
   }
 }
 

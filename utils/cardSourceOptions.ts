@@ -15,7 +15,17 @@ export interface CardSourceChoice {
 /** What the source dialog offers: the player's Loosters, and their starting set while it is open. */
 export interface CardSourceOptions {
   loosters: Array<{ id: string, set: string, setName: string, date: string, cards: number }>
-  initialSet: { open: boolean, set: string, setName: string }
+  initialSet: {
+    open: boolean
+    set: string
+    setName: string
+    /** The starting display the player chose: every addition is its next booster. */
+    display?: { boosters: number, boostersAdded: number, playBoosters: boolean }
+    /** Starter sets are configured, and the player has not chosen their display yet. */
+    needsDisplay?: boolean
+  }
+  /** The shop setting: Loosters, drafts and starting sets only from sets that were once Standard legal. */
+  standardSetsOnly?: boolean
 }
 
 /** A player's starting set, as the dashboard lists it before the first games. */
@@ -26,6 +36,10 @@ export interface InitialSetSummary {
   /** Copies added as the starting set. */
   cards: number
   finalized: boolean
+  /** The chosen starting display, if any: its size and the boosters added. */
+  boosters?: number
+  boostersAdded?: number
+  expectedCards?: number
 }
 
 /**

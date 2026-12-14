@@ -7,6 +7,7 @@ import { getPlayerSession, isAdminUser } from '../../../utils/playerAuth'
 import { flattenPlayerPurchases, normalizeCardPrintings, normalizeEuroPrice, parseCardListInput, parsePurchaseDate } from '../../../utils/purchases'
 import { normalizeCardNames } from '../../../utils/playerData'
 import { Settings } from '../../../models/Settings'
+import { assertStandardSet } from '../../../utils/standardSetRestriction'
 import { formatPlayerName } from '~/utils/playerNames'
 import { DEFAULT_LOOSTER_COST } from '~/utils/leagueSettings'
 import { getShopItemByType, getStartedSeasonCount } from '~/utils/shopOptions'
@@ -67,6 +68,11 @@ export default defineEventHandler(async (event) => {
       statusCode: 400,
       statusMessage: `${shopItem.name} unlocks at the start of Season ${shopItem.requiredStartedSeasons}.`,
     })
+  }
+
+  // With the shop setting on, a Looster has to name a set that was once Standard legal.
+  if (shopItem.purchaseType === 'looster' && settingsDoc?.shop?.standardSetsOnly === true) {
+    assertStandardSet(set, 'Looster')
   }
 
   // A Looster can be registered before its cards (or even its set) are known.

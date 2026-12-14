@@ -34,15 +34,30 @@
         v-for="group in visibleGroups"
         :key="group.name"
         class="card-list__group"
-        :class="{ 'card-list__group--drop': dropGroup === group.name }"
+        :class="{
+          'card-list__group--drop': dropGroup === group.name,
+          'card-list__group--collapsed': isCollapsed(group.name),
+        }"
         @dragover="onDragOver(group.name, $event)"
         @dragleave="onDragLeave(group.name, $event)"
         @drop.prevent="onDrop(group.name)"
       >
         <h3 class="card-list__group-title">
-          {{ group.name }}
-          <span class="card-list__group-count">({{ groupCount(group) }})</span>
+          <button
+            type="button"
+            class="card-list__group-toggle"
+            :aria-expanded="!isCollapsed(group.name)"
+            :title="isCollapsed(group.name) ? 'Show cards' : 'Hide cards'"
+            @click="toggleGroup(group.name)"
+          >
+            <svg viewBox="0 0 12 12" class="card-list__chevron" aria-hidden="true">
+              <path d="M3 4.5 L6 7.5 L9 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            {{ group.name }}
+            <span class="card-list__group-count">({{ groupCount(group) }})</span>
+          </button>
         </h3>
+        <template v-if="!isCollapsed(group.name)">
         <p v-if="group.rows.length === 0" class="card-list__drop-hint">
           {{ movable ? 'Drag cards here, or right-click a card to move it' : 'No cards' }}
         </p>
@@ -103,6 +118,7 @@
             >×</button>
           </li>
         </ul>
+        </template>
       </section>
     </div>
   </div>
@@ -120,22 +136,66 @@ const props = withDefaults(defineProps<{
   movable?: boolean
   /** Groups shown even without cards (a deck's own groups), so cards can be moved into them. */
   keepEmpty?: string[]
+  /**
+   * Collapsed groups, when the parent keeps them (it then handles `toggle-group`).
+   * Left out, the list keeps its own, remembered in this browser.
+   */
+  collapsed?: string[] | null
 }>(), {
   previewEntry: null,
   removable: false,
   movable: false,
   keepEmpty: () => [],
+  collapsed: null,
 })
 
 const emit = defineEmits<{
   remove: [key: string]
   /** A row was dropped onto another group. */
   move: [key: string, group: string]
+  /** The group's header was clicked (only when the parent passes `collapsed`). */
+  'toggle-group': [group: string]
 }>()
 
 const visibleGroups = computed(() =>
   props.groups.filter((group) => group.rows.length > 0 || props.keepEmpty.includes(group.name)),
 )
+
+// ── Collapsed groups ─────────────────────────────────────────────────────────
+
+const LIST_COLLAPSED_STORAGE_KEY = 'cardpool:list-collapsed-groups:v1'
+const ownCollapsed = ref<string[]>([])
+
+onMounted(() => {
+  if (props.collapsed) return
+  try {
+    const stored = JSON.parse(localStorage.getItem(LIST_COLLAPSED_STORAGE_KEY) ?? '[]')
+    if (Array.isArray(stored)) ownCollapsed.value = stored.filter((name): name is string => typeof name === 'string')
+  } catch {
+    // A broken entry only costs the remembered state.
+  }
+})
+
+const collapsedSet = computed(() => new Set(props.collapsed ?? ownCollapsed.value))
+
+function isCollapsed(group: string) {
+  return collapsedSet.value.has(group)
+}
+
+function toggleGroup(group: string) {
+  if (props.collapsed) {
+    emit('toggle-group', group)
+    return
+  }
+  const next = new Set(ownCollapsed.value)
+  if (!next.delete(group)) next.add(group)
+  ownCollapsed.value = [...next]
+  try {
+    localStorage.setItem(LIST_COLLAPSED_STORAGE_KEY, JSON.stringify(ownCollapsed.value))
+  } catch {
+    // Storage full or blocked: the state still holds for this visit.
+  }
+}
 
 // ── Drag a row onto another group ────────────────────────────────────────────
 
@@ -182,7 +242,9 @@ const activeKey = ref<string | null>(null)
 /** The row under the mouse, so ↑/↓ also start from a hovered card. */
 const hoverKey = ref<string | null>(null)
 
-const rowKeys = computed(() => visibleGroups.value.flatMap((group) => group.rows.map((row) => row.entry.id)))
+const rowKeys = computed(() => visibleGroups.value
+  .filter((group) => !isCollapsed(group.name))
+  .flatMap((group) => group.rows.map((row) => row.entry.id)))
 const tabStopKey = computed(() =>
   activeKey.value && rowKeys.value.includes(activeKey.value) ? activeKey.value : rowKeys.value[0] ?? null,
 )
@@ -265,9 +327,99 @@ function onWindowKeydown(event: KeyboardEvent) {
   }
 }
 
-onMounted(() => window.addEventListener('keydown', onWindowKeydown))
+// ── Column layout: fill one viewport-high column before starting the next ───
+// Plain `column-fill: balance` spreads even a short list over every column that
+// fits. Instead the columns get the viewport's height below the list and fill in
+// order; only when even all columns at that height can't hold the list do they
+// fall back to balancing (and the page scrolls).
+
+/** Space kept free below the list in the first screen. */
+const FILL_BOTTOM_GAP = 24
+
+function updateColumnLayout() {
+  const el = columnsRef.value
+  if (!el || el.getClientRects().length === 0) return
+
+  // Measuring sets the list to one screen's height for a moment. On a long page that
+  // shortens the document and the browser clamps the scroll position (to the top);
+  // put it back once the final height is set, before anything is painted.
+  const scrollX = window.scrollX
+  const scrollY = window.scrollY
+  try {
+    measureColumnLayout(el)
+  } finally {
+    if (window.scrollY !== scrollY || window.scrollX !== scrollX) window.scrollTo(scrollX, scrollY)
+  }
+}
+
+function measureColumnLayout(el: HTMLElement) {
+  const docTop = el.getBoundingClientRect().top + window.scrollY
+  const available = Math.round(Math.max(window.innerHeight - docTop - FILL_BOTTOM_GAP, window.innerHeight * 0.5))
+
+  el.style.columnFill = 'auto'
+  el.style.height = `${available}px`
+
+  // More cards than all columns hold at this height: overflow columns appear to the right.
+  if (el.scrollWidth > el.clientWidth + 1) {
+    el.style.columnFill = ''
+    el.style.height = ''
+    return
+  }
+
+  // Everything sits in the first column: shrink to the content, so no empty space follows.
+  const parts = Array.from(el.querySelectorAll<HTMLElement>('[data-list-row], .card-list__group-title, .card-list__drop-hint'))
+  if (parts.length === 0) {
+    el.style.height = ''
+    return
+  }
+  const rects = parts.map((part) => part.getBoundingClientRect())
+  const firstLeft = rects[0]!.left
+  if (rects.every((rect) => Math.abs(rect.left - firstLeft) < 2)) {
+    // Measure the groups, not the rows: a group's border and bottom margin also
+    // need room, or the last row (break-inside: avoid) is pushed into a 2nd column.
+    const top = el.getBoundingClientRect().top
+    const bottom = Math.max(...Array.from(el.querySelectorAll<HTMLElement>('.card-list__group')).map((group) =>
+      group.getBoundingClientRect().bottom + (parseFloat(getComputedStyle(group).marginBottom) || 0),
+    ))
+    // A few px of slack against sub-pixel rounding; never taller than the space measured above.
+    el.style.height = `${Math.min(available, Math.ceil(bottom - top) + 4)}px`
+  }
+}
+
+let columnsObserver: ResizeObserver | null = null
+let observedWidth = -1
+
+function onWindowResize() {
+  updateColumnLayout()
+}
+
+// Only what changes the list's height: the parent hands in a new `groups` array on
+// every render of its own (each hover, for one), which must not re-measure.
+const layoutSignature = computed(() => visibleGroups.value.map((group) => [
+  group.name,
+  isCollapsed(group.name) ? 'collapsed' : group.rows.map((row) => `${row.entry.id}:${row.decor?.label ?? ''}:${row.decor?.trade ?? ''}`).join(','),
+].join('|')).join('\n'))
+
+watch(layoutSignature, () => nextTick(updateColumnLayout))
+
+onMounted(() => {
+  window.addEventListener('keydown', onWindowKeydown)
+  window.addEventListener('resize', onWindowResize)
+  // Only width changes matter here: the height is what this sets itself.
+  columnsObserver = new ResizeObserver((entries) => {
+    const width = entries[0]?.contentRect.width ?? 0
+    if (width === observedWidth) return
+    observedWidth = width
+    updateColumnLayout()
+  })
+  if (columnsRef.value) columnsObserver.observe(columnsRef.value)
+  updateColumnLayout()
+})
 onBeforeUnmount(() => {
-  if (import.meta.client) window.removeEventListener('keydown', onWindowKeydown)
+  if (!import.meta.client) return
+  window.removeEventListener('keydown', onWindowKeydown)
+  window.removeEventListener('resize', onWindowResize)
+  columnsObserver?.disconnect()
 })
 
 function rowQuantity(row: CardListRow) {
@@ -344,8 +496,9 @@ $preview-width: 230px;
   color: $color-text-muted;
 }
 
-// As many columns as fit; long groups continue in the next column, so every
-// column fills instead of one tall group setting the height of all.
+// As many columns as fit; long groups continue in the next column. The script
+// sets a viewport-high height with `column-fill: auto` so the first column fills
+// before the next starts; `balance` is the fallback for very long lists.
 .card-list__columns {
   column-width: 250px;
   column-gap: $spacing-6;
@@ -379,12 +532,65 @@ $preview-width: 230px;
   align-items: baseline;
   gap: 6px;
   margin-bottom: $spacing-1;
-  padding-bottom: 4px;
-  border-bottom: 1px solid rgba($color-accent, 0.18);
+  padding: 4px 8px;
+  // See-through red band, so it's clear where one group ends and the next begins.
+  background: rgba(170, 40, 40, 0.28);
+  border-bottom: 1px solid rgba(200, 60, 60, 0.45);
   font-family: $font-family-ui;
   font-size: $font-size-sm;
   font-weight: $font-weight-semibold;
   color: $color-text;
+}
+
+// The whole header band toggles the group.
+.card-list__group-toggle {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  margin: -4px -8px;
+  padding: 4px 8px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    color: #fff;
+
+    .card-list__chevron {
+      color: $color-text;
+    }
+  }
+
+  &:focus {
+    outline: none;
+  }
+
+  &:focus-visible {
+    outline: 1px solid rgba($color-accent, 0.7);
+    outline-offset: -1px;
+  }
+}
+
+.card-list__chevron {
+  flex: none;
+  align-self: center;
+  width: 10px;
+  height: 10px;
+  color: $color-text-muted;
+  transition: transform $transition-fast;
+
+  .card-list__group--collapsed & {
+    transform: rotate(-90deg);
+  }
+}
+
+.card-list__group--collapsed .card-list__group-title {
+  margin-bottom: 0;
 }
 
 .card-list__group-count {

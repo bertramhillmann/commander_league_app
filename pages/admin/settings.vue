@@ -9,7 +9,7 @@
           <p class="settings-hero__eyebrow">Admin Controls</p>
           <h1 class="settings-hero__title">League Settings</h1>
           <p class="settings-hero__subtitle">
-            Tune placement scoring, the Player Rating System, seasons, and the shop. Saved values override the utils defaults.
+            Start the league, tune placement scoring, the Player Rating System, seasons, and the shop. Saved values override the utils defaults.
           </p>
         </div>
 
@@ -34,6 +34,124 @@
       <section class="settings-card">
         <div class="settings-card__header">
           <div>
+            <h2 class="settings-card__title">Starting Displays</h2>
+            <p class="settings-card__subtitle">
+              The booster displays players may start the league with. A player's starting set holds the display's boosters × 15 cards
+              (Draft Boosters) or × 14 (Play Boosters). Cards past that wait for an admin in the Cardpool Log.
+            </p>
+          </div>
+        </div>
+
+        <label class="toggle-field toggle-field--start" :class="{ 'toggle-field--live': form.starter.leagueStart }">
+          <input v-model="form.starter.leagueStart" type="checkbox" class="toggle-field__input" />
+          <span class="toggle-field__copy">
+            <span class="toggle-field__label">Start the league</span>
+            <span class="toggle-field__hint">
+              While on, players entering the app see nothing but their account and a carousel of the allowed starter sets. Once they chose
+              their display, they only add its boosters, one after another, until it is complete. Admin pages stay open. Takes effect when saved.
+            </span>
+          </span>
+        </label>
+        <p v-if="form.starter.leagueStart && !form.starter.sets.length" class="form-msg form-msg--error">
+          Add at least one allowed starter set: without one, starting the league does nothing.
+        </p>
+
+        <h3 class="settings-card__title settings-card__title--small">Allowed Starter Sets</h3>
+        <div class="starter-add">
+          <label class="form-field starter-add__field">
+            <span class="form-label">Add sets by name or code</span>
+            <input
+              v-model="starterAddText"
+              type="text"
+              class="form-input"
+              list="starter-set-options"
+              placeholder="e.g. Bloomburrow, DSK, Foundations"
+              @keydown.enter.prevent="addStarterSets"
+            />
+            <span class="form-help">Several at once, separated by commas. Each gets 36 Play Boosters; change size and kind below.</span>
+          </label>
+          <button type="button" class="btn btn--muted" :disabled="!starterAddText.trim()" @click="addStarterSets">Add</button>
+        </div>
+        <datalist id="starter-set-options">
+          <option v-for="set in starterSetOptions" :key="set.code" :value="set.name">{{ set.code.toUpperCase() }}</option>
+        </datalist>
+
+        <div v-if="form.starter.sets.length" class="starter-table">
+          <div class="starter-table__row starter-table__row--head">
+            <span>Set (name or code)</span>
+            <span>Boosters</span>
+            <span>Booster kind</span>
+            <span>Cover picture (optional)</span>
+            <span />
+          </div>
+          <div v-for="(row, rowIndex) in form.starter.sets" :key="rowIndex" class="starter-table__row">
+            <label class="form-field">
+              <span class="form-label starter-table__mobile-label">Set</span>
+              <input v-model="row.query" type="text" class="form-input" list="starter-set-options" />
+              <span class="form-help" :class="{ 'form-help--error': starterResolution(row.query).error }">
+                {{ starterResolution(row.query).text }}
+              </span>
+            </label>
+            <label class="form-field">
+              <span class="form-label starter-table__mobile-label">Boosters</span>
+              <input v-model.number="row.boosters" type="number" min="1" :max="MAX_DISPLAY_BOOSTERS" step="1" class="form-input" />
+              <span class="form-help">{{ expectedStarterCards(row.boosters || 0, row.playBoosters) }} cards</span>
+            </label>
+            <label class="starter-table__check">
+              <input v-model="row.playBoosters" type="checkbox" />
+              <span>Play Boosters <small>{{ row.playBoosters ? '14 cards each' : 'off: Draft, 15 each' }}</small></span>
+            </label>
+            <label class="form-field">
+              <span class="form-label starter-table__mobile-label">Cover picture</span>
+              <input v-model="row.cover" type="url" class="form-input" placeholder="https://… (else card art from the set)" />
+            </label>
+            <button type="button" class="btn btn--ghost starter-table__remove" :aria-label="`Remove ${row.query}`" @click="form.starter.sets.splice(rowIndex, 1)">×</button>
+          </div>
+        </div>
+        <p v-else class="form-help">No starter sets yet: players scan any starting set and finalize it by hand.</p>
+      </section>
+
+      <section class="settings-card">
+        <div class="settings-card__header">
+          <div>
+            <h2 class="settings-card__title">League Window &amp; Demonstration</h2>
+            <p class="settings-card__subtitle">Only games dated between League Start and League End are counted or shown. Before the league starts and after it ends, other games are left out. Leave a date empty to keep that side open.</p>
+          </div>
+        </div>
+
+        <div class="settings-subgrid">
+          <label class="form-field">
+            <span class="form-label">League Start</span>
+            <input v-model="form.seasons.leagueStartDate" type="date" class="form-input" />
+          </label>
+          <label class="form-field">
+            <span class="form-label">League End</span>
+            <input v-model="form.seasons.leagueEndDate" type="date" class="form-input" />
+          </label>
+          <label class="toggle-field toggle-field--wide">
+            <input v-model="form.demo.enabled" type="checkbox" class="toggle-field__input" />
+            <span class="toggle-field__copy">
+              <span class="toggle-field__label">Demonstration mode</span>
+              <span class="toggle-field__hint">Shows every game of the selected league year instead of the league window, for example last year's games before the new league starts. Turn it off when the league starts: while it is on, games in the league window are not shown.</span>
+            </span>
+          </label>
+          <label v-if="form.demo.enabled" class="form-field">
+            <span class="form-label">Demonstration League</span>
+            <select v-model.number="form.demo.year" class="form-input">
+              <option :value="null" disabled>Select a year</option>
+              <option v-for="league in demoLeagueOptions" :key="league.year" :value="league.year">
+                {{ league.year }} ({{ league.games }} games)
+              </option>
+            </select>
+            <span v-if="leagueYearsError" class="form-help">{{ leagueYearsError }}</span>
+          </label>
+        </div>
+        <p class="form-help">{{ gameScopeSummary }}</p>
+      </section>
+
+      <section class="settings-card">
+        <div class="settings-card__header">
+          <div>
             <h2 class="settings-card__title">Player Rating &amp; Seasons</h2>
             <p class="settings-card__subtitle">Standings are ranked by the Player Rating System. Seasons define the current-season window for recent form and season columns.</p>
           </div>
@@ -43,19 +161,11 @@
           <input v-model="form.seasons.enabled" type="checkbox" class="toggle-field__input" />
           <span class="toggle-field__copy">
             <span class="toggle-field__label">Use season settings</span>
-            <span class="toggle-field__hint">Splits the league into equal seasons. Player Rating uses the current season window for recent form.</span>
+            <span class="toggle-field__hint">Splits the league window into equal seasons. Player Rating uses the current season window for recent form.</span>
           </span>
         </label>
 
         <div v-if="form.seasons.enabled" class="settings-subgrid">
-          <label class="form-field">
-            <span class="form-label">League Start</span>
-            <input v-model="form.seasons.leagueStartDate" type="date" class="form-input" />
-          </label>
-          <label class="form-field">
-            <span class="form-label">League End</span>
-            <input v-model="form.seasons.leagueEndDate" type="date" class="form-input" />
-          </label>
           <label class="form-field">
             <span class="form-label">Number Of Seasons</span>
             <input v-model.number="form.seasons.seasonCount" type="number" step="1" min="1" class="form-input" />
@@ -217,6 +327,13 @@
             <span class="form-label">Third Slot Cost (L-Points)</span>
             <input v-model.number="form.shop.commanderSlot3Cost" type="number" step="1" min="0" class="form-input" />
           </label>
+          <label class="toggle-field toggle-field--wide">
+            <input v-model="form.shop.standardSetsOnly" type="checkbox" class="toggle-field__input" />
+            <span class="toggle-field__copy">
+              <span class="toggle-field__label">Only sets that were Standard legal</span>
+              <span class="toggle-field__hint">When on, Loosters, drafts and starting sets must come from a core set or expansion that was once Standard legal ({{ standardSetCount }} sets). Irregular cards are not affected.</span>
+            </span>
+          </label>
         </div>
       </section>
 
@@ -225,11 +342,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { STANDARD_SETS } from '~/utils/standardSets'
+import { DEFAULT_DISPLAY_BOOSTERS, MAX_DISPLAY_BOOSTERS, expectedStarterCards } from '~/utils/starterSets'
 import {
   buildLeagueSeasonRanges,
   getResolvedLeagueSettings,
   PLAYER_RATING_WEIGHT_KEYS,
+  type DemoConfig,
   type LeagueSettingsDocument,
   type PlayerRatingWeights,
   type ResolvedLeagueSettings,
@@ -275,10 +395,45 @@ type EditableSettingsState = {
     loosterCost: number
     commanderSlot2Cost: number
     commanderSlot3Cost: number
+    standardSetsOnly: boolean
+  }
+  demo: DemoConfig
+  starter: {
+    leagueStart: boolean
+    /** query: the set as typed, a name or a code; the server stores its code and name. */
+    sets: Array<{ query: string, boosters: number, playBoosters: boolean, cover: string }>
   }
 }
 
 const form = reactive<EditableSettingsState>(createEditableSettings(settings.value))
+const standardSetCount = STANDARD_SETS.length
+
+// League years that have games, for demonstration mode.
+const { data: leagueYears, error: leagueYearsFetchError } = await useFetch<Array<{ year: number; games: number }>>(
+  '/api/games/leagues',
+  { key: 'admin-settings:league-years', default: () => [] },
+)
+const leagueYearsError = computed(() => (leagueYearsFetchError.value ? 'Could not load the league years.' : ''))
+const demoLeagueOptions = computed(() => {
+  const options = [...(leagueYears.value ?? [])]
+  // Keep a saved year selectable even if it has no games left.
+  if (form.demo.year !== null && !options.some((option) => option.year === form.demo.year)) {
+    options.push({ year: form.demo.year, games: 0 })
+  }
+  return options.sort((left, right) => right.year - left.year)
+})
+const gameScopeSummary = computed(() => {
+  if (form.demo.enabled) {
+    return form.demo.year !== null
+      ? `After saving, the league shows every game of ${form.demo.year} as a demonstration.`
+      : 'Select a demonstration league. Until one is saved, the league window applies.'
+  }
+  const { leagueStartDate: start, leagueEndDate: end } = form.seasons
+  if (start && end) return `After saving, games from ${start} to ${end} are counted.`
+  if (start) return `After saving, games from ${start} on are counted.`
+  if (end) return `After saving, games up to ${end} are counted.`
+  return 'No league window is set: every game is counted.'
+})
 
 const playerRatingWeightFields: Array<{
   key: keyof PlayerRatingWeights
@@ -380,6 +535,50 @@ async function clearOverrides() {
   }
 }
 
+// ── Starting displays ────────────────────────────────────────────────────────
+
+type CatalogSet = { code: string, name: string, set_type?: string }
+/** Every set Scryfall knows, for the set names and codes admins type. */
+const catalogSets = ref<CatalogSet[]>([])
+onMounted(async () => {
+  catalogSets.value = await $fetch<CatalogSet[]>('/api/card-catalog/sets').catch(() => [])
+})
+// Main sets only in the suggestions, by name.
+const starterSetOptions = computed(() => catalogSets.value
+  .filter((set) => set.set_type === 'expansion' || set.set_type === 'core')
+  .sort((left, right) => left.name.localeCompare(right.name)))
+
+/** The set a typed name or code stands for, as the server resolves it (server/utils/starterDisplay). */
+function starterResolution(query: string): { set: CatalogSet | null, text: string, error: boolean } {
+  const typed = query.trim().toLowerCase()
+  if (!typed) return { set: null, text: 'Type a set name or code.', error: true }
+  if (!catalogSets.value.length) return { set: null, text: 'Checked when saved.', error: false }
+  const exact = catalogSets.value.find((set) => set.code.toLowerCase() === typed)
+    ?? catalogSets.value.find((set) => set.name.toLowerCase() === typed)
+  if (exact) return { set: exact, text: `${exact.name} (${exact.code.toUpperCase()})`, error: false }
+  const partial = catalogSets.value.filter((set) => set.name.toLowerCase().includes(typed))
+  const main = partial.filter((set) => set.set_type === 'expansion' || set.set_type === 'core')
+  const match = partial.length === 1 ? partial[0] : main.length === 1 ? main[0] : null
+  if (match) return { set: match, text: `${match.name} (${match.code.toUpperCase()})`, error: false }
+  return partial.length
+    ? { set: null, text: `Several sets match: ${partial.slice(0, 3).map((set) => set.code.toUpperCase()).join(', ')}… Use the code.`, error: true }
+    : { set: null, text: 'No set has this name or code.', error: true }
+}
+
+const starterAddText = ref('')
+function addStarterSets() {
+  const typed = starterAddText.value.split(/[,;\n]/).map((part) => part.trim()).filter(Boolean)
+  const known = new Set(form.starter.sets.map((row) => starterResolution(row.query).set?.code ?? row.query.trim().toLowerCase()))
+  for (const query of typed) {
+    const code = starterResolution(query).set?.code ?? query.toLowerCase()
+    if (known.has(code)) continue
+    known.add(code)
+    form.starter.sets.push({ query, boosters: DEFAULT_DISPLAY_BOOSTERS, playBoosters: true, cover: '' })
+  }
+  starterAddText.value = ''
+}
+
+
 function weightsToPercent(weights: PlayerRatingWeights) {
   return Object.fromEntries(
     PLAYER_RATING_WEIGHT_KEYS.map((key) => [key, sanitizeNumber(weights[key] * 100)]),
@@ -421,6 +620,20 @@ function createEditableSettings(source: ResolvedLeagueSettings): EditableSetting
       loosterCost: source.shop.loosterCost,
       commanderSlot2Cost: source.shop.commanderSlot2Cost,
       commanderSlot3Cost: source.shop.commanderSlot3Cost,
+      standardSetsOnly: source.shop.standardSetsOnly,
+    },
+    demo: {
+      enabled: source.demo.enabled,
+      year: source.demo.year,
+    },
+    starter: {
+      leagueStart: source.starter.leagueStart,
+      sets: source.starter.sets.map((set) => ({
+        query: set.name || set.set.toUpperCase(),
+        boosters: set.boosters,
+        playBoosters: set.playBoosters,
+        cover: set.cover ?? '',
+      })),
     },
   }
 }
@@ -471,6 +684,27 @@ function toDocument(source: EditableSettingsState): LeagueSettingsDocument {
       loosterCost: sanitizePositiveNumber(source.shop.loosterCost),
       commanderSlot2Cost: sanitizePositiveNumber(source.shop.commanderSlot2Cost),
       commanderSlot3Cost: sanitizePositiveNumber(source.shop.commanderSlot3Cost),
+      standardSetsOnly: source.shop.standardSetsOnly,
+    },
+    demo: {
+      enabled: source.demo.enabled,
+      year: source.demo.year,
+    },
+    starter: {
+      leagueStart: source.starter.leagueStart,
+      sets: source.starter.sets
+        .filter((row) => row.query.trim())
+        .map((row) => {
+          const match = starterResolution(row.query).set
+          return {
+            // A code when the set is known here; else as typed, for the server to resolve.
+            set: match?.code ?? row.query.trim(),
+            name: match?.name ?? '',
+            boosters: Math.min(MAX_DISPLAY_BOOSTERS, Math.max(1, sanitizeInteger(row.boosters) || DEFAULT_DISPLAY_BOOSTERS)),
+            playBoosters: row.playBoosters,
+            ...(row.cover.trim() ? { cover: row.cover.trim() } : {}),
+          }
+        }),
     },
   }
 }
@@ -670,6 +904,10 @@ function ordinal(value: number) {
   cursor: pointer;
 }
 
+.toggle-field--wide {
+  grid-column: 1 / -1;
+}
+
 .toggle-field__input {
   margin-top: 2px;
 }
@@ -798,5 +1036,104 @@ function ordinal(value: number) {
   .placement-panel__row {
     grid-template-columns: 50px 1fr 1fr;
   }
+}
+
+// ── Starting displays ────────────────────────────────────────────────────────
+
+.toggle-field--start {
+  margin-bottom: $spacing-2;
+  padding: $spacing-3 $spacing-4;
+  border: 1px solid rgba($color-accent, 0.25);
+  background: rgba($color-bg-elevated, 0.4);
+
+  .toggle-field__label {
+    font-size: 1.05rem;
+  }
+}
+
+.toggle-field--live {
+  border-color: rgba($color-primary-light, 0.7);
+  background: rgba($color-primary, 0.18);
+  box-shadow: 0 0 18px -6px rgba($color-primary-light, 0.6);
+}
+
+.starter-add {
+  display: flex;
+  align-items: flex-start;
+  gap: $spacing-2;
+  margin: $spacing-2 0 $spacing-4;
+
+  .btn {
+    margin-top: 22px;
+  }
+}
+
+.starter-add__field {
+  flex: 1;
+  max-width: 560px;
+}
+
+.starter-table {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-3;
+}
+
+.starter-table__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) 110px 170px minmax(0, 1.2fr) 40px;
+  gap: $spacing-3;
+  align-items: start;
+
+  &--head {
+    font-size: $font-size-xs;
+    font-weight: $font-weight-semibold;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: $color-text-muted;
+  }
+
+  @media (max-width: $breakpoint-md) {
+    grid-template-columns: 1fr 1fr;
+    padding-bottom: $spacing-3;
+    border-bottom: 1px solid rgba($border-color, 0.5);
+
+    &--head {
+      display: none;
+    }
+  }
+}
+
+.starter-table__mobile-label {
+  display: none;
+
+  @media (max-width: $breakpoint-md) {
+    display: block;
+  }
+}
+
+.starter-table__check {
+  display: flex;
+  align-items: center;
+  gap: $spacing-2;
+  min-height: 38px;
+  font-size: $font-size-sm;
+  cursor: pointer;
+
+  small {
+    display: block;
+    color: $color-text-muted;
+    font-size: $font-size-xs;
+  }
+}
+
+.starter-table__remove {
+  padding: 8px 0;
+  font-size: 1.2rem;
+  line-height: 1;
+}
+
+.form-help--error {
+  color: $color-danger;
 }
 </style>

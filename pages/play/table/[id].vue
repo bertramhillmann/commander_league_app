@@ -169,14 +169,22 @@ function discardGame() {
 
 // ── Conceding and coming back ───────────────────────────────────────────────
 
-function concede() {
-  if (window.confirm('Concede this game?')) act({ type: 'concede' })
+const { askConfirm } = useConfirmDialog()
+
+async function concede() {
+  if (await askConfirm({ title: 'Concede this game?', confirmLabel: 'Concede' })) act({ type: 'concede' })
 }
 
 // A conceded player cannot act, so rejoining bypasses act().
-function rejoin() {
+async function rejoin() {
   if (!connected.value || !self.value?.conceded) return
-  if (!window.confirm('Rejoin the game? You return with your cards where you left them.')) return
+  const confirmed = await askConfirm({
+    title: 'Rejoin the game?',
+    message: 'You return with your cards where you left them.',
+    confirmLabel: 'Rejoin',
+  })
+  // The connection may have dropped while the question was open.
+  if (!confirmed || !connected.value || !self.value?.conceded) return
   message.value = ''
   send({ type: 'action', action: { type: 'unconcede' } })
 }

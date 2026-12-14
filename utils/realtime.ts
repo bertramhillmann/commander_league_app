@@ -1,6 +1,10 @@
 export interface AppNotification {
   id: string
-  type: 'trade.created' | 'trade.updated' | 'announcement'
+  /**
+   * admin.log: a player's cardpool change admins are told about (see the admin log).
+   * cardpool.reviewed: an admin confirmed or declined one of the player's irregular cards.
+   */
+  type: 'trade.created' | 'trade.updated' | 'announcement' | 'admin.log' | 'cardpool.reviewed'
   title: string
   message: string
   createdAt: string

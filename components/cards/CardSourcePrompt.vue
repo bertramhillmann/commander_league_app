@@ -1,6 +1,7 @@
 <template>
   <!-- Where the cards being added came from. One for the whole app, above the scanner too. -->
   <Teleport to="body">
+    <Transition name="source-prompt">
     <div
       v-if="question"
       class="source-prompt"
@@ -11,10 +12,19 @@
       @keydown.esc="cancel"
     >
       <form class="source-prompt__panel" @submit.prevent="confirm">
-        <p class="source-prompt__eyebrow">{{ question.context || 'Cardpool' }}</p>
-        <h2 id="source-prompt-title" class="source-prompt__title">
-          Where {{ question.count === 1 ? 'does this card' : `do ${question.count ? `these ${question.count} cards` : 'these cards'}` }} come from?
-        </h2>
+        <span class="source-prompt__corner source-prompt__corner--tl" aria-hidden="true" />
+        <span class="source-prompt__corner source-prompt__corner--tr" aria-hidden="true" />
+        <span class="source-prompt__corner source-prompt__corner--bl" aria-hidden="true" />
+        <span class="source-prompt__corner source-prompt__corner--br" aria-hidden="true" />
+
+        <button type="button" class="source-prompt__close" aria-label="Cancel" @click="cancel">×</button>
+
+        <header class="source-prompt__head">
+          <p class="source-prompt__eyebrow">{{ question.context || 'Cardpool' }}</p>
+          <h2 id="source-prompt-title" class="source-prompt__title">
+            Where {{ question.count === 1 ? 'does this card' : `do ${question.count ? `these ${question.count} cards` : 'these cards'}` }} come from?
+          </h2>
+        </header>
 
         <p v-if="loading" class="source-prompt__note">Loading your Loosters…</p>
         <p v-else-if="loadError" class="source-prompt__error" role="alert">{{ loadError }}</p>
@@ -46,15 +56,16 @@
         <label v-if="kind === 'looster' && options?.loosters.length" class="source-prompt__field">
           <span>Looster</span>
           <select v-model="purchaseId" class="source-prompt__input">
-            <option v-for="looster in options.loosters" :key="looster.id" :value="looster.id">
-              {{ looster.setName || looster.set.toUpperCase() || 'Looster' }}{{ looster.date ? ` · ${looster.date}` : '' }} · {{ looster.cards }} card{{ looster.cards === 1 ? '' : 's' }} so far
+            <option v-for="looster in options.loosters" :key="looster.id" :value="looster.id" :disabled="!loosterAllowed(looster)">
+              {{ looster.setName || looster.set.toUpperCase() || 'Looster' }}{{ looster.date ? ` · ${looster.date}` : '' }} · {{ looster.cards }} card{{ looster.cards === 1 ? '' : 's' }} so far{{ loosterAllowed(looster) ? '' : ' · not a Standard set' }}
             </option>
           </select>
         </label>
 
-        <!-- Draft, before scanning: the set, if the player knows it, makes the cards quicker to recognise. -->
-        <label v-if="kind === 'draft' && question.askSet" class="source-prompt__field">
-          <span>Set of the draft (optional: its cards are recognised faster)</span>
+        <!-- Draft, before scanning: the set, if the player knows it, makes the cards quicker to recognise.
+             With only Standard sets allowed it is always asked, and required. -->
+        <label v-if="kind === 'draft' && askDraftSet" class="source-prompt__field">
+          <span>{{ restricted ? 'Set of the draft (only sets that were once Standard legal)' : 'Set of the draft (optional: its cards are recognised faster)' }}</span>
           <input
             v-model="draftSet"
             class="source-prompt__input"
@@ -64,11 +75,20 @@
             autocomplete="off"
             spellcheck="false"
             placeholder="Set code, e.g. FDN"
+            :list="restricted ? 'source-prompt-standard-sets' : undefined"
+            :required="restricted"
           />
+          <datalist v-if="restricted" id="source-prompt-standard-sets">
+            <option v-for="set in STANDARD_SETS" :key="set.code" :value="set.code.toUpperCase()">{{ set.name }}</option>
+          </datalist>
         </label>
+        <p v-if="kind === 'draft' && restricted && draftSetCode && !isStandardSet(draftSetCode)" class="source-prompt__error" role="alert">
+          {{ draftSetCode.toUpperCase() }} was never Standard legal: drafts have to be from a core set or Standard expansion.
+        </p>
 
-        <!-- Starting set: the last cards of the display close it. -->
-        <label v-if="kind === 'initial'" class="source-prompt__check">
+        <!-- Starting set without a chosen display: the last cards close it by hand.
+             With a display, its last booster closes it. -->
+        <label v-if="kind === 'initial' && !initialDisplay" class="source-prompt__check">
           <input v-model="finalize" type="checkbox" />
           <span>
             These are the last cards of my booster display: finalize my starting set.
@@ -77,23 +97,25 @@
         </label>
 
         <p v-if="kind === 'irregular'" class="source-prompt__note source-prompt__note--warn">
-          Irregular cards are flagged until an admin confirms them. Until then they cannot go into a deck.
+          Irregular cards are flagged until an admin confirms them, and the admins are notified. Until then they cannot go into a deck.
         </p>
 
         <div class="source-prompt__actions">
-          <button type="button" class="source-prompt__button" @click="cancel">Cancel</button>
+          <button type="button" class="source-prompt__button source-prompt__button--quiet" @click="cancel">Cancel</button>
           <button type="submit" class="source-prompt__button source-prompt__button--primary" :disabled="!canConfirm">
             {{ question.confirmLabel ?? 'Add cards' }}
           </button>
         </div>
       </form>
     </div>
+    </Transition>
   </Teleport>
 </template>
 
 <script setup lang="ts">
 import type { CardSource } from '~/utils/cardpool'
 import type { CardSourceOptions } from '~/utils/cardSourceOptions'
+import { isStandardSet, STANDARD_SETS } from '~/utils/standardSets'
 
 const { question } = useCardSourcePrompt()
 useScrollLock(() => Boolean(question.value))
@@ -117,7 +139,7 @@ watch(question, async (current) => {
   loading.value = true
   try {
     options.value = await $fetch<CardSourceOptions>(`/api/players/${encodeURIComponent(user.value)}/card-sources`)
-    purchaseId.value = options.value.loosters[0]?.id ?? ''
+    purchaseId.value = options.value.loosters.find(loosterAllowed)?.id ?? ''
   } catch (error: any) {
     loadError.value = error?.data?.statusMessage ?? 'Could not load your Loosters.'
   } finally {
@@ -125,26 +147,45 @@ watch(question, async (current) => {
   }
 })
 
+/** The shop setting: Loosters, drafts and starting sets only from sets that were once Standard legal. */
+const restricted = computed(() => options.value?.standardSetsOnly === true)
+const askDraftSet = computed(() => Boolean(question.value?.askSet) || restricted.value)
+const draftSetCode = computed(() => draftSet.value.trim().toLowerCase())
+
+function loosterAllowed(looster: { set: string }) {
+  return !restricted.value || isStandardSet(looster.set)
+}
+
 const visibleOptions = computed(() => {
-  const loosters = options.value?.loosters.length ?? 0
+  const loosters = options.value?.loosters.filter(loosterAllowed).length ?? 0
   const initial = options.value?.initialSet
   return [
     {
       kind: 'looster' as const,
       mark: '✦',
       title: 'Looster',
-      text: loosters ? 'Opened from a Looster you bought in the shop.' : 'You have no Looster yet: buy one in the shop first.',
+      text: loosters
+        ? 'Opened from a Looster you bought in the shop.'
+        : options.value?.loosters.length
+          ? 'None of your Loosters is from a set that was once Standard legal.'
+          : 'You have no Looster yet: buy one in the shop first.',
       disabled: !loosters,
     },
     { kind: 'draft' as const, mark: '⇶', title: 'Draft', text: 'Picked at a league draft.', disabled: false },
-    // Only while the starting set is not finalized.
+    // Only while the starting set is not finalized: after the display's last booster it is gone.
     ...(initial?.open
       ? [{
           kind: 'initial' as const,
           mark: '◈',
-          title: 'Initial set',
-          text: initial.setName ? `Your starting booster display (${initial.setName}).` : 'The booster display you start the league with.',
-          disabled: false,
+          title: initialDisplay.value
+            ? `Initial set · booster ${Math.min(initialDisplay.value.boostersAdded + 1, initialDisplay.value.boosters)} of ${initialDisplay.value.boosters}`
+            : 'Initial set',
+          text: initial.needsDisplay
+            ? 'Choose your starting display first (Starting display, on the dashboard).'
+            : initialDisplay.value
+              ? `The next booster of your ${initial.setName || initial.set.toUpperCase()} display: ${boostersLeftText(initialDisplay.value)}.`
+              : initial.setName ? `Your starting booster display (${initial.setName}).` : 'The booster display you start the league with.',
+          disabled: Boolean(initial.needsDisplay),
         }]
       : []),
     {
@@ -157,8 +198,17 @@ const visibleOptions = computed(() => {
   ]
 })
 
+const initialDisplay = computed(() => options.value?.initialSet.display ?? null)
+
+/** "36 boosters left": counted down with every booster added. */
+function boostersLeftText(display: { boosters: number, boostersAdded: number }) {
+  const left = Math.max(0, display.boosters - display.boostersAdded)
+  return `${left} booster${left === 1 ? '' : 's'} left${left === 1 ? ', this is the last one' : ''}`
+}
+
 const canConfirm = computed(() => {
   if (!kind.value || loading.value) return false
+  if (kind.value === 'draft' && restricted.value) return isStandardSet(draftSetCode.value)
   return kind.value !== 'looster' || Boolean(purchaseId.value)
 })
 
@@ -172,8 +222,8 @@ function chosenSet(): { set: string, setName?: string } | null {
     const initial = options.value?.initialSet
     return initial?.set ? { set: initial.set, ...(initial.setName ? { setName: initial.setName } : {}) } : null
   }
-  if (kind.value === 'draft' && question.value?.askSet) {
-    const code = draftSet.value.trim().toLowerCase()
+  if (kind.value === 'draft' && askDraftSet.value) {
+    const code = draftSetCode.value
     return /^[a-z0-9]{2,6}$/.test(code) ? { set: code } : null
   }
   return null
@@ -184,7 +234,7 @@ function confirm() {
   question.value.resolve({
     kind: kind.value,
     ...(kind.value === 'looster' ? { purchaseId: purchaseId.value } : {}),
-    ...(kind.value === 'initial' && finalize.value ? { finalize: true } : {}),
+    ...(kind.value === 'initial' && finalize.value && !initialDisplay.value ? { finalize: true } : {}),
     ...(chosenSet() ?? {}),
   })
 }
@@ -195,6 +245,10 @@ function cancel() {
 </script>
 
 <style lang="scss" scoped>
+// Framed like the trade dialog; the choices are red plates like the "Play a game" button.
+
+$flame-hot: #f48034;
+
 // Above the card scanner (10001) and the cardpool dialogs.
 .source-prompt {
   position: fixed;
@@ -204,38 +258,91 @@ function cancel() {
   place-items: center;
   padding: $spacing-4;
   overflow-y: auto;
-  background: rgba(3, 3, 3, 0.8);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  background:
+    radial-gradient(80% 60% at 50% 0%, rgba($color-primary-dark, 0.35), transparent 70%),
+    rgba(3, 3, 3, 0.82);
 }
 
 .source-prompt__panel {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: $spacing-3;
-  width: min(520px, 100%);
-  padding: $spacing-6;
-  border: 1px solid rgba($color-accent, 0.35);
+  width: min(540px, 100%);
+  padding: 36px $spacing-8;
+  border: 1px solid rgba($color-accent, 0.28);
   background:
-    radial-gradient(120% 60% at 50% 0%, rgba($color-accent, 0.07), transparent 60%),
-    linear-gradient(180deg, #14110e, #0a0908 50%);
-  box-shadow: 0 2rem 5rem rgba(0, 0, 0, 0.7), inset 0 0 0 4px rgba(10, 9, 8, 0.9), inset 0 0 0 5px rgba($color-accent, 0.12);
+    radial-gradient(120% 50% at 50% 0%, rgba($color-accent, 0.07), transparent 60%),
+    linear-gradient(180deg, #14110e, #0a0908 40%);
+  box-shadow:
+    0 2rem 5rem rgba(0, 0, 0, 0.7),
+    inset 0 0 0 4px rgba(10, 9, 8, 0.9),
+    inset 0 0 0 5px rgba($color-accent, 0.12);
   color: $color-text;
 
   @media (max-width: 480px) {
-    padding: $spacing-4;
+    padding: 32px $spacing-4;
   }
 }
 
+.source-prompt__corner {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  border-color: rgba($color-accent, 0.65);
+  border-style: solid;
+  border-width: 0;
+  pointer-events: none;
+
+  &--tl { top: 8px; left: 8px; border-top-width: 1px; border-left-width: 1px; }
+  &--tr { top: 8px; right: 8px; border-top-width: 1px; border-right-width: 1px; }
+  &--bl { bottom: 8px; left: 8px; border-bottom-width: 1px; border-left-width: 1px; }
+  &--br { bottom: 8px; right: 8px; border-bottom-width: 1px; border-right-width: 1px; }
+}
+
+.source-prompt__close {
+  position: absolute;
+  top: $spacing-3;
+  right: $spacing-4;
+  width: 34px;
+  height: 34px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: $color-text-muted;
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: color $transition-fast, border-color $transition-fast;
+
+  &:hover,
+  &:focus-visible {
+    color: $color-accent;
+    border-color: rgba($color-accent, 0.4);
+  }
+}
+
+.source-prompt__head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: $spacing-1;
+  margin-bottom: $spacing-2;
+  text-align: center;
+}
+
 .source-prompt__eyebrow {
-  @include ui-label(0.66rem);
-  letter-spacing: 0.26em;
+  @include ui-label;
+  letter-spacing: 0.2em;
   color: $color-accent;
 }
 
 .source-prompt__title {
-  margin-top: -$spacing-2;
-  font-size: $font-size-xl;
+  font-family: $font-family-ornament;
+  font-size: $font-size-2xl;
+  font-weight: $font-weight-normal;
+  color: $color-text;
+  letter-spacing: 0.03em;
+  text-transform: none;
 }
 
 .source-prompt__note {
@@ -261,34 +368,69 @@ function cancel() {
   gap: $spacing-2;
 }
 
+// A gilt-edged plate like the "Play a game" button: blood-red glass, fire round the chosen one.
 .source-option {
   position: relative;
   display: flex;
   align-items: center;
   gap: $spacing-3;
   padding: $spacing-3;
-  border: 1px solid $border-color-strong;
-  background: rgba(3, 3, 3, 0.6);
+  border: 1px solid rgba($color-primary-light, 0.45);
+  background: linear-gradient(180deg, rgba($color-primary, 0.26), rgba($color-primary-dark, 0.32));
+  box-shadow: inset 0 1px 0 rgba($color-accent-light, 0.1);
+  color: $color-accent-light;
   cursor: pointer;
-  transition: border-color $transition-fast, background $transition-fast;
+  isolation: isolate;
+  transition: background $transition-fast, border-color $transition-fast, box-shadow $transition-fast;
 
-  &:hover,
+  // The tongue of fire running round the border, only on the chosen plate.
+  &::before {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    z-index: 2;
+    padding: 1px;
+    background: conic-gradient(
+      from var(--source-flame-angle),
+      transparent 0deg,
+      transparent 160deg,
+      rgba($color-primary-dark, 0.6) 230deg,
+      rgba($color-primary, 0.9) 290deg,
+      $color-primary-light 330deg,
+      $flame-hot 352deg,
+      transparent 360deg
+    );
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+    opacity: 0;
+    transition: opacity $transition-fast;
+    pointer-events: none;
+  }
+
+  &:not(.source-option--disabled):hover,
   &:focus-within {
-    border-color: rgba($color-accent, 0.6);
+    border-color: rgba($color-primary-light, 0.75);
+    background: linear-gradient(180deg, rgba($color-primary-light, 0.3), rgba($color-primary, 0.36));
+    box-shadow:
+      inset 0 1px 0 rgba($color-accent-light, 0.14),
+      0 0 14px -4px rgba($color-primary-light, 0.6);
   }
 
   &--active {
-    border-color: $color-accent;
-    background: rgba($color-accent, 0.08);
+    border-color: $flame-hot;
+    background: linear-gradient(180deg, rgba($color-primary-light, 0.36), rgba($color-primary, 0.46));
+    animation: source-smoulder 2.4s ease-in-out infinite;
+
+    &::before {
+      opacity: 1;
+      animation: source-flame 2.6s linear infinite;
+    }
   }
 
   &--disabled {
     cursor: not-allowed;
-    opacity: 0.5;
-
-    &:hover {
-      border-color: $border-color-strong;
-    }
+    opacity: 0.45;
   }
 }
 
@@ -304,30 +446,38 @@ function cancel() {
   place-items: center;
   width: 34px;
   height: 34px;
-  border: 1px solid rgba($color-accent, 0.4);
-  color: $color-accent;
+  border: 1px solid rgba($color-accent, 0.45);
+  background: rgba(0, 0, 0, 0.35);
+  color: $color-accent-light;
+  font-size: $font-size-base;
   font-weight: $font-weight-bold;
+  transition: background $transition-fast, color $transition-fast, border-color $transition-fast;
 
   .source-option--active & {
-    background: $color-accent;
+    border-color: $color-accent-light;
+    background: linear-gradient(180deg, $color-accent-light, $color-accent);
     color: $color-text-inverse;
+    box-shadow: 0 0 10px rgba($flame-hot, 0.5);
   }
 }
 
 .source-option__body {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+  text-shadow: 0 0 6px rgba(0, 0, 0, 0.8);
 }
 
 .source-option__title {
-  font-family: $font-family-ui;
-  font-weight: $font-weight-semibold;
+  @include ui-label(0.72rem);
+  color: $color-accent-light;
 }
 
 .source-option__text {
-  color: $color-text-muted;
+  color: rgba($color-text, 0.75);
   font-size: $font-size-xs;
 }
 
@@ -366,7 +516,7 @@ function cancel() {
 
   input {
     margin-top: 3px;
-    accent-color: $color-accent;
+    accent-color: $color-primary-light;
   }
 
   small {
@@ -380,40 +530,105 @@ function cancel() {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: $spacing-3;
+  gap: $spacing-2;
+  margin-top: $spacing-2;
+  padding-top: $spacing-4;
+  border-top: 1px solid $border-color;
 }
 
+// Same buttons as the trade dialog.
 .source-prompt__button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   padding: 9px 18px;
-  border: 1px solid $border-color-strong;
-  background: rgba(3, 3, 3, 0.7);
-  color: $color-text;
-  font-family: $font-family-ui;
+  border: 1px solid rgba($border-color, 0.8);
+  border-radius: $border-radius-md;
+  background: rgba($color-bg-elevated, 0.7);
+  color: $color-text-muted;
+  font: inherit;
   font-size: $font-size-sm;
   font-weight: $font-weight-semibold;
   cursor: pointer;
+  transition: background $transition-fast, color $transition-fast, border-color $transition-fast;
 
   &:hover:not(:disabled),
   &:focus-visible {
-    border-color: $color-accent;
-    color: $color-accent;
+    color: $color-text;
+    border-color: rgba($color-accent, 0.4);
   }
 
   &:disabled {
-    cursor: not-allowed;
     opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  &--quiet {
+    background: transparent;
+    border-color: rgba($border-color, 0.6);
   }
 
   &--primary {
-    border-color: $color-accent;
-    background: $color-accent;
-    color: $color-text-inverse;
+    padding: 11px 22px;
+    @include button-major;
+  }
+}
 
-    &:hover:not(:disabled),
-    &:focus-visible {
-      background: $color-accent-light;
-      color: $color-text-inverse;
-    }
+@property --source-flame-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes source-flame {
+  to { --source-flame-angle: 360deg; }
+}
+
+@keyframes source-smoulder {
+  0%, 100% {
+    box-shadow: inset 0 0 6px rgba($color-primary-light, 0.25), 0 0 6px rgba($color-primary, 0.3);
+  }
+  30% {
+    box-shadow: inset 0 0 10px rgba($color-primary-light, 0.45), 0 0 14px rgba($color-primary-light, 0.45);
+  }
+  45% {
+    box-shadow: inset 0 0 7px rgba($color-primary-light, 0.3), 0 0 8px rgba($color-primary, 0.35);
+  }
+  70% {
+    box-shadow: inset 0 0 12px rgba($flame-hot, 0.35), 0 0 16px rgba($color-primary-light, 0.5);
+  }
+}
+
+// ── Motion ───────────────────────────────────────────────────────────────────
+
+.source-prompt-enter-active,
+.source-prompt-leave-active {
+  transition: opacity 180ms ease;
+
+  .source-prompt__panel {
+    transition: transform 220ms ease;
+  }
+}
+
+.source-prompt-enter-from,
+.source-prompt-leave-to {
+  opacity: 0;
+
+  .source-prompt__panel {
+    transform: translateY(12px) scale(0.985);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .source-prompt-enter-active .source-prompt__panel,
+  .source-prompt-leave-active .source-prompt__panel {
+    transition: none;
+  }
+
+  .source-option--active,
+  .source-option--active::before {
+    animation: none;
   }
 }
 </style>

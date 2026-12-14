@@ -2,6 +2,7 @@ import { connectToDatabase } from '../utils/mongoose'
 import { Settings } from '../models/Settings'
 import { getPlayerSession, isAdminUser } from '../utils/playerAuth'
 import { toPublicSettings } from '../utils/leagueSettingsDocument'
+import { resolveStarterSets } from '../utils/starterDisplay'
 import type { LeagueSettingsDocument } from '~/utils/leagueSettings'
 
 export default defineEventHandler(async (event) => {
@@ -28,6 +29,16 @@ export default defineEventHandler(async (event) => {
 
   await connectToDatabase()
 
+  // Starter sets are named by code or name (before normalizing, which keeps codes only):
+  // stored by their Scryfall code and name.
+  const typedStarterSets = body?.settings?.starter?.sets
+  if (nextSettings && Array.isArray(typedStarterSets)) {
+    nextSettings.starter = {
+      ...nextSettings.starter,
+      sets: typedStarterSets.length ? await resolveStarterSets(typedStarterSets) : [],
+    }
+  }
+
   if (!nextSettings || isEmptySettings(nextSettings)) {
     await Settings.deleteOne({ key: 'league' })
     return { ok: true, settings: null }
@@ -43,6 +54,8 @@ export default defineEventHandler(async (event) => {
         playerRating: nextSettings.playerRating ?? undefined,
         standings: nextSettings.standings ?? undefined,
         shop: nextSettings.shop ?? undefined,
+        starter: nextSettings.starter ?? undefined,
+        demo: nextSettings.demo ?? undefined,
       },
       $unset: { achievements: 1, level: 1, playerRankingSystem: 1 },
     },
@@ -60,6 +73,8 @@ function isEmptySettings(settings: LeagueSettingsDocument) {
     && !hasDefinedValue(settings.playerRating)
     && !hasDefinedValue(settings.standings)
     && !hasDefinedValue(settings.shop)
+    && !hasDefinedValue(settings.starter)
+    && !settings.demo?.enabled
 }
 
 function hasDefinedValue(value: unknown): boolean {

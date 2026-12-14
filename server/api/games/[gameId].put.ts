@@ -5,6 +5,7 @@ import { fetchArchidektDeck } from '../../utils/archidekt'
 import { getPlayerSession, isAdminUser } from '../../utils/playerAuth'
 import { formatPlayerName } from '~/utils/playerNames'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
+import { leagueYearForDate } from '~/utils/leagueSettings'
 
 type GameUpdatePlayerInput = {
   name: string
@@ -41,6 +42,11 @@ export default defineEventHandler(async (event) => {
       throw createError({ statusCode: 400, statusMessage: 'Invalid game date' })
     }
     update.date = new Date(body.date)
+    if (Number.isNaN((update.date as Date).getTime())) {
+      throw createError({ statusCode: 400, statusMessage: 'Invalid game date' })
+    }
+    // A game moved to another year moves to that year's league.
+    update.league = leagueYearForDate(update.date as Date)
   }
 
   if (body.hidden !== undefined) {

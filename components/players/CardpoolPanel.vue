@@ -52,10 +52,12 @@
         v-model:mana-values="activeManaValues"
         v-model:rarity="rarity"
         v-model:sort-key="sortKey"
-        v-model:lands-only="landsOnly"
+        v-model:card-type="cardType"
         :show-sort="!selectedDeck || Boolean(building)"
         :disabled="isEmpty"
         :compact="toolbarStuck"
+        :match-count="filterMatchCount"
+        :total-count="allEntries.length"
       >
         <template #actions>
           <div class="cardpool-view-toggle" role="group" aria-label="Show cards as">
@@ -488,7 +490,6 @@
                 :disabled="cameraRequesting"
                 @click="chooseCameraImport"
               >
-                <span class="import-choice__frame" aria-hidden="true" />
                 <svg class="import-choice__icon" viewBox="0 0 64 64" aria-hidden="true">
                   <path d="M9 21h10l4.5-7h17l4.5 7h10v29H9z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" />
                   <circle cx="32" cy="35" r="9.5" fill="none" stroke="currentColor" stroke-width="2.4" />
@@ -500,7 +501,6 @@
               </button>
 
               <button type="button" class="import-choice" @click="chooseTextImport">
-                <span class="import-choice__frame" aria-hidden="true" />
                 <svg class="import-choice__icon" viewBox="0 0 64 64" aria-hidden="true">
                   <path d="M16 7h23l11 11v39H16z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" />
                   <path d="M39 7v11h11" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" />
@@ -542,7 +542,6 @@
 
             <div class="commander-dialog__cards import-choice__cards">
               <button ref="newDeckChoicePick" type="button" class="import-choice" @click="chooseCommanderPick">
-                <span class="import-choice__frame" aria-hidden="true" />
                 <svg class="import-choice__icon" viewBox="0 0 64 64" aria-hidden="true">
                   <path d="M14 46l4-22 9 9 5-15 5 15 9-9 4 22z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" />
                   <path d="M14 52h36" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
@@ -552,7 +551,6 @@
               </button>
 
               <button type="button" class="import-choice" @click="chooseDeckImport">
-                <span class="import-choice__frame" aria-hidden="true" />
                 <svg class="import-choice__icon" viewBox="0 0 64 64" aria-hidden="true">
                   <path d="M32 8v30M20 27l12 12 12-12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
                   <path d="M12 42v12h40V42" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" />
@@ -724,6 +722,44 @@
           </div>
         </form>
       </div>
+
+      <!-- Removing copies of a card by hand: admins are informed. -->
+      <div v-if="removeDialog.key" class="cardpool-modal" role="dialog" aria-modal="true" aria-labelledby="cardpool-remove-title" @mousedown.self="closeRemove">
+        <form class="cardpool-modal__panel cardpool-modal__panel--narrow" @submit.prevent="runRemove">
+          <p class="cardpool-modal__eyebrow">Remove from cardpool</p>
+          <h2 id="cardpool-remove-title" class="cardpool-modal__title">{{ removeDialog.name }}</h2>
+          <p class="cardpool-modal__warning" role="note">
+            <strong>An admin will be informed.</strong>
+            Removals are logged, and the league's admins are notified that you took this card out of your cardpool.
+          </p>
+          <label v-if="removeDialog.owned > 1" class="cardpool-modal__field">
+            <span>Copies to remove (you have {{ removeDialog.owned }})</span>
+            <input
+              v-model.number="removeDialog.quantity"
+              type="number"
+              min="1"
+              :max="removeDialog.owned"
+              step="1"
+              class="cardpool-modal__input cardpool-modal__input--number"
+              :disabled="removeDialog.busy"
+            />
+          </label>
+          <p v-if="removeEntry?.irregular" class="cardpool-modal__text">
+            Irregular copies are removed first.
+          </p>
+          <p v-if="removeLeavesDecks.length" class="cardpool-modal__text">
+            This is your last copy: it also leaves {{ removeLeavesDecks.length === 1 ? 'the deck' : 'the decks' }}
+            <strong>{{ removeLeavesDecks.join(', ') }}</strong>.
+          </p>
+          <p v-if="removeDialog.error" class="cardpool-modal__error" role="alert">{{ removeDialog.error }}</p>
+          <div class="cardpool-modal__actions">
+            <button type="button" class="commander-dialog__button" :disabled="removeDialog.busy" @click="closeRemove">Cancel</button>
+            <button type="submit" class="commander-dialog__button commander-dialog__button--primary" :disabled="removeDialog.busy">
+              {{ removeDialog.busy ? 'Removing…' : 'Remove and inform admins' }}
+            </button>
+          </div>
+        </form>
+      </div>
     </Teleport>
   </section>
 </template>
@@ -773,6 +809,7 @@ import {
   type CardpoolRarity,
   type CardpoolResponse,
   type CardpoolSortKey,
+  type CardpoolTypeFilter,
   type CardMenuItem,
   type CardPrinting,
   type CardTileDecor,
@@ -810,7 +847,7 @@ const rarity = ref<CardpoolRarity | 'all'>('all')
 const sortKey = ref<CardpoolSortKey>(DEFAULT_CARDPOOL_SORT)
 const activeColors = ref(new Set<CardpoolColorFilter>())
 const activeManaValues = ref(new Set<number>())
-const landsOnly = ref(false)
+const cardType = ref<CardpoolTypeFilter | 'all'>('all')
 
 // Card images or the text list: a view preference, kept in this browser.
 const VIEW_STORAGE_KEY = 'cardpool:view:v1'
@@ -903,6 +940,7 @@ function toEntry(card: CardpoolResponse['cards'][number]): CardpoolEntry {
       ? (/legendary/i.test(frontType) && /creature/i.test(frontType)) || /can be your commander/i.test(scryfall.oracle_text ?? '')
       : undefined,
     manaCost: scryfall?.mana_cost,
+    oracleText: scryfall?.oracle_text,
     pairing: scryfall ? commanderPairing(scryfall.type_line, scryfall.oracle_text) : undefined,
     rarity: RARITIES.includes(scryfall?.rarity as CardpoolRarity) ? scryfall?.rarity as CardpoolRarity : undefined,
     setCode: scryfall?.set,
@@ -921,7 +959,8 @@ const filteredEntries = computed(() =>
     colors: activeColors.value,
     rarity: rarity.value,
     manaValues: activeManaValues.value,
-    landsOnly: landsOnly.value,
+    cardType: cardType.value,
+    tags: cardSearchTags,
   }),
 )
 const visibleKeys = computed(() => new Set(filteredEntries.value.map((entry) => entry.id)))
@@ -1116,6 +1155,29 @@ function decorateOwnCard(card: CardpoolEntry): CardTileDecor {
   return { highlight: 'maybe', label: 'Maybe', title: lines.join('\n'), dots, trade }
 }
 
+/**
+ * The tags the search box finds a card by ("in deck", "!in deck" …), matching
+ * what its tile shows: your own decks for your cards, the server's flags for others'.
+ */
+function cardSearchTags(card: CardpoolEntry): string[] {
+  const tags: string[] = []
+  if (card.irregular) tags.push('irregular')
+  if (card.foil) tags.push('foil')
+  if (card.unlimited) tags.push('basic land', 'unlimited')
+  if (isOwner.value) {
+    if (card.missing) tags.push('not found', 'missing')
+    const cardUsage = usage.value.get(card.id)
+    if (cardUsage?.decks.length) tags.push('in deck', 'in decks')
+    if (cardUsage?.maybeboards.length) tags.push('maybeboard', 'reserved')
+    if (myTradeCards.value.has(card.id)) tags.push('in trade')
+  } else {
+    if (card.inDeck) tags.push('in deck', 'in decks')
+    if (card.reserved) tags.push('reserved', 'maybeboard')
+    if (requestedKeys.value.has(card.id)) tags.push('requested', 'in trade')
+  }
+  return tags
+}
+
 /** "Irregular", or "1 irregular" when confirmed copies are there too. */
 function irregularLabel(card: CardpoolEntry) {
   return isIrregularCard(card) ? 'Irregular' : `${card.irregular} irregular`
@@ -1268,10 +1330,14 @@ function ownCardMenuItems(entry: CardpoolEntry): CardMenuItem[] {
   const printing: CardMenuItem = { key: 'printing', label: 'Switch card printing…', icon: '⟲', hint: printingLabel(entry),
     // Free basic lands without owned copies have no copy to switch.
     disabled: entry.missing || (entry.unlimited && entry.quantity === 0) }
-  const rename: CardMenuItem | null = entry.unlimited
+  // Only a name Scryfall does not know can be fixed (a typo): a matched card is that card.
+  const rename: CardMenuItem | null = entry.unlimited || !entry.missing
     ? null
-    : { key: 'rename', label: 'Fix card name…', icon: '✎', hint: entry.missing ? 'Not found on Scryfall' : undefined }
-  return [...legalityMenuItems(entry), printing, ...(rename ? [rename] : []), scryfallMenuItem(entry)]
+    : { key: 'rename', label: 'Fix card name…', icon: '✎', hint: 'Not found on Scryfall' }
+  const remove: CardMenuItem | null = entry.unlimited || entry.quantity < 1
+    ? null
+    : { key: 'remove', label: 'Remove from cardpool…', icon: '🗑', hint: 'Admins are informed' }
+  return [...legalityMenuItems(entry), printing, ...(rename ? [rename] : []), scryfallMenuItem(entry), ...(remove ? [remove] : [])]
 }
 
 /** Irregular copies: admins confirm them; their owner sees that they wait. */
@@ -1303,6 +1369,8 @@ function onOwnCardAction(action: string, entry: CardpoolEntry) {
     printingPicker.error = ''
   } else if (action === 'rename') {
     openRename(entry)
+  } else if (action === 'remove') {
+    openRemove(entry)
   } else if (action === 'confirm-legality') {
     void confirmLegality(entry)
   } else if (action === 'scryfall' && entry.scryfallUri) {
@@ -1618,7 +1686,7 @@ function endBuilding() {
 }
 
 function clearFilters() {
-  landsOnly.value = false
+  cardType.value = 'all'
   query.value = ''
   rarity.value = 'all'
   activeColors.value = new Set()
@@ -1980,6 +2048,13 @@ const buildIdentityNote = computed(() => {
 const buildPoolCards = computed(() => visibleCards.value.filter(withinIdentity))
 const buildSearchPool = computed(() => allEntries.value.filter(withinIdentity))
 
+/** Hits for the filter bar's "x / y": whatever the filters leave of the list on screen. */
+const filterMatchCount = computed(() => {
+  if (building.value?.step === 'commander') return commanderChoices.value.length
+  if (building.value && buildingDeck.value) return buildPoolCards.value.length
+  return filteredEntries.value.length
+})
+
 function decorateBuildCard(card: CardpoolEntry): CardTileDecor {
   const base = decorateCard(card)
   const inDeck = buildingDeckCards.value.get(card.id)
@@ -2129,11 +2204,18 @@ function copyDeck(key: string) {
 }
 
 const deletingKey = ref<string | null>(null)
+const { askConfirm } = useConfirmDialog()
 
 async function deleteDeck(key: string) {
   const deck = decks.value.find((entry) => entry.commanderNameKey === key)
   if (!deck || deletingKey.value) return
-  if (!window.confirm(`Delete the deck ${deckDisplayName(deck)}? Its cards stay in your cardpool.`)) return
+  const confirmed = await askConfirm({
+    title: `Delete the deck ${deckDisplayName(deck)}?`,
+    message: 'Its cards stay in your cardpool.',
+    confirmLabel: 'Delete deck',
+  })
+  // The deck may have gone, or another delete started, while the question was open.
+  if (!confirmed || deletingKey.value || !decks.value.some((entry) => entry.commanderNameKey === key)) return
 
   // Nothing queued may re-create the deck after it is gone.
   clearTimeout(saveTimers.get(key))
@@ -2320,7 +2402,13 @@ async function runImport() {
     // Every card added says where it came from.
     const from = await askCardSource({ context: 'Cardpool' })
     if (!from) return
-    const result = await $fetch<{ cards: number, added: number, skippedMaybe: number, name?: string }>(
+    const result = await $fetch<{
+      cards: number
+      added: number
+      skippedMaybe: number
+      name?: string
+      initial?: { boostersAdded: number, boosters: number, finalized: boolean, overshoot: number }
+    }>(
       `/api/players/${encodeURIComponent(props.playerName)}/cardpool/import`,
       { method: 'POST', body: { source, from } },
     )
@@ -2329,7 +2417,11 @@ async function runImport() {
     const what = from.kind === 'irregular'
       ? `Added ${result.added} irregular card${result.added === 1 ? '' : 's'}. An admin has to confirm them before they can go into a deck`
       : `Added ${result.added} card${result.added === 1 ? '' : 's'} to your cardpool`
-    showToast(`${what}.${result.skippedMaybe ? ` ${result.skippedMaybe} Maybeboard or sideboard card${result.skippedMaybe === 1 ? ' was' : 's were'} skipped.` : ''}`)
+    const initial = result.initial
+    const booster = initial
+      ? ` Booster ${initial.boostersAdded} of ${initial.boosters}${initial.finalized ? ': your starting set is complete' : `, ${Math.max(0, initial.boosters - initial.boostersAdded)} left`}.${initial.overshoot ? ` ${initial.overshoot} past your display's card count wait for an admin.` : ''}`
+      : ''
+    showToast(`${what}.${booster}${result.skippedMaybe ? ` ${result.skippedMaybe} Maybeboard or sideboard card${result.skippedMaybe === 1 ? ' was' : 's were'} skipped.` : ''}`)
     emit('refresh')
   } catch (error: any) {
     importDialog.error = error?.data?.statusMessage ?? error?.statusMessage ?? 'Could not import these cards.'
@@ -2503,9 +2595,10 @@ function runDeckRename() {
 
 // ── Fixing a card name (typos Scryfall cannot find) ──────────────────────────
 
+const removeDialog = reactive({ key: null as string | null, name: '', owned: 0, quantity: 1, busy: false, error: '' })
 const renameDialog = reactive({ key: null as string | null, from: '', to: '', busy: false, error: '', suggestions: [] as string[] })
 const renameInput = ref<HTMLInputElement | null>(null)
-useScrollLock(() => (commanderDialogOpen.value && commanderPicks.value.length > 0) || importChooserOpen.value || newDeckChooserOpen.value || importDialog.open || deckImport.open || Boolean(renameDialog.key) || Boolean(deckRename.key))
+useScrollLock(() => (commanderDialogOpen.value && commanderPicks.value.length > 0) || importChooserOpen.value || newDeckChooserOpen.value || importDialog.open || deckImport.open || Boolean(renameDialog.key) || Boolean(removeDialog.key) || Boolean(deckRename.key))
 let suggestTimer: ReturnType<typeof setTimeout> | undefined
 let suggestRequest = 0
 
@@ -2562,6 +2655,58 @@ async function runRename() {
 }
 
 onBeforeUnmount(() => clearTimeout(suggestTimer))
+
+// ── Removing cards from the cardpool (admins are informed) ──────────────────
+
+const removeEntry = computed(() => (removeDialog.key ? entriesByKey.value.get(removeDialog.key) ?? null : null))
+
+/** Decks the card leaves when its last copy goes: by the names they show. */
+const removeLeavesDecks = computed(() => {
+  const key = removeDialog.key
+  if (!key || removeDialog.quantity < removeDialog.owned) return []
+  const cardUsage = usage.value.get(key)
+  const names = new Set([...(cardUsage?.decks ?? []), ...(cardUsage?.maybeboards ?? [])])
+  return decks.value
+    .filter((deck) => names.has(deck.commanderName) || cardNameKey(deck.commander ?? '') === key)
+    .map(deckDisplayName)
+})
+
+function openRemove(entry: CardpoolEntry) {
+  hidePreview()
+  Object.assign(removeDialog, { key: entry.id, name: entry.name, owned: entry.quantity, quantity: 1, busy: false, error: '' })
+}
+
+function closeRemove() {
+  if (!removeDialog.busy) removeDialog.key = null
+}
+
+async function runRemove() {
+  const quantity = Math.floor(Number(removeDialog.quantity))
+  if (!removeDialog.key || removeDialog.busy) return
+  if (!(quantity >= 1 && quantity <= removeDialog.owned)) {
+    removeDialog.error = `Choose between 1 and ${removeDialog.owned} cop${removeDialog.owned === 1 ? 'y' : 'ies'}.`
+    return
+  }
+  removeDialog.busy = true
+  removeDialog.error = ''
+  try {
+    // The server takes the card out of decks when its last copy goes: send local deck changes first.
+    await flushDeckSaves()
+    const result = await $fetch<{ name: string, removed: number, decks: string[] }>(
+      `/api/players/${encodeURIComponent(props.playerName)}/cardpool/remove`,
+      { method: 'POST', body: { cardName: removeDialog.name, quantity } },
+    )
+    const copies = result.removed === 1 ? result.name : `${result.removed} copies of ${result.name}`
+    const left = result.decks.length ? ` It left ${result.decks.length === 1 ? '1 deck' : `${result.decks.length} decks`}.` : ''
+    showToast(`Removed ${copies} from your cardpool.${left}`)
+    removeDialog.key = null
+    emit('refresh')
+  } catch (error: any) {
+    removeDialog.error = error?.data?.statusMessage ?? 'Could not remove this card.'
+  } finally {
+    removeDialog.busy = false
+  }
+}
 </script>
 
 <style lang="scss" scoped>
@@ -3346,6 +3491,33 @@ $aside-drawer-speed: 280ms;
     font-size: $font-size-sm;
   }
 
+  // Removing cards: the player is told admins hear about it before going on.
+  &__warning {
+    padding: $spacing-3;
+    border: 1px solid rgba($color-warning, 0.45);
+    background: rgba($color-warning, 0.08);
+    color: $color-text-muted;
+    font-size: $font-size-sm;
+
+    strong {
+      display: block;
+      margin-bottom: 2px;
+      color: $color-warning;
+    }
+  }
+
+  &__field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: $font-size-sm;
+    color: $color-text-muted;
+  }
+
+  &__input--number {
+    width: 7rem;
+  }
+
   &__actions {
     display: flex;
     flex-wrap: wrap;
@@ -3690,33 +3862,94 @@ $aside-drawer-speed: 280ms;
   min-width: 140px;
   aspect-ratio: 63 / 88;
   padding: $spacing-6 $spacing-4;
-  border: 1px solid rgba($color-accent, 0.35);
-  border-radius: 4.5% / 3.2%;
+  // A gilt-edged plate like the "Play a game" button: blood-red glass, an ember glow behind the icon.
+  border: 1px solid rgba($color-primary-light, 0.55);
   background:
-    radial-gradient(120% 70% at 50% 0%, rgba($color-accent, 0.12), transparent 60%),
-    linear-gradient(180deg, #1a1612, #0b0a09);
+    radial-gradient(85% 50% at 50% 36%, rgba($color-primary, 0.34), transparent 72%),
+    linear-gradient(180deg, rgba($color-primary, 0.16), rgba($color-primary-dark, 0.42)),
+    rgba(0, 0, 0, 0.62);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   box-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.9),
-    0 0 60px -14px rgba($color-accent, 0.35),
+    inset 0 1px 0 rgba($color-accent-light, 0.14),
+    inset 0 0 28px rgba($color-primary, 0.22),
+    0 0 22px -8px rgba($color-primary, 0.55),
     0 30px 60px -20px rgba(0, 0, 0, 0.95);
   color: $color-text;
   font: inherit;
   text-align: center;
   cursor: pointer;
-  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+  isolation: isolate;
+  transition: transform 0.18s ease, border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
+
+  // Inner gilt frame, like a card border.
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 7px;
+    border: 1px solid rgba($color-accent, 0.16);
+    pointer-events: none;
+    transition: border-color 0.18s ease;
+  }
+
+  // A tongue of fire running round the border: faint at rest, blazing on hover.
+  &::before {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    z-index: 2;
+    padding: 1px;
+    background: conic-gradient(
+      from var(--choice-flame-angle),
+      transparent 0deg,
+      transparent 160deg,
+      rgba($color-primary-dark, 0.6) 230deg,
+      rgba($color-primary, 0.9) 290deg,
+      $color-primary-light 330deg,
+      #f48034 352deg,
+      transparent 360deg
+    );
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+    opacity: 0.4;
+    animation: choice-flame 3.2s linear infinite;
+    transition: opacity 0.18s ease;
+    pointer-events: none;
+  }
+
+  // Keep the two flames out of step.
+  &:nth-child(2)::before {
+    animation-delay: -1.6s;
+  }
 
   &:hover,
   &:focus-visible {
-    border-color: $color-accent;
+    border-color: #f48034;
+    background:
+      radial-gradient(85% 50% at 50% 36%, rgba($color-primary-light, 0.42), transparent 72%),
+      linear-gradient(180deg, rgba($color-primary-light, 0.24), rgba($color-primary, 0.42)),
+      rgba(0, 0, 0, 0.62);
     outline: none;
     transform: translateY(-4px);
-    box-shadow:
-      0 0 0 1px rgba(0, 0, 0, 0.9),
-      0 0 70px -8px rgba($color-accent, 0.6),
-      0 34px 60px -20px rgba(0, 0, 0, 0.95);
+    animation: choice-smoulder 2.4s ease-in-out infinite;
+
+    &::before {
+      opacity: 1;
+    }
+
+    &::after {
+      border-color: rgba($color-accent, 0.32);
+    }
 
     .import-choice__icon {
       color: $color-accent-light;
+      filter: drop-shadow(0 0 12px rgba(#f48034, 0.7));
+    }
+
+    .import-choice__title::after {
+      width: 56px;
+      opacity: 1;
     }
   }
 
@@ -3737,26 +3970,81 @@ $aside-drawer-speed: 280ms;
   }
 }
 
-// An inner frame line, like the border of a card.
-.import-choice__frame {
-  position: absolute;
-  inset: 7% 6%;
-  border: 1px solid rgba($color-accent, 0.18);
-  border-radius: 3% / 2%;
-  pointer-events: none;
-}
-
 .import-choice__icon {
   width: 42%;
   max-width: 96px;
   color: $color-accent;
-  transition: color 0.18s ease;
+  filter: drop-shadow(0 0 8px rgba($color-primary-light, 0.55));
+  transition: color 0.18s ease, filter 0.18s ease;
 }
 
 .import-choice__title {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: $spacing-2;
+  color: $color-accent-light;
   font-family: $font-family-ui;
   font-size: $font-size-base;
   font-weight: $font-weight-semibold;
+  text-shadow: 0 0 6px rgba(0, 0, 0, 0.8);
+
+  // A short gilt rule under the title, widening on hover.
+  &::after {
+    content: '';
+    width: 32px;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, $color-accent, transparent);
+    opacity: 0.7;
+    transition: width 0.18s ease, opacity 0.18s ease;
+  }
+}
+
+@property --choice-flame-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes choice-flame {
+  to { --choice-flame-angle: 360deg; }
+}
+
+// The plate smoulders on hover: a red glow that throbs unevenly, like a forge.
+@keyframes choice-smoulder {
+  0%, 100% {
+    box-shadow:
+      inset 0 0 20px rgba($color-primary-light, 0.3),
+      0 0 26px -6px rgba($color-primary, 0.6),
+      0 34px 60px -20px rgba(0, 0, 0, 0.95);
+  }
+  30% {
+    box-shadow:
+      inset 0 0 32px rgba($color-primary-light, 0.45),
+      0 0 46px -8px rgba($color-primary-light, 0.6),
+      0 34px 60px -20px rgba(0, 0, 0, 0.95);
+  }
+  45% {
+    box-shadow:
+      inset 0 0 24px rgba($color-primary-light, 0.34),
+      0 0 32px -8px rgba($color-primary, 0.6),
+      0 34px 60px -20px rgba(0, 0, 0, 0.95);
+  }
+  70% {
+    box-shadow:
+      inset 0 0 36px rgba(#f48034, 0.35),
+      0 0 52px -8px rgba($color-primary-light, 0.65),
+      0 34px 60px -20px rgba(0, 0, 0, 0.95);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .import-choice,
+  .import-choice::before,
+  .import-choice:hover,
+  .import-choice:focus-visible {
+    animation: none;
+  }
 }
 
 .import-choice__text {

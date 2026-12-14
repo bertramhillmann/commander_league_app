@@ -1,11 +1,14 @@
 import type { LeagueSettingsDocument, PlayerRatingWeights } from '~/utils/leagueSettings'
-import { PLAYER_RATING_WEIGHT_KEYS } from '~/utils/leagueSettings'
+import { normalizeLeagueYear, PLAYER_RATING_WEIGHT_KEYS } from '~/utils/leagueSettings'
+import { normalizeStarterSets } from '~/utils/starterSets'
 
 type StoredSettings = {
   points?: unknown
   playerRating?: any
   standings?: any
   shop?: any
+  starter?: any
+  demo?: any
 }
 
 /**
@@ -25,6 +28,12 @@ export function toPublicSettings(doc: StoredSettings): LeagueSettingsDocument {
     playerRating,
     standings: seasonalRanking ? { seasonalRanking } : undefined,
     shop: doc.shop ?? undefined,
+    starter: doc.starter
+      ? { sets: normalizeStarterSets(doc.starter.sets), leagueStart: doc.starter.leagueStart === true }
+      : undefined,
+    demo: doc.demo
+      ? { enabled: doc.demo.enabled === true, year: normalizeLeagueYear(doc.demo.year) }
+      : undefined,
   }
 }
 

@@ -188,6 +188,38 @@ export async function setCardList(db, code) {
   }
 }
 
+// Scryfall has no box art. A set's cover for the starting display carousel is the
+// art of its most played legendary mythic (else mythic, else rare) printed in the set.
+// Remembered on the set for a week; a failed lookup is tried again next time.
+const COVER_QUERIES = ['r:mythic t:legendary', 'r:mythic', 'r:rare']
+
+export async function setCoverArt(db, code) {
+  const key = normalize(code)
+  const sets = db.collection('scryfallsets')
+  const known = await sets.findOne({ _id: key }, { projection: { coverArt: 1, coverArtAt: 1 } })
+  if (known?.coverArtAt && Date.now() - new Date(known.coverArtAt).getTime() < 7 * DAY) return known.coverArt ?? null
+  try {
+    let cover = null
+    for (const filter of COVER_QUERIES) {
+      const query = new URLSearchParams({ q: `e:${key} ${filter} -is:digital`, order: 'edhrec', unique: 'art' })
+      const result = await upstream(db, '/cards/search?' + query, undefined, true)
+      const card = (result?.data ?? []).find(entry => isPlayablePrinting(entry) && (entry.image_uris?.art_crop || entry.card_faces?.[0]?.image_uris?.art_crop))
+      if (card) {
+        cover = {
+          url: card.image_uris?.art_crop ?? card.card_faces[0].image_uris.art_crop,
+          card: card.name,
+          artist: card.artist ?? '',
+        }
+        break
+      }
+    }
+    await sets.updateOne({ _id: key }, { $set: { coverArt: cover, coverArtAt: new Date() } }, { upsert: true })
+    return cover
+  } catch {
+    return known?.coverArt ?? null
+  }
+}
+
 async function saveCards(db, records) {
   if (!records.length) return
   await db.collection('scryfallcards').bulkWrite(records.map(card => ({

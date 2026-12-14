@@ -14,10 +14,30 @@ export function useRealtimeNotifications() {
   return { notifications, tradeRevision, cardpoolChange, dismiss }
 }
 
+/**
+ * Admin log entries also show as a system notification while the site is in the
+ * background, once the admin allowed it (see the admin log page). Only for
+ * events pushed live, not for ones fetched on a later sync.
+ */
+function showSystemNotification(item: AppNotification, text: (value: string) => string) {
+  if (item.type !== 'admin.log' || typeof Notification === 'undefined') return
+  if (Notification.permission !== 'granted' || document.visibilityState === 'visible') return
+  try {
+    const alert = new Notification(text(item.title), { body: text(item.message), tag: item.id })
+    alert.onclick = () => {
+      window.focus()
+      void navigateTo('/admin/log')
+      alert.close()
+    }
+  } catch {
+    // Some browsers (Android Chrome) only show notifications from a service worker.
+  }
+}
+
 export function startRealtimeNotifications() {
   const { user } = useAuth()
   const { notifications, tradeRevision, cardpoolChange } = useRealtimeNotifications()
-  const { setDisplayName } = usePlayerNames()
+  const { setDisplayName, withDisplayNames } = usePlayerNames()
 
   watch(user, (username, _, onCleanup) => {
     notifications.value = []
@@ -60,7 +80,13 @@ export function startRealtimeNotifications() {
         try {
           const message = JSON.parse(data) as RealtimeEvent
           alive = true
-          if (message.version === 1 && message.type === 'notification.created') receive([message.data])
+          if (message.version === 1 && message.type === 'notification.created') {
+            const known = notifications.value.some(item => item.id === message.data.id)
+            receive([message.data])
+            if (!known && !stopped) {
+              showSystemNotification(message.data, value => withDisplayNames(value, message.data.players))
+            }
+          }
           if (message.version === 1 && message.type === 'player.renamed' && !stopped) {
             setDisplayName(message.data.name, message.data.displayName)
           }

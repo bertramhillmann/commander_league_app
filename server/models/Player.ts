@@ -26,6 +26,12 @@ export interface IPlayerInitialSet {
   startedAt?: Date
   /** Once finalized, no more cards can be added as the starting set. */
   finalizedAt?: Date | null
+  /** The starting display the player chose (an allowed starter set): its size, kept as it was then. */
+  boosters?: number
+  playBoosters?: boolean
+  chosenAt?: Date
+  /** Boosters added so far: every addition as the starting set is one booster. */
+  boostersAdded?: number
 }
 
 export interface IPlayer extends Document {
@@ -83,6 +89,10 @@ const PlayerSchema = new Schema<IPlayer>(
         setName: { type: String, default: '' },
         startedAt: { type: Date },
         finalizedAt: { type: Date, default: null },
+        boosters: { type: Number },
+        playBoosters: { type: Boolean },
+        chosenAt: { type: Date },
+        boostersAdded: { type: Number, default: 0 },
       }, { _id: false }),
       default: undefined,
     },

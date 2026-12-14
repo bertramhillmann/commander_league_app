@@ -1,20 +1,24 @@
 <template>
   <div class="app-shell">
     <UITopMenu v-if="showTopMenu" />
+    <!-- While the league is being started: only the account and the starting display. -->
+    <UIStarterBar v-else-if="showStarterBar" />
     <div class="app-shell__main">
       <NuxtPage />
     </div>
-    <UIAppFooter v-if="showTopMenu" />
+    <UIAppFooter v-if="showTopMenu || showStarterBar" />
     <UINotifications v-if="user" />
     <TradesTradeDialog v-if="user" />
     <!-- Card scanner (user menu, dashboard, cardpool) and its "where do these cards come from?" question. -->
     <ClientOnly>
       <ScannerImportHost v-if="user" />
       <CardsCardSourcePrompt v-if="user" />
+      <!-- Every "are you sure?" question (useConfirmDialog), in place of window.confirm. -->
+      <UIConfirmDialog />
     </ClientOnly>
     <!-- The Play lobby stays connected on every page so invitations arrive anywhere.
          A table runs its own connection, so the lobby steps aside there. -->
-    <ClientOnly><GamesPlayLobby v-if="user && !route.path.startsWith('/play/table/')" /></ClientOnly>
+    <ClientOnly><GamesPlayLobby v-if="user && !starterLocked && !route.path.startsWith('/play/table/')" /></ClientOnly>
 
     <Transition name="app-boot">
       <div v-if="showBootOverlay" class="app-boot" aria-live="polite" aria-busy="true">
@@ -52,7 +56,9 @@ function usesLeagueShell(path: string) {
   return !path.startsWith('/admin') && path !== '/login' && !path.startsWith('/play/table/')
 }
 
-const showTopMenu = computed(() => usesLeagueShell(route.path))
+const { locked: starterLocked } = useStarterStatus()
+const showStarterBar = computed(() => Boolean(user.value) && starterLocked.value && isOpenWhileStarting(route.path))
+const showTopMenu = computed(() => usesLeagueShell(route.path) && !showStarterBar.value)
 // League data is computed in the browser, so protected pages start behind this
 // overlay. It is part of the server render too, which avoids a flash of empty pages
 // and keeps server and client markup identical during hydration.

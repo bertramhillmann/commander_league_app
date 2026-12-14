@@ -22,21 +22,76 @@
     <span class="filters__corner filters__corner--br" aria-hidden="true" />
 
     <div class="filters__row">
-      <label class="filters__search">
-        <span class="visually-hidden">Search cards</span>
-        <svg viewBox="0 0 20 20" aria-hidden="true" class="filters__search-icon">
-          <circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="1.6" />
-          <path d="M13 13 L18 18" stroke="currentColor" stroke-width="1.6" />
-        </svg>
-        <input
-          :value="query"
-          type="search"
-          class="filters__input"
-          placeholder="Search name, type or set…"
-          :disabled="disabled"
-          @input="emit('update:query', ($event.target as HTMLInputElement).value)"
-        />
-      </label>
+      <div class="filters__search">
+        <!-- The magnifier explains the search operators: on hover, on focus, or pinned by a click / tap. -->
+        <button
+          ref="helpButton"
+          type="button"
+          class="filters__search-help"
+          :class="{ 'filters__search-help--open': helpOpen }"
+          aria-label="Search help"
+          :aria-expanded="helpOpen"
+          :aria-describedby="helpOpen ? helpId : undefined"
+          @mouseenter="openHelp"
+          @mouseleave="!helpPinned && closeHelp()"
+          @focus="openHelp"
+          @blur="closeHelp"
+          @click="toggleHelpPin"
+          @keydown.esc="closeHelp"
+        >
+          <svg viewBox="0 0 20 20" aria-hidden="true" class="filters__search-icon">
+            <circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="1.6" />
+            <path d="M13 13 L18 18" stroke="currentColor" stroke-width="1.6" />
+          </svg>
+        </button>
+        <label class="filters__search-field">
+          <span class="visually-hidden">Search cards</span>
+          <input
+            :value="query"
+            type="search"
+            class="filters__input"
+            placeholder="Search name, type, text or set…"
+            :disabled="disabled"
+            @input="emit('update:query', ($event.target as HTMLInputElement).value)"
+          />
+        </label>
+
+        <Teleport to="body">
+          <div
+            v-if="helpOpen"
+            :id="helpId"
+            class="search-help"
+            role="tooltip"
+            :style="{ top: `${helpPosition.top}px`, left: `${helpPosition.left}px` }"
+          >
+            <p class="search-help__title">Searching the cardpool</p>
+            <p class="search-help__intro">A word finds cards with it in their name, type line, rules text, set or tags.</p>
+            <dl class="search-help__ops">
+              <div class="search-help__op">
+                <dt><kbd>+</kbd></dt>
+                <dd>All terms must match<code>creature + graveyard</code></dd>
+              </div>
+              <div class="search-help__op">
+                <dt><kbd>|</kbd></dt>
+                <dd>Any one of them may match<code>elf | goblin</code></dd>
+              </div>
+              <div class="search-help__op">
+                <dt><kbd>!</kbd></dt>
+                <dd>Leave out cards that match<code>!in deck</code></dd>
+              </div>
+              <div class="search-help__op">
+                <dt><kbd>type:</kbd></dt>
+                <dd>Only the type line (<kbd>t:</kbd> for short)<code>type: creature + graveyard</code></dd>
+              </div>
+            </dl>
+            <p class="search-help__note"><kbd>+</kbd> binds tighter than <kbd>|</kbd>: <code>type: dragon + flying | type: angel</code> is flying dragons or any angel.</p>
+            <p class="search-help__subtitle">Tags</p>
+            <p class="search-help__tags">
+              <code>in deck</code><code>maybeboard</code><code>reserved</code><code>irregular</code><code>in trade</code><code>requested</code><code>not found</code><code>foil</code><code>basic land</code>
+            </p>
+          </div>
+        </Teleport>
+      </div>
 
       <label v-if="showSort" class="filters__sort">
         <span class="filters__legend">Order by</span>
@@ -117,20 +172,32 @@
       <fieldset class="filters__group">
         <legend class="filters__legend">Type</legend>
         <div class="filters__symbols">
-          <button
-            type="button"
-            class="filters__pill"
-            :class="{ 'filters__pill--active': landsOnly }"
-            title="Show only lands"
-            :aria-pressed="landsOnly"
-            :disabled="disabled"
-            @click="emit('update:landsOnly', !landsOnly)"
+          <!-- Looks like the other pills; a native select underneath, so keyboards and phones get their own picker. -->
+          <label
+            class="filters__pill filters__pill--select"
+            :class="{ 'filters__pill--active': cardType !== 'all', 'filters__pill--disabled': disabled }"
           >
-            <svg viewBox="0 0 20 20" aria-hidden="true" class="filters__pill-icon">
+            <span class="visually-hidden">Card type</span>
+            <svg v-if="cardType === 'Land'" viewBox="0 0 20 20" aria-hidden="true" class="filters__pill-icon">
               <path d="M2 16 L7.5 7 L10.5 11.5 L13 8 L18 16 Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
             </svg>
-            Lands
-          </button>
+            <svg v-else viewBox="0 0 20 20" aria-hidden="true" class="filters__pill-icon">
+              <rect x="5" y="2.5" width="10" height="15" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5" />
+              <path d="M7.5 6 H12.5 M7.5 13.5 H12.5" stroke="currentColor" stroke-width="1.2" />
+            </svg>
+            <select
+              :value="cardType"
+              class="filters__pill-select"
+              :disabled="disabled"
+              @change="emit('update:cardType', ($event.target as HTMLSelectElement).value as CardpoolTypeFilter | 'all')"
+            >
+              <option value="all">All types</option>
+              <option v-for="option in typeOptions" :key="option.key" :value="option.key">{{ option.label }}</option>
+            </select>
+            <svg viewBox="0 0 10 6" aria-hidden="true" class="filters__pill-caret">
+              <path d="M1 1 L5 5 L9 1" fill="none" stroke="currentColor" stroke-width="1.3" />
+            </svg>
+          </label>
         </div>
       </fieldset>
 
@@ -155,17 +222,32 @@
           </button>
         </div>
       </fieldset>
+
+      <p
+        v-if="activeCount > 0 && totalCount !== undefined && matchCount !== undefined"
+        class="filters__hits"
+        role="status"
+        aria-live="polite"
+      >
+        <span class="filters__legend">Showing</span>
+        <span class="filters__hits-value">
+          <strong :class="{ 'filters__hits-none': matchCount === 0 }">{{ matchCount }}</strong>
+          <span class="filters__hits-sep">/</span>{{ totalCount }}
+        </span>
+      </p>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import {
+  CARDPOOL_TYPE_FILTERS,
   MANA_VALUE_FILTER_MAX,
   MANA_VALUE_FILTERS,
   type CardpoolColorFilter,
   type CardpoolRarity,
   type CardpoolSortKey,
+  type CardpoolTypeFilter,
 } from '~/utils/cardpool'
 
 const props = withDefaults(defineProps<{
@@ -174,13 +256,16 @@ const props = withDefaults(defineProps<{
   manaValues: Set<number>
   rarity: CardpoolRarity | 'all'
   sortKey: CardpoolSortKey
-  landsOnly?: boolean
+  cardType?: CardpoolTypeFilter | 'all'
   showSort?: boolean
   disabled?: boolean
   /** Pinned under the top menu: tighter spacing. */
   compact?: boolean
+  /** Cards left after filtering; shown as matchCount / totalCount while any filter is on. */
+  matchCount?: number
+  totalCount?: number
 }>(), {
-  landsOnly: false,
+  cardType: 'all',
   showSort: true,
   disabled: false,
   compact: false,
@@ -192,8 +277,20 @@ const emit = defineEmits<{
   'update:manaValues': [value: Set<number>]
   'update:rarity': [value: CardpoolRarity | 'all']
   'update:sortKey': [value: CardpoolSortKey]
-  'update:landsOnly': [value: boolean]
+  'update:cardType': [value: CardpoolTypeFilter | 'all']
 }>()
+
+const TYPE_PLURALS: Record<CardpoolTypeFilter, string> = {
+  Creature: 'Creatures',
+  Planeswalker: 'Planeswalkers',
+  Battle: 'Battles',
+  Instant: 'Instants',
+  Sorcery: 'Sorceries',
+  Artifact: 'Artifacts',
+  Enchantment: 'Enchantments',
+  Land: 'Lands',
+}
+const typeOptions = CARDPOOL_TYPE_FILTERS.map((key) => ({ key, label: TYPE_PLURALS[key] }))
 
 const colorOptions: Array<{ key: CardpoolColorFilter, label: string }> = [
   { key: 'W', label: 'White' },
@@ -215,7 +312,7 @@ const rarityOptions: Array<{ key: CardpoolRarity, label: string }> = [
 
 const activeCount = computed(() =>
   props.colors.size + props.manaValues.size + (props.rarity === 'all' ? 0 : 1) + (props.query.trim() ? 1 : 0)
-    + (props.landsOnly ? 1 : 0),
+    + (props.cardType === 'all' ? 0 : 1),
 )
 
 /** Scryfall's mana symbol artwork (W, U, B, R, G, C, 0–6 …). */
@@ -241,12 +338,71 @@ function toggle(kind: 'colors' | 'manaValues', value: CardpoolColorFilter | numb
   }
 }
 
+// ── Search help popover ──────────────────────────────────────────────────────
+
+const HELP_WIDTH = 360
+const VIEWPORT_MARGIN = 8
+
+const helpId = useId()
+const helpButton = ref<HTMLButtonElement | null>(null)
+const helpOpen = ref(false)
+/** Clicked or tapped open: stays until clicked again, Escape or focus moves on. */
+const helpPinned = ref(false)
+const helpPosition = reactive({ top: 0, left: 0 })
+
+/** Below the magnifier, kept inside the viewport (fixed, so the pinned filter bar can carry it). */
+function placeHelp() {
+  const rect = helpButton.value?.getBoundingClientRect()
+  if (!rect) return
+  const width = Math.min(HELP_WIDTH, window.innerWidth - VIEWPORT_MARGIN * 2)
+  helpPosition.top = rect.bottom + 10
+  helpPosition.left = Math.max(VIEWPORT_MARGIN, Math.min(rect.left - 10, window.innerWidth - width - VIEWPORT_MARGIN))
+}
+
+function openHelp() {
+  placeHelp()
+  helpOpen.value = true
+}
+
+function closeHelp() {
+  helpOpen.value = false
+  helpPinned.value = false
+}
+
+function toggleHelpPin() {
+  helpPinned.value = !helpPinned.value
+  if (helpPinned.value) openHelp()
+  else helpOpen.value = false
+}
+
+// The page moves under a fixed popover: follow the magnifier.
+function onViewportChange() {
+  if (helpOpen.value) placeHelp()
+}
+
+// A press anywhere else closes a pinned popover (Safari does not focus, so never blurs, a clicked button).
+function onPointerDown(event: PointerEvent) {
+  if (helpOpen.value && !helpButton.value?.contains(event.target as Node)) closeHelp()
+}
+
+onMounted(() => {
+  window.addEventListener('scroll', onViewportChange, { passive: true, capture: true })
+  window.addEventListener('resize', onViewportChange, { passive: true })
+  document.addEventListener('pointerdown', onPointerDown)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('scroll', onViewportChange, { capture: true })
+  window.removeEventListener('resize', onViewportChange)
+  document.removeEventListener('pointerdown', onPointerDown)
+})
+
 function clearAll() {
   emit('update:query', '')
   emit('update:colors', new Set())
   emit('update:manaValues', new Set())
   emit('update:rarity', 'all')
-  emit('update:landsOnly', false)
+  emit('update:cardType', 'all')
 }
 </script>
 
@@ -349,13 +505,45 @@ $frame-bg: #0b0908;
     align-items: center;
   }
 
-  &__search-icon {
+  &__search-field {
+    flex: 1;
+    display: flex;
+  }
+
+  // The magnifier: hover, focus or tap for the search help.
+  &__search-help {
     position: absolute;
-    left: 12px;
+    top: 50%;
+    left: 5px;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: rgba($gilt, 0.7);
+    cursor: help;
+    transform: translateY(-50%);
+    transition: color $transition-fast, background $transition-fast;
+
+    &:hover,
+    &--open {
+      color: $gilt;
+      background: rgba($gilt, 0.1);
+    }
+
+    &:focus-visible {
+      outline: 2px solid $gilt;
+      outline-offset: 1px;
+    }
+  }
+
+  &__search-icon {
     width: 16px;
     height: 16px;
-    color: rgba($gilt, 0.7);
-    pointer-events: none;
   }
 
   &__input,
@@ -495,6 +683,40 @@ $frame-bg: #0b0908;
     color: $gilt;
   }
 
+  // ── Hit count (right end of the filter groups) ─────────────────────────────
+
+  &__hits {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: $spacing-2;
+    margin: 0 0 0 auto;
+    padding-left: $spacing-6;
+  }
+
+  &__hits-value {
+    font-family: $font-family-ui;
+    font-size: 1.1rem;
+    line-height: 32px;
+    color: $color-text-muted;
+    font-variant-numeric: tabular-nums;
+
+    strong {
+      color: $gilt;
+      font-size: 1.35rem;
+      font-weight: $font-weight-bold;
+
+      &.filters__hits-none {
+        color: $color-text-muted;
+      }
+    }
+  }
+
+  &__hits-sep {
+    margin: 0 4px;
+    opacity: 0.5;
+  }
+
   &__symbols {
     display: flex;
     flex-wrap: wrap;
@@ -614,8 +836,143 @@ $frame-bg: #0b0908;
   }
 
   &__pill-icon {
+    flex-shrink: 0;
     width: 16px;
     height: 16px;
+  }
+
+  // Type picker: the pill's look around a native select.
+  &__pill--select {
+    position: relative;
+    padding-right: 10px;
+
+    &:focus-within {
+      border-color: $gilt;
+      color: $color-text;
+    }
+
+    &.filters__pill--active {
+      color: $gilt;
+    }
+
+    &.filters__pill--disabled {
+      cursor: not-allowed;
+    }
+  }
+
+  &__pill-select {
+    appearance: none;
+    height: 100%;
+    margin: 0;
+    padding: 0 16px 0 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    cursor: pointer;
+
+    &:focus {
+      outline: none;
+    }
+
+    &:disabled {
+      cursor: not-allowed;
+    }
+
+    // Fallback (browsers without customizable select): at least a dark native popup.
+    color-scheme: dark;
+
+    option {
+      background: $frame-bg;
+      color: $color-text;
+      text-transform: none;
+      letter-spacing: normal;
+    }
+
+    // Customizable select (Chromium): the popup gets the gilt frame of the search help.
+    @supports (appearance: base-select) {
+      &,
+      &::picker(select) {
+        appearance: base-select;
+      }
+
+      &::picker-icon {
+        display: none; // the pill draws its own caret
+      }
+
+      // Hang the popup from the whole pill, not just the select inside it.
+      &::picker(select) {
+        position-anchor: --type-pill;
+        min-inline-size: anchor-size(inline);
+        margin-block: 6px;
+        padding: 4px;
+        border: 1px solid rgba($gilt, 0.4);
+        background: linear-gradient(180deg, #13100d, $frame-bg);
+        box-shadow:
+          inset 0 0 0 3px $frame-bg,
+          inset 0 0 0 4px rgba($gilt, 0.1),
+          0 18px 36px -12px rgba(0, 0, 0, 0.95);
+        color: $color-text;
+      }
+
+      option {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 7px 12px;
+        border: 0;
+        background: transparent;
+        color: $color-text-muted;
+        font-family: $font-family-ui;
+        font-size: $font-size-sm;
+        cursor: pointer;
+        transition: background $transition-fast, color $transition-fast;
+
+        // A gilt diamond marks the chosen type, like the legends.
+        &::checkmark {
+          content: '';
+          flex-shrink: 0;
+          width: 5px;
+          height: 5px;
+          background: $gilt;
+          transform: rotate(45deg);
+        }
+
+        &:hover,
+        &:focus-visible {
+          outline: none;
+          background: rgba($gilt, 0.12);
+          color: $color-text;
+        }
+
+        &:checked {
+          color: $gilt;
+        }
+      }
+    }
+  }
+
+  &__pill-caret {
+    position: absolute;
+    right: 10px;
+    width: 9px;
+    height: 6px;
+    opacity: 0.7;
+    pointer-events: none;
+    transition: transform $transition-fast;
+  }
+
+  @supports (appearance: base-select) {
+    &__pill--select {
+      anchor-name: --type-pill;
+      anchor-scope: --type-pill; // one per filter bar, even with several on a page
+
+      &:has(select:open) .filters__pill-caret {
+        transform: rotate(180deg);
+      }
+    }
   }
 
   // ── Rarity gems ────────────────────────────────────────────────────────────
@@ -675,6 +1032,103 @@ $frame-bg: #0b0908;
 
   .filters__groups {
     gap: $spacing-4 0;
+  }
+}
+</style>
+
+<!-- Teleported to <body>: not scoped. -->
+<style lang="scss">
+.search-help {
+  position: fixed;
+  z-index: 10050;
+  width: min(360px, calc(100vw - 16px));
+  padding: $spacing-3 $spacing-4;
+  border: 1px solid rgba($color-accent, 0.4);
+  background: linear-gradient(180deg, #13100d, #0b0908);
+  box-shadow: inset 0 0 0 3px #0b0908, inset 0 0 0 4px rgba($color-accent, 0.1), 0 18px 36px -12px rgba(0, 0, 0, 0.95);
+  color: $color-text;
+  font-size: $font-size-xs;
+  line-height: 1.5;
+  pointer-events: none;
+
+  p {
+    margin: 0;
+  }
+
+  &__title,
+  &__subtitle {
+    @include ui-label(0.64rem);
+    letter-spacing: 0.2em;
+    color: $color-accent;
+  }
+
+  &__subtitle {
+    margin-top: $spacing-3 !important;
+  }
+
+  &__intro,
+  &__note {
+    margin-top: $spacing-2 !important;
+    color: $color-text-muted;
+  }
+
+  &__ops {
+    display: grid;
+    gap: 6px;
+    margin: $spacing-3 0 0;
+    padding-top: $spacing-2;
+    border-top: 1px solid rgba($color-accent, 0.16);
+  }
+
+  &__op {
+    display: grid;
+    grid-template-columns: 3.4rem 1fr;
+    align-items: baseline;
+    gap: $spacing-2;
+
+    dt {
+      text-align: right;
+    }
+
+    dd {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      margin: 0;
+    }
+  }
+
+  kbd {
+    padding: 0 5px;
+    border: 1px solid rgba($color-accent, 0.45);
+    background: rgba($color-accent, 0.08);
+    color: $color-accent;
+    font-family: $font-family-ui;
+    font-size: 0.72rem;
+    font-weight: $font-weight-bold;
+  }
+
+  code {
+    color: $color-text-muted;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 0.7rem;
+  }
+
+  &__op code {
+    align-self: flex-start;
+  }
+
+  &__tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: $spacing-2 !important;
+
+    code {
+      padding: 1px 6px;
+      border: 1px solid rgba($color-accent, 0.22);
+      color: $color-text;
+    }
   }
 }
 </style>

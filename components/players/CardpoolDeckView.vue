@@ -118,10 +118,12 @@
       :groups="listGroups"
       :preview-entry="previewEntry"
       :keep-empty="customGroups"
+      :collapsed="[...collapsedGroups]"
       removable
       movable
       @remove="removeCard"
       @move="moveCard"
+      @toggle-group="toggleGroup"
     />
 
     <template v-else>

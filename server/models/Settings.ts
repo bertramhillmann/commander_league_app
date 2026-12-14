@@ -33,6 +33,17 @@ export interface ISettings extends Document {
     loosterCost?: number
     commanderSlot2Cost?: number
     commanderSlot3Cost?: number
+    standardSetsOnly?: boolean
+  }
+  /** Starting booster displays: see utils/starterSets.ts. */
+  starter?: {
+    sets?: Array<{ set: string, name: string, boosters: number, playBoosters: boolean, cover?: string }>
+    leagueStart?: boolean
+  }
+  /** Demonstration mode: show the games of league `year` instead of the league window. */
+  demo?: {
+    enabled?: boolean
+    year?: number | null
   }
   createdAt: Date
   updatedAt: Date
@@ -45,6 +56,8 @@ const SettingsSchema = new Schema<ISettings>(
     playerRating: { type: Schema.Types.Mixed, default: undefined },
     standings: { type: Schema.Types.Mixed, default: undefined },
     shop: { type: Schema.Types.Mixed, default: undefined },
+    starter: { type: Schema.Types.Mixed, default: undefined },
+    demo: { type: Schema.Types.Mixed, default: undefined },
   },
   { timestamps: true },
 )

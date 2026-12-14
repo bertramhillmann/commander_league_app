@@ -166,8 +166,7 @@
 <script setup lang="ts">
 import { getFeaturedPlayers, type FeaturedPlayerCandidate } from '~/utils/featuredPlayer'
 import { compareGamesChronological, type LeagueStanding } from '~/composables/useLeagueState'
-import { calculateAverageCommanderMMRScore, calculateCommanderSlotReduction } from '~/composables/usePlayerRating'
-import { getCommanderTierFromMMR, type CommanderMMRTier } from '~/composables/useCommanderMMR'
+import type { CommanderMMRTier } from '~/composables/useCommanderMMR'
 import { buildLeagueSeasonRanges, hasActiveSeasons, type LeagueSeasonRange } from '~/utils/leagueSettings'
 import { formatPlayerName } from '~/utils/playerNames'
 
@@ -252,40 +251,11 @@ function formatScore(score: number | null) {
 
 // ── Commanders: top commander by MMR and the average commander MMR ─────────────
 
-type TopCommander = { commander: string, mmr: number, tier: CommanderMMRTier }
-
-function topCommanderByMmr(playerName: string): TopCommander | null {
-  const latest = new Map<string, number>()
-  for (const record of Object.values(gameRecords.value[playerName] ?? {})) {
-    latest.set(record.commander, record.commanderMMRAfter)
-  }
-  const [best] = [...latest.entries()]
-    .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
-  return best ? { commander: best[0], mmr: best[1], tier: getCommanderTierFromMMR(best[1]) } : null
-}
-
-function averageCommanderMmr(playerName: string) {
-  const records = Object.values(gameRecords.value[playerName] ?? {})
-  const rating = settings.value.playerRating
-  const result = calculateAverageCommanderMMRScore(
-    records,
-    rating.topCommandersForAverageMmr,
-    rating.minimumGamesForAverageCommanderMmr,
-    rating.missingCommanderMmr,
-    rating.usePeakCommanderMmrForAverage,
-    calculateCommanderSlotReduction(records, chronologicalGames.value, settings.value),
-  )
-  return { value: result.averageCommanderMMR, estimated: result.fallbackSlots > 0 }
-}
+const commanderStats = usePlayerCommanderStats()
 
 function tierLabel(tier: CommanderMMRTier) {
   return tier.charAt(0).toUpperCase() + tier.slice(1)
 }
-
-const commanderStats = computed(() => new Map(standings.value.map((player) => [player.name, {
-  topCommander: topCommanderByMmr(player.name),
-  averageMmr: averageCommanderMmr(player.name),
-}])))
 
 // ── Podium & roster ────────────────────────────────────────────────────────────
 

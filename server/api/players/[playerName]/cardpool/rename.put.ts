@@ -14,9 +14,10 @@ type CatalogCard = { id: string, name: string, set: string, set_name?: string, l
 const isArtSeries = (card: CatalogCard) => card.layout === 'art_series' || /\bart series\b/i.test(card.set_name ?? '')
 
 /**
- * Fixes the name of a card in the signed-in player's cardpool (usually a typo
- * that Scryfall cannot find): every copy, the decks playing it and the loosters
- * it came from take the new name, and the card data is fetched anew.
+ * Fixes the name of a card in the signed-in player's cardpool that Scryfall
+ * cannot find (usually a typo; a card Scryfall matches is refused): every copy,
+ * the decks playing it and the loosters it came from take the new name, and the
+ * card data is fetched anew.
  */
 export default defineEventHandler(async (event) => {
   const session = getPlayerSession(event)
@@ -45,6 +46,15 @@ export default defineEventHandler(async (event) => {
   const copies = (await loadCardpoolCards(player.nameKey)).filter((card) => cardNameKey(card.name) === fromKey)
   if (!copies.length) {
     throw createError({ statusCode: 404, statusMessage: 'This card is not in your cardpool' })
+  }
+
+  // Only names Scryfall does not know can be fixed: a card it matches is that card.
+  const current = await resolveCatalogCards([{ name: from }], true)
+  if (current.cards[0]) {
+    throw createError({ statusCode: 400, statusMessage: `${from} matches a card on Scryfall, so its name can't be changed` })
+  }
+  if (current.pending[0]) {
+    throw createError({ statusCode: 503, statusMessage: 'Scryfall is still looking this card up. Try again in a moment.' })
   }
 
   // The new name must be a real card. Interactive: wait a moment for the catalog.

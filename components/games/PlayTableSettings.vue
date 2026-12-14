@@ -29,10 +29,14 @@ const previewFailed = ref(false)
 watch(matPreview, () => { previewFailed.value = false })
 
 // Wipes the game for everyone: it asks first, then every connected player has to confirm too.
-function restart() {
-  if (window.confirm('Ask to restart the game? Every player at the table has to confirm. Then all cards go back, life resets to 40 and everyone draws a new opening hand.')) {
-    emit('act', { type: 'restart' })
-  }
+const { askConfirm } = useConfirmDialog()
+async function restart() {
+  const confirmed = await askConfirm({
+    title: 'Ask to restart the game?',
+    message: 'Every player at the table has to confirm. Then all cards go back, life resets to 40 and everyone draws a new opening hand.',
+    confirmLabel: 'Ask to restart',
+  })
+  if (confirmed) emit('act', { type: 'restart' })
 }
 
 const recent = computed(() => [...props.events].reverse().slice(0, 5))

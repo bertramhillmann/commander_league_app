@@ -18,7 +18,7 @@
           <p class="starting-sets__eyebrow">{{ firstSeasonLabel }}</p>
           <h2 id="starting-sets-title" class="starting-sets__title">Starting sets</h2>
           <p class="starting-sets__intro">
-            Every player opens one booster display to start the league. Scan all of its cards, then finalize your starting set.
+            Every player opens one booster display to start the league. Scan its boosters one by one: the last one completes your starting set.
             The standings take over once the first games are played.
           </p>
         </div>
@@ -67,7 +67,9 @@
             />
             <span class="starting-set__set-text">
               <strong>{{ entry.setName || (entry.set ? entry.set.toUpperCase() : 'No starting set yet') }}</strong>
-              <small>{{ entry.cards }} card{{ entry.cards === 1 ? '' : 's' }}<template v-if="entry.set && entry.setName"> · {{ entry.set.toUpperCase() }}</template></small>
+              <small>
+                <template v-if="entry.boosters">{{ entry.boostersAdded ?? 0 }}/{{ entry.boosters }} boosters · </template>{{ entry.cards }}<template v-if="entry.expectedCards">/{{ entry.expectedCards }}</template> card{{ entry.cards === 1 ? '' : 's' }}<template v-if="entry.set && entry.setName"> · {{ entry.set.toUpperCase() }}</template>
+              </small>
             </span>
           </div>
 
@@ -81,7 +83,7 @@
               Cardpool →
             </NuxtLink>
             <button
-              v-if="isSelf(entry.playerName) && entry.cards && !entry.finalized"
+              v-if="isSelf(entry.playerName) && entry.cards && !entry.finalized && !entry.boosters"
               type="button"
               class="starting-set__action"
               :disabled="busy"
@@ -178,8 +180,17 @@ const canScanInitialSet = computed(() =>
   && initialSetWindowOpen(firstSeason.value?.startMs ?? null, games.value.length, now.value))
 
 const cameraProblem = ref('')
+const { status: starterStatus, ensure: ensureStarter } = useStarterStatus()
+if (user.value) void ensureStarter(user.value)
+
 async function scanInitialSet() {
   cameraProblem.value = ''
+  // With allowed starter sets the display is chosen and opened on its own page.
+  const starter = starterStatus.value ?? (user.value ? await ensureStarter(user.value) : null)
+  if (starter?.required) {
+    await navigateTo(STARTING_DISPLAY_PATH)
+    return
+  }
   const opened = await openCardImport({ source: { kind: 'initial' }, context: 'Starting set' })
   if (!opened) {
     cameraProblem.value = `${cameraAccess.value === 'denied' ? 'The camera is blocked.' : 'The camera cannot be used here.'} ${cameraHint.value}.`
@@ -188,8 +199,13 @@ async function scanInitialSet() {
 
 const busy = ref(false)
 const actionError = ref('')
+const { askConfirm } = useConfirmDialog()
 async function finalize(playerName: string, reopen = false) {
-  if (!reopen && !window.confirm('Finalize your starting set? You cannot add more cards to it afterwards.')) return
+  if (!reopen && !await askConfirm({
+    title: 'Finalize your starting set?',
+    message: 'You cannot add more cards to it afterwards.',
+    confirmLabel: 'Finalize',
+  })) return
   busy.value = true
   actionError.value = ''
   try {

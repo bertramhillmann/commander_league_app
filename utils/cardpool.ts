@@ -85,6 +85,8 @@ export interface CardpoolEntry {
   canBeCommander?: boolean
   /** Mana cost of the front face, e.g. "{2}{W}{U}". */
   manaCost?: string
+  /** Rules text, searched by the cardpool filter. */
+  oracleText?: string
   /** How the card can share the command zone with a second commander. */
   pairing?: CommanderPairing
 }
@@ -207,6 +209,80 @@ export function isLandEntry(entry: Pick<CardpoolEntry, 'name' | 'typeLine'>) {
   return /\bland\b/i.test(front) || isBasicLand(entry.name)
 }
 
+/** Main card types the cardpool filter offers. */
+export const CARDPOOL_TYPE_FILTERS = [
+  'Creature',
+  'Planeswalker',
+  'Battle',
+  'Instant',
+  'Sorcery',
+  'Artifact',
+  'Enchantment',
+  'Land',
+] as const
+export type CardpoolTypeFilter = typeof CARDPOOL_TYPE_FILTERS[number]
+
+/** Whether a card's front face has the type; an Artifact Creature counts as both. */
+export function matchesCardTypeFilter(entry: Pick<CardpoolEntry, 'name' | 'typeLine'>, type: CardpoolTypeFilter | 'all') {
+  if (type === 'all') return true
+  if (type === 'Land') return isLandEntry(entry)
+  const front = (entry.typeLine ?? '').split('//')[0] ?? ''
+  return new RegExp(`\\b${type}\\b`, 'i').test(front)
+}
+
+/**
+ * One search term. A leading "!" negates it: the card must not match.
+ * "type:" (or "t:") looks only at the type line, e.g. "type: creature", "!t: legendary".
+ */
+export interface CardpoolQueryTerm {
+  text: string
+  negate: boolean
+  field?: 'type'
+}
+
+const TYPE_FIELD = /^(?:type|t)\s*:\s*/
+
+/**
+ * Search text as alternatives of required terms: "|" separates alternatives (OR),
+ * "+" joins terms that must all match (AND) and binds tighter, so
+ * "type: creature + graveyard | artifact" is (a creature with "graveyard" anywhere
+ * on it) OR artifact. "!in deck" matches the cards a term does not. Empty terms
+ * and alternatives are dropped; no alternatives means no search.
+ */
+export function parseCardpoolQuery(query: string): CardpoolQueryTerm[][] {
+  return query
+    .toLowerCase()
+    .split('|')
+    .map((alternative) =>
+      alternative
+        .split('+')
+        .map((raw): CardpoolQueryTerm => {
+          let text = raw.trim()
+          const negate = text.startsWith('!')
+          if (negate) text = text.slice(1).trim()
+          const field = TYPE_FIELD.exec(text)
+          return field ? { text: text.slice(field[0].length).trim(), negate, field: 'type' } : { text, negate }
+        })
+        .filter((term) => term.text),
+    )
+    .filter((terms) => terms.length > 0)
+}
+
+/**
+ * Whether a card's name, type line, rules text, set or tags (such as "in deck"
+ * or "irregular", given by the caller as they depend on who is looking) match a parsed search.
+ */
+export function matchesCardpoolQuery(entry: CardpoolEntry, query: CardpoolQueryTerm[][], tags: string[] = []) {
+  const haystack = [entry.name, entry.typeLine, entry.oracleText, entry.setName, entry.setCode, ...tags]
+    .filter(Boolean)
+    .join('\n')
+    .toLowerCase()
+  const typeLine = (entry.typeLine ?? '').toLowerCase()
+  return query.some((terms) =>
+    terms.every((term) => (term.field === 'type' ? typeLine : haystack).includes(term.text) !== term.negate),
+  )
+}
+
 export function filterCardpool(
   entries: CardpoolEntry[],
   options: {
@@ -214,16 +290,15 @@ export function filterCardpool(
     colors: Set<CardpoolColorFilter>
     rarity: CardpoolRarity | 'all'
     manaValues?: Set<number>
-    landsOnly?: boolean
+    cardType?: CardpoolTypeFilter | 'all'
+    /** Searchable tags of a card, e.g. "in deck", "maybeboard", "irregular". */
+    tags?: (entry: CardpoolEntry) => string[]
   },
 ) {
-  const query = options.query.trim().toLowerCase()
+  const query = parseCardpoolQuery(options.query)
   return entries.filter((entry) => {
-    if (options.landsOnly && !isLandEntry(entry)) return false
-    if (query) {
-      const haystack = `${entry.name} ${entry.typeLine ?? ''} ${entry.setName ?? ''} ${entry.setCode ?? ''}`.toLowerCase()
-      if (!haystack.includes(query)) return false
-    }
+    if (options.cardType && !matchesCardTypeFilter(entry, options.cardType)) return false
+    if (query.length && !matchesCardpoolQuery(entry, query, options.tags?.(entry))) return false
     if (options.rarity !== 'all' && entry.rarity !== options.rarity) return false
     if (options.manaValues && !matchesManaValueFilters(entry, options.manaValues)) return false
     return matchesCardpoolColorFilters(entry, options.colors)

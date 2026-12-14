@@ -3,6 +3,7 @@ import { Decklist } from '../models/Decklist'
 import { ensurePlayerExists } from './playerData'
 import { addSourcedCards, type SourceChoice } from './cardSources'
 import type { ImportListCard } from './cardImport'
+import type { AdminLogVia } from '~/utils/adminLog'
 import {
   countCardpoolCopies,
   decklistIdentity,
@@ -42,13 +43,14 @@ export async function importCardsIntoCardpool(
   cards: ImportListCard[],
   choice: SourceChoice,
   commanderName = '',
+  via: AdminLogVia = 'import',
 ) {
   const owned = cards.filter((card) => card.board === 'main' || card.board === 'commander')
-  const { added } = await addSourcedCards(playerName, owned, choice)
+  const { added, initial } = await addSourcedCards(playerName, owned, choice, via)
   const deck = commanderName && choice.kind !== 'irregular'
     ? await addCardsToDeck(playerName, owned, commanderName)
     : null
-  return { added, deck }
+  return { added, deck, ...(initial ? { initial } : {}) }
 }
 
 /**

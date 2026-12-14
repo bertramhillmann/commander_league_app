@@ -87,7 +87,7 @@ export default defineEventHandler(async (event) => {
   const accepted = missing.filter((card) => accept.has(cardNameKey(card.name)))
   const dropped = new Set(missing.filter((card) => !accept.has(cardNameKey(card.name))).map((card) => cardNameKey(card.name)))
   const { added } = accepted.length
-    ? await addSourcedCards(player.name, accepted, { kind: 'irregular' })
+    ? await addSourcedCards(player.name, accepted, { kind: 'irregular' }, 'deck-import')
     : { added: 0 }
 
   let commanderName = intoDeck

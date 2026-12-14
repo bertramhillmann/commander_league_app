@@ -3,6 +3,8 @@ import { getPlayerSession } from '../../../utils/playerAuth'
 import { assertOwnCardpool } from '../../../utils/cardpoolImport'
 import { ensurePlayerExists } from '../../../utils/playerData'
 import { initialSetOpen } from '../../../utils/cardSources'
+import { standardSetsOnly } from '../../../utils/standardSetRestriction'
+import { chosenDisplay, loadStarterSettings } from '../../../utils/starterDisplay'
 import type { CardSourceOptions } from '~/utils/cardSourceOptions'
 import { formatPurchaseDate } from '~/utils/loosterPurchases'
 
@@ -25,12 +27,17 @@ export default defineEventHandler(async (event): Promise<CardSourceOptions> => {
     }))
     .sort((left, right) => right.date.localeCompare(left.date))
 
+  const display = chosenDisplay(player)
+  const starter = await loadStarterSettings()
   return {
     loosters,
     initialSet: {
       open: initialSetOpen(player),
       set: player.initialSet?.set ?? '',
       setName: player.initialSet?.setName ?? '',
+      ...(display ? { display: { boosters: display.boosters, boostersAdded: display.boostersAdded, playBoosters: display.playBoosters } } : {}),
+      ...(!display && starter.sets.length ? { needsDisplay: true } : {}),
     },
+    standardSetsOnly: await standardSetsOnly(),
   }
 })

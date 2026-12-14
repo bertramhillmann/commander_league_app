@@ -31,7 +31,8 @@
         v-for="item in notifications.slice(0, MAX_SHOWN)"
         :key="item.id"
         class="notice"
-        :class="`notice--${tone(item)}`"
+        :class="[`notice--${tone(item)}`, { 'notice--link': item.type === 'admin.log' }]"
+        @click="item.type === 'admin.log' && openAdminLog(item.id)"
       >
         <span class="notice__icon" aria-hidden="true"><span>{{ icon(item) }}</span></span>
         <div class="notice__body">
@@ -44,13 +45,16 @@
             <UITradeCardsIcon />
             Open trade
           </button>
+          <button v-else-if="item.type === 'admin.log'" type="button" class="notice__open" @click.stop="openAdminLog(item.id)">
+            Open cardpool log
+          </button>
         </div>
         <button
           type="button"
           class="notice__dismiss"
           :aria-label="`Dismiss ${withDisplayNames(item.title, item.players)}`"
           title="Dismiss"
-          @click="dismissNotification(item.id)"
+          @click.stop="dismissNotification(item.id)"
         >×</button>
       </li>
       <li v-if="notifications.length > MAX_SHOWN" class="notifications__more">
@@ -83,6 +87,12 @@ async function dismissNotification(id: string) {
   }
 }
 
+/** An admin log notification opens the admin log; it is read once opened. */
+async function openAdminLog(id: string) {
+  void dismissNotification(id)
+  await navigateTo('/admin/log')
+}
+
 async function dismissAll() {
   error.value = ''
   const results = await Promise.allSettled(notifications.value.map((item) => dismiss(item.id)))
@@ -93,6 +103,8 @@ async function dismissAll() {
 
 function tone(item: AppNotification) {
   if (item.type === 'announcement') return 'announcement'
+  if (item.type === 'admin.log') return 'admin'
+  if (item.type === 'cardpool.reviewed') return /declined/i.test(item.title) ? 'muted' : 'done'
   if (/completed/i.test(item.title)) return 'done'
   if (/cancelled|taken out|withdrawn/i.test(item.title)) return 'muted'
   return 'trade'
@@ -100,6 +112,8 @@ function tone(item: AppNotification) {
 
 function icon(item: AppNotification) {
   if (item.type === 'announcement') return '✦'
+  if (item.type === 'admin.log') return /removed/i.test(item.title) ? '−' : '!'
+  if (item.type === 'cardpool.reviewed') return /declined/i.test(item.title) ? '×' : '✓'
   if (/comment/i.test(item.title)) return '❝'
   if (/completed|confirmed|accepted/i.test(item.title)) return '✓'
   return '⇄'
@@ -250,6 +264,11 @@ $done-color: #8fbf73;
     background: rgba($color-accent, 0.04);
     border-left-color: rgba($color-accent, 0.6);
   }
+
+  // Admin log notifications: the whole notice opens the log.
+  &--link {
+    cursor: pointer;
+  }
 }
 
 .notice__icon {
@@ -276,6 +295,11 @@ $done-color: #8fbf73;
   .notice--muted & {
     border-color: $border-color-strong;
     color: $color-text-muted;
+  }
+
+  .notice--admin & {
+    border-color: rgba($color-warning, 0.6);
+    color: $color-warning;
   }
 }
 
@@ -315,6 +339,7 @@ $done-color: #8fbf73;
   gap: 6px;
   margin-top: $spacing-2;
   padding: 4px 10px;
+  text-decoration: none;
   @include button-minor(0.62rem);
 }
 

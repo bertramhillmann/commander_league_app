@@ -19,6 +19,20 @@ import type { CardImportRequest } from '~/composables/useCardImport'
 import type { CardSourceChoice, CardSourceOptions } from '~/utils/cardSourceOptions'
 import type { ScannedCard, ScanSaveResult } from '~/utils/scanner/types'
 
+type InitialProgress = { boostersAdded: number, boosters: number, finalized: boolean, overshoot: number }
+
+/** After a booster of the starting display: how many are left, and copies past the display. */
+function initialToast(added: number, initial: InitialProgress) {
+  const left = Math.max(0, initial.boosters - initial.boostersAdded)
+  const booster = `Booster ${initial.boostersAdded} of ${initial.boosters}: ${added} card${added === 1 ? '' : 's'} added.`
+  const over = initial.overshoot
+    ? ` ${initial.overshoot} card${initial.overshoot === 1 ? ' is' : 's are'} past your display's card count and wait${initial.overshoot === 1 ? 's' : ''} for an admin.`
+    : ''
+  return initial.finalized
+    ? `${booster}${over} That was the last booster: your starting set is complete.`
+    : `${booster}${over} ${left} booster${left === 1 ? '' : 's'} left.`
+}
+
 const { user } = useAuth()
 const { request, completed, closeCardImport } = useCardImport()
 const { askCardSource } = useCardSourcePrompt()
@@ -81,7 +95,7 @@ async function saveCards(cards: ScannedCard[]): Promise<ScanSaveResult> {
   const source = chosenSource.value ?? await askCardSource({ count: cards.length, context: contextOf(current) })
   if (!source) throw new Error('Choose where the cards come from to add them.')
 
-  const result = await $fetch<{ cards: number, added: number }>(
+  const result = await $fetch<{ cards: number, added: number, initial?: InitialProgress }>(
     `/api/players/${encodeURIComponent(user.value)}/cardpool/scan`,
     {
       method: 'POST',
@@ -99,7 +113,9 @@ async function saveCards(cards: ScannedCard[]): Promise<ScanSaveResult> {
   const where = source.kind === 'irregular'
     ? `${copies} added as irregular. An admin has to confirm them before they can go into a deck.`
     : `${copies} added to your cardpool (${CARD_SOURCE_LABELS[source.kind]})${current.deck ? ` and ${current.deck.label}` : ''}.`
-  showToast(source.kind === 'initial' && source.finalize ? `${where} Your starting set is finalized.` : where)
+  showToast(result.initial
+    ? initialToast(result.added, result.initial)
+    : source.kind === 'initial' && source.finalize ? `${where} Your starting set is finalized.` : where)
   return result
 }
 </script>

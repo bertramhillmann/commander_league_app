@@ -7,6 +7,7 @@
         role="dialog"
         aria-modal="true"
         :aria-labelledby="`${id}-title`"
+        :style="layer ? { zIndex: layer } : undefined"
         @click.self="$emit('close')"
         @keydown.esc="$emit('close')"
       >
@@ -24,7 +25,8 @@
 </template>
 
 <script setup lang="ts">
-const props = defineProps<{ open: boolean, id: string, title: string, eyebrow?: string }>()
+// layer: a z-index above the default, for dialogs that open over other dialogs.
+const props = defineProps<{ open: boolean, id: string, title: string, eyebrow?: string, layer?: number }>()
 defineEmits<{ close: [] }>()
 
 useScrollLock(() => props.open)

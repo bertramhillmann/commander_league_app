@@ -40,6 +40,6 @@ export default defineEventHandler(async (event) => {
   }
 
   await connectToDatabase()
-  const { added, deck } = await importCardsIntoCardpool(playerName, cards, source, commanderName)
-  return { ok: true, cards: cards.length, added, deck }
+  const { added, deck, initial } = await importCardsIntoCardpool(playerName, cards, source, commanderName, 'scan')
+  return { ok: true, cards: cards.length, added, deck, ...(initial ? { initial } : {}) }
 })

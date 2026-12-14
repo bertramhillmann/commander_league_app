@@ -3,6 +3,10 @@ import { Player } from '../models/Player'
 import { cardCatalogDatabase, enqueueCardNames } from './cardCatalog'
 import { mutateCardpool, pinCardpoolPrintings } from './cardpoolCards'
 import { ensurePlayerExists, formatCardName } from './playerData'
+import { countLogCards, recordAdminLog } from './adminLog'
+import { assertStandardSet, standardSetsOnly } from './standardSetRestriction'
+import { chosenDisplay, loadStarterSettings } from './starterDisplay'
+import type { AdminLogVia } from '~/utils/adminLog'
 import {
   CARD_SOURCES,
   cardNameKey,
@@ -22,6 +26,8 @@ export interface SourceChoice {
   purchaseId?: string
   /** Starting set: these were the last cards of it, no more can be added. */
   finalize?: boolean
+  /** The set the player named for the cards (a draft's), lower case. */
+  set?: string
 }
 
 export interface SourcedCard {
@@ -42,10 +48,12 @@ export function parseSourceChoice(value: unknown): SourceChoice {
   if (kind === 'looster' && !mongoose.Types.ObjectId.isValid(purchaseId)) {
     throw createError({ statusCode: 400, statusMessage: 'Choose the Looster these cards came from' })
   }
+  const set = typeof raw.set === 'string' ? raw.set.trim().toLowerCase() : ''
   return {
     kind,
     ...(kind === 'looster' ? { purchaseId } : {}),
     ...(kind === 'initial' && raw.finalize === true ? { finalize: true } : {}),
+    ...(/^[a-z0-9]{2,6}$/.test(set) ? { set } : {}),
   }
 }
 
@@ -82,8 +90,9 @@ function scryfallUrl(printing: CardPrinting | undefined) {
  * player owns the card already: an opened Looster with a second Sol Ring is a
  * second Sol Ring. Free basic lands are in every cardpool and are left out.
  * Looster cards also go onto their purchase, so the shop shows them.
+ * Irregular cards go into the admin log (via: how they came in), and admins are told.
  */
-export async function addSourcedCards(playerName: string, cards: SourcedCard[], choice: SourceChoice) {
+export async function addSourcedCards(playerName: string, cards: SourcedCard[], choice: SourceChoice, via?: AdminLogVia) {
   const player = await ensurePlayerExists(playerName)
   const copies: SourcedCard[] = cards
     .map((card) => ({ ...card, name: formatCardName(card.name), quantity: Math.min(Math.max(1, Math.floor(card.quantity) || 1), MAX_COPIES_PER_CARD) }))
@@ -93,9 +102,32 @@ export async function addSourcedCards(playerName: string, cards: SourcedCard[], 
     throw createError({ statusCode: 400, statusMessage: 'Your starting set is finalized already. Choose another source.' })
   }
 
-  if (choice.kind === 'looster') {
-    const purchase = player.purchases.find((entry: any) => String(entry._id) === choice.purchaseId && entry.type === 'looster')
-    if (!purchase) throw createError({ statusCode: 400, statusMessage: 'That Looster is not one of yours' })
+  // With allowed starter sets configured, the starting set is the booster display the
+  // player chose: each addition is one of its boosters, and copies beyond the display's
+  // card count (boosters × 15 or 14) wait for an admin like irregular cards.
+  const display = choice.kind === 'initial' ? chosenDisplay(player) : null
+  if (choice.kind === 'initial' && !display && copies.length && (await loadStarterSettings()).sets.length) {
+    throw createError({ statusCode: 400, statusMessage: 'Choose your starting display first.' })
+  }
+
+  const purchase = choice.kind === 'looster'
+    ? player.purchases.find((entry: any) => String(entry._id) === choice.purchaseId && entry.type === 'looster')
+    : undefined
+  if (choice.kind === 'looster' && !purchase) throw createError({ statusCode: 400, statusMessage: 'That Looster is not one of yours' })
+
+  // With the shop setting on, Loosters, drafts and starting sets only from sets that were
+  // once Standard legal. The set is the one the source names: the Looster's, the starting
+  // set's, the one typed for a draft; else the one most of the cards are printed in.
+  if (copies.length && choice.kind !== 'irregular' && await standardSetsOnly()) {
+    const set = choice.kind === 'looster'
+      ? purchase?.set
+      : choice.kind === 'initial'
+        ? player.initialSet?.set || choice.set || mostCommonSet(copies)
+        : choice.set || mostCommonSet(copies)
+    assertStandardSet(set, choice.kind === 'looster' ? 'Looster' : choice.kind === 'initial' ? 'starting set' : 'draft')
+  }
+
+  if (choice.kind === 'looster' && purchase) {
     if (copies.length) {
       const names = copies.flatMap((card) => Array.from({ length: card.quantity }, () => card.name))
       const known = new Set((purchase.cardPrintings ?? []).map((printing) => cardNameKey(printing.name)))
@@ -110,6 +142,7 @@ export async function addSourcedCards(playerName: string, cards: SourcedCard[], 
   }
 
   let added = 0
+  let overshoot: CardpoolCardRecord[] = []
   if (copies.length) {
     const records: CardpoolCardRecord[] = copies.flatMap((card) => Array.from({ length: card.quantity }, () => ({
       name: card.name,
@@ -118,26 +151,72 @@ export async function addSourcedCards(playerName: string, cards: SourcedCard[], 
       ...(choice.kind === 'irregular' ? { irregular: true } : {}),
       ...(choice.kind === 'looster' ? { purchaseId: choice.purchaseId } : {}),
     })))
-    await mutateCardpool(player, (current) => [...current, ...records])
+    await mutateCardpool(player, (current) => {
+      if (!display) return [...current, ...records]
+      // Room left in the display: copies past it are flagged for an admin.
+      const room = Math.max(0, display.expectedCards - current.filter((card) => card.source === 'initial').length)
+      const next = records.map((record, index) => (index < room ? record : { ...record, irregular: true }))
+      overshoot = next.slice(room)
+      return [...current, ...next]
+    })
     added = records.length
+    if (choice.kind === 'irregular') {
+      await recordAdminLog({ kind: 'cards.irregular-added', player: player.name, cards: countLogCards(records.map((record) => record.name)), ...(via ? { via } : {}) })
+    }
+    if (overshoot.length && display) {
+      await recordAdminLog({
+        kind: 'cards.initial-overshoot',
+        player: player.name,
+        cards: countLogCards(overshoot.map((record) => record.name)),
+        ...(via ? { via } : {}),
+        display: { set: display.set, setName: display.setName, boosters: display.boosters, expectedCards: display.expectedCards },
+      })
+    }
     await enqueueCardNames(copies.map((card) => card.name))
       .catch((error) => console.warn('[Card catalog] Could not queue added cards', error?.name))
     await pinCardpoolPrintings(player).catch((error) => console.warn('[Cardpool] Could not pin printings', error?.message))
+  }
+
+  if (choice.kind === 'initial' && display) {
+    // One more booster of the display; the last one closes the starting set.
+    if (!copies.length) return { added, initial: initialProgress(display, display.boostersAdded, false, 0) }
+    const updated = await Player.findOneAndUpdate(
+      { _id: player._id },
+      { $inc: { 'initialSet.boostersAdded': 1 }, $set: { 'initialSet.startedAt': player.initialSet?.startedAt ?? new Date() } },
+      { new: true, projection: { initialSet: 1 } },
+    ).lean()
+    const boostersAdded = updated?.initialSet?.boostersAdded ?? display.boostersAdded + 1
+    const finalized = boostersAdded >= display.boosters
+    if (finalized) {
+      await Player.updateOne({ _id: player._id, 'initialSet.finalizedAt': null }, { $set: { 'initialSet.finalizedAt': new Date() } })
+    }
+    return { added, initial: initialProgress(display, boostersAdded, finalized, overshoot.length) }
   }
 
   if (choice.kind === 'initial') {
     const set = player.initialSet?.set || mostCommonSet(copies)
     await Player.updateOne({ _id: player._id }, {
       $set: {
-        initialSet: {
-          set,
-          setName: player.initialSet?.setName || await setName(set),
-          startedAt: player.initialSet?.startedAt ?? new Date(),
-          finalizedAt: choice.finalize ? new Date() : null,
-        },
+        'initialSet.set': set,
+        'initialSet.setName': player.initialSet?.setName || await setName(set),
+        'initialSet.startedAt': player.initialSet?.startedAt ?? new Date(),
+        'initialSet.finalizedAt': choice.finalize ? new Date() : null,
       },
     })
   }
 
   return { added }
+}
+
+/** Where a player is with their starting display after adding a booster. */
+export interface InitialProgress {
+  boostersAdded: number
+  boosters: number
+  finalized: boolean
+  /** Copies of this booster past the display's card count: they wait for an admin. */
+  overshoot: number
+}
+
+function initialProgress(display: { boosters: number }, boostersAdded: number, finalized: boolean, overshoot: number): InitialProgress {
+  return { boostersAdded, boosters: display.boosters, finalized, overshoot }
 }

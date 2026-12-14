@@ -52,6 +52,7 @@
           :role="itemRole"
           @click="close"
         >
+          <svg class="user-menu__icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="link.icon" /></svg>
           {{ link.label }}
         </NuxtLink>
 
@@ -64,6 +65,7 @@
           :aria-controls="tradesId"
           @click="tradesExpanded = !tradesExpanded"
         >
+          <svg class="user-menu__icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="ICONS.trades" /></svg>
           My Open Trades
           <span v-if="openTrades.length" class="user-menu__badge">{{ openTrades.length }}</span>
           <span class="user-menu__item-chevron" aria-hidden="true">{{ tradesExpanded ? '▴' : '▾' }}</span>
@@ -143,9 +145,20 @@
           :role="itemRole"
           @click="close"
         >
+          <svg class="user-menu__icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="ICONS.account" /></svg>
           My account
           <span v-if="mustChangePassword" class="user-menu__badge user-menu__badge--alert">New password needed</span>
         </NuxtLink>
+
+        <button
+          type="button"
+          class="user-menu__item user-menu__logout"
+          :role="itemRole"
+          @click="signOut"
+        >
+          <svg class="user-menu__icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="ICONS.logout" /></svg>
+          Logout
+        </button>
       </div>
     </Transition>
   </div>
@@ -159,7 +172,7 @@ import type { TradeRecord } from '~/utils/cardpool'
 type ProfileTab = 'commanders' | 'cardpool' | 'shop'
 
 const route = useRoute()
-const { user, displayName: ownDisplayName, mustChangePassword } = useAuth()
+const { user, displayName: ownDisplayName, mustChangePassword, logout } = useAuth()
 const { displayName } = usePlayerNames()
 const shownName = computed(() => ownDisplayName.value || user.value || '')
 const { openTrades } = useOpenTrades()
@@ -182,8 +195,9 @@ const props = defineProps<{
 const emit = defineEmits<{ close: [] }>()
 
 const open = ref(false)
-// Collapsed by default, every time the menu opens.
-const tradesExpanded = ref(false)
+// Expanded by default in the desktop dropdown; collapsed in the mobile drawer (inline), where room is short.
+// Reset to that default every time the menu opens.
+const tradesExpanded = ref(!props.inline)
 /** Opened by hovering with a mouse: then the page behind may still scroll. */
 const hoverOpened = ref(false)
 
@@ -204,16 +218,32 @@ function openScanner() {
   close()
   void openCardImport()
 }
+
+async function signOut() {
+  close()
+  await logout()
+  await navigateTo('/login')
+}
 const root = ref<HTMLElement | null>(null)
 
 const profilePath = computed(() =>
   user.value ? `/players/${encodeURIComponent(formatPlayerName(user.value))}` : '/players',
 )
 
+/** Path data for 24×24 line icons, drawn like the main menu's (crown and trade arrows are the same). */
+const ICONS = {
+  commanders: 'M3 8l4.5 4L12 5l4.5 7L21 8l-2 10H5z',
+  cardpool: 'M9 3.5h9.5V17M5.5 7h9.5v13.5H5.5z',
+  shop: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6M9 16h3',
+  trades: 'M4 8h14l-3.5-3.5M20 16H6l3.5 3.5',
+  account: 'M12 12a4 4 0 1 0 0-8a4 4 0 1 0 0 8zM4.5 20.5c0-4 3.4-6.5 7.5-6.5s7.5 2.5 7.5 6.5',
+  logout: 'M14 4H5v16h9M10 12h10.5M17 8.5l3.5 3.5-3.5 3.5',
+}
+
 const links = computed(() => [
-  { tab: 'commanders' as ProfileTab, label: 'My Commanders', to: profilePath.value },
-  { tab: 'cardpool' as ProfileTab, label: 'My Cardpool', to: { path: profilePath.value, query: { tab: 'cardpool' } } },
-  { tab: 'shop' as ProfileTab, label: 'My Shop History', to: { path: profilePath.value, query: { tab: 'shop' } } },
+  { tab: 'commanders' as ProfileTab, label: 'My Commanders', icon: ICONS.commanders, to: profilePath.value },
+  { tab: 'cardpool' as ProfileTab, label: 'My Cardpool', icon: ICONS.cardpool, to: { path: profilePath.value, query: { tab: 'cardpool' } } },
+  { tab: 'shop' as ProfileTab, label: 'My Shop History', icon: ICONS.shop, to: { path: profilePath.value, query: { tab: 'shop' } } },
 ])
 
 function isActive(tab: ProfileTab) {
@@ -295,7 +325,7 @@ watch(open, (isOpen) => {
   } else {
     openedByHover = false
     hoverOpened.value = false
-    tradesExpanded.value = false
+    tradesExpanded.value = !props.inline
     document.removeEventListener('pointerdown', onDocumentPointer)
     document.removeEventListener('keydown', onKey)
   }
@@ -394,7 +424,8 @@ function statusOf(trade: TradeRecord) {
   letter-spacing: 0.04em;
 }
 
-.user-menu__account {
+.user-menu__account,
+.user-menu__logout {
   margin-top: 2px;
   border-top: 1px solid $border-color;
 }
@@ -530,6 +561,17 @@ function statusOf(trade: TradeRecord) {
   &--expanded {
     color: $color-text;
   }
+}
+
+.user-menu__icon {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .user-menu__item-chevron {

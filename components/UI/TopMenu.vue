@@ -102,7 +102,8 @@
       >
         {{ adminItem.label }}
       </NuxtLink>
-      <button type="button" class="top-menu__logout" @click="signOut">Logout</button>
+      <!-- Logout lives in the player menu; shown here only when there is no player menu. -->
+      <button v-if="!user" type="button" class="top-menu__logout" @click="signOut">Logout</button>
     </div>
 
     <!-- Mobile: compact header row (avatar + name + hamburger) -->
@@ -153,10 +154,6 @@
           >
             <div class="drawer-pane__body">
               <UIUserMenu inline @close="menuOpen = false" />
-              <div class="top-menu__drawer-divider" />
-              <button type="button" class="top-menu__drawer-logout" @click="() => { signOut(); menuOpen = false }">
-                Logout
-              </button>
             </div>
             <nav class="drawer-rail drawer-rail--right" aria-label="Main menu">
               <button type="button" class="drawer-rail__switch" aria-label="Show the main menu" @click="slideTo('main', -1)">
@@ -429,7 +426,7 @@ watch(menuOpen, () => {
 let desktopQuery: MediaQueryList | undefined
 const closeOnDesktop = (event: MediaQueryListEvent) => { if (event.matches) menuOpen.value = false }
 onMounted(() => {
-  desktopQuery = window.matchMedia('(min-width: 541px)')
+  desktopQuery = window.matchMedia('(min-width: 1025px)')
   desktopQuery.addEventListener('change', closeOnDesktop)
 })
 onBeforeUnmount(() => {
@@ -979,30 +976,9 @@ async function signOut() {
   }
 }
 
-// ── Tablet: stack and shrink links ────────────────────────────────────────────
+// ── Tablet & mobile: hamburger menu ───────────────────────────────────────────
 
-@media (max-width: 960px) {
-  .top-menu {
-    padding: $spacing-2 $spacing-4;
-    gap: $spacing-1 $spacing-3;
-    justify-content: center;
-  }
-
-  .top-menu__links {
-    order: 3;
-    width: 100%;
-  }
-
-  .top-menu__link {
-    min-height: 40px;
-    padding: 0 8px;
-    font-size: 0.7rem;
-  }
-}
-
-// ── Mobile: hamburger menu ────────────────────────────────────────────────────
-
-@media (max-width: 540px) {
+@media (max-width: 1024px) {
   .top-menu {
     flex-wrap: wrap;
     justify-content: space-between;

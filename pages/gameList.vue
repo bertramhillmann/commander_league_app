@@ -203,7 +203,7 @@ async function exportGamesJson(mode: 'all' | 'random') {
   try {
     exportBusy.value = true
     // Full documents (including decklists) are only downloaded for the export.
-    sourceGames = await $fetch<GameDocument[]>('/api/games', { query: { includeHidden: '1', includeDecklists: '1' } })
+    sourceGames = await $fetch<GameDocument[]>('/api/games', { query: { includeHidden: '1', includeDecklists: '1', allLeagues: '1' } })
   } catch {
     actionError.value = 'Failed to load games for export.'
     actionSuccess.value = ''

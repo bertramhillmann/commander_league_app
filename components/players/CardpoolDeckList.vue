@@ -142,19 +142,8 @@ function isFaulty(deck: CardpoolDeck) {
     justify-content: center;
     gap: $spacing-2;
     margin-bottom: $spacing-2;
-    padding: 10px $spacing-3;
-    border: 1px solid rgba($color-accent, 0.4);
-    background: rgba($color-accent, 0.06);
-    color: $color-accent;
-    @include ui-label(0.72rem);
-    letter-spacing: 0.16em;
-    cursor: pointer;
-    transition: background $transition-fast, border-color $transition-fast;
-
-    &:hover {
-      border-color: rgba($color-accent, 0.75);
-      background: rgba($color-accent, 0.12);
-    }
+    padding: 11px $spacing-3;
+    @include button-major(0.72rem, 0.16em);
   }
 
   &__new-plus {
@@ -197,14 +186,26 @@ function isFaulty(deck: CardpoolDeck) {
     transition: border-color $transition-fast, box-shadow $transition-fast;
   }
 
+  // Gold plate, like the other lesser actions (button-minor).
   &__total {
-    &:hover {
-      border-color: rgba($color-accent, 0.5);
+    @include button-minor(0.7rem);
+    text-transform: none;
+    letter-spacing: normal;
+
+    .deck-list__name {
+      @include ui-label(0.72rem);
+      text-shadow: none;
     }
 
+    .deck-list__meta {
+      color: rgba($color-text-inverse, 0.72);
+      text-shadow: none;
+    }
+
+    // Selected: a gilt ring around the plate.
     &--active {
-      border-color: rgba($color-accent, 0.6);
-      background: rgba($color-accent, 0.06);
+      outline: 1px solid $color-accent-light;
+      outline-offset: 3px;
     }
   }
 
@@ -212,7 +213,7 @@ function isFaulty(deck: CardpoolDeck) {
     flex: none;
     width: 30px;
     height: 30px;
-    color: $color-accent;
+    color: $color-text-inverse;
   }
 
   // ── Deck rows: commander art fading in from the right, deck colour edge ───

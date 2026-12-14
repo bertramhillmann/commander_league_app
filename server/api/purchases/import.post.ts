@@ -8,6 +8,7 @@ import { getPlayerSession, isAdminUser } from '../../utils/playerAuth'
 import { normalizeEuroPrice, parsePurchaseDate, validateAndCanonicalizeOptionalCards } from '../../utils/purchases'
 import { formatPlayerName } from '~/utils/playerNames'
 import { DEFAULT_LOOSTER_COST } from '~/utils/leagueSettings'
+import { assertStandardSet } from '../../utils/standardSetRestriction'
 
 type PurchaseImportEntry = {
   player?: string
@@ -45,6 +46,19 @@ export default defineEventHandler(async (event) => {
   const loosterCost = Number.isFinite(Number(settingsDoc?.shop?.loosterCost))
     ? Number(settingsDoc?.shop?.loosterCost)
     : DEFAULT_LOOSTER_COST
+
+  const onlyStandardSets = settingsDoc?.shop?.standardSetsOnly === true
+  if (onlyStandardSets) {
+    // Checked before anything is saved, so an import is taken whole or not at all.
+    for (const [index, entry] of entries.entries()) {
+      if (((entry.type ?? 'looster').trim() || 'looster') !== 'looster') continue
+      try {
+        assertStandardSet(entry.set, 'Looster')
+      } catch (error: any) {
+        throw createError({ statusCode: 400, statusMessage: `Entry ${index + 1}: ${error?.statusMessage ?? 'set not allowed'}` })
+      }
+    }
+  }
 
   let importedCount = 0
 

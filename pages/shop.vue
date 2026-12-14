@@ -1,62 +1,76 @@
 <template>
   <div class="page page--shop">
-    <div class="shop-shell">
+    <UIOrnateHeading
+      tag="h1"
+      eyebrow="League storefront"
+      title="Looster Shop"
+      subtitle="Spend your hard-earned L-Points on Loosters, track every opening, and keep the card pool in sync."
+    />
 
-      <!-- ─── Storefront banner ─── -->
-      <header class="shop-banner">
-        <div class="shop-banner__copy">
-          <p class="shop-banner__eyebrow">League Storefront</p>
-          <h1 class="shop-banner__title">Looster Shop</h1>
-          <p class="shop-banner__subtitle">
-            Spend your hard-earned L-Points on Loosters, track every opening, and keep the card pool in sync.
-          </p>
+    <div class="shop">
+      <!-- ─── The purse ─── -->
+      <dl class="shop-purse">
+        <div class="shop-purse__item">
+          <dt>Your balance</dt>
+          <dd :class="{ 'shop-purse__value--low': selectedRemainingBalance < selectedShopItemCost }">
+            {{ fmt(selectedRemainingBalance) }} <small>L-Pts</small>
+          </dd>
         </div>
-        <div class="shop-banner__stats">
-          <article class="shop-stat">
-            <span class="shop-stat__label">Selected Cost</span>
-            <strong class="shop-stat__value">{{ fmt(selectedShopItemCost) }} <small>L-PTS</small></strong>
-          </article>
-          <article class="shop-stat">
-            <span class="shop-stat__label">Your Balance</span>
-            <strong class="shop-stat__value" :class="{ 'shop-stat__value--low': selectedRemainingBalance < selectedShopItemCost }">
-              {{ fmt(selectedRemainingBalance) }} <small>L-PTS</small>
-            </strong>
-          </article>
-          <article class="shop-stat">
-            <span class="shop-stat__label">Purchases</span>
-            <strong class="shop-stat__value">{{ ownPurchaseCount }}</strong>
-          </article>
+        <div class="shop-purse__item">
+          <dt>Selected cost</dt>
+          <dd>{{ fmt(selectedShopItemCost) }} <small>L-Pts</small></dd>
         </div>
-      </header>
+        <div class="shop-purse__item">
+          <dt>Your purchases</dt>
+          <dd>{{ ownPurchaseCount }}</dd>
+        </div>
+      </dl>
 
       <!-- ─── Page-level messages ─── -->
-      <p v-if="successMessage" class="form-msg form-msg--success">{{ successMessage }}</p>
-      <p v-if="errorMessage && !showModal" class="form-msg form-msg--error">{{ errorMessage }}</p>
+      <p v-if="successMessage" class="shop-msg shop-msg--success" role="status">{{ successMessage }}</p>
+      <p v-if="errorMessage && !showModal" class="shop-msg shop-msg--error" role="alert">{{ errorMessage }}</p>
 
       <!-- ─── View toggle ─── -->
-      <div class="shop-tabs">
-        <button type="button" class="shop-tab" :class="{ 'shop-tab--active': viewMode === 'shop' }" @click="viewMode = 'shop'">
+      <div class="shop-tabs" role="tablist" aria-label="Shop view">
+        <button
+          type="button"
+          role="tab"
+          class="shop-tab"
+          :class="{ 'shop-tab--active': viewMode === 'shop' }"
+          :aria-selected="viewMode === 'shop'"
+          @click="viewMode = 'shop'"
+        >
           Shop
         </button>
-        <button type="button" class="shop-tab" :class="{ 'shop-tab--active': viewMode === 'history' }" @click="viewMode = 'history'">
+        <button
+          type="button"
+          role="tab"
+          class="shop-tab"
+          :class="{ 'shop-tab--active': viewMode === 'history' }"
+          :aria-selected="viewMode === 'history'"
+          @click="viewMode = 'history'"
+        >
           History
           <span v-if="purchases.length" class="shop-tab__count">{{ purchases.length }}</span>
         </button>
       </div>
 
       <!-- ─── Shop floor ─── -->
-      <section v-if="viewMode === 'shop'" class="shop-floor">
-        <header class="shop-floor__header">
-          <h2 class="shop-floor__title">Available Items</h2>
-          <p class="shop-floor__hint">Booster packs open the purchase dialog. Upgrades unlock instantly for your own account.</p>
+      <section v-if="viewMode === 'shop'" class="shop-section" aria-labelledby="shop-wares-title">
+        <header class="shop-section__head">
+          <h2 id="shop-wares-title" class="shop-section__title">Available items</h2>
+          <p class="shop-section__hint">Booster packs open the purchase dialog. Upgrades unlock instantly for your own account.</p>
         </header>
 
-        <div class="shop-floor__grid">
+        <div class="shop-floor">
           <article
             v-for="item in shopItems"
             :key="item.id"
             class="shop-item"
-            :class="{ 'shop-item--locked': isShopItemActionDisabled(item), 'shop-item--disabled': isShopItemActionDisabled(item) }"
+            :class="{
+              'shop-item--disabled': isShopItemActionDisabled(item),
+              'shop-item--upgrade': item.category === 'upgrade',
+            }"
             role="button"
             :tabindex="isShopItemActionDisabled(item) ? -1 : 0"
             :aria-disabled="isShopItemActionDisabled(item)"
@@ -64,21 +78,22 @@
             @keydown.enter="openShopItem(item)"
             @keydown.space.prevent="openShopItem(item)"
           >
-            <div class="shop-item__shimmer" />
+            <span class="shop-item__corner shop-item__corner--tl" aria-hidden="true" />
+            <span class="shop-item__corner shop-item__corner--tr" aria-hidden="true" />
 
-            <div class="shop-item__art">
+            <div class="shop-item__art" aria-hidden="true">
               <div class="booster-fan" :class="{ 'booster-fan--upgrade': item.category === 'upgrade' }">
                 <span class="booster-fan__card booster-fan__card--left" />
                 <span class="booster-fan__card booster-fan__card--right" />
                 <span class="booster-fan__card booster-fan__card--center">
-                  <span class="booster-fan__glyph">✦</span>
+                  <span class="booster-fan__glyph">{{ item.category === 'upgrade' ? '◈' : '✦' }}</span>
                 </span>
               </div>
             </div>
 
             <div class="shop-item__body">
               <div class="shop-item__type-row">
-                <span class="shop-item__type">{{ item.category === 'upgrade' ? 'Commander Upgrade' : 'Booster Pack' }}</span>
+                <span class="shop-item__type">{{ item.category === 'upgrade' ? 'Commander upgrade' : 'Booster pack' }}</span>
                 <span
                   class="shop-item__badge"
                   :class="{
@@ -91,376 +106,495 @@
                 </span>
               </div>
               <h3 class="shop-item__name">{{ item.name }}</h3>
-              <p class="shop-item__desc">
-                {{ item.description }}
-              </p>
+              <p class="shop-item__desc">{{ item.description }}</p>
             </div>
 
-            <div class="shop-item__footer">
-              <div class="shop-item__price">
-                <span class="shop-item__price-glyph">◈</span>
+            <footer class="shop-item__footer">
+              <p class="shop-item__price">
                 <span class="shop-item__price-amount">{{ fmt(item.cost) }}</span>
-                <span class="shop-item__price-unit">L-Points</span>
-              </div>
+                <span class="shop-item__price-unit">L-Pts</span>
+              </p>
               <button
                 type="button"
-                class="shop-item__buy-btn"
+                class="shop-item__buy"
                 :disabled="isShopItemActionDisabled(item) || savingPurchase"
                 @click.stop="openShopItem(item)"
               >
                 {{ getShopItemButtonLabel(item) }}
               </button>
-            </div>
+            </footer>
           </article>
         </div>
       </section>
 
       <!-- ─── Purchase history ─── -->
-      <section v-if="viewMode === 'history'" class="shop-history">
-        <header class="shop-history__header">
+      <section v-if="viewMode === 'history'" class="shop-section" aria-labelledby="shop-history-title">
+        <header class="shop-section__head">
           <div>
-            <h2 class="shop-history__title">Purchase History</h2>
-            <p class="shop-history__subtitle">Every stored purchase, newest first. Only admins can edit saved entries.</p>
+            <h2 id="shop-history-title" class="shop-section__title">
+              Purchase history
+              <span class="shop-section__count">{{ filteredPurchases.length }}</span>
+            </h2>
+            <p class="shop-section__hint">Every stored purchase, newest first. Only admins can edit saved entries.</p>
           </div>
-          <span class="shop-history__count">{{ filteredPurchases.length }}</span>
-        </header>
 
-        <div class="shop-history__filter-bar">
-          <span class="shop-history__filter-count">{{ filteredPurchases.length }} purchase{{ filteredPurchases.length === 1 ? '' : 's' }}</span>
-          <div class="shop-history__filter-actions">
-            <select v-model="selectedHistoryPlayer" class="shop-history__filter">
-              <option value="">All players</option>
-              <option v-for="playerName in purchasePlayerOptions" :key="playerName" :value="playerName">{{ displayName(playerName) }}</option>
-            </select>
-            <select v-model="selectedHistorySet" class="shop-history__filter">
-              <option value="">All sets</option>
-              <option v-for="set in purchaseSetOptions" :key="set.code" :value="set.code">{{ set.label }}</option>
-            </select>
+          <div class="shop-filters">
+            <label class="shop-filter">
+              <span class="shop-filter__label">Player</span>
+              <select v-model="selectedHistoryPlayer" class="shop-filter__select">
+                <option value="">All players</option>
+                <option v-for="playerName in purchasePlayerOptions" :key="playerName" :value="playerName">{{ displayName(playerName) }}</option>
+              </select>
+            </label>
+            <label class="shop-filter">
+              <span class="shop-filter__label">Set</span>
+              <select v-model="selectedHistorySet" class="shop-filter__select">
+                <option value="">All sets</option>
+                <option v-for="set in purchaseSetOptions" :key="set.code" :value="set.code">{{ set.label }}</option>
+              </select>
+            </label>
           </div>
-        </div>
+        </header>
 
         <div v-if="isAdmin" class="shop-import">
           <div class="shop-import__copy">
-            <h3 class="shop-import__title">Bulk Import Purchases</h3>
-            <p class="shop-import__subtitle">Upload a JSON array with `player`, `date`, `set`, `set_name`, `priceEuro`, and optional `cards` entries.</p>
+            <p class="shop-import__eyebrow">Admin</p>
+            <h3 class="shop-import__title">Bulk import purchases</h3>
+            <p class="shop-import__text">
+              Upload a JSON array with <code>player</code>, <code>date</code>, <code>set</code>, <code>set_name</code>,
+              <code>priceEuro</code>, and optional <code>cards</code> entries.
+            </p>
           </div>
           <div class="shop-import__actions">
-            <input
-              ref="importFileInput"
-              type="file"
-              accept="application/json,.json"
-              class="shop-import__input"
-              @change="onImportFileChange"
-            >
+            <label class="shop-button shop-button--file">
+              <input
+                ref="importFileInput"
+                type="file"
+                accept="application/json,.json"
+                class="visually-hidden"
+                @change="onImportFileChange"
+              >
+              {{ importFileName || 'Choose JSON file' }}
+            </label>
             <button
               type="button"
-              class="btn btn--primary"
+              class="shop-button shop-button--minor"
               :disabled="importingPurchases || !importFile"
               @click="importPurchasesFromFile"
             >
-              {{ importingPurchases ? 'Importing...' : 'Import JSON' }}
+              {{ importingPurchases ? 'Importing…' : 'Import' }}
             </button>
           </div>
-          <p v-if="importFileName" class="shop-import__filename">{{ importFileName }}</p>
         </div>
 
-        <div v-if="loadingPurchases" class="shop-empty">Loading purchases...</div>
-        <div v-else-if="purchases.length === 0" class="shop-empty">No purchases saved yet.</div>
-        <div v-else-if="filteredPurchases.length === 0" class="shop-empty">No purchases match these filters.</div>
-        <div v-else class="purchase-list">
-          <div v-if="loadingPurchaseCardImages" class="shop-sync">
-            <div class="shop-sync__meta">
-              <strong>Loading {{ scryfallCardProgress.loaded }}/{{ scryfallCardProgress.total }} cards from Scryfall</strong>
+        <p v-if="loadingPurchases" class="shop-empty">Unrolling the ledger…</p>
+        <p v-else-if="purchases.length === 0" class="shop-empty">No purchases saved yet.</p>
+        <p v-else-if="filteredPurchases.length === 0" class="shop-empty">No purchases match these filters.</p>
+        <template v-else>
+          <div v-if="loadingPurchaseCardImages" class="shop-sync" role="status">
+            <p class="shop-sync__meta">
+              <span>Loading {{ scryfallCardProgress.loaded }}/{{ scryfallCardProgress.total }} cards from Scryfall</span>
               <span>{{ scryfallCardProgressLabel }}</span>
-            </div>
-            <div class="shop-sync__bar" aria-hidden="true">
-              <span class="shop-sync__bar-fill" :style="{ width: `${scryfallCardProgressPercent}%` }" />
+            </p>
+            <div class="shop-sync__track" aria-hidden="true">
+              <span class="shop-sync__fill" :style="{ width: `${scryfallCardProgressPercent}%` }" />
             </div>
           </div>
-          <article v-for="purchase in filteredPurchases" :key="purchase.id" class="purchase-card">
-              <div class="purchase-card__top">
-                <div class="purchase-card__headline">
-                  <a
-                    v-if="purchaseSetImages[purchase.set]?.iconUrl"
-                    class="purchase-card__set-cover"
-                    :href="purchaseSetImages[purchase.set]?.scryfallUrl || undefined"
-                    :target="purchaseSetImages[purchase.set]?.scryfallUrl ? '_blank' : undefined"
-                    :rel="purchaseSetImages[purchase.set]?.scryfallUrl ? 'noopener noreferrer' : undefined"
-                    :aria-label="`Open ${purchase.set_name} on Scryfall`"
-                  >
-                    <img
-                      decoding="async"
-                      :src="purchaseSetImages[purchase.set].iconUrl"
-                      :alt="`${purchase.set_name} set symbol`"
-                      class="purchase-card__set-cover-image"
-                      loading="lazy"
+
+          <ol class="ledger">
+            <li v-for="purchase in filteredPurchases" :key="purchase.id" class="ledger__entry">
+              <div class="ledger__date">
+                <span class="ledger__date-day">{{ dateParts(purchase.date).day }}</span>
+                <span class="ledger__date-month">{{ dateParts(purchase.date).month }}</span>
+                <span class="ledger__date-year">{{ dateParts(purchase.date).year }}</span>
+              </div>
+
+              <article class="purchase">
+                <header class="purchase__head">
+                  <div class="purchase__identity">
+                    <a
+                      v-if="purchaseSetImages[purchase.set]?.iconUrl"
+                      class="purchase__set-icon-link"
+                      :href="purchaseSetImages[purchase.set]?.scryfallUrl || undefined"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      :aria-label="`Open ${purchase.set_name} on Scryfall`"
                     >
-                  </a>
-                  <div>
-                    <p class="purchase-card__player">{{ displayName(purchase.playerName) }}</p>
-                    <h3 class="purchase-card__title">{{ purchase.name }}</h3>
+                      <img
+                        decoding="async"
+                        :src="purchaseSetImages[purchase.set].iconUrl"
+                        :alt="`${purchase.set_name} set symbol`"
+                        class="purchase__set-icon"
+                        loading="lazy"
+                      >
+                    </a>
+                    <div class="purchase__titles">
+                      <p class="purchase__player">{{ displayName(purchase.playerName) }}</p>
+                      <h3 class="purchase__name">{{ purchase.name }}</h3>
+                      <p v-if="purchase.set_name || purchase.set" class="purchase__set">
+                        <a
+                          v-if="purchaseSetImages[purchase.set]?.scryfallUrl"
+                          :href="purchaseSetImages[purchase.set].scryfallUrl"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class="purchase__set-link"
+                        >{{ purchase.set_name || purchase.set }}</a>
+                        <template v-else>{{ purchase.set_name || purchase.set }}</template>
+                        <span v-if="purchase.set" class="purchase__set-code">{{ purchase.set.toUpperCase() }}</span>
+                      </p>
+                    </div>
                   </div>
-                </div>
-                <div class="purchase-card__meta">
-                  <span>{{ purchase.date }}</span>
-                  <span>{{ fmtEuro(purchase.priceEuro) }}</span>
-                  <span>{{ fmt(purchase.cost) }} L-PTS</span>
-                </div>
-              </div>
 
-              <div class="purchase-card__details">
-                <div class="purchase-card__detail">
-                  <span class="purchase-card__label">Set Code</span>
-                  <a
-                    class="purchase-card__value purchase-card__set-link"
-                    :href="purchaseSetImages[purchase.set]?.scryfallUrl || undefined"
-                    :target="purchaseSetImages[purchase.set]?.scryfallUrl ? '_blank' : undefined"
-                    :rel="purchaseSetImages[purchase.set]?.scryfallUrl ? 'noopener noreferrer' : undefined"
-                  >
-                    {{ purchase.set }}
-                  </a>
-                </div>
-                <div class="purchase-card__detail">
-                  <span class="purchase-card__label">Set Name</span>
-                  <a
-                    class="purchase-card__value purchase-card__set-link"
-                    :href="purchaseSetImages[purchase.set]?.scryfallUrl || undefined"
-                    :target="purchaseSetImages[purchase.set]?.scryfallUrl ? '_blank' : undefined"
-                    :rel="purchaseSetImages[purchase.set]?.scryfallUrl ? 'noopener noreferrer' : undefined"
-                  >
-                    {{ purchase.set_name }}
-                  </a>
-                </div>
-                <div class="purchase-card__detail">
-                  <span class="purchase-card__label">Type</span>
-                  <span class="purchase-card__value">{{ purchase.type }}</span>
-                </div>
-              </div>
+                  <div class="purchase__price">
+                    <span class="purchase__cost">{{ fmt(purchase.cost) }} <small>L-Pts</small></span>
+                    <span v-if="purchase.priceEuro > 0" class="purchase__euro">{{ fmtEuro(purchase.priceEuro) }}</span>
+                  </div>
+                </header>
 
-              <div class="purchase-card__chips">
-                <a
-                  v-for="card in getSortedPurchaseCards(purchase)"
-                  :key="`${purchase.id}-${card}`"
-                  class="purchase-card__chip"
-                   :href="getPurchaseCardScryfallUrl(purchase, card) || undefined"
-                   :target="getPurchaseCardScryfallUrl(purchase, card) ? '_blank' : undefined"
-                   :rel="getPurchaseCardScryfallUrl(purchase, card) ? 'noopener noreferrer' : undefined"
-                >
-                  <img
-                    decoding="async"
-                    v-if="purchaseCardImages[getPurchaseCardLookupKey(purchase, card)]?.smallUrl"
-                    :src="purchaseCardImages[getPurchaseCardLookupKey(purchase, card)].smallUrl"
-                    :alt="card"
-                    class="purchase-card__chip-image"
-                    loading="lazy"
+                <ul v-if="purchase.cards.length" class="purchase__cards">
+                  <li
+                    v-for="card in getSortedPurchaseCards(purchase)"
+                    :key="`${purchase.id}-${card}`"
+                    class="purchase__card"
+                    @mouseenter="showCardPreview(purchase, card, $event)"
+                    @mousemove="moveCardPreview"
+                    @mouseleave="hideCardPreview"
                   >
-                  <span v-else class="purchase-card__chip-fallback">{{ card }}</span>
-                  <span class="purchase-card__chip-preview">
-                    <img
-                      decoding="async"
-                      v-if="purchaseCardImages[getPurchaseCardLookupKey(purchase, card)]?.hoverUrl"
-                      :src="purchaseCardImages[getPurchaseCardLookupKey(purchase, card)].hoverUrl"
-                      :alt="card"
-                      class="purchase-card__chip-preview-image"
-                      loading="lazy"
+                    <a
+                      class="purchase__card-link"
+                      :href="getPurchaseCardScryfallUrl(purchase, card) || undefined"
+                      :target="getPurchaseCardScryfallUrl(purchase, card) ? '_blank' : undefined"
+                      :rel="getPurchaseCardScryfallUrl(purchase, card) ? 'noopener noreferrer' : undefined"
+                      :title="card"
                     >
-                    <span v-else class="purchase-card__chip-preview-fallback">{{ card }}</span>
-                  </span>
-                </a>
-              </div>
+                      <img
+                        v-if="purchaseCardImages[getPurchaseCardLookupKey(purchase, card)]?.smallUrl"
+                        decoding="async"
+                        :src="purchaseCardImages[getPurchaseCardLookupKey(purchase, card)].smallUrl"
+                        :alt="card"
+                        class="purchase__card-img"
+                        loading="lazy"
+                      >
+                      <span v-else class="purchase__card-img purchase__card-img--plate">{{ card }}</span>
+                    </a>
+                  </li>
+                </ul>
 
-              <div v-if="isAdmin" class="purchase-card__actions">
-                <button type="button" class="btn btn--muted btn--sm" @click="startEditPurchase(purchase)">
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  class="btn btn--ghost btn--sm"
-                  :disabled="deletingPurchaseId === purchase.id"
-                  @click="deletePurchase(purchase)"
-                >
-                  {{ deletingPurchaseId === purchase.id ? 'Deleting...' : 'Delete' }}
-                </button>
-              </div>
-          </article>
-        </div>
+                <footer v-if="isAdmin" class="purchase__actions">
+                  <button type="button" class="shop-button shop-button--small" @click="startEditPurchase(purchase)">
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    class="shop-button shop-button--small shop-button--danger"
+                    :disabled="deletingPurchaseId === purchase.id"
+                    @click="deletePurchase(purchase)"
+                  >
+                    {{ deletingPurchaseId === purchase.id ? 'Deleting…' : 'Delete' }}
+                  </button>
+                </footer>
+              </article>
+            </li>
+          </ol>
+        </template>
       </section>
-
     </div>
 
-    <!-- ─── Purchase modal ─── -->
     <Teleport to="body">
-      <Transition name="shop-modal">
-        <div v-if="showModal" class="modal-overlay" @click.self="closePurchaseModal">
-          <div class="purchase-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <!-- ─── Purchase dialog: registering or editing a Looster ─── -->
+      <Transition name="shop-dialog">
+        <div v-if="showModal" class="shop-dialog" @mousedown.self="closePurchaseModal">
+          <section
+            ref="purchasePanel"
+            class="shop-dialog__panel"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="purchase-dialog-title"
+            tabindex="-1"
+          >
+            <span class="shop-dialog__corner shop-dialog__corner--tl" aria-hidden="true" />
+            <span class="shop-dialog__corner shop-dialog__corner--tr" aria-hidden="true" />
+            <span class="shop-dialog__corner shop-dialog__corner--bl" aria-hidden="true" />
+            <span class="shop-dialog__corner shop-dialog__corner--br" aria-hidden="true" />
 
-            <button type="button" class="purchase-modal__close" aria-label="Close" @click="closePurchaseModal">✕</button>
+            <button type="button" class="shop-dialog__close" aria-label="Close" @click="closePurchaseModal">×</button>
 
-            <div class="purchase-modal__header">
-              <p class="purchase-modal__eyebrow">Register Purchase</p>
-              <h2 id="modal-title" class="purchase-modal__title">{{ editingPurchaseId ? 'Edit Looster' : 'Looster Pack' }}</h2>
-              <p class="purchase-modal__subtitle">
-                {{ isAdmin ? 'Admins can assign purchases to any player.' : 'Purchases are saved to your own player record.' }}
-              </p>
+            <!-- The frame stays put (its corner brackets with it); only the content scrolls. -->
+            <div class="shop-dialog__scroll">
+              <header class="shop-dialog__head">
+                <p class="shop-dialog__eyebrow">{{ editingPurchaseId ? 'Edit purchase' : 'Register purchase' }}</p>
+                <div class="shop-dialog__sigil" aria-hidden="true">
+                  <div class="booster-fan booster-fan--small">
+                    <span class="booster-fan__card booster-fan__card--left" />
+                    <span class="booster-fan__card booster-fan__card--right" />
+                    <span class="booster-fan__card booster-fan__card--center">
+                      <span class="booster-fan__glyph">✦</span>
+                    </span>
+                  </div>
+                </div>
+                <h2 id="purchase-dialog-title" class="shop-dialog__title">{{ editingPurchaseId ? 'Edit Looster' : 'Looster Pack' }}</h2>
+                <p class="shop-dialog__status">
+                  {{ isAdmin ? 'Admins can assign purchases to any player.' : 'Purchases are saved to your own player record.' }}
+                </p>
+              </header>
+
+              <form id="purchase-form" class="shop-dialog__form" @submit.prevent="submitPurchaseAndClose">
+                <div class="shop-dialog__sides">
+                  <!-- The pack -->
+                  <section class="shop-side">
+                    <header class="shop-side__head">
+                      <p class="shop-side__label">The pack</p>
+                      <p class="shop-side__sub">Who bought it, when, and which set</p>
+                    </header>
+
+                    <div class="shop-side__fields">
+                      <label class="shop-field shop-field--wide">
+                        <span class="shop-field__label">Player</span>
+                        <select v-if="isAdmin && !editingPurchaseId" v-model="form.playerName" class="shop-field__input">
+                          <option v-for="name in selectablePlayers" :key="name" :value="name">{{ displayName(name) }}</option>
+                        </select>
+                        <input v-else :value="displayName(form.playerName)" class="shop-field__input" readonly />
+                      </label>
+
+                      <label class="shop-field">
+                        <span class="shop-field__label">Purchase date</span>
+                        <input v-model="form.date" type="date" class="shop-field__input" required />
+                      </label>
+
+                      <label class="shop-field">
+                        <span class="shop-field__label">Price in euro</span>
+                        <input v-model.number="form.priceEuro" type="number" min="0" step="0.01" class="shop-field__input" placeholder="0.00" required />
+                      </label>
+
+                      <label class="shop-field">
+                        <span class="shop-field__label">Set code <em>{{ standardSetsOnly ? 'Standard sets only' : 'optional' }}</em></span>
+                        <input
+                          v-model="form.set"
+                          type="text"
+                          class="shop-field__input"
+                          placeholder="e.g. OTJ"
+                          spellcheck="false"
+                          :list="standardSetsOnly ? 'shop-standard-sets' : undefined"
+                          :required="standardSetsOnly && !editingPurchaseId"
+                        />
+                        <datalist v-if="standardSetsOnly" id="shop-standard-sets">
+                          <option v-for="set in STANDARD_SETS" :key="set.code" :value="set.code.toUpperCase()">{{ set.name }}</option>
+                        </datalist>
+                      </label>
+
+                      <label class="shop-field">
+                        <span class="shop-field__label">Set name <em>optional</em></span>
+                        <input v-model="form.setName" type="text" class="shop-field__input" placeholder="e.g. Outlaws of Thunder Junction" />
+                      </label>
+                    </div>
+                  </section>
+
+                  <!-- What was in it -->
+                  <section class="shop-side shop-side--cards">
+                    <header class="shop-side__head">
+                      <div>
+                        <p class="shop-side__label">Cards</p>
+                        <p class="shop-side__sub">Optional: what was in the pack</p>
+                      </div>
+                      <div class="card-entry__mode" role="group" aria-label="Card entry mode">
+                        <button
+                          type="button"
+                          class="card-entry__mode-button"
+                          :class="{ 'card-entry__mode-button--active': cardEntryMode === 'list' }"
+                          :aria-pressed="cardEntryMode === 'list'"
+                          @click="setCardEntryMode('list')"
+                        >
+                          List
+                        </button>
+                        <button
+                          type="button"
+                          class="card-entry__mode-button"
+                          :class="{ 'card-entry__mode-button--active': cardEntryMode === 'manual' }"
+                          :aria-pressed="cardEntryMode === 'manual'"
+                          @click="setCardEntryMode('manual')"
+                        >
+                          One by one
+                        </button>
+                      </div>
+                    </header>
+
+                    <template v-if="cardEntryMode === 'list'">
+                      <label class="visually-hidden" for="purchase-cards-text">Cards, separated by commas</label>
+                      <textarea
+                        id="purchase-cards-text"
+                        v-model="form.cardsText"
+                        class="shop-field__input shop-field__input--area"
+                        placeholder="Card names, separated by commas"
+                      />
+                    </template>
+
+                    <div v-else class="card-entry">
+                      <p class="card-entry__hint">Cards are checked 1.5 seconds after you stop typing. Click a preview to choose another printing.</p>
+                      <div v-for="(entry, index) in manualCardEntries" :key="entry.id" class="card-entry__row">
+                        <div class="card-entry__input-wrap">
+                          <input
+                            :value="entry.name"
+                            type="text"
+                            class="shop-field__input"
+                            placeholder="Card name"
+                            :aria-label="`Card ${index + 1}`"
+                            @input="updateManualCardName(index, ($event.target as HTMLInputElement).value)"
+                          />
+                          <span v-if="entry.loading" class="card-entry__spinner" aria-label="Checking Scryfall" />
+                        </div>
+                        <button
+                          v-if="entry.name.trim()"
+                          type="button"
+                          class="card-entry__preview"
+                          :class="{ 'card-entry__preview--missing': !entry.card, 'card-entry__preview--loading': entry.loading }"
+                          :disabled="entry.loading || entry.printingsLoading"
+                          :title="entry.card ? `${entry.card.name}: choose another printing` : 'Choose a printing'"
+                          @click="openPrintingPicker(index)"
+                        >
+                          <img v-if="entry.card" loading="lazy" decoding="async" :src="getCardImageUrl(entry.card, 'small') || undefined" :alt="entry.card.name" />
+                          <span v-else>{{ entry.loading ? 'Checking…' : 'Not found: choose printing' }}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </section>
+                </div>
+
+                <!-- What it costs -->
+                <dl v-if="!editingPurchaseId" class="shop-dialog__ledger">
+                  <div class="shop-dialog__ledger-item">
+                    <dt>Current L-Points</dt>
+                    <dd>{{ fmt(selectedRemainingBalance) }}</dd>
+                  </div>
+                  <div class="shop-dialog__ledger-item">
+                    <dt>Cost</dt>
+                    <dd class="shop-dialog__ledger-cost">−{{ fmt(selectedShopItemCost) }}</dd>
+                  </div>
+                  <div class="shop-dialog__ledger-item">
+                    <dt>After purchase</dt>
+                    <dd :class="{ 'shop-dialog__ledger-low': projectedRemainingBalance < 0 }">{{ fmt(projectedRemainingBalance) }}</dd>
+                  </div>
+                </dl>
+
+                <p v-if="!editingPurchaseId && projectedRemainingBalance < 0" class="shop-dialog__warning" role="alert">
+                  This player does not currently have enough L-Points for a Looster at the configured cost.
+                </p>
+
+                <footer class="shop-dialog__actions">
+                  <p class="shop-dialog__hint">
+                    {{ editingPurchaseId
+                      ? 'Changes are saved to the purchase history right away.'
+                      : 'The Looster appears in the history and can be picked as a card source in the cardpool.' }}
+                  </p>
+                  <div class="shop-dialog__buttons">
+                    <button type="button" class="shop-button shop-button--quiet" @click="closePurchaseModal">Cancel</button>
+                    <button
+                      type="submit"
+                      class="shop-button shop-button--primary"
+                      :disabled="savingPurchase || (!editingPurchaseId && projectedRemainingBalance < 0)"
+                    >
+                      {{ savingPurchase ? 'Processing…' : editingPurchaseId ? 'Save changes' : 'Confirm purchase' }}
+                    </button>
+                  </div>
+                </footer>
+                <p v-if="errorMessage" class="shop-dialog__error" role="alert">{{ errorMessage }}</p>
+              </form>
             </div>
 
-            <form class="modal-form" @submit.prevent="submitPurchaseAndClose">
-
-              <p v-if="errorMessage" class="form-msg form-msg--error">{{ errorMessage }}</p>
-
-              <div class="modal-form__grid">
-                <label class="form-field">
-                  <span class="form-label">Player</span>
-                  <select v-if="isAdmin && !editingPurchaseId" v-model="form.playerName" class="form-input">
-                    <option v-for="name in selectablePlayers" :key="name" :value="name">{{ displayName(name) }}</option>
-                  </select>
-                  <input v-else :value="displayName(form.playerName)" class="form-input" readonly />
-                </label>
-
-                <label class="form-field">
-                  <span class="form-label">Purchase Date</span>
-                  <input v-model="form.date" type="date" class="form-input" required />
-                </label>
-
-                <label class="form-field">
-                  <span class="form-label">Set Code (optional)</span>
-                  <input v-model="form.set" type="text" class="form-input" placeholder="e.g. OTJ" spellcheck="false" />
-                </label>
-
-                <label class="form-field">
-                  <span class="form-label">Set Name (optional)</span>
-                  <input v-model="form.setName" type="text" class="form-input" placeholder="e.g. Outlaws of Thunder Junction" />
-                </label>
-
-                <label class="form-field">
-                  <span class="form-label">Price In Euro</span>
-                  <input v-model.number="form.priceEuro" type="number" min="0" step="0.01" class="form-input" placeholder="0.00" required />
-                </label>
-              </div>
-
-              <section class="card-entry">
-                <div class="card-entry__header">
-                  <span class="form-label">Cards (optional)</span>
-                  <div class="card-entry__mode" role="group" aria-label="Card entry mode">
-                    <button
-                      type="button"
-                      class="card-entry__mode-button"
-                      :class="{ 'card-entry__mode-button--active': cardEntryMode === 'list' }"
-                      @click="setCardEntryMode('list')"
-                    >
-                      Comma-separated list
-                    </button>
-                    <button
-                      type="button"
-                      class="card-entry__mode-button"
-                      :class="{ 'card-entry__mode-button--active': cardEntryMode === 'manual' }"
-                      @click="setCardEntryMode('manual')"
-                    >
-                      Add cards manually
-                    </button>
-                  </div>
-                </div>
-
-                <textarea
-                  v-if="cardEntryMode === 'list'"
-                  v-model="form.cardsText"
-                  class="form-input form-textarea"
-                  placeholder="Enter a comma-separated card list"
-                />
-
-                <div v-else class="card-entry__manual">
-                  <p class="card-entry__hint">Cards are checked 1.5 seconds after you stop typing. Click a preview to choose another printing.</p>
-                  <div v-for="(entry, index) in manualCardEntries" :key="entry.id" class="card-entry__row">
-                    <div class="card-entry__input-wrap">
-                      <input
-                        :value="entry.name"
-                        type="text"
-                        class="form-input"
-                        placeholder="Card name"
-                        @input="updateManualCardName(index, ($event.target as HTMLInputElement).value)"
-                      />
-                      <span v-if="entry.loading" class="card-entry__spinner" aria-label="Checking Scryfall" />
-                    </div>
-                    <button
-                      v-if="entry.name.trim()"
-                      type="button"
-                      class="card-entry__preview"
-                      :class="{ 'card-entry__preview--missing': !entry.card, 'card-entry__preview--loading': entry.loading }"
-                      :disabled="entry.loading || entry.printingsLoading"
-                      @click="openPrintingPicker(index)"
-                    >
-                      <img loading="lazy" decoding="async" v-if="entry.card" :src="getCardImageUrl(entry.card, 'small') || undefined" :alt="entry.card.name" />
-                      <span v-else>{{ entry.loading ? 'Checking…' : 'Card or printing not found — choose printing' }}</span>
-                    </button>
-                  </div>
-                </div>
-              </section>
-
-              <div v-if="!editingPurchaseId" class="modal-balance">
-                <div class="modal-balance__item">
-                  <span class="modal-balance__label">Current L-Points</span>
-                  <strong class="modal-balance__value">{{ fmt(selectedRemainingBalance) }}</strong>
-                </div>
-                <div class="modal-balance__item">
-                  <span class="modal-balance__label">Cost</span>
-                  <strong class="modal-balance__value">-{{ fmt(selectedShopItemCost) }}</strong>
-                </div>
-                <div class="modal-balance__item">
-                  <span class="modal-balance__label">After Cost</span>
-                  <strong class="modal-balance__value" :class="{ 'modal-balance__value--danger': projectedRemainingBalance < 0 }">
-                    {{ fmt(projectedRemainingBalance) }}
-                  </strong>
-                </div>
-              </div>
-
-              <p v-if="!editingPurchaseId && projectedRemainingBalance < 0" class="modal-warning">
-                This player does not currently have enough L-Points for a Looster at the configured cost.
-              </p>
-
-              <div class="modal-form__actions">
-                <button type="button" class="btn btn--ghost btn--sm" @click="closePurchaseModal">Cancel</button>
-                <button type="submit" class="modal-confirm-btn" :disabled="savingPurchase || (!editingPurchaseId && projectedRemainingBalance < 0)">
-                  {{ savingPurchase ? 'Processing...' : editingPurchaseId ? 'Save Changes' : 'Confirm Purchase' }}
-                </button>
-              </div>
-
-            </form>
-
-            <div v-if="printingPicker.open" class="printing-picker" role="dialog" aria-label="Choose card printing">
-              <div class="printing-picker__backdrop" @click="closePrintingPicker" />
-              <section class="printing-picker__panel">
-                <button type="button" class="printing-picker__close" aria-label="Close printing chooser" @click="closePrintingPicker">✕</button>
-                <h3>Choose a printing</h3>
-                <p v-if="printingPicker.loading">Loading available printings…</p>
-                <p v-else-if="printingPicker.printings.length === 0">No printings were found for this card.</p>
-                <div v-else class="printing-picker__grid">
+            <!-- Choosing a printing: a layer over the dialog, like the trade's deck warning. -->
+            <div
+              v-if="printingPicker.open"
+              class="shop-layer"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="printing-picker-title"
+              @mousedown.self="closePrintingPicker"
+            >
+              <section class="shop-layer__panel shop-layer__panel--wide">
+                <button type="button" class="shop-dialog__close" aria-label="Close printing chooser" @click="closePrintingPicker">×</button>
+                <p class="shop-layer__eyebrow">{{ manualCardEntries[printingPicker.entryIndex]?.name || 'Card' }}</p>
+                <h3 id="printing-picker-title" class="shop-layer__title">Choose a printing</h3>
+                <p v-if="printingPicker.loading" class="shop-layer__text">Loading available printings…</p>
+                <p v-else-if="printingPicker.printings.length === 0" class="shop-layer__text">No printings were found for this card.</p>
+                <div v-else class="printing-grid">
                   <button
                     v-for="card in printingPicker.printings"
                     :key="card.id"
                     type="button"
-                    class="printing-picker__card"
+                    class="printing-grid__card"
                     @click="selectPrinting(card)"
                   >
-                    <img loading="lazy" decoding="async" :src="getCardImageUrl(card, 'normal') || undefined" :alt="`${card.name} — ${card.set_name}`" />
-                    <span>{{ card.set.toUpperCase() }} · {{ card.set_name }}</span>
+                    <img loading="lazy" decoding="async" :src="getCardImageUrl(card, 'normal') || undefined" :alt="`${card.name}, ${card.set_name}`" class="printing-grid__img" />
+                    <span class="printing-grid__set">{{ card.set.toUpperCase() }}</span>
+                    <span class="printing-grid__name">{{ card.set_name }}</span>
                   </button>
                 </div>
               </section>
             </div>
-          </div>
+          </section>
         </div>
       </Transition>
+
+      <!-- ─── A yes/no question (unlocking an upgrade, deleting a purchase) ─── -->
+      <Transition name="shop-dialog">
+        <div v-if="confirmRequest" class="shop-dialog shop-dialog--confirm" @mousedown.self="answerConfirm(false)">
+          <section
+            ref="confirmPanel"
+            class="shop-dialog__panel shop-dialog__panel--narrow"
+            :class="{ 'shop-dialog__panel--danger': confirmRequest.danger }"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="shop-confirm-title"
+            aria-describedby="shop-confirm-text"
+            tabindex="-1"
+          >
+            <span class="shop-dialog__corner shop-dialog__corner--tl" aria-hidden="true" />
+            <span class="shop-dialog__corner shop-dialog__corner--tr" aria-hidden="true" />
+            <span class="shop-dialog__corner shop-dialog__corner--bl" aria-hidden="true" />
+            <span class="shop-dialog__corner shop-dialog__corner--br" aria-hidden="true" />
+
+            <button type="button" class="shop-dialog__close" aria-label="Close" @click="answerConfirm(false)">×</button>
+
+            <div class="shop-dialog__scroll">
+              <header class="shop-dialog__head">
+                <p class="shop-dialog__eyebrow">{{ confirmRequest.eyebrow }}</p>
+                <h2 id="shop-confirm-title" class="shop-dialog__title shop-dialog__title--small">{{ confirmRequest.title }}</h2>
+                <p id="shop-confirm-text" class="shop-dialog__status">{{ confirmRequest.text }}</p>
+              </header>
+              <div class="shop-dialog__buttons shop-dialog__buttons--center">
+                <button type="button" class="shop-button shop-button--quiet" @click="answerConfirm(false)">Cancel</button>
+                <button
+                  type="button"
+                  class="shop-button"
+                  :class="confirmRequest.danger ? 'shop-button--danger' : 'shop-button--primary'"
+                  @click="answerConfirm(true)"
+                >
+                  {{ confirmRequest.confirmLabel }}
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </Transition>
+
+      <img
+        v-if="cardPreview.url"
+        :src="cardPreview.url"
+        alt=""
+        class="shop-card-preview"
+        :style="{ left: `${cardPreview.x}px`, top: `${cardPreview.y}px` }"
+      />
     </Teleport>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { fetchCardPrintingsByName, fetchCardsByIdentifiers, fetchCardsByName, fetchSetByCode, getCardImageUrl } from '~/services/scryfallService'
 import { formatPlayerName } from '~/utils/playerNames'
 import type { LoosterCardPrinting, LoosterPurchaseRecord } from '~/utils/loosterPurchases'
 import type { ScryfallCard } from '~/services/scryfallService'
 import { getShopItems, getStartedSeasonCount, type ShopItem } from '~/utils/shopOptions'
+import { isStandardSet, STANDARD_SETS } from '~/utils/standardSets'
 
 const { displayName } = usePlayerNames()
 
@@ -519,7 +653,21 @@ await Promise.all([initLeagueState(), initSettings()])
 const { data: allPlayers } = await useFetch<string[]>('/api/players')
 
 const showModal = ref(false)
-useScrollLock(showModal)
+
+/** A yes/no question in the shop's own dialog frame (instead of window.confirm). */
+type ConfirmRequest = {
+  eyebrow: string
+  title: string
+  text: string
+  confirmLabel: string
+  danger?: boolean
+  resolve: (confirmed: boolean) => void
+}
+const confirmRequest = ref<ConfirmRequest | null>(null)
+const confirmPanel = ref<HTMLElement | null>(null)
+const purchasePanel = ref<HTMLElement | null>(null)
+
+useScrollLock(() => showModal.value || Boolean(confirmRequest.value))
 const viewMode = ref<'shop' | 'history'>('shop')
 const purchases = ref<LoosterPurchaseRecord[]>([])
 const selectedHistoryPlayer = ref('')
@@ -617,6 +765,8 @@ watch(purchaseSetOptions, (options) => {
 })
 
 const loosterCost = computed(() => settings.value.shop.loosterCost)
+/** Admin setting: Loosters only from sets that were once Standard legal. */
+const standardSetsOnly = computed(() => settings.value.shop.standardSetsOnly)
 const shopItems = computed(() => getShopItems(settings.value, loosterCost.value))
 const selectedShopItem = computed<ShopItem | null>(() =>
   shopItems.value.find((item) => item.id === selectedShopItemId.value) ?? shopItems.value[0] ?? null,
@@ -717,11 +867,78 @@ watch(
 onMounted(() => {
   resetManualCardEntries()
   void loadPurchases()
+  window.addEventListener('keydown', onKeydown)
 })
 
 onBeforeUnmount(() => {
   if (manualCardLookupTimer) clearTimeout(manualCardLookupTimer)
+  window.removeEventListener('keydown', onKeydown)
 })
+
+// ── Dialogs ──────────────────────────────────────────────────────────────────
+
+function askConfirm(request: Omit<ConfirmRequest, 'resolve'>) {
+  return new Promise<boolean>((resolve) => {
+    confirmRequest.value = { ...request, resolve }
+  })
+}
+
+function answerConfirm(confirmed: boolean) {
+  const request = confirmRequest.value
+  confirmRequest.value = null
+  request?.resolve(confirmed)
+}
+
+// Escape closes the topmost layer: the question, the printing chooser, then the dialog.
+function onKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Escape') return
+  if (confirmRequest.value) answerConfirm(false)
+  else if (printingPicker.open) closePrintingPicker()
+  else if (showModal.value) closePurchaseModal()
+}
+
+watch(showModal, (open) => {
+  if (open) void nextTick(() => purchasePanel.value?.focus())
+})
+
+watch(confirmRequest, (request) => {
+  if (request) void nextTick(() => confirmPanel.value?.focus())
+})
+
+// ── History: dates and the card preview ──────────────────────────────────────
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+function dateParts(value: string) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value ?? '')
+  if (!match) return { day: '—', month: '', year: '' }
+  return { day: match[3], month: MONTHS[Number(match[2]) - 1] ?? '', year: match[1] }
+}
+
+const cardPreview = reactive({ url: '', x: 0, y: 0 })
+const PREVIEW_WIDTH = 260
+const PREVIEW_HEIGHT = Math.round(PREVIEW_WIDTH * 88 / 63)
+
+function placeCardPreview(x: number, y: number) {
+  const right = x + 20
+  cardPreview.x = right + PREVIEW_WIDTH > window.innerWidth ? Math.max(8, x - 20 - PREVIEW_WIDTH) : right
+  cardPreview.y = Math.min(Math.max(y - PREVIEW_HEIGHT / 2, 8), Math.max(window.innerHeight - PREVIEW_HEIGHT - 8, 8))
+}
+
+function showCardPreview(purchase: LoosterPurchaseRecord, card: string, event: MouseEvent) {
+  cardPreview.url = purchaseCardImages.value[getPurchaseCardLookupKey(purchase, card)]?.hoverUrl ?? ''
+  if (cardPreview.url) placeCardPreview(event.clientX, event.clientY)
+}
+
+function moveCardPreview(event: MouseEvent) {
+  if (cardPreview.url) placeCardPreview(event.clientX, event.clientY)
+}
+
+function hideCardPreview() {
+  cardPreview.url = ''
+}
+
+watch(viewMode, hideCardPreview)
 
 function openPurchaseModal() {
   successMessage.value = ''
@@ -796,7 +1013,12 @@ async function submitPurchaseAndClose() {
 async function purchaseUpgrade(item: ShopItem) {
   if (isShopItemActionDisabled(item) || !currentPlayerName.value) return
 
-  const confirmed = window.confirm(`Buy ${item.name} for ${fmt(item.cost)} L-Points?`)
+  const confirmed = await askConfirm({
+    eyebrow: 'Commander upgrade',
+    title: item.name,
+    text: `Unlock it for ${fmt(item.cost)} L-Points. You keep ${fmt(round3(selectedRemainingBalance.value - item.cost))} L-Points afterwards.`,
+    confirmLabel: `Unlock for ${fmt(item.cost)} L-Pts`,
+  })
   if (!confirmed) return
 
   successMessage.value = ''
@@ -1170,6 +1392,14 @@ async function submitPurchase() {
     return
   }
 
+  // Editing keeps an older Looster's set; the server checks a changed one.
+  if (standardSetsOnly.value && !editingPurchaseId.value && !isStandardSet(form.set)) {
+    errorMessage.value = form.set.trim()
+      ? `${form.set.trim().toUpperCase()} was never Standard legal: a Looster has to come from a core set or Standard expansion.`
+      : 'Name the set of the Looster: only sets that were once Standard legal are allowed.'
+    return
+  }
+
   savingPurchase.value = true
 
   try {
@@ -1236,7 +1466,13 @@ function cancelEditPurchase() {
 }
 
 async function deletePurchase(purchase: LoosterPurchaseRecord) {
-  const confirmed = window.confirm(`Delete purchase for ${displayName(purchase.playerName)} from ${purchase.date}?`)
+  const confirmed = await askConfirm({
+    eyebrow: 'Purchase history',
+    title: 'Delete this purchase?',
+    text: `${displayName(purchase.playerName)}'s ${purchase.name} from ${purchase.date} is removed from the history.`,
+    confirmLabel: 'Delete purchase',
+    danger: true,
+  })
   if (!confirmed) return
 
   successMessage.value = ''
@@ -1406,296 +1642,247 @@ async function syncFormSetDetails(setCode: string) {
 </script>
 
 <style lang="scss" scoped>
+// Same tones as the trade dialog.
+$done-color: #8fbf73;
+$faulty-color: #e0605a;
+
 // ── Layout shell ──────────────────────────────────────────────────────────────
 
-.shop-shell {
+.shop {
   width: min(1100px, 100%);
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: $spacing-8;
-}
-
-// ── Storefront banner ─────────────────────────────────────────────────────────
-
-.shop-banner {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr);
   gap: $spacing-6;
-  padding: $spacing-6;
-  border-radius: $border-radius-xl;
-  background:
-    radial-gradient(ellipse at 25% 60%, rgba($color-primary, 0.18) 0%, transparent 50%),
-    radial-gradient(ellipse at 75% 20%, rgba($color-accent, 0.05) 0%, transparent 45%),
-    linear-gradient(135deg, rgba(15, 8, 30, 0.96), rgba(9, 7, 6, 0.98));
-  backdrop-filter: blur(3px);
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 240, 214, 0.03),
-    $shadow-lg;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
   overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
 
-  &::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: 2px;
-    background: linear-gradient(90deg,
-      transparent 0%,
-      rgba($color-accent, 0.55) 25%,
-      rgba($color-primary-light, 0.55) 75%,
-      transparent 100%
-    );
+// ── The purse: ledger-style summary strip ────────────────────────────────────
+
+.shop-purse {
+  align-self: center;
+  display: flex;
+  gap: 1px;
+  border: 1px solid rgba($color-accent, 0.22);
+  background: rgba($color-accent, 0.14);
+  box-shadow: $shadow-md;
+
+  &__item {
+    min-width: 9rem;
+    padding: $spacing-3 $spacing-6;
+    background: linear-gradient(180deg, #14110e, #0a0908);
+    text-align: center;
+
+    dt {
+      @include ui-label(0.62rem);
+      letter-spacing: 0.2em;
+      color: $color-text-muted;
+    }
+
+    dd {
+      margin-top: 2px;
+      font-family: $font-family-ui;
+      font-size: $font-size-2xl;
+      font-weight: $font-weight-semibold;
+      color: $color-accent;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.2;
+
+      small {
+        @include ui-label(0.6rem);
+        color: $color-text-muted;
+      }
+    }
   }
 
-  &__copy {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-  }
-
-  &__eyebrow {
-    margin: 0 0 $spacing-2;
-    font-size: 10px;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: rgba($color-accent, 0.85);
-    font-weight: $font-weight-semibold;
-  }
-
-  &__title {
-    margin: 0;
-    font-size: clamp(2.2rem, 5vw, 3.4rem);
-    color: $color-text;
-    line-height: 1.1;
-    text-shadow: 0 0 40px rgba($color-primary-light, 0.2);
-  }
-
-  &__subtitle {
-    margin: $spacing-3 0 0;
-    max-width: 38rem;
-    color: $color-text-muted;
-    line-height: 1.7;
-    font-size: $font-size-sm;
-  }
-
-  &__stats {
-    display: flex;
-    flex-direction: column;
-    gap: $spacing-3;
-    justify-content: center;
+  &__value--low {
+    color: $faulty-color !important;
   }
 }
 
-// ── Stat cards ────────────────────────────────────────────────────────────────
+// ── Messages ──────────────────────────────────────────────────────────────────
 
-.shop-stat {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: $spacing-3;
-  padding: $spacing-3 $spacing-4;
-  border-radius: $border-radius-lg;
-  background:
-    linear-gradient(180deg, rgba($color-primary, 0.08), rgba(255, 255, 255, 0.01)),
-    rgba(9, 8, 7, 0.72);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.02);
+.shop-msg {
+  padding: $spacing-2 $spacing-4;
+  border-left: 3px solid currentColor;
+  font-size: $font-size-sm;
 
-  &__label {
-    font-size: 10px;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-    font-weight: $font-weight-semibold;
-    color: rgba($color-primary-light, 0.75);
+  &--success {
+    background: rgba($done-color, 0.08);
+    color: $done-color;
   }
 
-  &__value {
-    font-size: $font-size-lg;
-    font-weight: $font-weight-bold;
-    color: $color-text;
-    text-align: right;
-
-    small {
-      font-size: 9px;
-      font-weight: $font-weight-semibold;
-      letter-spacing: 0.08em;
-      color: $color-text-muted;
-      margin-left: 3px;
-    }
-
-    &--low {
-      color: $color-danger;
-    }
+  &--error {
+    background: rgba($faulty-color, 0.08);
+    color: $faulty-color;
   }
 }
 
 // ── View toggle ───────────────────────────────────────────────────────────────
 
 .shop-tabs {
-  display: inline-flex;
-  gap: $spacing-1;
-  padding: $spacing-1;
-  width: fit-content;
-  border-radius: $border-radius-full;
-  background: rgba($color-bg, 0.6);
+  align-self: center;
+  @include sort-toggle-group;
 }
 
 .shop-tab {
-  appearance: none;
   display: inline-flex;
   align-items: center;
   gap: $spacing-2;
-  border-radius: $border-radius-full;
-  padding: $spacing-2 $spacing-4;
-  background: transparent;
-  color: $color-text-muted;
-  font: inherit;
-  font-size: $font-size-sm;
-  font-weight: $font-weight-semibold;
-  cursor: pointer;
-  transition: background $transition-fast, color $transition-fast, border-color $transition-fast;
-
-  &:hover {
-    color: $color-text;
-    background: rgba($color-primary-light, 0.08);
-  }
+  padding: 8px 20px;
+  @include sort-toggle;
+  font-size: 0.72rem;
 
   &--active {
-    background: rgba($color-primary, 0.72);
-    border-color: rgba($color-primary-light, 0.35);
-    color: $color-text;
+    @include sort-toggle-active;
   }
 
   &__count {
-    display: inline-grid;
-    place-items: center;
     min-width: 18px;
-    height: 18px;
     padding: 0 5px;
-    border-radius: $border-radius-full;
-    background: rgba($color-primary-light, 0.2);
-    color: $color-primary-light;
-    font-size: 10px;
-    font-weight: $font-weight-bold;
-    line-height: 1;
+    background: rgba(255, 255, 255, 0.08);
+    font-size: 0.62rem;
+    line-height: 16px;
+    text-align: center;
   }
 
   &--active &__count {
-    background: rgba(255, 255, 255, 0.15);
-    color: $color-text;
+    background: rgba($color-text-inverse, 0.18);
   }
+}
+
+// ── Sections ──────────────────────────────────────────────────────────────────
+
+.shop-section__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: $spacing-3 $spacing-6;
+  margin-bottom: $spacing-6;
+  padding-bottom: $spacing-2;
+  border-bottom: 1px solid rgba($color-accent, 0.18);
+}
+
+.shop-section__title {
+  display: inline-flex;
+  align-items: center;
+  gap: $spacing-3;
+  font-size: $font-size-xl;
+}
+
+.shop-section__count {
+  min-width: 26px;
+  padding: 1px 8px;
+  background: rgba(255, 255, 255, 0.06);
+  font-family: $font-family-ui;
+  font-size: $font-size-sm;
+  color: $color-text-muted;
+  text-align: center;
+}
+
+.shop-section__hint {
+  font-size: $font-size-xs;
+  color: $color-text-muted;
 }
 
 // ── Shop floor ────────────────────────────────────────────────────────────────
 
 .shop-floor {
-  &__header {
-    display: flex;
-    align-items: baseline;
-    gap: $spacing-3;
-    margin-bottom: $spacing-6;
-    padding-bottom: $spacing-3;
-    border-bottom: 1px solid rgba($color-primary-light, 0.1);
-  }
-
-  &__title {
-    margin: 0;
-    font-size: $font-size-xl;
-    color: $color-text;
-    letter-spacing: 0.04em;
-  }
-
-  &__hint {
-    margin: 0;
-    font-size: $font-size-xs;
-    color: $color-text-muted;
-    letter-spacing: 0.04em;
-  }
-
-  &__grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 300px));
-    gap: $spacing-6;
-    justify-content: start;
-  }
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: $spacing-6;
 }
-
-// ── Shop item card ────────────────────────────────────────────────────────────
 
 .shop-item {
   position: relative;
   display: flex;
   flex-direction: column;
-  border-radius: $border-radius-xl;
-  background: linear-gradient(180deg, rgba(22, 10, 45, 0.97), rgba(9, 5, 20, 0.99));
+  border: 1px solid rgba(0, 0, 0, 0.6);
+  border-top: 2px solid rgba($color-accent, 0.6);
+  background:
+    radial-gradient(120% 50% at 50% 0%, rgba($color-accent, 0.06), transparent 60%),
+    linear-gradient(180deg, #14110e, #0a0908 55%);
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.03),
-    0 12px 40px rgba(0, 0, 0, 0.55);
+    0 1.2rem 3rem -1rem rgba(0, 0, 0, 0.8),
+    inset 0 0 0 3px rgba(10, 9, 8, 0.9),
+    inset 0 0 0 4px rgba($color-accent, 0.08);
   cursor: pointer;
-  overflow: hidden;
-  transition: transform $transition-base, border-color $transition-base, box-shadow $transition-base;
   user-select: none;
+  transition: transform $transition-base, box-shadow $transition-base, border-color $transition-base;
 
-  &:hover:not(.shop-item--disabled) {
-    transform: translateY(-8px);
-    border-color: rgba($color-accent, 0.55);
-    box-shadow:
-      inset 0 0 0 1px rgba($color-accent, 0.05),
-      0 0 32px rgba($color-accent, 0.08),
-      0 24px 56px rgba(0, 0, 0, 0.65);
-
-    .shop-item__shimmer { opacity: 1; }
-    .shop-item__art { background-position: 50% 40%; }
-    .booster-fan__card--center {
-      box-shadow:
-        0 0 28px rgba($color-accent, 0.25),
-        0 8px 24px rgba(0, 0, 0, 0.6);
-    }
+  &--upgrade {
+    border-top-color: rgba($color-primary-light, 0.6);
   }
 
-  &--locked {
-    cursor: not-allowed;
-    filter: saturate(0.45) brightness(0.7);
+  &:hover:not(.shop-item--disabled),
+  &:focus-visible {
+    transform: translateY(-4px);
+    box-shadow:
+      0 1.6rem 3.4rem -1rem rgba(0, 0, 0, 0.9),
+      0 0 26px rgba($color-accent, 0.08),
+      inset 0 0 0 3px rgba(10, 9, 8, 0.9),
+      inset 0 0 0 4px rgba($color-accent, 0.18);
+
+    .booster-fan__card--center {
+      box-shadow:
+        0 0 26px rgba($color-accent, 0.3),
+        0 8px 22px rgba(0, 0, 0, 0.7);
+    }
+
+    .booster-fan__card--left { transform: rotate(-26deg); }
+    .booster-fan__card--right { transform: rotate(26deg); }
+  }
+
+  &:focus-visible {
+    outline: 1px solid rgba($color-accent, 0.65);
+    outline-offset: 3px;
   }
 
   &--disabled {
     cursor: not-allowed;
-  }
 
-  &:focus-visible {
-    outline: 2px solid rgba($color-accent, 0.65);
-    outline-offset: 3px;
+    .shop-item__art,
+    .shop-item__name {
+      filter: saturate(0.35) brightness(0.7);
+    }
   }
 }
 
-.shop-item__shimmer {
+.shop-item__corner {
   position: absolute;
-  inset: 0;
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.05) 0%, transparent 50%);
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity $transition-base;
   z-index: 1;
+  width: 14px;
+  height: 14px;
+  border: 0 solid rgba($color-accent, 0.6);
+  pointer-events: none;
+
+  &--tl { top: 8px; left: 8px; border-top-width: 1px; border-left-width: 1px; }
+  &--tr { top: 8px; right: 8px; border-top-width: 1px; border-right-width: 1px; }
 }
 
 .shop-item__art {
-  position: relative;
-  height: 190px;
   display: flex;
   align-items: center;
   justify-content: center;
-  background:
-    radial-gradient(ellipse at 50% 75%, rgba($color-primary, 0.35) 0%, transparent 60%),
-    radial-gradient(ellipse at 50% 20%, rgba($color-primary-dark, 0.2) 0%, transparent 55%),
-    linear-gradient(180deg, rgba(10, 5, 22, 0.9), rgba(18, 8, 40, 0.95));
-  border-bottom: 1px solid rgba($color-primary-light, 0.12);
-  overflow: hidden;
-  transition: background-position $transition-slow;
+  height: 180px;
+  background: radial-gradient(60% 70% at 50% 85%, rgba($color-primary, 0.3), transparent 70%);
+  border-bottom: 1px solid $border-color;
+
+  .shop-item--upgrade & {
+    background: radial-gradient(60% 70% at 50% 85%, rgba($color-accent, 0.14), transparent 70%);
+  }
 }
 
-// ── CSS booster fan art ───────────────────────────────────────────────────────
+// ── Booster fan: three cards, the front one blood with a gilt sigil ──────────
 
 .booster-fan {
   position: relative;
@@ -1704,64 +1891,84 @@ async function syncFormSetDetails(setCode: string) {
 
   &__card {
     position: absolute;
+    bottom: 0;
     width: 74px;
     height: 104px;
-    border-radius: $border-radius-md;
-    bottom: 0;
     transform-origin: bottom center;
+    transition: transform $transition-base, box-shadow $transition-base;
+
+    &--left,
+    &--right {
+      border: 1px solid rgba($color-accent, 0.35);
+      background:
+        repeating-linear-gradient(45deg, rgba($color-accent, 0.05) 0 1px, transparent 1px 7px),
+        linear-gradient(160deg, #1b1713, #0a0908);
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.6);
+    }
 
     &--left {
       left: 6px;
-      transform: rotate(-22deg);
-      background: linear-gradient(160deg, rgba(38, 18, 72, 0.97), rgba(12, 6, 28, 0.99));
-      border: 1px solid rgba($color-primary, 0.45);
-      box-shadow: -3px 6px 16px rgba(0, 0, 0, 0.5);
       z-index: 1;
+      transform: rotate(-22deg);
     }
 
     &--right {
       right: 6px;
-      transform: rotate(22deg);
-      background: linear-gradient(160deg, rgba(48, 22, 88, 0.97), rgba(16, 8, 36, 0.99));
-      border: 1px solid rgba($color-primary-light, 0.38);
-      box-shadow: 3px 6px 16px rgba(0, 0, 0, 0.5);
       z-index: 2;
+      transform: rotate(22deg);
     }
 
     &--center {
       left: 63px;
-      transform: translateY(-8px);
-      background: linear-gradient(160deg,
-        rgba(88, 44, 175, 0.97) 0%,
-        rgba(48, 22, 100, 0.99) 100%
-      );
-      border: 1px solid rgba($color-accent, 0.6);
-      box-shadow:
-        0 0 22px rgba($color-accent, 0.15),
-        0 8px 22px rgba(0, 0, 0, 0.55);
       z-index: 3;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      transition: box-shadow $transition-base;
+      display: grid;
+      place-items: center;
+      border: 1px solid rgba($color-accent, 0.7);
+      background: linear-gradient(180deg, #7a0b0b, #3e0505);
+      box-shadow:
+        inset 0 0 0 3px rgba(0, 0, 0, 0.35),
+        inset 0 0 0 4px rgba($color-accent, 0.3),
+        0 0 20px rgba($color-accent, 0.15),
+        0 8px 22px rgba(0, 0, 0, 0.65);
+      transform: translateY(-8px);
     }
+  }
+
+  &--upgrade &__card--center {
+    background: linear-gradient(180deg, #2a2219, #100d0a);
   }
 
   &__glyph {
     font-size: 1.6rem;
-    color: rgba($color-accent, 0.75);
-    text-shadow: 0 0 16px rgba($color-accent, 0.5);
+    color: $color-accent;
+    text-shadow: 0 0 14px rgba($color-accent, 0.55);
+  }
+
+  // A smaller fan for the dialog's head.
+  &--small {
+    width: 120px;
+    height: 78px;
+
+    .booster-fan__card {
+      width: 44px;
+      height: 62px;
+    }
+
+    .booster-fan__card--left { left: 4px; }
+    .booster-fan__card--right { right: 4px; }
+    .booster-fan__card--center { left: 38px; transform: translateY(-5px); }
+    .booster-fan__glyph { font-size: 1rem; }
   }
 }
 
 // ── Item body & footer ────────────────────────────────────────────────────────
 
 .shop-item__body {
-  padding: $spacing-4;
   flex: 1;
   display: flex;
   flex-direction: column;
   gap: $spacing-2;
+  padding: $spacing-4 $spacing-4 $spacing-3;
 }
 
 .shop-item__type-row {
@@ -1772,173 +1979,185 @@ async function syncFormSetDetails(setCode: string) {
 }
 
 .shop-item__type {
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
-  font-weight: $font-weight-semibold;
-  color: rgba($color-primary-light, 0.75);
+  @include ui-label(0.62rem);
+  letter-spacing: 0.2em;
+  color: $color-accent;
+
+  .shop-item--upgrade & {
+    color: $color-primary-light;
+  }
 }
 
 .shop-item__badge {
-  font-size: 9px;
-  font-weight: $font-weight-bold;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  padding: 2px 7px;
-  border-radius: $border-radius-full;
+  padding: 1px 8px;
+  @include ui-label(0.58rem);
+  letter-spacing: 0.14em;
+  background: rgba(255, 255, 255, 0.06);
+  color: $color-text-muted;
 
   &--available {
-    background: rgba($color-secondary, 0.14);
-    color: $color-secondary;
+    background: rgba($done-color, 0.14);
+    color: $done-color;
+  }
+
+  &--owned {
+    background: rgba($color-accent, 0.14);
+    color: $color-accent;
   }
 
   &--locked {
-    background: rgba($color-danger, 0.1);
-    color: rgba($color-danger, 0.8);
+    border: 1px dashed $border-color-strong;
+    background: transparent;
   }
 }
 
 .shop-item__name {
-  margin: 0;
-  font-family: $font-family-display;
+  font-family: $font-family-ornament;
   font-size: $font-size-2xl;
+  font-weight: $font-weight-normal;
+  line-height: 1.15;
+  letter-spacing: 0.02em;
   color: $color-text;
-  line-height: 1.1;
 }
 
 .shop-item__desc {
-  margin: 0;
   font-size: $font-size-xs;
-  color: $color-text-muted;
   line-height: 1.6;
+  color: $color-text-muted;
 }
 
 .shop-item__footer {
-  padding: $spacing-3 $spacing-4;
-  border-top: 1px solid rgba($color-primary-light, 0.1);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: $spacing-3;
-  background: rgba(0, 0, 0, 0.2);
+  padding: $spacing-3 $spacing-4;
+  border-top: 1px solid $border-color;
+  background: rgba(0, 0, 0, 0.35);
 }
 
 .shop-item__price {
   display: flex;
   align-items: baseline;
-  gap: 4px;
-
-  &-glyph {
-    font-size: $font-size-base;
-    color: $color-accent;
-  }
+  gap: 5px;
 
   &-amount {
-    font-size: $font-size-xl;
-    font-weight: $font-weight-bold;
-    color: $color-accent;
+    font-family: $font-family-ui;
+    font-size: $font-size-2xl;
+    font-weight: $font-weight-semibold;
     line-height: 1;
+    color: $color-accent;
+    font-variant-numeric: tabular-nums;
   }
 
   &-unit {
-    font-size: 9px;
-    font-weight: $font-weight-semibold;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: rgba($color-accent, 0.6);
+    @include ui-label(0.6rem);
+    color: $color-text-muted;
   }
 }
 
-.shop-item__buy-btn {
-  appearance: none;
-  padding: 7px 16px;
-  border-radius: $border-radius-md;
-  background: linear-gradient(135deg, rgba($color-accent, 0.85), rgba(180, 100, 8, 0.9));
-  border: 1px solid rgba($color-accent, 0.5);
-  color: #1a0e00;
-  font: inherit;
-  font-size: $font-size-xs;
-  font-weight: $font-weight-bold;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  cursor: pointer;
+.shop-item__buy {
+  padding: 8px 14px;
   white-space: nowrap;
-  transition: all $transition-fast;
+  @include button-major(0.66rem, 0.16em);
+}
 
-  &:hover:not(:disabled) {
-    background: linear-gradient(135deg, $color-accent, #c07008);
-    box-shadow: 0 0 14px rgba($color-accent, 0.3);
-    transform: translateY(-1px);
+// ── Buttons (same look as the trade dialog's) ────────────────────────────────
+
+.shop-button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: $spacing-2;
+  padding: 9px 18px;
+  border: 1px solid rgba($border-color, 0.8);
+  border-radius: $border-radius-md;
+  background: rgba($color-bg-elevated, 0.7);
+  color: $color-text-muted;
+  font: inherit;
+  font-size: $font-size-sm;
+  font-weight: $font-weight-semibold;
+  cursor: pointer;
+  transition: background $transition-fast, color $transition-fast, border-color $transition-fast;
+
+  &:hover:not(:disabled),
+  &:focus-visible,
+  &:focus-within {
+    color: $color-text;
+    border-color: rgba($color-accent, 0.4);
   }
 
   &:disabled {
-    background: rgba($color-danger, 0.15);
-    border-color: rgba($color-danger, 0.25);
-    color: rgba($color-danger, 0.7);
+    opacity: 0.5;
     cursor: not-allowed;
-    transform: none;
+  }
+
+  &--primary {
+    padding: 11px 22px;
+    @include button-major;
+  }
+
+  &--minor {
+    padding: 7px 16px;
+    @include button-minor;
+  }
+
+  &--quiet {
+    background: transparent;
+    border-color: rgba($border-color, 0.6);
+  }
+
+  &--small {
+    padding: 4px 12px;
+    font-size: $font-size-xs;
+  }
+
+  &--danger {
+    background: transparent;
+    border-color: rgba($color-danger, 0.4);
+    color: $faulty-color;
+
+    &:hover:not(:disabled),
+    &:focus-visible {
+      background: rgba($color-danger, 0.1);
+      border-color: rgba($color-danger, 0.6);
+      color: $faulty-color;
+    }
+  }
+
+  &--file {
+    max-width: 18rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }
 
-// ── Purchase history ──────────────────────────────────────────────────────────
+// ── History: filters, import, sync ───────────────────────────────────────────
 
-.shop-history {
-  &__header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: $spacing-4;
-    margin-bottom: $spacing-4;
-    padding-bottom: $spacing-3;
-    border-bottom: 1px solid rgba($color-primary-light, 0.1);
-  }
+.shop-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-3;
+}
 
-  &__title {
-    margin: 0;
-    font-size: $font-size-xl;
-    color: $color-text;
-    letter-spacing: 0.04em;
-  }
+.shop-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: $spacing-2;
 
-  &__subtitle {
-    margin: $spacing-1 0 0;
+  &__label {
+    @include ui-label(0.62rem);
     color: $color-text-muted;
-    font-size: $font-size-sm;
   }
 
-  &__count {
-    flex-shrink: 0;
-    min-width: 28px;
-    height: 28px;
-    display: grid;
-    place-items: center;
-    border-radius: $border-radius-full;
-    background: rgba($color-primary, 0.2);
-    color: $color-primary-light;
-    font-size: $font-size-xs;
-    font-weight: $font-weight-bold;
-    padding: 0 $spacing-2;
-  }
-
-  &__filter-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: $spacing-3;
-    margin-bottom: $spacing-4;
-  }
-
-  &__filter-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: $spacing-2;
-  }
-
-  &__filter {
-    min-width: 150px;
-    padding: $spacing-1 $spacing-3;
-    border-radius: $border-radius-sm;
-    background: $color-bg-elevated;
+  &__select {
+    min-width: 11rem;
+    padding: 6px 10px;
+    border: 1px solid $border-color-strong;
+    border-radius: 0;
+    background: rgba(3, 3, 3, 0.85);
     color: $color-text;
     font: inherit;
     font-size: $font-size-sm;
@@ -1946,61 +2165,8 @@ async function syncFormSetDetails(setCode: string) {
 
     &:focus {
       outline: none;
-      border-color: $color-primary-light;
+      border-color: $color-accent;
     }
-  }
-
-  &__filter-count {
-    color: $color-text-muted;
-    font-size: $font-size-sm;
-  }
-}
-
-.shop-empty {
-  padding: $spacing-6 $spacing-4;
-  border-radius: $border-radius-lg;
-  color: $color-text-muted;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.03), rgba(255, 255, 255, 0.01));
-  text-align: center;
-  font-size: $font-size-sm;
-}
-
-.shop-sync {
-  margin-bottom: $spacing-4;
-  padding: $spacing-4;
-  border-radius: $border-radius-lg;
-  background:
-    radial-gradient(circle at top right, rgba($color-primary, 0.18), transparent 45%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.01));
-
-  &__meta {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: $spacing-3;
-    margin-bottom: $spacing-3;
-    font-size: $font-size-sm;
-    color: $color-text-muted;
-
-    strong {
-      color: $color-text;
-      font-weight: $font-weight-semibold;
-    }
-  }
-
-  &__bar {
-    overflow: hidden;
-    height: 10px;
-    border-radius: $border-radius-full;
-    background: rgba(255, 255, 255, 0.08);
-  }
-
-  &__bar-fill {
-    display: block;
-    height: 100%;
-    border-radius: inherit;
-    background: linear-gradient(90deg, rgba($color-primary, 0.75), rgba($color-primary-light, 0.95));
-    transition: width 0.2s ease;
   }
 }
 
@@ -2009,446 +2175,587 @@ async function syncFormSetDetails(setCode: string) {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: $spacing-3;
-  margin-bottom: $spacing-4;
+  gap: $spacing-3 $spacing-6;
+  margin-bottom: $spacing-6;
   padding: $spacing-4;
-  border-radius: $border-radius-lg;
-  background:
-    linear-gradient(180deg, rgba($color-primary, 0.06), rgba(255, 255, 255, 0.02)),
-    rgba(9, 8, 7, 0.68);
+  border: 1px solid rgba(0, 0, 0, 0.6);
+  border-left: 2px solid rgba($color-accent, 0.6);
+  background: rgba($color-bg-sunken, 0.75);
+  box-shadow:
+    inset 0 6px 14px -6px rgba(0, 0, 0, 0.9),
+    inset 0 0 24px rgba(0, 0, 0, 0.55);
 
   &__copy {
-    flex: 1 1 280px;
+    flex: 1 1 300px;
+  }
+
+  &__eyebrow {
+    @include ui-label(0.6rem);
+    letter-spacing: 0.24em;
+    color: $color-accent;
   }
 
   &__title {
-    margin: 0 0 $spacing-1;
-    color: $color-text;
     font-size: $font-size-base;
-    font-weight: $font-weight-semibold;
   }
 
-  &__subtitle {
-    margin: 0;
+  &__text {
+    margin-top: 2px;
+    font-size: $font-size-xs;
     color: $color-text-muted;
-    font-size: $font-size-sm;
+
+    code {
+      padding: 0 4px;
+      background: rgba(255, 255, 255, 0.06);
+      color: $color-accent-light;
+    }
   }
 
   &__actions {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
-    justify-content: flex-end;
     gap: $spacing-2;
-  }
-
-  &__input {
-    color: $color-text-muted;
-    font-size: $font-size-xs;
-
-    &::file-selector-button {
-      appearance: none;
-      padding: 4px 12px;
-      border-radius: $border-radius-md;
-      background: rgba($color-bg-elevated, 0.7);
-      border: 1px solid rgba($border-color, 0.7);
-      color: $color-text-muted;
-      font: inherit;
-      font-size: $font-size-xs;
-      font-weight: $font-weight-semibold;
-      cursor: pointer;
-      margin-right: $spacing-2;
-      transition: background $transition-fast, color $transition-fast, border-color $transition-fast;
-    }
-
-    &:hover::file-selector-button {
-      color: $color-text;
-      border-color: rgba($color-primary-light, 0.35);
-      background: rgba($color-bg-elevated, 1);
-    }
-  }
-
-  &__filename {
-    width: 100%;
-    margin: 0;
-    color: rgba($color-primary-light, 0.82);
-    font-size: $font-size-xs;
   }
 }
 
-// ── Purchase cards ────────────────────────────────────────────────────────────
+.shop-empty {
+  padding: $spacing-6;
+  border: 1px dashed $border-color;
+  color: $color-text-muted;
+  font-size: $font-size-sm;
+  text-align: center;
+}
 
-.purchase-list {
+.shop-sync {
+  margin-bottom: $spacing-4;
+
+  &__meta {
+    display: flex;
+    justify-content: space-between;
+    gap: $spacing-3;
+    margin-bottom: $spacing-2;
+    @include ui-label(0.62rem);
+    color: $color-text-muted;
+  }
+
+  &__track {
+    height: 2px;
+    overflow: hidden;
+    background: rgba($color-accent, 0.12);
+  }
+
+  &__fill {
+    display: block;
+    height: 100%;
+    background: linear-gradient(90deg, $color-primary-dark, $color-primary-light, $color-accent);
+    transition: width 0.25s ease;
+  }
+}
+
+// ── History: the ledger (as on a player's shop history) ──────────────────────
+
+.ledger {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: $spacing-3;
+  list-style: none;
+
+  // Entries hang off a thin gilt spine on the left.
+  &::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 2.75rem;
+    width: 1px;
+    background: linear-gradient(180deg, rgba($color-accent, 0.4), rgba($color-accent, 0.05));
+  }
+
+  &__entry {
+    position: relative;
+    display: grid;
+    grid-template-columns: 5.5rem minmax(0, 1fr);
+    gap: $spacing-4;
+  }
+
+  &__date {
+    position: relative;
+    z-index: 1;
+    align-self: start;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: $spacing-2 0;
+    background: $color-bg;
+    line-height: 1.05;
+  }
+
+  &__date-day {
+    font-family: $font-family-display;
+    font-size: 1.6rem;
+    font-weight: $font-weight-semibold;
+    color: $color-accent;
+  }
+
+  &__date-month {
+    @include ui-label(0.66rem);
+    color: $color-text;
+  }
+
+  &__date-year {
+    font-size: $font-size-xs;
+    color: $color-text-muted;
+  }
 }
 
-.purchase-card {
-  padding: $spacing-4;
-  border-radius: $border-radius-lg;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.02)),
-    rgba(9, 8, 7, 0.72);
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.02),
-    0 8px 24px rgba(0, 0, 0, 0.18);
-  transition: border-color $transition-fast, transform $transition-fast, background $transition-fast, box-shadow $transition-fast;
+.purchase {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-3;
+  min-width: 0;
+  padding: $spacing-3 $spacing-4;
+  border: 1px solid $border-color;
+  border-left: 3px solid rgba($color-accent, 0.7);
+  background: #0b0908;
 
-  &:hover {
-    transform: translateY(-2px);
-    border-color: rgba($color-primary-light, 0.34);
-    background:
-      linear-gradient(180deg, rgba($color-primary, 0.08), rgba(255, 255, 255, 0.03)),
-      rgba(9, 8, 7, 0.78);
-    box-shadow:
-      inset 0 0 0 1px rgba(255, 255, 255, 0.03),
-      0 12px 28px rgba(0, 0, 0, 0.24);
-  }
-
-  &__top {
+  &__head {
     display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     justify-content: space-between;
-    gap: $spacing-4;
-    margin-bottom: $spacing-3;
+    gap: $spacing-3 $spacing-4;
   }
 
-  &__headline {
+  &__identity {
     display: flex;
     align-items: center;
     gap: $spacing-3;
     min-width: 0;
   }
 
-  &__set-cover {
+  &__set-icon-link {
     flex-shrink: 0;
-    width: 48px;
-    height: 48px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: $border-radius-md;
-    background: radial-gradient(circle at 50% 50%, rgba($color-primary, 0.12), rgba($color-bg-elevated, 0.95));
-    box-shadow: 0 8px 18px rgba(0, 0, 0, 0.2);
-    text-decoration: none;
-    transition: transform $transition-fast, border-color $transition-fast, background $transition-fast;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: 1px solid rgba($color-accent, 0.25);
+    background: $color-bg-sunken;
+    transition: border-color $transition-fast;
 
-    &:hover {
-      transform: translateY(-1px) scale(1.02);
-      border-color: rgba($color-primary-light, 0.34);
-      background: radial-gradient(circle at 50% 50%, rgba($color-primary, 0.2), rgba($color-bg-elevated, 0.98));
+    &:hover,
+    &:focus-visible {
+      border-color: rgba($color-accent, 0.6);
     }
   }
 
-  &__set-cover-image {
-    width: 30px;
-    height: 30px;
-    display: block;
+  &__set-icon {
+    width: 26px;
+    height: 26px;
     object-fit: contain;
-    filter: brightness(0) invert(1) drop-shadow(0 6px 10px rgba(0, 0, 0, 0.35));
+    // Scryfall set symbols are black SVGs: tint them gold.
+    filter: invert(78%) sepia(38%) saturate(620%) hue-rotate(345deg) brightness(95%);
+  }
+
+  &__titles {
+    min-width: 0;
   }
 
   &__player {
-    margin: 0 0 $spacing-1;
-    color: rgba($color-primary-light, 0.88);
-    font-size: 10px;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    font-weight: $font-weight-semibold;
+    @include ui-label(0.62rem);
+    letter-spacing: 0.16em;
+    color: $color-accent;
   }
 
-  &__title {
-    margin: 0;
+  &__name {
+    font-size: $font-size-base;
     color: $color-text;
-    font-size: $font-size-lg;
-    font-weight: $font-weight-semibold;
   }
 
-  &__meta {
-    display: flex;
-    flex-wrap: wrap;
-    gap: $spacing-2;
-    justify-content: flex-end;
-    align-items: flex-start;
-
-    span {
-      font-size: 10px;
-      color: rgba($color-text, 0.86);
-      background: rgba($color-primary, 0.08);
-      border-radius: $border-radius-full;
-      padding: 2px 8px;
-      white-space: nowrap;
-    }
-  }
-
-  &__details {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: $spacing-3;
-    margin-bottom: $spacing-3;
-  }
-
-  &__detail {
-    display: flex;
-    flex-direction: column;
-    gap: $spacing-1;
-  }
-
-  &__label {
-    color: $color-text-muted;
-    font-size: 10px;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    font-weight: $font-weight-semibold;
-  }
-
-  &__value {
-    color: $color-text;
+  &__set {
     font-size: $font-size-sm;
+    color: $color-text-muted;
   }
 
   &__set-link {
-    display: inline-flex;
-    align-items: center;
-    gap: $spacing-1;
-    width: fit-content;
-    color: rgba($color-primary-light, 0.96);
+    color: inherit;
     text-decoration: none;
-    transition: color $transition-fast, text-decoration-color $transition-fast;
 
-    &:hover {
-      color: $color-text;
+    &:hover,
+    &:focus-visible {
+      color: $color-accent-light;
       text-decoration: underline;
-      text-decoration-color: rgba($color-primary-light, 0.42);
+      text-decoration-color: rgba($color-accent, 0.5);
     }
   }
 
-  &__chips {
+  &__set-code {
+    margin-left: $spacing-1;
+    @include ui-label(0.62rem);
+    color: rgba($color-accent, 0.75);
+  }
+
+  &__price {
     display: flex;
-    flex-wrap: wrap;
-    gap: $spacing-2;
+    flex-direction: column;
+    align-items: flex-end;
+    line-height: 1.15;
   }
 
-  &__chip {
-    position: relative;
-    display: inline-flex;
-    width: 52px;
-    height: 72px;
-    border-radius: $border-radius-md;
-    overflow: visible;
-    text-decoration: none;
-    transition: transform $transition-fast;
+  &__cost {
+    font-family: $font-family-ui;
+    font-size: $font-size-lg;
+    font-weight: $font-weight-semibold;
+    color: $color-primary-light;
+    font-variant-numeric: tabular-nums;
 
-    &:hover {
-      transform: translateY(-2px);
-      z-index: 3;
-    }
-
-    &:hover .purchase-card__chip-preview {
-      opacity: 1;
-      transform: translate(-50%, calc(-100% - 10px)) scale(1);
-      pointer-events: auto;
+    small {
+      font-size: 0.65rem;
+      letter-spacing: 0.1em;
+      color: $color-text-muted;
     }
   }
 
-  &__chip-image {
-    width: 100%;
-    height: 100%;
-    display: block;
-    object-fit: cover;
-    border-radius: $border-radius-md;
-    box-shadow: 0 8px 18px rgba(0, 0, 0, 0.28);
-    background: rgba($color-bg-elevated, 0.9);
+  &__euro {
+    font-size: $font-size-xs;
+    color: $color-text-muted;
   }
 
-  &__chip-fallback {
-    width: 100%;
-    height: 100%;
-    padding: $spacing-1;
+  &__cards {
     display: grid;
-    place-items: center;
-    text-align: center;
-    border-radius: $border-radius-md;
-    background: rgba($color-secondary, 0.12);
-    color: $color-text;
-    font-size: 9px;
-    line-height: 1.25;
+    grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));
+    gap: $spacing-2;
+    list-style: none;
   }
 
-  &__chip-preview {
-    position: absolute;
-    left: 50%;
-    top: 0;
-    width: 220px;
-    opacity: 0;
-    pointer-events: none;
-    transform: translate(-50%, calc(-100% - 4px)) scale(0.96);
-    transform-origin: bottom center;
-    transition: opacity $transition-fast, transform $transition-fast;
+  &__card {
+    min-width: 0;
+    cursor: zoom-in;
   }
 
-  &__chip-preview-image {
+  &__card-link {
+    display: block;
+    transition: transform $transition-fast, filter $transition-fast;
+    filter: brightness(0.9);
+
+    &:hover,
+    &:focus-visible {
+      transform: translateY(-3px);
+      filter: brightness(1.05);
+    }
+  }
+
+  &__card-img {
+    display: block;
     width: 100%;
-    display: block;
-    border-radius: $border-radius-lg;
-    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.42);
-    background: rgba($color-bg-elevated, 0.96);
-  }
+    aspect-ratio: 63 / 88;
+    border-radius: 4.5% / 3.2%;
+    object-fit: cover;
+    background: $color-bg-elevated;
+    box-shadow: 0 6px 16px -6px rgba(0, 0, 0, 0.9);
 
-  &__chip-preview-fallback {
-    display: block;
-    padding: $spacing-3;
-    text-align: center;
-    border-radius: $border-radius-lg;
-    background: rgba($color-bg-elevated, 0.96);
-    color: $color-text;
-    font-size: $font-size-sm;
-    line-height: 1.4;
-    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.42);
+    &--plate {
+      display: flex;
+      align-items: flex-end;
+      padding: 6px;
+      font-size: 0.62rem;
+      line-height: 1.2;
+      color: $color-text-muted;
+      word-break: break-word;
+    }
   }
 
   &__actions {
     display: flex;
     justify-content: flex-end;
     gap: $spacing-2;
-    margin-top: $spacing-3;
-  }
-
-  &__edit-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: $spacing-4;
-    margin-bottom: $spacing-3;
+    padding-top: $spacing-3;
+    border-top: 1px solid $border-color;
   }
 }
 
-// ── Modal overlay ─────────────────────────────────────────────────────────────
+.shop-card-preview {
+  position: fixed;
+  z-index: 1400;
+  width: 260px;
+  aspect-ratio: 63 / 88;
+  border-radius: 13px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
 
-.modal-overlay {
+// ── Dialog frame (as the trade dialog) ───────────────────────────────────────
+
+.shop-dialog {
   position: fixed;
   inset: 0;
-  z-index: 200;
-  background: rgba(0, 0, 0, 0.78);
-  backdrop-filter: blur(8px);
+  z-index: 1300;
   display: grid;
   place-items: center;
-  padding: $spacing-4;
+  padding: $spacing-6;
+  overflow-y: auto;
+  background:
+    radial-gradient(80% 60% at 50% 0%, rgba($color-primary-dark, 0.35), transparent 70%),
+    rgba(3, 3, 3, 0.82);
+
+  &--confirm {
+    z-index: 1350;
+  }
 }
 
-// ── Purchase modal dialog ─────────────────────────────────────────────────────
-
-.purchase-modal {
+.shop-dialog__panel {
   position: relative;
-  width: min(560px, 100%);
-  max-height: 90vh;
-  overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: rgba($color-primary-light, 0.2) transparent;
-  border-radius: $border-radius-xl;
-  border: 1px solid rgba($color-primary-light, 0.32);
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 920px);
+  max-height: calc(100vh - #{$spacing-6 * 2});
+  border: 1px solid rgba($color-accent, 0.28);
   background:
-    radial-gradient(ellipse at 50% 0%, rgba($color-primary, 0.14) 0%, transparent 55%),
-    linear-gradient(180deg, rgba(26, 12, 10, 0.98), rgba(9, 7, 6, 0.99));
+    radial-gradient(120% 50% at 50% 0%, rgba($color-accent, 0.07), transparent 60%),
+    linear-gradient(180deg, #14110e, #0a0908 40%);
   box-shadow:
-    0 0 0 1px rgba($color-accent, 0.05),
-    inset 0 0 60px rgba($color-primary, 0.05),
-    0 32px 80px rgba(0, 0, 0, 0.75);
-  padding: $spacing-6;
-  overflow-x: hidden;
-  overflow-y: auto;
+    0 2rem 5rem rgba(0, 0, 0, 0.7),
+    inset 0 0 0 4px rgba(10, 9, 8, 0.9),
+    inset 0 0 0 5px rgba($color-accent, 0.12);
+  outline: none;
 
-  &::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: 2px;
-    background: linear-gradient(90deg,
-      transparent 0%,
-      rgba($color-accent, 0.6) 30%,
-      rgba($color-primary-light, 0.6) 70%,
-      transparent 100%
-    );
+  &--narrow {
+    width: min(100%, 480px);
   }
 
-  &__close {
-    position: absolute;
-    top: $spacing-4;
-    right: $spacing-4;
-    appearance: none;
-    width: 28px;
-    height: 28px;
-    display: grid;
-    place-items: center;
-    border-radius: $border-radius-full;
-    background: rgba($color-primary-light, 0.1);
-    border: 1px solid rgba($color-primary-light, 0.2);
-    color: $color-text-muted;
-    font-size: $font-size-xs;
-    cursor: pointer;
-    transition: background $transition-fast, color $transition-fast;
-    z-index: 1;
+  &--danger {
+    border-color: rgba($faulty-color, 0.45);
 
-    &:hover {
-      background: rgba($color-primary-light, 0.2);
-      color: $color-text;
+    .shop-dialog__corner {
+      border-color: rgba($faulty-color, 0.7);
+    }
+
+    .shop-dialog__eyebrow {
+      color: $faulty-color;
     }
   }
+}
 
-  &__header {
-    margin-bottom: $spacing-6;
-    padding-bottom: $spacing-4;
-    border-bottom: 1px solid rgba($color-primary-light, 0.1);
+// The scrollbar runs between the corner brackets, inside the frame, never over them.
+.shop-dialog__scroll {
+  min-height: 0;
+  margin: 36px 14px 36px 0;
+  overflow-y: auto;
+  padding: 0 calc(#{$spacing-8} - 14px) 0 $spacing-8;
+  scrollbar-width: thin;
+  scrollbar-color: rgba($color-accent, 0.3) transparent;
+}
+
+.shop-dialog__corner {
+  position: absolute;
+  z-index: 2;
+  width: 22px;
+  height: 22px;
+  border: 0 solid rgba($color-accent, 0.65);
+  pointer-events: none;
+
+  &--tl { top: 8px; left: 8px; border-top-width: 1px; border-left-width: 1px; }
+  &--tr { top: 8px; right: 8px; border-top-width: 1px; border-right-width: 1px; }
+  &--bl { bottom: 8px; left: 8px; border-bottom-width: 1px; border-left-width: 1px; }
+  &--br { bottom: 8px; right: 8px; border-bottom-width: 1px; border-right-width: 1px; }
+}
+
+.shop-dialog__close {
+  position: absolute;
+  top: $spacing-3;
+  right: $spacing-4;
+  z-index: 3;
+  width: 34px;
+  height: 34px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: $color-text-muted;
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: color $transition-fast, border-color $transition-fast;
+
+  &:hover,
+  &:focus-visible {
+    color: $color-accent;
+    border-color: rgba($color-accent, 0.4);
   }
+}
 
-  &__eyebrow {
-    margin: 0 0 $spacing-2;
-    font-size: 10px;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: rgba($color-accent, 0.85);
-    font-weight: $font-weight-semibold;
-  }
+.shop-dialog__head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: $spacing-2;
+  margin-bottom: $spacing-6;
+  text-align: center;
+}
 
-  &__title {
-    margin: 0 0 $spacing-2;
+.shop-dialog__eyebrow {
+  @include ui-label;
+  letter-spacing: 0.2em;
+  color: $color-accent;
+}
+
+.shop-dialog__sigil {
+  margin: $spacing-2 0 (-$spacing-1);
+}
+
+.shop-dialog__title {
+  margin-top: $spacing-2;
+  font-family: $font-family-ornament;
+  font-size: $font-size-3xl;
+  font-weight: $font-weight-normal;
+  letter-spacing: 0.03em;
+  color: $color-text;
+
+  &--small {
+    margin-top: 0;
     font-size: $font-size-2xl;
+  }
+}
+
+.shop-dialog__status {
+  max-width: 36rem;
+  font-size: $font-size-sm;
+  color: $color-text-muted;
+}
+
+.shop-dialog__form {
+  display: flex;
+  flex-direction: column;
+}
+
+.shop-dialog__sides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: $spacing-4;
+}
+
+// Sunk into the panel, as the trade's two sides.
+.shop-side {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-3;
+  min-width: 0;
+  padding: $spacing-4;
+  border: 1px solid rgba(0, 0, 0, 0.6);
+  border-top: 2px solid rgba($color-accent, 0.6);
+  background: rgba($color-bg-sunken, 0.75);
+  box-shadow:
+    inset 0 6px 14px -6px rgba(0, 0, 0, 0.9),
+    inset 0 0 24px rgba(0, 0, 0, 0.55),
+    0 1px 0 rgba(255, 255, 255, 0.04);
+
+  &--cards {
+    border-top-color: rgba($color-primary-light, 0.6);
+  }
+
+  &__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: $spacing-2 $spacing-3;
+  }
+
+  &__label {
+    @include ui-label($font-size-sm);
+    letter-spacing: 0.14em;
     color: $color-text;
   }
 
-  &__subtitle {
-    margin: 0;
+  &__sub {
+    font-size: $font-size-xs;
     color: $color-text-muted;
-    font-size: $font-size-sm;
   }
-}
 
-// ── Modal form ────────────────────────────────────────────────────────────────
-
-.modal-form {
-  display: flex;
-  flex-direction: column;
-  gap: $spacing-4;
-
-  &__grid {
+  &__fields {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: $spacing-4;
-  }
-
-  &__actions {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
     gap: $spacing-3;
-    padding-top: $spacing-2;
   }
 }
 
-.form-textarea {
-  min-height: 7rem;
-  resize: vertical;
+.shop-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+
+  &--wide {
+    grid-column: 1 / -1;
+  }
+
+  &__label {
+    @include ui-label(0.62rem);
+    color: $color-text-muted;
+
+    em {
+      margin-left: 4px;
+      font-style: normal;
+      letter-spacing: 0.06em;
+      text-transform: none;
+      color: rgba($color-text-muted, 0.7);
+    }
+  }
+
+  &__input {
+    width: 100%;
+    min-width: 0;
+    padding: 8px 10px;
+    border: 1px solid $border-color-strong;
+    border-radius: 0;
+    background: rgba(3, 3, 3, 0.85);
+    color: $color-text;
+    font: inherit;
+    font-size: $font-size-sm;
+    color-scheme: dark;
+    transition: border-color $transition-fast, background $transition-fast;
+
+    &::placeholder {
+      color: rgba($color-text-muted, 0.7);
+    }
+
+    &:focus {
+      outline: none;
+      border-color: $color-accent;
+      background: rgba($color-accent, 0.04);
+    }
+
+    &[readonly] {
+      border-style: dashed;
+      color: $color-text-muted;
+      cursor: default;
+    }
+
+    &--area {
+      flex: 1;
+      min-height: 9rem;
+      resize: vertical;
+    }
+  }
+}
+
+select.shop-field__input {
+  cursor: pointer;
+}
+
+// ── Card entry ────────────────────────────────────────────────────────────────
+
+.card-entry__mode {
+  @include sort-toggle-group($spacing-1);
+}
+
+.card-entry__mode-button {
+  @include sort-toggle;
+  padding: 5px 10px;
+  font-size: 0.62rem;
+
+  &--active {
+    @include sort-toggle-active;
+  }
 }
 
 .card-entry {
@@ -2456,61 +2763,22 @@ async function syncFormSetDetails(setCode: string) {
   flex-direction: column;
   gap: $spacing-2;
 
-  &__header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: $spacing-2;
-  }
-
-  &__mode {
-    display: inline-flex;
-    padding: 2px;
-    border-radius: $border-radius-full;
-    background: rgba($color-bg-elevated, 0.55);
-  }
-
-  &__mode-button {
-    border: 0;
-    border-radius: $border-radius-full;
-    padding: 4px 8px;
-    background: transparent;
-    color: $color-text-muted;
-    font: inherit;
-    font-size: 10px;
-    cursor: pointer;
-
-    &--active {
-      color: $color-text;
-      background: rgba($color-primary, 0.65);
-    }
-  }
-
   &__hint {
-    margin: 0;
+    font-size: $font-size-xs;
     color: $color-text-muted;
-    font-size: 11px;
-  }
-
-  &__manual {
-    display: flex;
-    flex-direction: column;
-    gap: $spacing-2;
   }
 
   &__row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 84px;
+    grid-template-columns: minmax(0, 1fr) 46px;
     gap: $spacing-2;
-    align-items: stretch;
+    align-items: center;
   }
 
   &__input-wrap {
     position: relative;
 
-    .form-input {
-      height: 100%;
+    .shop-field__input {
       padding-right: 34px;
     }
   }
@@ -2522,35 +2790,51 @@ async function syncFormSetDetails(setCode: string) {
     width: 14px;
     height: 14px;
     margin-top: -7px;
-    border: 2px solid rgba($color-primary-light, 0.25);
-    border-top-color: $color-primary-light;
+    border: 2px solid rgba($color-accent, 0.2);
+    border-top-color: $color-accent;
     border-radius: 50%;
     animation: card-entry-spin 0.75s linear infinite;
   }
 
   &__preview {
-    min-height: 44px;
+    display: grid;
+    place-items: center;
+    width: 46px;
+    aspect-ratio: 63 / 88;
     padding: 0;
     overflow: hidden;
-    border-radius: $border-radius-md;
-    background: rgba($color-bg-elevated, 0.8);
+    border: 1px solid rgba($color-accent, 0.3);
+    border-radius: 3px;
+    background: $color-bg-elevated;
     color: $color-text-muted;
     font: inherit;
-    font-size: 9px;
-    line-height: 1.2;
+    font-size: 0.5rem;
+    line-height: 1.15;
     cursor: pointer;
+    transition: border-color $transition-fast, transform $transition-fast;
+
+    &:hover:not(:disabled),
+    &:focus-visible {
+      border-color: $color-accent;
+      transform: translateY(-2px);
+    }
 
     img {
+      display: block;
       width: 100%;
       height: 100%;
-      min-height: 44px;
-      display: block;
       object-fit: cover;
     }
 
+    span {
+      padding: 3px;
+      text-align: center;
+    }
+
     &--missing {
-      padding: 5px;
       border-style: dashed;
+      border-color: rgba($faulty-color, 0.6);
+      color: $faulty-color;
     }
 
     &--loading {
@@ -2563,307 +2847,309 @@ async function syncFormSetDetails(setCode: string) {
   to { transform: rotate(360deg); }
 }
 
-.printing-picker {
-  position: absolute;
-  inset: 0;
-  z-index: 5;
-  display: grid;
-  place-items: center;
+// ── Cost, warning, actions ────────────────────────────────────────────────────
 
-  &__backdrop {
-    position: absolute;
-    inset: 0;
-    background: rgba(3, 1, 9, 0.82);
-    backdrop-filter: blur(4px);
-  }
-
-  &__panel {
-    position: relative;
-    z-index: 1;
-    width: min(500px, 100%);
-    max-height: calc(90vh - 48px);
-    padding: $spacing-4;
-    overflow-y: auto;
-    border: 1px solid rgba($color-primary-light, 0.35);
-    border-radius: $border-radius-lg;
-    background: $color-bg-elevated;
-    box-shadow: $shadow-lg;
-
-    h3,
-    p {
-      margin-top: 0;
-    }
-  }
-
-  &__close {
-    position: absolute;
-    top: $spacing-3;
-    right: $spacing-3;
-    border: 0;
-    background: transparent;
-    color: $color-text-muted;
-    cursor: pointer;
-  }
-
-  &__grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
-    gap: $spacing-3;
-  }
-
-  &__card {
-    padding: 0;
-    overflow: hidden;
-    border-radius: $border-radius-md;
-    background: rgba($color-bg, 0.65);
-    color: $color-text;
-    cursor: pointer;
-    text-align: left;
-
-    &:hover {
-      border-color: rgba($color-accent, 0.7);
-      transform: translateY(-2px);
-    }
-
-    img {
-      width: 100%;
-      aspect-ratio: 0.714;
-      display: block;
-      object-fit: cover;
-    }
-
-    span {
-      display: block;
-      padding: 5px;
-      font-size: 9px;
-      line-height: 1.2;
-    }
-  }
-}
-
-// ── Modal balance summary ─────────────────────────────────────────────────────
-
-.modal-balance {
+.shop-dialog__ledger {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: $spacing-2;
+  gap: 1px;
+  margin-top: $spacing-6;
+  border: 1px solid rgba($color-accent, 0.16);
+  background: rgba($color-accent, 0.12);
+}
 
-  &__item {
-    padding: $spacing-2 $spacing-3;
-    border-radius: $border-radius-md;
-    background: rgba($color-bg-elevated, 0.45);
-    border: 1px solid rgba($border-color, 0.5);
-    text-align: center;
-  }
+.shop-dialog__ledger-item {
+  padding: $spacing-2 $spacing-3;
+  background: #0b0908;
+  text-align: center;
 
-  &__label {
-    display: block;
-    font-size: 9px;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-    font-weight: $font-weight-semibold;
+  dt {
+    @include ui-label(0.6rem);
+    letter-spacing: 0.16em;
     color: $color-text-muted;
-    margin-bottom: 4px;
   }
 
-  &__value {
-    font-size: $font-size-base;
-    font-weight: $font-weight-bold;
-    color: $color-text;
-
-    &--danger {
-      color: $color-danger;
-    }
+  dd {
+    font-family: $font-family-ui;
+    font-size: $font-size-xl;
+    font-weight: $font-weight-semibold;
+    color: $color-accent;
+    font-variant-numeric: tabular-nums;
   }
 }
 
-.modal-warning {
-  padding: $spacing-3;
-  border-radius: $border-radius-md;
-  border: 1px solid rgba($color-danger, 0.25);
-  background: rgba($color-danger, 0.08);
-  color: rgba($color-danger, 0.96);
+.shop-dialog__ledger-cost {
+  color: $color-primary-light !important;
+}
+
+.shop-dialog__ledger-low {
+  color: $faulty-color !important;
+}
+
+.shop-dialog__warning {
+  margin-top: $spacing-3;
+  padding: $spacing-2 $spacing-3;
+  border-left: 3px solid $faulty-color;
+  background: rgba($faulty-color, 0.08);
   font-size: $font-size-sm;
+  color: $color-text;
 }
 
-// ── Modal confirm button (gold RPG style) ─────────────────────────────────────
-
-.modal-confirm-btn {
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 11px 28px;
-  border-radius: $border-radius-md;
-  background: linear-gradient(135deg, rgba($color-accent, 0.92), rgba(178, 98, 8, 0.96));
-  border: 1px solid rgba($color-accent, 0.55);
-  color: #1a0e00;
-  font: inherit;
-  font-size: $font-size-sm;
-  font-weight: $font-weight-bold;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  cursor: pointer;
-  transition: all $transition-fast;
-
-  &:hover:not(:disabled) {
-    background: linear-gradient(135deg, $color-accent, #c07008);
-    box-shadow: 0 0 22px rgba($color-accent, 0.32), 0 4px 12px rgba(0, 0, 0, 0.35);
-    transform: translateY(-1px);
-  }
-
-  &:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-    transform: none;
-  }
-}
-
-// ── Modal transition ──────────────────────────────────────────────────────────
-
-.shop-modal-enter-active,
-.shop-modal-leave-active {
-  transition: opacity 0.25s ease;
-}
-
-.shop-modal-enter-from,
-.shop-modal-leave-to {
-  opacity: 0;
-}
-
-// ── Form elements (local) ─────────────────────────────────────────────────────
-
-.form-field {
+.shop-dialog__actions {
   display: flex;
-  flex-direction: column;
-  gap: $spacing-1;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: $spacing-3 $spacing-6;
+  margin-top: $spacing-6;
+  padding-top: $spacing-4;
+  border-top: 1px solid $border-color;
 }
 
-.form-label {
+.shop-dialog__hint {
+  flex: 1 1 260px;
   font-size: $font-size-xs;
-  font-weight: $font-weight-semibold;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   color: $color-text-muted;
 }
 
-.form-input {
-  appearance: none;
-  width: 100%;
-  padding: 7px 9px;
-  border: 1px solid rgba($border-color, 0.75);
-  border-radius: $border-radius-md;
-  background: rgba($color-bg-elevated, 0.6);
-  color: $color-text;
-  font: inherit;
-  font-size: $font-size-sm;
-  transition: border-color $transition-fast, background $transition-fast;
+.shop-dialog__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-2;
 
-  &:focus {
-    outline: none;
-    border-color: rgba($color-accent, 0.55);
-    background: rgba($color-bg-elevated, 0.9);
-  }
-
-  &[readonly] {
-    opacity: 0.6;
-    cursor: default;
+  &--center {
+    justify-content: center;
   }
 }
 
-select.form-input { cursor: pointer; }
-textarea.form-input { resize: vertical; }
-
-.btn {
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 9px 18px;
-  border-radius: $border-radius-md;
-  font: inherit;
+.shop-dialog__error {
+  margin-top: $spacing-3;
   font-size: $font-size-sm;
-  font-weight: $font-weight-semibold;
-  cursor: pointer;
-  transition: background $transition-fast, border-color $transition-fast, color $transition-fast;
-
-  &--primary {
-    background: $color-primary;
-    border: 1px solid rgba($color-primary-light, 0.5);
-    color: $color-text;
-    &:hover:not(:disabled) { background: $color-primary-light; }
-  }
-
-  &--muted {
-    background: transparent;
-    border: 1px solid rgba($border-color, 0.6);
-    color: $color-text-muted;
-    &:hover:not(:disabled) { color: $color-text; border-color: rgba($border-color, 1); }
-  }
-
-  &--ghost {
-    background: transparent;
-    border: 1px solid rgba($color-danger, 0.4);
-    color: $color-danger;
-    &:hover:not(:disabled) { background: rgba($color-danger, 0.1); }
-  }
-
-  &--sm { padding: 4px 10px; font-size: $font-size-xs; }
-
-  &:disabled { opacity: 0.5; cursor: not-allowed; }
+  color: $faulty-color;
 }
 
-.form-msg {
-  font-size: $font-size-sm;
-  font-weight: $font-weight-semibold;
-  padding: $spacing-3 $spacing-4;
-  border-radius: $border-radius-md;
+// ── A layer over the dialog: the printing chooser ────────────────────────────
 
-  &--success {
-    background: rgba($color-success, 0.12);
-    color: $color-success;
-    border: 1px solid rgba($color-success, 0.3);
-  }
+.shop-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  padding: $spacing-6;
+  background: rgba(3, 3, 3, 0.82);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
 
-  &--error {
-    background: rgba($color-danger, 0.12);
-    color: $color-danger;
-    border: 1px solid rgba($color-danger, 0.3);
-  }
-}
+  &__panel {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: $spacing-3;
+    width: min(560px, 100%);
+    max-height: 100%;
+    overflow-y: auto;
+    padding: $spacing-6;
+    border: 1px solid rgba($color-accent, 0.4);
+    border-top: 3px solid $color-accent;
+    background: linear-gradient(180deg, #17130f, #0b0908);
+    box-shadow: 0 1.5rem 3rem rgba(0, 0, 0, 0.8);
+    scrollbar-width: thin;
+    scrollbar-color: rgba($color-accent, 0.3) transparent;
 
-// ── Responsive ────────────────────────────────────────────────────────────────
-
-@media (max-width: 900px) {
-  .shop-banner {
-    grid-template-columns: 1fr;
-
-    &__stats {
-      flex-direction: row;
-      flex-wrap: wrap;
+    &--wide {
+      width: min(720px, 100%);
     }
   }
 
-  .shop-stat {
-    flex: 1 1 calc(50% - $spacing-2);
+  &__eyebrow {
+    padding-right: 40px;
+    @include ui-label(0.66rem);
+    letter-spacing: 0.24em;
+    color: $color-accent;
+  }
+
+  &__title {
+    margin-top: -$spacing-2;
+    font-size: $font-size-xl;
+    color: $color-text;
+  }
+
+  &__text {
+    font-size: $font-size-sm;
+    color: $color-text-muted;
+  }
+}
+
+.printing-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: $spacing-3;
+
+  &__card {
+    display: flex;
     flex-direction: column;
-    align-items: flex-start;
+    gap: 2px;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: $color-text;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+
+    &:hover .printing-grid__img,
+    &:focus-visible .printing-grid__img {
+      box-shadow: 0 0 0 2px $color-accent, 0 10px 20px -8px rgba(0, 0, 0, 0.9);
+      transform: translateY(-3px);
+    }
+
+    &:focus-visible {
+      outline: none;
+    }
+  }
+
+  &__img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 63 / 88;
+    margin-bottom: 4px;
+    border-radius: 4.5% / 3.2%;
+    object-fit: cover;
+    background: $color-bg-elevated;
+    box-shadow: 0 8px 16px -10px rgba(0, 0, 0, 0.9);
+    transition: box-shadow $transition-fast, transform $transition-fast;
+  }
+
+  &__set {
+    @include ui-label(0.6rem);
+    color: $color-accent;
+  }
+
+  &__name {
+    overflow: hidden;
+    font-size: $font-size-xs;
+    line-height: 1.25;
+    color: $color-text-muted;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+// ── Motion ────────────────────────────────────────────────────────────────────
+
+.shop-dialog-enter-active,
+.shop-dialog-leave-active {
+  transition: opacity 180ms ease;
+
+  .shop-dialog__panel {
+    transition: transform 220ms ease;
+  }
+}
+
+.shop-dialog-enter-from,
+.shop-dialog-leave-to {
+  opacity: 0;
+
+  .shop-dialog__panel {
+    transform: translateY(12px) scale(0.985);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shop-dialog-enter-active .shop-dialog__panel,
+  .shop-dialog-leave-active .shop-dialog__panel {
+    transition: none;
+  }
+
+  .shop-item,
+  .booster-fan__card {
+    transition: none;
+  }
+}
+
+// ── Small screens ─────────────────────────────────────────────────────────────
+
+@media (max-width: $breakpoint-md) {
+  .shop-purse {
+    align-self: stretch;
+  }
+
+  .shop-purse__item {
+    flex: 1;
+    min-width: 0;
+    padding: $spacing-2;
+
+    dd {
+      font-size: $font-size-lg;
+    }
+  }
+
+  .ledger::before {
+    display: none;
+  }
+
+  .ledger__entry {
+    grid-template-columns: 1fr;
     gap: $spacing-1;
   }
 
-  .modal-form__grid,
-  .modal-balance,
-  .purchase-card__details,
-  .purchase-card__edit-grid {
-    grid-template-columns: 1fr;
+  .ledger__date {
+    flex-direction: row;
+    align-items: baseline;
+    gap: $spacing-2;
+    padding: 0;
+    background: none;
   }
 
-  .purchase-card__top {
-    flex-direction: column;
+  .ledger__date-day {
+    font-size: 1.1rem;
   }
 
-  .purchase-card__meta {
-    justify-content: flex-start;
+  .shop-dialog {
+    padding: 0;
+    place-items: stretch;
+  }
+
+  .shop-dialog--confirm {
+    padding: $spacing-4;
+    place-items: center;
+  }
+
+  .shop-dialog__panel:not(.shop-dialog__panel--narrow) {
+    width: 100%;
+    max-height: 100vh;
+    min-height: 100vh;
+  }
+
+  .shop-dialog__scroll {
+    padding: 0 $spacing-2 0 $spacing-4;
+  }
+
+  .shop-dialog__sides,
+  .shop-dialog__ledger {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .shop-layer {
+    padding: $spacing-3;
+  }
+}
+
+@media (max-width: $breakpoint-sm) {
+  .shop-side__fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .shop-filters,
+  .shop-filter {
+    width: 100%;
+  }
+
+  .shop-filter__select {
+    flex: 1;
+    min-width: 0;
   }
 }
 </style>

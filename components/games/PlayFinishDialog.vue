@@ -16,8 +16,14 @@ const emit = defineEmits<{ cancel: [], submit: [placements: PlayPlacement[]], di
 useScrollLock(true)
 
 // Closes the table for everyone and writes nothing to the game history.
-function discard() {
-  if (window.confirm('End this game without recording a result? The table closes for everyone and nothing is saved to the game history.')) emit('discard')
+const { askConfirm } = useConfirmDialog()
+async function discard() {
+  const confirmed = await askConfirm({
+    title: 'End this game without a result?',
+    message: 'The table closes for everyone and nothing is saved to the game history.',
+    confirmLabel: 'End game',
+  })
+  if (confirmed) emit('discard')
 }
 
 const places = ref<Record<string, number | ''>>(Object.fromEntries(props.players.map(player => [player.key, ''])))

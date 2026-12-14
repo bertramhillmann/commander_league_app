@@ -8,6 +8,8 @@
 <script setup lang="ts">
 // A handful of embers dancing up through a small button: the FirestormBackground
 // look in miniature. Fills its positioned parent; additive blending on one canvas.
+// speed scales how fast and far the embers climb (taller hosts want more), max caps their count.
+const props = withDefaults(defineProps<{ speed?: number, max?: number }>(), { speed: 1, max: 18 })
 
 type Ember = {
   x: number
@@ -74,14 +76,14 @@ function resetEmber(e: Ember, initial: boolean) {
   e.color = pickColor()
   e.x = Math.random() * width
   e.y = initial ? Math.random() * height : height + 2 + Math.random() * 4
-  e.vy = 10 + Math.random() * 22 // carried up on the heat
-  e.drift = 1 + Math.random() * 5 // leans up-right, like the storm
+  e.vy = (10 + Math.random() * 22) * props.speed // carried up on the heat
+  e.drift = (1 + Math.random() * 5) * Math.sqrt(props.speed) // leans up-right, like the storm
   e.size = 0.9 + Math.random() * 1.5
   e.maxLife = 1 + Math.random() * 1.8
   e.life = initial ? Math.random() * e.maxLife : 0
   e.phase = Math.random() * Math.PI * 2
   e.swayFreq = 3 + Math.random() * 5
-  e.swayAmp = 4 + Math.random() * 7
+  e.swayAmp = (4 + Math.random() * 7) * Math.sqrt(props.speed)
   e.flickerFreq = 2 + Math.random() * 4
 }
 
@@ -96,7 +98,7 @@ function resize() {
   ctx = el.getContext('2d')
   ctx?.setTransform(dpr, 0, 0, dpr, 0, 0)
 
-  const target = Math.round(Math.min(18, Math.max(6, width / 8)))
+  const target = Math.round(Math.min(props.max, Math.max(6, width / 8)))
   while (embers.length < target) {
     const e = {} as Ember
     resetEmber(e, true)
