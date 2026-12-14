@@ -92,6 +92,7 @@
         cards {{ sweepState.boxes.length }} · read {{ sweepState.boxes.filter((box) => box.text !== undefined).length }} ·
         named {{ sweepState.boxes.filter((box) => box.state !== 'card').length }}
       </p>
+      <p v-if="debug" class="card-scanner__debug">camera “{{ cameraLabel }}” · light {{ torchCheck || 'checking' }}</p>
 
       <div v-if="!rescanTarget" class="card-scanner__tray">
         <div v-if="lastCard" class="card-scanner__last" :class="{ 'card-scanner__last--new': hitFlash }">
@@ -185,6 +186,8 @@ const mode = ref<'camera' | 'review'>('camera')
 const cameraReady = ref(false)
 /** The camera's picture size, for the debug line (sweep reading depends on it). */
 const videoSize = ref('')
+/** Which camera the browser picked, for the debug line (the light is on one back camera only). */
+const cameraLabel = ref('')
 /** The camera has a light the page may switch (Chrome on Android; not Safari on iOS). */
 const torchAvailable = ref(false)
 const torchOn = ref(false)
@@ -307,8 +310,9 @@ async function startCamera() {
       await video.value.play().catch(() => {})
       videoSize.value = `${video.value.videoWidth}×${video.value.videoHeight}`
     }
+    cameraLabel.value = stream.getVideoTracks()[0]?.label ?? ''
     cameraReady.value = true
-    checkTorch()
+    void checkTorch()
   } catch (error: any) {
     cameraError.value = error?.name === 'NotAllowedError'
       ? 'The camera is blocked. Allow it in your browser or app settings.'
@@ -387,16 +391,48 @@ watch([canScan, activeMode, detector], ([scan, active, detection]) => {
 
 /** The capabilities of the camera's track, with the light ("torch") lib.dom does not know. */
 type TorchCapabilities = MediaTrackCapabilities & { torch?: boolean }
+/** How the light was found, for the debug line. */
+const torchCheck = ref('')
 
-function checkTorch() {
+function trackHasTorch(track: MediaStreamTrack) {
+  return Boolean((track.getCapabilities?.() as TorchCapabilities | undefined)?.torch)
+}
+
+/**
+ * Chrome fetches the camera's photo settings (the light among them) only after the
+ * track has started, and on some phones only once an ImageCapture asks for them: until
+ * then getCapabilities() has no torch. So ask through ImageCapture, and look again a
+ * few times while a big (4K) stream is still starting up.
+ */
+async function checkTorch() {
   const track = stream?.getVideoTracks()[0]
-  // Some phones only report the light once the stream runs; look again shortly.
-  const capabilities = track?.getCapabilities?.() as TorchCapabilities | undefined
-  torchAvailable.value = Boolean(capabilities?.torch)
-  if (!torchAvailable.value && track && !closed) setTimeout(() => {
-    if (closed || torchAvailable.value) return
-    torchAvailable.value = Boolean((track.getCapabilities?.() as TorchCapabilities | undefined)?.torch)
-  }, 1500)
+  if (!track) return
+  if (trackHasTorch(track)) return foundTorch('track')
+
+  const ImageCaptureClass = (window as any).ImageCapture
+  if (ImageCaptureClass) {
+    try {
+      const photo = await new ImageCaptureClass(track).getPhotoCapabilities()
+      if (closed || track.readyState !== 'live') return
+      if (trackHasTorch(track)) return foundTorch('track after photo')
+      // The camera has a flash: the torch constraint works on Chrome even if not listed yet.
+      if (photo?.fillLightMode?.includes?.('flash')) return foundTorch('photo flash')
+    } catch (error) {
+      torchCheck.value = `photo error ${(error as Error)?.name ?? ''}`
+    }
+  }
+
+  for (const delay of [500, 1000, 2000, 3000]) {
+    await new Promise((resolve) => setTimeout(resolve, delay))
+    if (closed || track.readyState !== 'live' || torchAvailable.value) return
+    if (trackHasTorch(track)) return foundTorch(`track after ${delay} ms`)
+  }
+  torchCheck.value ||= 'none'
+}
+
+function foundTorch(how: string) {
+  torchAvailable.value = true
+  torchCheck.value = how
 }
 
 async function toggleTorch() {
@@ -408,6 +444,7 @@ async function toggleTorch() {
     torchOn.value = next
   } catch (error) {
     console.warn('[Scanner] The light could not be switched', error)
+    torchCheck.value = `switch failed ${(error as Error)?.name ?? ''}`
     torchAvailable.value = false
   }
 }
