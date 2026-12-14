@@ -92,7 +92,7 @@
         cards {{ sweepState.boxes.length }} · read {{ sweepState.boxes.filter((box) => box.text !== undefined).length }} ·
         named {{ sweepState.boxes.filter((box) => box.state !== 'card').length }}
       </p>
-      <p v-if="debug" class="card-scanner__debug">camera “{{ cameraLabel }}” · light {{ torchCheck || 'checking' }}</p>
+      <p v-if="debug" class="card-scanner__debug">camera “{{ cameraLabel }}” ({{ cameraChoice || '–' }}) · light {{ torchCheck || 'checking' }}</p>
 
       <div v-if="!rescanTarget" class="card-scanner__tray">
         <div v-if="lastCard" class="card-scanner__last" :class="{ 'card-scanner__last--new': hitFlash }">
@@ -188,6 +188,8 @@ const cameraReady = ref(false)
 const videoSize = ref('')
 /** Which camera the browser picked, for the debug line (the light is on one back camera only). */
 const cameraLabel = ref('')
+/** How that camera was chosen, for the debug line. */
+const cameraChoice = ref('')
 /** The camera has a light the page may switch (Chrome on Android; not Safari on iOS). */
 const torchAvailable = ref(false)
 const torchOn = ref(false)
@@ -304,11 +306,96 @@ const statusText = computed(() => {
 
 // ── Starting up ──────────────────────────────────────────────────────────────
 
+/**
+ * The back camera the scanner settled on, per device (camera ids are kept per site):
+ * { id, light }. Remembered so the cameras are only tried once.
+ */
+const CAMERA_KEY = 'scanner:camera'
+
+function stopStream(media: MediaStream | null) {
+  media?.getTracks().forEach((track) => track.stop())
+}
+
+/** Opens the remembered camera, or the browser's pick of the back cameras. */
+async function openScannerCamera(): Promise<MediaStream> {
+  let saved: { id?: string, light?: boolean } | null = null
+  try {
+    saved = JSON.parse(localStorage.getItem(CAMERA_KEY) ?? 'null')
+  } catch {}
+  if (saved?.id) {
+    try {
+      const opened = await openCamera(saved.id)
+      cameraChoice.value = saved.light ? 'remembered, has light' : 'remembered, no back camera has a light'
+      return opened
+    } catch (error: any) {
+      if (error?.name === 'NotAllowedError') throw error
+      localStorage.removeItem(CAMERA_KEY) // The camera is gone: choose again.
+    }
+  }
+  const opened = await openCamera()
+  return closed ? opened : chooseCameraWithLight(opened)
+}
+
+/**
+ * On phones with several back cameras Chrome often opens one without the light (an
+ * ultra-wide or zoom camera, which may not focus close up either). If the one opened
+ * has no light, try the other back cameras, main camera ("camera2 0") first, and keep
+ * the first that has one; if none has, go back to the one first opened.
+ */
+async function chooseCameraWithLight(first: MediaStream): Promise<MediaStream> {
+  const firstTrack = first.getVideoTracks()[0]
+  const firstId = firstTrack?.getSettings().deviceId
+  const remember = (id: string | undefined, light: boolean) => {
+    if (id) localStorage.setItem(CAMERA_KEY, JSON.stringify({ id, light }))
+  }
+  if (!firstTrack || await detectTorch(firstTrack, false)) {
+    cameraChoice.value = 'first pick has light'
+    remember(firstId, true)
+    return first
+  }
+
+  const devices = await navigator.mediaDevices.enumerateDevices().catch(() => [])
+  const cameraNumber = (label: string) => Number(/(\d+)/.exec(label)?.[1] ?? 99)
+  const others = devices
+    .filter((device) => device.kind === 'videoinput' && device.deviceId && device.deviceId !== firstId)
+    .filter((device) => /back|rear|environment/i.test(device.label))
+    .sort((a, b) => cameraNumber(a.label) - cameraNumber(b.label))
+  if (!others.length) {
+    cameraChoice.value = 'only back camera, no light'
+    remember(firstId, false)
+    return first
+  }
+
+  // Phones rarely open two cameras at once: let go of the first before trying the others.
+  stopStream(first)
+  let tried = 0
+  for (const device of others) {
+    if (closed) break
+    tried++
+    let candidate: MediaStream
+    try {
+      candidate = await openCamera(device.deviceId)
+    } catch {
+      continue
+    }
+    const track = candidate.getVideoTracks()[0]
+    if (!closed && track && await detectTorch(track, false)) {
+      cameraChoice.value = `switched to “${track.label}” for the light (tried ${tried})`
+      remember(device.deviceId, true)
+      return candidate
+    }
+    stopStream(candidate)
+  }
+  cameraChoice.value = `no back camera has a light (tried ${tried})`
+  remember(firstId, false)
+  return openCamera(firstId)
+}
+
 async function startCamera() {
   try {
-    const opened = await openCamera()
+    const opened = await openScannerCamera()
     if (closed) {
-      opened.getTracks().forEach((track) => track.stop())
+      stopStream(opened)
       return
     }
     stream = opened
@@ -408,38 +495,41 @@ function trackHasTorch(track: MediaStreamTrack) {
 /**
  * Chrome fetches the camera's photo settings (the light among them) only after the
  * track has started, and on some phones only once an ImageCapture asks for them: until
- * then getCapabilities() has no torch. So ask through ImageCapture, and look again a
- * few times while a big (4K) stream is still starting up.
+ * then getCapabilities() has no torch. So ask through ImageCapture, and look again
+ * while a big (4K) stream is still starting up: patiently for the camera in use, briefly
+ * while trying cameras. Resolves to how the light was found, or null.
  */
-async function checkTorch() {
-  const track = stream?.getVideoTracks()[0]
-  if (!track) return
-  if (trackHasTorch(track)) return foundTorch('track')
+async function detectTorch(track: MediaStreamTrack, patient: boolean): Promise<string | null> {
+  if (trackHasTorch(track)) return 'track'
 
   const ImageCaptureClass = (window as any).ImageCapture
   if (ImageCaptureClass) {
     try {
       const photo = await new ImageCaptureClass(track).getPhotoCapabilities()
-      if (closed || track.readyState !== 'live') return
-      if (trackHasTorch(track)) return foundTorch('track after photo')
+      if (track.readyState !== 'live') return null
+      if (trackHasTorch(track)) return 'track after photo'
       // The camera has a flash: the torch constraint works on Chrome even if not listed yet.
-      if (photo?.fillLightMode?.includes?.('flash')) return foundTorch('photo flash')
+      if (photo?.fillLightMode?.includes?.('flash')) return 'photo flash'
     } catch (error) {
       torchCheck.value = `photo error ${(error as Error)?.name ?? ''}`
     }
   }
 
-  for (const delay of [500, 1000, 2000, 3000]) {
+  for (const delay of patient ? [500, 1000, 2000, 3000] : [700]) {
     await new Promise((resolve) => setTimeout(resolve, delay))
-    if (closed || track.readyState !== 'live' || torchAvailable.value) return
-    if (trackHasTorch(track)) return foundTorch(`track after ${delay} ms`)
+    if (closed || track.readyState !== 'live') return null
+    if (trackHasTorch(track)) return `track after ${delay} ms`
   }
-  torchCheck.value ||= 'none'
+  return null
 }
 
-function foundTorch(how: string) {
-  torchAvailable.value = true
-  torchCheck.value = how
+async function checkTorch() {
+  const track = stream?.getVideoTracks()[0]
+  if (!track) return
+  const how = await detectTorch(track, true)
+  if (closed || track !== stream?.getVideoTracks()[0]) return
+  torchAvailable.value = Boolean(how)
+  torchCheck.value = how ?? (torchCheck.value || 'none')
 }
 
 async function toggleTorch() {
