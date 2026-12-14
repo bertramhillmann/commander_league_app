@@ -16,6 +16,33 @@
 
       <p v-if="message" class="form-msg" :class="`form-msg--${message.tone}`" role="status">{{ message.text }}</p>
 
+      <section class="players-card players-add" aria-labelledby="players-add-title">
+        <h2 id="players-add-title" class="players-add__title">Add player</h2>
+        <form class="players-add__form" @submit.prevent="addPlayer">
+          <label class="players-add__field">
+            <span class="players-add__label">Login name</span>
+            <input
+              v-model="newName"
+              class="players-add__input"
+              type="text"
+              name="login-name"
+              autocomplete="off"
+              autocapitalize="words"
+              spellcheck="false"
+              maxlength="24"
+              required
+              :disabled="busy"
+            >
+          </label>
+          <button type="submit" class="btn btn--primary" :disabled="busy || !newName.trim()">
+            {{ busy && adding ? 'Adding…' : 'Add player' }}
+          </button>
+        </form>
+        <p class="players-add__hint">
+          The login name cannot be changed later. The new player gets a temporary password, shown once, and chooses their own at the first sign-in.
+        </p>
+      </section>
+
       <section class="players-card" aria-label="Player accounts">
         <p v-if="error" class="players-card__empty">Could not load the players. Reload the page to try again.</p>
         <p v-else-if="!players?.length" class="players-card__empty">No players yet.</p>
@@ -130,9 +157,35 @@ const issued = ref<{ player: string, password: string } | null>(null)
 const busy = ref(false)
 const copied = ref(false)
 const message = ref<{ tone: 'success' | 'error', text: string } | null>(null)
+const newName = ref('')
+const adding = ref(false)
 
 function playerPath(name: string) {
   return `/api/admin/players/${encodeURIComponent(name)}`
+}
+
+async function addPlayer() {
+  const name = newName.value.trim()
+  if (!name || busy.value) return
+  busy.value = true
+  adding.value = true
+  message.value = null
+  try {
+    const result = await $fetch<{ name: string, temporaryPassword: string }>('/api/admin/players', { method: 'POST', body: { name } })
+    newName.value = ''
+    issued.value = { player: result.name, password: result.temporaryPassword }
+    copied.value = false
+    await refresh()
+  } catch (failure: any) {
+    message.value = { tone: 'error', text: failure?.data?.statusMessage ?? 'That did not work. Try again.' }
+    if (failure?.statusCode === 403 || failure?.statusCode === 401) {
+      await refreshSession()
+      if (!isAdmin.value) await navigateTo('/login')
+    }
+  } finally {
+    busy.value = false
+    adding.value = false
+  }
 }
 
 async function runConfirmed() {
@@ -233,6 +286,55 @@ function closeIssued() {
 }
 
 .players-card__empty {
+  color: $color-text-muted;
+}
+
+.players-add__title {
+  margin: 0 0 $spacing-3;
+  @include ui-label(0.78rem);
+  color: $color-accent;
+}
+
+.players-add__form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: $spacing-3;
+}
+
+.players-add__field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1 1 240px;
+  max-width: 360px;
+}
+
+.players-add__label {
+  font-size: $font-size-xs;
+  font-weight: $font-weight-semibold;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: $color-text-muted;
+}
+
+.players-add__input {
+  padding: 8px 12px;
+  border: 1px solid $border-color-strong;
+  border-radius: $border-radius-md;
+  background: rgba(3, 3, 3, 0.6);
+  color: $color-text;
+  font: inherit;
+
+  &:focus-visible {
+    outline: none;
+    border-color: $color-accent;
+  }
+}
+
+.players-add__hint {
+  margin: $spacing-3 0 0;
+  font-size: $font-size-sm;
   color: $color-text-muted;
 }
 

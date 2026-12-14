@@ -3,8 +3,8 @@ import type { Peer } from 'crossws'
 import { normalizeDeckIdentityKey } from '../../utils/deckLinks'
 import { normalizeCursor, normalizePlaymat, type LiveTable, type PlayEvent, type PlayPresence, type PodMember, type PodPick } from '../../utils/play'
 import { importPlayDecks } from '../utils/playDecks'
-import { applyTableAction, applyTablePrefs, createPlayTable, isPlayTableRunning, settleRestartVote, summarizePlayTable, viewPlayTable, type PlayTable } from '../utils/playTable'
-import { loadTablePrefs, savePlaymat, saveTapLeft } from '../utils/playmats'
+import { applyTableAction, applyTablePrefs, createPlayTable, isPlayTableRunning, notePlayActivity, settleRestartVote, summarizePlayTable, viewPlayTable, type PlayTable } from '../utils/playTable'
+import { loadTablePrefs, saveManualLands, savePlaymat, saveTapLeft } from '../utils/playmats'
 import { authenticateRealtimeMessage, authorizeRealtime, clearRealtimeAuthTimer, hasRealtimeSession, startRealtimeAuthTimer } from '../utils/realtime'
 import { isAdminUser } from '../utils/playerAuth'
 import {
@@ -171,6 +171,8 @@ function relayCursor(state: PlayPeer, table: PlayTable, payload: Record<string, 
   const cursor = normalizeCursor(payload, table.players.map(player => player.key))
   if (!cursor) return
   const now = Date.now()
+  // Moving over the table counts as playing: it keeps the game's play time running.
+  notePlayActivity(table, now)
   if (now - (state.cursorAt ?? 0) >= 1000) {
     state.cursorAt = now
     state.cursorCount = 0
@@ -338,6 +340,23 @@ async function setTapLeft(state: PlayPeer, value: unknown) {
     const seat = table.players.find(player => player.key === state.key)
     if (!seat) continue
     seat.tapLeft = value || undefined
+    broadcastTable(table)
+  }
+}
+
+async function setManualLands(state: PlayPeer, value: unknown) {
+  if (typeof value !== 'boolean') return send(state.peer, { type: 'error', message: 'That action is unavailable.' })
+  try {
+    await saveManualLands(state.name, value)
+  } catch (error) {
+    console.error('Could not save land placement', error)
+    return send(state.peer, { type: 'error', message: 'Could not save how your lands are placed. Try again.' })
+  }
+  // Every open table you sit at lines up, or frees, your lands right away.
+  for (const table of tables.values()) {
+    const seat = table.players.find(player => player.key === state.key)
+    if (!seat) continue
+    seat.manualLands = value || undefined
     broadcastTable(table)
   }
 }
@@ -598,6 +617,7 @@ export default defineWebSocketHandler({
     if (state.spectator) return send(peer, { type: 'error', message: 'Spectators cannot change the table.' })
     if (payload.type === 'playmat') return await setPlaymat(state, payload.url)
     if (payload.type === 'tap') return await setTapLeft(state, payload.left)
+    if (payload.type === 'lands') return await setManualLands(state, payload.manual)
     const action = payload.action as Record<string, unknown> | undefined
     if (payload.type === 'action' && typeof action?.type === 'string' && CHECKPOINTED.has(action.type)) {
       return await checkpointAction(state, table, payload, action)

@@ -80,6 +80,8 @@ const props = defineProps<{
   eyebrow: string
   /** The deck being built, which the cards also go into. */
   deckLabel?: string
+  /** Where the cards go instead of the cardpool, e.g. "the Looster": every card counts, basic lands too. */
+  destination?: string
   saving?: boolean
   error?: string
   /** Shows the picture scores (localStorage scanner:debug = 1). */
@@ -112,7 +114,7 @@ const summary = computed(() => {
   if (!props.cards.length) return 'Scan more cards, or close the scanner.'
   const parts = [
     newCount.value
-      ? `${newCount.value} card${newCount.value === 1 ? '' : 's'} will be added to your cardpool.`
+      ? `${newCount.value} card${newCount.value === 1 ? '' : 's'} will be added to ${props.destination ?? 'your cardpool'}.`
       : 'Basic lands are in every cardpool already.',
   ]
   if (ownedCount.value && newCount.value) parts.push(`${ownedCount.value} basic land${ownedCount.value === 1 ? ' is' : 's are'} free already.`)
@@ -128,7 +130,7 @@ const confirmLabel = computed(() => {
   if (resolving.value) return 'Looking up cards…'
   if (props.deckLabel) return `Add to cardpool and ${props.deckLabel}`
   if (!newCount.value) return 'Only basic lands scanned'
-  return `Add ${newCount.value} card${newCount.value === 1 ? '' : 's'} to cardpool`
+  return `Add ${newCount.value} card${newCount.value === 1 ? '' : 's'} to ${props.destination ?? 'cardpool'}`
 })
 
 function setLine(card: ScannedCard) {

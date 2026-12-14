@@ -5,7 +5,7 @@ import {
   type TableEvent, type TableLogEntry, type TablePlayer, type TableView,
 } from '../../utils/play'
 
-export type TablePrefs = { playmat: string, tapLeft: boolean }
+export type TablePrefs = { playmat: string, tapLeft: boolean, manualLands: boolean }
 export type ImportedCard = Pick<TableCard, 'name' | 'image' | 'backImage' | 'text' | 'typeLine' | 'tokens' | 'commander'> & { name: string }
 export type LiveCard = TableCard & { name: string }
 type Seat = Omit<TablePlayer, 'handCount' | 'libraryCount'> & {
@@ -29,6 +29,28 @@ type LookResult = {
 // Log entries keep what they need to fold later changes into themselves; players never see it.
 type LogRecord = TableLogEntry & { merge?: string, count?: number, look?: LookResult }
 
+// How long one commander card has spent in each zone, in play time. Its clock is stopped
+// (zone null) while its owner has conceded and once the game is over. since: the play time
+// when it entered its zone.
+type CommanderClock = { zone: PlayZone | null, since: number, ms: Partial<Record<PlayZone, number>> }
+// Meta information kept for game statistics and saved with the result; players never see it.
+export type TableStats = {
+  // partial: tracking began after the game had started (a table saved before stats existed).
+  partial?: boolean
+  // Play time: the clock every duration is measured in. It runs only while someone at the
+  // table is doing something, and stops once the game is over.
+  playedMs: number
+  // The latest action or cursor movement of a seated player.
+  activeAt: number
+  // The latest action anyone took, and when the game stopped running: one player left in it.
+  lastActionAt?: number
+  endedAt?: number
+  // Cards each player drew, by player key; opening hands and mulligans do not count.
+  drawn: Record<string, number>
+  // By commander card id.
+  commanders: Record<string, CommanderClock>
+}
+
 export type PlayTable = {
   id: string
   players: Seat[]
@@ -49,6 +71,8 @@ export type PlayTable = {
   log?: LogRecord[]
   areas?: TableArea[]
   restartVote?: RestartVote
+  // Older snapshots have none: tracking starts with their next action, marked partial.
+  stats?: TableStats
 }
 
 const MAX_EVENTS = 12
@@ -68,7 +92,9 @@ const cardsWord = (count: number) => count === 1 ? 'a card' : `${count} cards`
 
 function addLog(table: PlayTable, by: Seat, parts: LogPart[], merge?: string) {
   const log = table.log ??= []
-  const entry: LogRecord = { id: randomUUID(), at: Date.now(), by: shown(by.name), parts, ...(merge ? { merge } : {}) }
+  // Lines by the player on turn are marked, so the log shows whose turn each one fell in.
+  const active = table.players[table.turnIndex]?.key === by.key
+  const entry: LogRecord = { id: randomUUID(), at: Date.now(), by: shown(by.name), parts, ...(active ? { active } : {}), ...(merge ? { merge } : {}) }
   log.push(entry)
   if (log.length > MAX_LOG) log.splice(0, log.length - MAX_LOG)
   return entry
@@ -206,6 +232,104 @@ function logDamage(table: PlayTable, actor: Seat, player: Seat, commander: { id:
   ]
 }
 
+// ── Stats ───────────────────────────────────────────────────────────────────
+
+// Play time pauses once nobody at the table has done anything for this long.
+const IDLE_AFTER = 60_000
+
+function freshStats(now: number, partial = false): TableStats {
+  return { ...(partial ? { partial } : {}), playedMs: 0, activeAt: now, drawn: {}, commanders: {} }
+}
+
+// Someone at the table did something: the time since the last activity is play time, up to
+// IDLE_AFTER. Called for every action and every cursor movement of a seated player.
+export function notePlayActivity(table: PlayTable, now = Date.now()) {
+  const stats = table.stats ??= freshStats(now, true)
+  if (stats.endedAt === undefined) {
+    stats.playedMs = (stats.playedMs ?? 0) + Math.min(IDLE_AFTER, Math.max(0, now - (stats.activeAt ?? now)))
+  }
+  stats.activeAt = now
+}
+
+function commanderCards(table: PlayTable) {
+  return [...table.cards.values(), ...table.players.flatMap(player => player.library)].filter(card => card.commander)
+}
+
+// Called after every change to the table: credits each commander's play time to the zone it
+// sat in until now, then starts counting the zone it is in now.
+function trackStats(table: PlayTable, now = Date.now()) {
+  notePlayActivity(table, now)
+  const stats = table.stats!
+  stats.lastActionAt = now
+  const running = isPlayTableRunning(table)
+  if (running) delete stats.endedAt
+  else stats.endedAt ??= now
+  for (const card of commanderCards(table)) {
+    const owner = table.players.find(player => player.key === card.owner)
+    const zone = running && owner && !owner.conceded ? card.zone : null
+    const clock = stats.commanders[card.id] ??= { zone, since: stats.playedMs, ms: {} }
+    if (clock.zone) clock.ms[clock.zone] = (clock.ms[clock.zone] ?? 0) + Math.max(0, stats.playedMs - clock.since)
+    clock.zone = zone
+    clock.since = stats.playedMs
+  }
+}
+
+function countDraw(table: PlayTable, seat: Seat) {
+  const stats = table.stats ??= freshStats(Date.now(), true)
+  // Cards drawn once the game is over do not count.
+  if (stats.endedAt === undefined) stats.drawn[seat.key] = (stats.drawn[seat.key] ?? 0) + 1
+}
+
+export type CommanderGameStats = {
+  name: string
+  // Milliseconds in each zone; null when tracking began after the game had started.
+  zoneMs: Record<PlayZone, number> | null
+  // Commander damage on each player's counters at the end, by player key.
+  damageTo: Array<{ key: string, amount: number }>
+  damageDealt: number
+}
+export type PlayerGameStats = {
+  cardsDrawn: number | null
+  graveyardSize: number
+  commanders: CommanderGameStats[]
+}
+
+// The game's statistics as they stand at the end. The game ends when one player was left in
+// it, or otherwise with the last action anyone took. Reads the table without changing it.
+export function finalPlayStats(table: PlayTable, now = Date.now()) {
+  const stats = table.stats
+  const partial = !stats || Boolean(stats.partial)
+  const endedAt = Math.max(table.startedAt, stats?.endedAt ?? stats?.lastActionAt ?? now)
+  const cards = commanderCards(table)
+  const players = new Map<string, PlayerGameStats>(table.players.map(seat => [seat.key, {
+    cardsDrawn: partial ? null : stats!.drawn[seat.key] ?? 0,
+    graveyardSize: [...table.cards.values()].filter(card => card.owner === seat.key && card.zone === 'graveyard').length,
+    commanders: seat.commanders.map((commander) => {
+      const card = cards.find(entry => entry.owner === seat.key && entry.name === commander.name)
+      const clock = card && stats?.commanders[card.id]
+      let zoneMs: Record<PlayZone, number> | null = null
+      if (!partial) {
+        zoneMs = Object.fromEntries(Object.keys(PLAY_ZONES).map(zone => [zone, 0])) as Record<PlayZone, number>
+        for (const [zone, ms] of Object.entries(clock?.ms ?? {})) zoneMs[zone as PlayZone] = Math.round(ms)
+        if (clock?.zone) zoneMs[clock.zone] += Math.max(0, Math.round(stats!.playedMs - clock.since))
+      }
+      const damageTo = table.players.flatMap(player => (player.damage[commander.id] ?? 0) > 0
+        ? [{ key: player.key, amount: player.damage[commander.id]! }]
+        : [])
+      return { name: commander.name, zoneMs, damageTo, damageDealt: damageTo.reduce((sum, entry) => sum + entry.amount, 0) }
+    }),
+  }]))
+  return {
+    game: {
+      startedAt: new Date(table.startedAt), endedAt: new Date(endedAt),
+      // Play time; unknown when tracking began after the game had started.
+      durationMs: partial ? null : Math.round(stats!.playedMs),
+      turns: table.turnNumber,
+    },
+    players,
+  }
+}
+
 // ── Table ───────────────────────────────────────────────────────────────────
 
 // Each seated player's saved table preferences, by player key; a missing key clears them.
@@ -214,9 +338,11 @@ export function applyTablePrefs(table: PlayTable, prefs: Map<string, TablePrefs>
   for (const seat of table.players) {
     const playmat = prefs.get(seat.key)?.playmat || undefined
     const tapLeft = prefs.get(seat.key)?.tapLeft || undefined
-    if (seat.playmat !== playmat || seat.tapLeft !== tapLeft) {
+    const manualLands = prefs.get(seat.key)?.manualLands || undefined
+    if (seat.playmat !== playmat || seat.tapLeft !== tapLeft || seat.manualLands !== manualLands) {
       seat.playmat = playmat
       seat.tapLeft = tapLeft
+      seat.manualLands = manualLands
       changed = true
     }
   }
@@ -274,6 +400,8 @@ export function createPlayTable(decks: Array<{ key: string, name: string, comman
     shuffleLibrary(seat)
     draw(table, seat, 7)
   }
+  table.stats = freshStats(now)
+  trackStats(table, now)
   return table
 }
 
@@ -307,6 +435,9 @@ function restartPlayTable(table: PlayTable, by: Seat) {
   // A new game starts a new log.
   table.log = []
   table.startedAt = Date.now()
+  // And new statistics: nothing from the abandoned game counts.
+  table.stats = freshStats(table.startedAt)
+  trackStats(table, table.startedAt)
   logEvent(table, by, `restarted the game: ${shown(table.players[table.turnIndex]!.name)} goes first`)
 }
 
@@ -346,6 +477,7 @@ export function viewPlayTable(
       online: audience.online.has(player.key),
       playmat: player.playmat,
       tapLeft: player.tapLeft,
+      manualLands: player.manualLands,
       lifeLocked: player.lifeLocked,
       shuffles: player.shuffles ?? 0,
       libraryCount: player.library.length,
@@ -359,7 +491,9 @@ export function viewPlayTable(
     }),
     // Events logged before names were capitalized still show their actor in capitals.
     events: (table.events ?? []).map(event => ({ ...event, by: shown(event.by) })),
-    log: (table.log ?? []).map(({ id, at, by, parts, kind }) => ({ id, at, by, parts, ...(kind ? { kind } : {}) })),
+    log: (table.log ?? []).map(({ id, at, by, parts, kind, turn, active }) => ({
+      id, at, by, parts, ...(kind ? { kind } : {}), ...(turn ? { turn } : {}), ...(active ? { active } : {}),
+    })),
     areas: table.areas ?? [],
     ...(table.restartVote ? { restartVote: table.restartVote } : {}),
     stackOpen: Boolean(table.stackOpen),
@@ -463,6 +597,8 @@ function moveCard(table: PlayTable, actor: Seat, card: LiveCard, action: Record<
     table.cards.set(card.id, card)
   }
   logMove(table, actor, card, from, zone, action.bottom === true, fromTop)
+  // Taking the top card of your library into your hand is a draw, as in the log.
+  if (from === 'library' && zone === 'hand' && fromTop) countDraw(table, actor)
   return true
 }
 
@@ -481,6 +617,12 @@ function advanceTurn(table: PlayTable) {
 
 // online: the players who have the table open right now, for the restart vote.
 export function applyTableAction(table: PlayTable, actorKey: string, payload: unknown, online = new Set<string>()): boolean {
+  const applied = applyAction(table, actorKey, payload, online)
+  if (applied) trackStats(table)
+  return applied
+}
+
+function applyAction(table: PlayTable, actorKey: string, payload: unknown, online: Set<string>): boolean {
   const seat = table.players.find(player => player.key === actorKey)
   if (!seat || !payload || typeof payload !== 'object') return false
   const action = payload as Record<string, unknown>
@@ -492,6 +634,7 @@ export function applyTableAction(table: PlayTable, actorKey: string, payload: un
     case 'draw':
       if (seat.bottomRemaining || !seat.library.length) return false
       draw(table, seat, 1)
+      countDraw(table, seat)
       logCount(table, seat, 'draw', count => `drew ${cardsWord(count)}`)
       return true
     case 'look': {
@@ -549,7 +692,9 @@ export function applyTableAction(table: PlayTable, actorKey: string, payload: un
       if (table.players[table.turnIndex]?.key !== seat.key) return false
       advanceTurn(table)
       const next = table.players[table.turnIndex]!
-      addLog(table, seat, [next.key === seat.key ? `took another turn · turn ${table.turnNumber}` : `passed the turn to ${shown(next.name)} · turn ${table.turnNumber}`]).kind = 'turn'
+      const entry = addLog(table, seat, [next.key === seat.key ? `took another turn · turn ${table.turnNumber}` : `passed the turn to ${shown(next.name)} · turn ${table.turnNumber}`])
+      entry.kind = 'turn'
+      entry.turn = shown(next.name)
       return true
     }
     case 'concede':

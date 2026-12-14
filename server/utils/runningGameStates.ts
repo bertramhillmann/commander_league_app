@@ -4,7 +4,7 @@ import { formatPlayerName } from '../../utils/playerNames'
 import { Game } from '../models/Game'
 import { nextGameId } from './gameIds'
 import { connectToDatabase } from './mongoose'
-import { summarizePlayTable, type LiveCard, type PlayTable } from './playTable'
+import { finalPlayStats, summarizePlayTable, type LiveCard, type PlayTable } from './playTable'
 
 type Snapshot = Omit<PlayTable, 'cards'> & { cards: Array<[string, LiveCard]> }
 
@@ -123,9 +123,17 @@ export async function recordFinishedPlayTable(table: PlayTable, input: unknown) 
     if (card.commander) casts.set(card.owner, (casts.get(card.owner) ?? 0) + (card.casts ?? 0))
   }
   const names = new Map(table.players.map(player => [player.key, formatPlayerName(player.name)]))
+  const stats = finalPlayStats(table)
   const players = table.players.map(player => {
     const result = results.get(player.key)!
+    const { commanders, ...own } = stats.players.get(player.key)!
     return {
+      playStats: {
+        ...own,
+        commanders: commanders.map(({ damageTo, ...commander }) => ({
+          ...commander, damageTo: damageTo.map(({ key, amount }) => ({ player: names.get(key)!, amount })),
+        })),
+      },
       name: names.get(player.key)!, commander: player.commanderName,
       placement: result.placement, eliminations: result.eliminations,
       eliminatedBy: result.eliminatedBy ? names.get(result.eliminatedBy)! : null,
@@ -142,7 +150,7 @@ export async function recordFinishedPlayTable(table: PlayTable, input: unknown) 
         const removed = await RunningGameState.deleteOne({ _id: table.id, revision: table.revision }, { session })
         if (!removed.deletedCount) throw new CheckpointConflictError('The table changed on another connection. Review the latest saved turn before finishing.')
         const gameId = await nextGameId(session)
-        await Game.create([{ gameId, sourceTableId: table.id, date: new Date(table.startedAt), players }], { session })
+        await Game.create([{ gameId, sourceTableId: table.id, date: new Date(table.startedAt), players, playStats: stats.game }], { session })
         return gameId
       })
     } catch (error) {

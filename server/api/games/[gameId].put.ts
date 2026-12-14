@@ -1,5 +1,5 @@
 import { connectToDatabase } from '../../utils/mongoose'
-import { Game } from '../../models/Game'
+import { Game, type IGamePlayer } from '../../models/Game'
 import { loadDecklistsByPlayer } from '../../utils/decklists'
 import { fetchArchidektDeck } from '../../utils/archidekt'
 import { getPlayerSession, isAdminUser } from '../../utils/playerAuth'
@@ -59,14 +59,19 @@ export default defineEventHandler(async (event) => {
     }
 
     await connectToDatabase()
-    // The edit form does not know who eliminated whom: keep what the table recorded.
-    const existing = await Game.findOne({ gameId }).select('players.name players.eliminatedBy')
-      .lean<{ players?: Array<{ name: string, eliminatedBy?: string | null }> }>()
-    const eliminatedBy = new Map((existing?.players ?? []).map(player => [player.name, player.eliminatedBy ?? null]))
+    // The edit form does not know who eliminated whom or the table's statistics: keep what the table recorded.
+    const existing = await Game.findOne({ gameId }).select('players.name players.eliminatedBy players.playStats')
+      .lean<{ players?: Array<Pick<IGamePlayer, 'name' | 'eliminatedBy' | 'playStats'>> }>()
+    const recorded = new Map((existing?.players ?? []).map(player => [player.name, player]))
     update.players = (await enrichPlayersWithDecklists(body.players)).map((player, index) => {
       const given = body.players![index]?.eliminatedBy
-      const killer = given !== undefined ? given : eliminatedBy.get(player.name) ?? null
-      return { ...player, eliminatedBy: typeof killer === 'string' && killer.trim() ? formatPlayerName(killer) : null }
+      const before = recorded.get(player.name)
+      const killer = given !== undefined ? given : before?.eliminatedBy ?? null
+      return {
+        ...player,
+        eliminatedBy: typeof killer === 'string' && killer.trim() ? formatPlayerName(killer) : null,
+        ...(before?.playStats ? { playStats: before.playStats } : {}),
+      }
     })
   } else {
     await connectToDatabase()

@@ -92,6 +92,9 @@ export type TablePlayer = {
   playmat?: string
   // The player taps their cards a quarter turn left (-90°) instead of right (90°).
   tapLeft?: boolean
+  // The player places their lands by hand. Otherwise their lands line up along the near
+  // edge of their battlefield, and dragging one only changes their order.
+  manualLands?: boolean
   // Only this player can change their own life and commander damage while it is set.
   lifeLocked?: boolean
   // Counts up each time the library is shuffled, so every viewer can animate it.
@@ -109,8 +112,9 @@ export type TableEvent = { id: string, at: number, by: string, text: string }
 
 // One line of the game log. Card parts carry the art, so hovering the name can show the card.
 export type LogPart = string | { card: string, image?: string, backImage?: string }
-// kind 'turn' marks a turn change, which the log shows set apart from everything else.
-export type TableLogEntry = { id: string, at: number, by: string, parts: LogPart[], kind?: 'turn' }
+// kind 'turn' marks a turn change, which the log shows set apart from everything else; turn
+// names the player whose turn it starts. active marks a line by the player on turn.
+export type TableLogEntry = { id: string, at: number, by: string, parts: LogPart[], kind?: 'turn', turn?: string, active?: boolean }
 
 // A labelled rectangle a player draws on their own battlefield, such as "+1/+1 here".
 // Position and size are percentages of the battlefield's play area.
@@ -262,3 +266,37 @@ export function normalizeCursor(value: Record<string, unknown>, seats: readonly 
 
 // eliminatedBy is the key of the player who knocked this one out, if anyone did.
 export type PlayPlacement = { key: string, placement: number, eliminations: number | null, eliminatedBy?: string | null }
+
+// ── Lands placed in a row ───────────────────────────────────────────────────
+
+const BASIC_LAND_NAMES = new Set(['plains', 'island', 'swamp', 'mountain', 'forest', 'wastes'].flatMap(name => [name, `snow-covered ${name}`]))
+
+// Whether a battlefield card shows a land: the face it shows, for double-faced cards. Land
+// creatures attack and block, so they stay where their player puts them.
+export function isLandCard(card: Pick<TableCard, 'name' | 'typeLine' | 'faceDown' | 'transformed'>) {
+  if (card.faceDown) return false
+  if (!card.typeLine) return BASIC_LAND_NAMES.has(card.name?.toLowerCase() ?? '')
+  const faces = card.typeLine.split(' // ')
+  const face = (card.transformed ? faces[1] : undefined) ?? faces[0]!
+  return /\bLand\b/.test(face) && !/\bCreature\b/.test(face)
+}
+
+// Lands in their row, left to right. A land's x only keeps its place in the order; one
+// without a place goes last.
+export function landOrder<T extends Pick<TableCard, 'x'>>(lands: T[]) {
+  return [...lands].sort((a, b) => (a.x ?? 1e9) - (b.x ?? 1e9))
+}
+
+// Where each of `count` lands in a row sits, as percentages of the play area like a card's x
+// and y (y measured from the edge nearest the land's owner). w and h are a card's width and
+// height in percent of the play area's width and height; bottom is the room left below the row,
+// in percent of the height. The row is centred along the near edge; neighbours leave room to tap without touching, and move closer as the row grows, so
+// every land still fits, overlapping once tapped.
+const TAPPED_WIDTH = 1.397 * 0.87
+export function landSlots(count: number, w: number, h: number, bottom = 2) {
+  const tapped = w * TAPPED_WIDTH
+  const step = count > 1 ? Math.max(w * 0.1, Math.min(tapped + w * 0.12, (98 - tapped) / (count - 1))) : 0
+  const left = (100 - (count - 1) * step - w) / 2
+  const y = Math.max(0, 100 - h - bottom)
+  return Array.from({ length: count }, (_, index) => ({ x: Math.min(Math.max(0, 100 - w), Math.max(0, left + index * step)), y }))
+}

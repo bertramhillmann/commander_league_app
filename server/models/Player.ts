@@ -46,6 +46,8 @@ export interface IPlayer extends Document {
   playmat?: string
   // Taps their cards at the Commander table to the left (-90°) instead of the right.
   tapLeft?: boolean
+  // Places their lands by hand at the Commander table instead of in a row along the near edge.
+  manualLands?: boolean
   initialSet?: IPlayerInitialSet
   createdAt: Date
   updatedAt: Date
@@ -83,6 +85,7 @@ const PlayerSchema = new Schema<IPlayer>(
     purchases: { type: [PlayerPurchaseSchema], default: [] },
     playmat: { type: String, default: '' },
     tapLeft: { type: Boolean, default: false },
+    manualLands: { type: Boolean, default: false },
     initialSet: {
       type: new Schema<IPlayerInitialSet>({
         set: { type: String, default: '' },

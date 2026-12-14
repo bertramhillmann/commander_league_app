@@ -396,24 +396,35 @@
                         <p class="shop-side__label">Cards</p>
                         <p class="shop-side__sub">Optional: what was in the pack</p>
                       </div>
-                      <div class="card-entry__mode" role="group" aria-label="Card entry mode">
+                      <div class="card-entry__tools">
+                        <div class="card-entry__mode" role="group" aria-label="Card entry mode">
+                          <button
+                            type="button"
+                            class="card-entry__mode-button"
+                            :class="{ 'card-entry__mode-button--active': cardEntryMode === 'list' }"
+                            :aria-pressed="cardEntryMode === 'list'"
+                            @click="setCardEntryMode('list')"
+                          >
+                            List
+                          </button>
+                          <button
+                            type="button"
+                            class="card-entry__mode-button"
+                            :class="{ 'card-entry__mode-button--active': cardEntryMode === 'manual' }"
+                            :aria-pressed="cardEntryMode === 'manual'"
+                            @click="setCardEntryMode('manual')"
+                          >
+                            One by one
+                          </button>
+                        </div>
                         <button
                           type="button"
-                          class="card-entry__mode-button"
-                          :class="{ 'card-entry__mode-button--active': cardEntryMode === 'list' }"
-                          :aria-pressed="cardEntryMode === 'list'"
-                          @click="setCardEntryMode('list')"
+                          class="card-entry__mode-button card-entry__scan"
+                          title="Scan the pack's cards with the camera"
+                          @click="scannerOpen = true"
                         >
-                          List
-                        </button>
-                        <button
-                          type="button"
-                          class="card-entry__mode-button"
-                          :class="{ 'card-entry__mode-button--active': cardEntryMode === 'manual' }"
-                          :aria-pressed="cardEntryMode === 'manual'"
-                          @click="setCardEntryMode('manual')"
-                        >
-                          One by one
+                          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 7.5h2.2l1.2-2h5.2l1.2 2H16v8H4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" /><circle cx="10" cy="11.4" r="2.4" fill="none" stroke="currentColor" stroke-width="1.4" /></svg>
+                          Scan
                         </button>
                       </div>
                     </header>
@@ -534,6 +545,16 @@
         </div>
       </Transition>
 
+      <!-- ─── The card scanner, over the purchase dialog: its cards go into the form, not a cardpool ─── -->
+      <ScannerCardScanner
+        v-if="showModal && scannerOpen"
+        :context="`Looster · ${displayName(form.playerName)}`"
+        :preferred-set="scannerPreferredSet"
+        destination="the Looster"
+        :save="addScannedCards"
+        @close="scannerOpen = false"
+      />
+
       <!-- ─── A yes/no question (unlocking an upgrade, deleting a purchase) ─── -->
       <Transition name="shop-dialog">
         <div v-if="confirmRequest" class="shop-dialog shop-dialog--confirm" @mousedown.self="answerConfirm(false)">
@@ -589,7 +610,8 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { fetchCardPrintingsByName, fetchCardsByIdentifiers, fetchCardsByName, fetchSetByCode, getCardImageUrl } from '~/services/scryfallService'
+import { cardIdentifierKey, fetchCardPrintingsByName, fetchCardsByIdentifiers, fetchCardsByName, fetchSetByCode, getCardImageUrl } from '~/services/scryfallService'
+import type { ScannedCard, ScanSaveResult } from '~/utils/scanner/types'
 import { formatPlayerName } from '~/utils/playerNames'
 import type { LoosterCardPrinting, LoosterPurchaseRecord } from '~/utils/loosterPurchases'
 import type { ScryfallCard } from '~/services/scryfallService'
@@ -632,6 +654,8 @@ type ManualCardEntry = {
   id: number
   name: string
   card: ScryfallCard | null
+  /** The printing was scanned or picked: the name lookup leaves it alone. */
+  exact: boolean
   loading: boolean
   printingsLoading: boolean
 }
@@ -708,6 +732,13 @@ const printingPicker = reactive({
   printings: [] as ScryfallCard[],
 })
 const formCardPrintings = ref<LoosterCardPrinting[]>([])
+/** The card scanner is open over the purchase dialog. */
+const scannerOpen = ref(false)
+/** The Looster's set, when named: the scanner recognises its cards faster and takes its printing. */
+const scannerPreferredSet = computed(() => {
+  const code = form.set.trim()
+  return code ? { code: code.toLowerCase(), name: form.setName.trim() || code.toUpperCase() } : null
+})
 let nextManualCardEntryId = 1
 let manualCardLookupTimer: ReturnType<typeof setTimeout> | null = null
 let manualCardLookupRequestId = 0
@@ -892,6 +923,8 @@ function answerConfirm(confirmed: boolean) {
 // Escape closes the topmost layer: the question, the printing chooser, then the dialog.
 function onKeydown(event: KeyboardEvent) {
   if (event.key !== 'Escape') return
+  // The scanner handles its own Escape (finish scanning, then review).
+  if (scannerOpen.value) return
   if (confirmRequest.value) answerConfirm(false)
   else if (printingPicker.open) closePrintingPicker()
   else if (showModal.value) closePurchaseModal()
@@ -999,6 +1032,7 @@ function openShopItem(item: ShopItem) {
 
 function closePurchaseModal() {
   showModal.value = false
+  scannerOpen.value = false
   closePrintingPicker()
   if (editingPurchaseId.value) cancelEditPurchase()
 }
@@ -1263,6 +1297,7 @@ function createManualCardEntry(name = ''): ManualCardEntry {
     id: nextManualCardEntryId++,
     name,
     card: null,
+    exact: false,
     loading: false,
     printingsLoading: false,
   }
@@ -1299,6 +1334,7 @@ function updateManualCardName(index: number, name: string) {
   if (!entry) return
   entry.name = name
   entry.card = null
+  entry.exact = false
 
   const last = manualCardEntries.value.at(-1)
   if (last?.name.trim()) manualCardEntries.value.push(createManualCardEntry())
@@ -1307,7 +1343,7 @@ function updateManualCardName(index: number, name: string) {
 
 function scheduleManualCardLookup() {
   if (manualCardLookupTimer) clearTimeout(manualCardLookupTimer)
-  const namedEntries = manualCardEntries.value.filter((entry) => entry.name.trim())
+  const namedEntries = manualCardEntries.value.filter((entry) => entry.name.trim() && !entry.exact)
   for (const entry of namedEntries) entry.loading = true
 
   manualCardLookupTimer = setTimeout(() => {
@@ -1317,7 +1353,7 @@ function scheduleManualCardLookup() {
 
 async function resolveManualCards() {
   const requestId = ++manualCardLookupRequestId
-  const namedEntries = manualCardEntries.value.filter((entry) => entry.name.trim())
+  const namedEntries = manualCardEntries.value.filter((entry) => entry.name.trim() && !entry.exact)
   if (namedEntries.length === 0) return
 
   const names = [...new Set(namedEntries.map((entry) => entry.name.trim()))]
@@ -1360,8 +1396,43 @@ function selectPrinting(card: ScryfallCard) {
   if (entry) {
     entry.name = card.name
     entry.card = card
+    entry.exact = true
   }
   closePrintingPicker()
+}
+
+/**
+ * The scanner's Done: the cards go into the one-by-one list after those already
+ * entered, each with the printing the scanner found, so they can still be checked
+ * and changed before the purchase is confirmed. Nothing is saved yet.
+ */
+async function addScannedCards(cards: ScannedCard[]): Promise<ScanSaveResult> {
+  const identify = (card: ScannedCard) => ({ name: card.name, id: card.printing?.id, setCode: card.printing?.set })
+  const withPrinting = cards.filter((card) => card.printing)
+  const found = withPrinting.length
+    ? await fetchCardsByIdentifiers(withPrinting.map(identify)).catch(() => new Map<string, ScryfallCard | null>())
+    : new Map<string, ScryfallCard | null>()
+
+  if (cardEntryMode.value === 'list') setCardEntryMode('manual')
+  const scanned = cards.map((card) => {
+    const entry = createManualCardEntry(card.name)
+    const printing = card.printing ? found.get(cardIdentifierKey(identify(card))) ?? null : null
+    if (printing) {
+      entry.card = printing
+      entry.exact = true
+    }
+    return entry
+  })
+  manualCardEntries.value = [
+    ...manualCardEntries.value.filter((entry) => entry.name.trim()),
+    ...scanned,
+    createManualCardEntry(),
+  ]
+  // Cards without a known printing are looked up by name, like typed ones.
+  if (scanned.some((entry) => !entry.exact)) scheduleManualCardLookup()
+
+  scannerOpen.value = false
+  return { added: cards.length, cards: cards.length }
 }
 
 function getSubmittedCards() {
@@ -2744,6 +2815,13 @@ select.shop-field__input {
 
 // ── Card entry ────────────────────────────────────────────────────────────────
 
+.card-entry__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $spacing-2;
+}
+
 .card-entry__mode {
   @include sort-toggle-group($spacing-1);
 }
@@ -2755,6 +2833,17 @@ select.shop-field__input {
 
   &--active {
     @include sort-toggle-active;
+  }
+}
+
+.card-entry__scan {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+
+  svg {
+    width: 14px;
+    height: 14px;
   }
 }
 

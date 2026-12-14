@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {
-  AREA_TEXT_MAX, CARD_BACK_IMAGE, LIBRARY_TOP, PLAY_ZONES, PT_COUNTERS, canHandle, formatCounter,
+  AREA_TEXT_MAX, CARD_BACK_IMAGE, LIBRARY_TOP, PLAY_ZONES, PT_COUNTERS, canHandle, formatCounter, isLandCard, landOrder, landSlots,
   type CardToken, type LogPart, type PlayEvent, type PlayPlacement, type PlayZone, type TableAction, type TableArea, type TableCard,
   type TableEvent, type TableFelt, type TablePlayer, type TableView,
 } from '~/utils/play'
@@ -241,6 +241,17 @@ function saveTapLeft(left: boolean) {
   message.value = ''
   send({ type: 'tap', left })
 }
+function saveAutoLands(auto: boolean) {
+  message.value = ''
+  // Turned off, your lands stay where the row put them instead of jumping to older places.
+  const size = auto ? undefined : fieldCardSize(you.value)
+  if (size) {
+    const row = landRow(you.value)
+    const slots = landSlots(row.length, size.w, size.h, landBottom(you.value))
+    moveCards(row.flatMap((card, index) => mine(card) ? [{ id: card.id, x: roundPercent(slots[index]!.x), y: roundPercent(slots[index]!.y) }] : []), 'battlefield', { controller: you.value })
+  }
+  send({ type: 'lands', manual: !auto })
+}
 
 // Rolls and seat changes pop up for everyone at the table, then fade.
 const toasts = ref<TableEvent[]>([])
@@ -302,8 +313,14 @@ const logOpen = ref(false)
 const log = computed(() => (state.value?.log ?? []).map(entry => ({
   ...entry,
   by: withKnownDisplayNames(entry.by),
+  turn: entry.turn && withKnownDisplayNames(entry.turn),
   parts: entry.parts.map(part => (typeof part === 'string' ? withKnownDisplayNames(part) : part)),
 })))
+// A turn line marks the player whose turn it starts, wherever their name is written in it.
+function turnPieces(text: string, name?: string) {
+  if (!name || !text.includes(name)) return [{ text, mark: false }]
+  return text.split(name).flatMap((piece, index) => index ? [{ text: name, mark: true }, { text: piece, mark: false }] : [{ text: piece, mark: false }])
+}
 const logList = ref<HTMLElement>()
 // The card under the pointer in the log, shown beside it.
 const logCard = ref<Exclude<LogPart, string>>()
@@ -491,7 +508,9 @@ function measurePlayArea() {
     if (field.clientWidth && field.clientHeight) ratio = Math.min(ratio, field.clientWidth / field.clientHeight)
   }
   if (Number.isFinite(ratio)) playRatio.value = Math.round(ratio * 1000) / 1000
+  measureHandReach()
 }
+watch(playRatio, () => nextTick(measureHandReach))
 watch(() => [Boolean(state.value), players.value.map(player => player.key).join(), expandedSeats.value.join()], async () => {
   if (!import.meta.client) return
   await nextTick()
@@ -714,6 +733,67 @@ function fieldPosition(id: string) {
   }
 }
 
+// ── Lands in a row ──────────────────────────────────────────────────────────
+
+function roundPercent(value: number) {
+  return Math.round(value * 100) / 100
+}
+// A player's lands in their row's order, left to right.
+function landRow(player: string) {
+  return landOrder(cards.value.filter(card => card.zone === 'battlefield' && card.controller === player && isLandCard(card)))
+}
+// A card's size in percent of a seat's play area, as the seat measures it.
+function fieldCardSize(player: string) {
+  const area = viewport.value?.querySelector<HTMLElement>(`.seat[data-seat="${CSS.escape(player)}"] .seat__area`)
+  const probe = area?.querySelector<HTMLElement>('.seat__probe')
+  return area?.offsetWidth && area.offsetHeight && probe
+    ? { w: probe.offsetWidth / area.offsetWidth * 100, h: probe.offsetHeight / area.offsetHeight * 100 }
+    : undefined
+}
+// How far your hand reaches up into your own play area, in percent of its height: the row of
+// your lands keeps clear of it. Measured with the camera at rest, so zooming leaves the row be.
+const handReach = ref(0)
+function measureHandReach() {
+  if (camera.zoom !== 1 || camera.x || camera.y) return
+  const area = viewport.value?.querySelector<HTMLElement>('.seat--self .seat__area')?.getBoundingClientRect()
+  const fan = handFan.value
+  if (!area?.height || !fan) return
+  const top = fan.getBoundingClientRect().top + (Number.parseFloat(getComputedStyle(fan).paddingTop) || 0)
+  handReach.value = Math.round(Math.max(0, Math.min(50, (area.bottom - top) / area.height * 100)) * 10) / 10
+}
+watch(() => camera.zoom === 1 && !camera.x && !camera.y, rest => rest && nextTick(measureHandReach))
+// Room below a player's row of lands, in percent of their play area's height.
+function landBottom(player: string) {
+  return player === you.value ? Math.max(2, handReach.value + 1) : 2
+}
+
+// A land dropped on a row only takes its place in the order, counted from where it was let
+// go (x, its left edge). Every land in the row then gets its exact place, so the order stays
+// clean; in a row with lands you cannot move, it slips in between its neighbours instead.
+function placeLand(card: TableCard, player: string, x: number, size: { w: number, h: number }) {
+  const row = landRow(player)
+  const shown = landSlots(row.length, size.w, size.h)
+  const others = row.filter(entry => entry.id !== card.id)
+  const index = others.filter(entry => shown[row.indexOf(entry)]!.x < x).length
+  const slots = landSlots(others.length + 1, size.w, size.h, landBottom(player))
+  if (others.every(mine)) {
+    act({ type: 'move', id: card.id, zone: 'battlefield', controller: player, x: roundPercent(slots[index]!.x), y: roundPercent(slots[index]!.y) })
+    const rest = others.map((entry, at) => {
+      const slot = slots[at < index ? at : at + 1]!
+      return { id: entry.id, x: roundPercent(slot.x), y: roundPercent(slot.y) }
+    }).filter((entry, at) => entry.x !== others[at]!.x || entry.y !== others[at]!.y)
+    if (rest.length) moveCards(rest, 'battlefield', { controller: player })
+    return
+  }
+  const before = others[index - 1]?.x
+  const after = others[index]?.x
+  const key = before !== undefined && after !== undefined ? (before + after) / 2
+    : before !== undefined ? before + 0.5
+      : after !== undefined ? Math.max(0, after - 0.5)
+        : slots[index]!.x
+  act({ type: 'move', id: card.id, zone: 'battlefield', controller: player, x: key, y: roundPercent(slots[index]!.y) })
+}
+
 // Fan the hand out along a shallow arc: wider and steeper the more cards you hold.
 const fan = computed(() => {
   const count = hand.value.length
@@ -741,6 +821,7 @@ let fanObserver: ResizeObserver | undefined
 function measureFan() {
   const element = handFan.value
   if (!element) return
+  measureHandReach()
   fanRoom.value = element.clientWidth
   const slot = element.querySelector<HTMLElement>('.hand-fan__slot')
   if (slot?.offsetWidth) fanCardWidth.value = slot.offsetWidth
@@ -886,6 +967,11 @@ function dropCard(event: DragEvent, zone: PlayZone, player?: string) {
       }), zone, { controller: player })
       return
     }
+    // A land on a row of lands placed by themselves snaps into the row.
+    const seat = players.value.find(entry => entry.key === (player ?? you.value))
+    if (seat && !seat.manualLands && isLandCard({ ...card, transformed: card.zone === 'battlefield' && card.transformed })) {
+      return placeLand(card, seat.key, x, { w: width / bounds.width * 100, h: height / bounds.height * 100 })
+    }
     act({ type: 'move', id: card.id, zone, controller: player, x: fitX(x), y: fitY(y) })
   } else {
     act({ type: 'move', zone, id: card.id, bottom: zone === 'library' && Boolean(state.value?.bottomRemaining) })
@@ -919,6 +1005,20 @@ function view(zone: ViewedZone, player: string) {
   }
   if (library.value) act({ type: 'closeSearch' })
   viewing.value = { zone, player }
+}
+
+// Clicking your library on the table is easy to do by accident, so it asks first;
+// the Search library button does not.
+async function viewFromSeat(zone: ViewedZone, player: string) {
+  if (zone === 'library' && player === you.value && !library.value) {
+    const confirmed = await askConfirm({
+      title: 'Search your library?',
+      message: 'You will see every card in your library, in order.',
+      confirmLabel: 'Search library',
+    })
+    if (!confirmed) return
+  }
+  view(zone, player)
 }
 
 function closePile() {
@@ -1309,8 +1409,8 @@ onBeforeUnmount(() => {
             <GamesPlayTableSettings
               v-model:felt="felt" v-model:showMats="showMats"
               :can-play="canPlay" :seated="!spectating" :turn-number="state.turnNumber"
-              :events="state.events ?? []" :playmat="self?.playmat ?? ''" :tap-left="Boolean(self?.tapLeft)"
-              @act="act" @playmat="savePlaymat" @tap="saveTapLeft"
+              :events="state.events ?? []" :playmat="self?.playmat ?? ''" :tap-left="Boolean(self?.tapLeft)" :auto-lands="!self?.manualLands"
+              @act="act" @playmat="savePlaymat" @tap="saveTapLeft" @lands="saveAutoLands"
             />
           </div>
         </div>
@@ -1348,9 +1448,9 @@ onBeforeUnmount(() => {
                   v-for="(player, index) in row" :key="player.key" :top="rowIndex === 0" :mirrored="rowIndex === 0" :headless="player.key === you"
                   :zones="zoneSide(row, index)" :player="player" :you="you" :cards="cards"
                   :current="state.turn === player.key" :can-play="canPlay" :felt="felt" :playmat="playmatOf(player)" :selected="selected"
-                  :compact="!expandedSeats.includes(player.key)" :areas="areasOf(player.key)" :dragging-id="dragging?.id" :lifted="remoteLifted" :still="stillCards" :tokens-of="tokensOf"
+                  :compact="!expandedSeats.includes(player.key)" :land-bottom="landBottom(player.key)" :areas="areasOf(player.key)" :dragging-id="dragging?.id" :lifted="remoteLifted" :still="stillCards" :tokens-of="tokensOf"
                   @compact="setCompact(player, $event)"
-                  @menu="openMenu" @hover="hover" @drag="startDrag" @drop="drop" @view="view" @drag-top="startTopDrag"
+                  @menu="openMenu" @hover="hover" @drag="startDrag" @drop="drop" @view="viewFromSeat" @drag-top="startTopDrag"
                   @token="createTokenFrom" @area-edit="editArea" @area-delete="act({ type: 'areaDelete', id: $event })"
                   @area-move="(id, x, y) => act({ type: 'areaMove', id, x, y })"
                 >
@@ -1575,14 +1675,20 @@ onBeforeUnmount(() => {
         </header>
         <ol ref="logList" class="log-list">
           <li
-            v-for="entry in log" :key="entry.id" :class="{ 'log-list__turn': entry.kind === 'turn' }"
-            :title="entry.kind === 'turn' ? `${entry.by} ${entry.parts.map(part => typeof part === 'string' ? part : part.card).join('')}` : undefined"
+            v-for="entry in log" :key="entry.id" :class="{ 'log-list__turn': entry.kind === 'turn', 'log-list__active': entry.active && entry.kind !== 'turn' }"
+            :title="entry.kind === 'turn' ? `${entry.by} ${entry.parts.map(part => typeof part === 'string' ? part : part.card).join('')}` : entry.active ? `${entry.by} is on turn` : undefined"
           >
             <time :datetime="new Date(entry.at).toISOString()">{{ logTime.format(entry.at) }}</time>
             <p>
-              <strong>{{ entry.by }}</strong>
+              <strong :class="{ 'log-list__on-turn': entry.kind === 'turn' && entry.by === entry.turn }">{{ entry.by }}</strong>
               {{ ' ' }}<template v-for="(part, index) in entry.parts" :key="index">
-                <template v-if="typeof part === 'string'">{{ part }}</template>
+                <template v-if="typeof part === 'string' && entry.kind === 'turn'">
+                  <template v-for="(piece, at) in turnPieces(part, entry.turn)" :key="at">
+                    <mark v-if="piece.mark" class="log-list__on-turn">{{ piece.text }}</mark>
+                    <template v-else>{{ piece.text }}</template>
+                  </template>
+                </template>
+                <template v-else-if="typeof part === 'string'">{{ part }}</template>
                 <span v-else class="log-card" @mouseenter="logCard = part" @mouseleave="logCard = undefined">{{ part.card }}</span>
               </template>
             </p>
@@ -2248,7 +2354,8 @@ kbd {
   // whole width beneath the fan.
   @media (max-width: 1699px) {
     grid-template-rows: 1fr auto auto;
-    grid-template-areas: 'self fan pass' 'self fan look' 'bar bar bar';
+    // Your life stays in Pass turn's row, so the two stay level.
+    grid-template-areas: 'self fan pass' '. fan look' 'bar bar bar';
   }
 }
 
@@ -2258,8 +2365,10 @@ kbd {
 .self-panel {
   grid-area: self;
   justify-self: start;
-  // Centred on the hand row, and name and life on each other, whatever their heights.
-  align-self: center;
+  // Level with Pass turn: both sit on the bottom of the hand row. Name and life are
+  // centred on each other, whatever their heights.
+  align-self: end;
+  margin-bottom: 6px;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -2916,6 +3025,27 @@ kbd {
     strong { color: #ffc4b4; }
 
     time { opacity: 1; color: $color-primary-light; }
+
+    // The player whose turn it starts, on a gilt plate.
+    .log-list__on-turn {
+      padding: 0 5px;
+      border-radius: 3px;
+      background: rgba($color-accent, 0.22);
+      box-shadow: inset 0 0 0 1px rgba($color-accent, 0.55);
+      color: $color-accent-light;
+    }
+  }
+
+  // Lines by the player on turn: a gilt edge and a marker before the name.
+  li.log-list__active {
+    padding-left: 6px;
+    box-shadow: inset 2px 0 0 rgba($color-accent, 0.75);
+
+    strong::before {
+      content: '▸';
+      margin-right: 3px;
+      color: $color-accent;
+    }
   }
 
   time {

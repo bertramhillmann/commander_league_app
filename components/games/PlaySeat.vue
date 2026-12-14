@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CARD_BACK_IMAGE, PLAY_ZONES, canHandle, type CardToken, type PlayZone, type TableArea, type TableCard, type TableFelt, type TablePlayer } from '~/utils/play'
+import { CARD_BACK_IMAGE, PLAY_ZONES, canHandle, isLandCard, landOrder, landSlots, type CardToken, type PlayZone, type TableArea, type TableCard, type TableFelt, type TablePlayer } from '~/utils/play'
 
 const { displayName } = usePlayerNames()
 
@@ -34,6 +34,9 @@ const props = defineProps<{
   // already watched them travel under a cursor.
   still?: ReadonlySet<string>
   tokensOf?: (card: TableCard) => CardToken[]
+  // Room below the row of lands, in percent of the play area's height: on your own seat it
+  // clears your hand, which reaches up into your battlefield.
+  landBottom?: number
 }>()
 const emit = defineEmits<{
   menu: [card: TableCard, event: MouseEvent]
@@ -72,6 +75,8 @@ const commanderLine = computed(() => props.player.commanders.map((commander) => 
 // instead of the top, so the card nearest its owner is nearest you.
 const edge = computed(() => props.mirrored ? 'bottom' : 'top')
 function cardStyle(card: TableCard, index: number) {
+  const spot = landSpots.value.get(card.id)
+  if (spot) return { left: `${spot.x}%`, [edge.value]: `${spot.y}%`, zIndex: spot.z }
   return { left: `${card.x ?? (index % 6) * 15}%`, [edge.value]: `${card.y ?? Math.min(58, Math.floor(index / 6) * 29)}%` }
 }
 
@@ -133,6 +138,33 @@ function endAreaDrag(entry: TableArea, event: PointerEvent) {
     }, 3000)
   }
 }
+
+// ── Lands in a row, unless the player places them by hand ───────────────────
+
+// A card's size in percent of the play area, measured: it scales with the area.
+const cardSize = ref<{ w: number, h: number }>()
+function measureCard() {
+  const probe = area.value?.querySelector<HTMLElement>('.seat__probe')
+  const width = area.value?.offsetWidth
+  const height = area.value?.offsetHeight
+  cardSize.value = probe && width && height ? { w: probe.offsetWidth / width * 100, h: probe.offsetHeight / height * 100 } : undefined
+}
+let resizer: ResizeObserver | undefined
+onMounted(() => {
+  measureCard()
+  resizer = new ResizeObserver(measureCard)
+  if (area.value) resizer.observe(area.value)
+})
+onBeforeUnmount(() => resizer?.disconnect())
+
+// Each land's place in the row; the one further right lies on top.
+const landSpots = computed(() => {
+  const size = cardSize.value
+  if (props.player.manualLands || !size) return new Map<string, { x: number, y: number, z: number }>()
+  const lands = landOrder(field.value.filter(isLandCard))
+  const slots = landSlots(lands.length, size.w, size.h, props.landBottom)
+  return new Map(lands.map((card, index) => [card.id, { ...slots[index]!, z: index + 1 }]))
+})
 
 // ── Shuffles: everyone sees the library riffle ──────────────────────────────
 
@@ -555,7 +587,8 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
 
   @media (prefers-reduced-motion: reduce) { transition: none; }
 
-  &:is(:hover, :focus-within) { z-index: 1; }
+  // Above lands in a row, which lie on top of each other from left to right.
+  &:is(:hover, :focus-within) { z-index: 500; }
 
   // A selected card wears a bright gilt ring until the selection is cleared.
   &--selected > .table-card {

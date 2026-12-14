@@ -12,10 +12,12 @@ const props = defineProps<{
   playmat: string
   // Whether you tap your cards to the left (-90°); saved with your player profile.
   tapLeft: boolean
+  // Whether your lands line up by themselves along the near edge; saved with your player profile.
+  autoLands: boolean
 }>()
 const felt = defineModel<TableFelt>('felt', { required: true })
 const showMats = defineModel<boolean>('showMats', { required: true })
-const emit = defineEmits<{ act: [action: TableAction], playmat: [url: string], tap: [left: boolean] }>()
+const emit = defineEmits<{ act: [action: TableAction], playmat: [url: string], tap: [left: boolean], lands: [auto: boolean] }>()
 
 const sides = ref(20)
 const dieSides = computed(() => Math.min(MAX_DIE_SIDES, Math.max(2, Math.floor(Number(sides.value)) || 20)))
@@ -104,6 +106,14 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
           <span class="settings__tap" :class="{ 'settings__tap--left': left }" aria-hidden="true" />{{ left ? 'Left −90°' : 'Right 90°' }}
         </button>
       </div>
+    </section>
+
+    <section v-if="seated" class="settings__group" aria-label="Lands">
+      <h3>Lands <small>Saved to your profile · everyone sees it</small></h3>
+      <label class="settings__check" title="Your lands line up along the bottom of your battlefield. Drag one to change their order.">
+        <input type="checkbox" :checked="autoLands" @change="emit('lands', ($event.target as HTMLInputElement).checked)">
+        <span>Auto place lands</span>
+      </label>
     </section>
 
     <form v-if="seated" class="settings__group" aria-label="Your playing mat" @submit.prevent="matValid && emit('playmat', normalizePlaymat(matInput) ?? '')">

@@ -136,6 +136,7 @@
       :owned="ownedFlags"
       :eyebrow="context || (deckLabel ? `Deck · ${deckLabel}` : 'Cardpool')"
       :deck-label="deckLabel"
+      :destination="destination"
       :saving="saving"
       :error="saveError"
       :debug="debug"
@@ -182,6 +183,8 @@ const props = defineProps<{
   context?: string
   /** The set the cards come from, when the player named it: its cards are recognised faster and get its printing. */
   preferredSet?: { code: string, name: string } | null
+  /** Where the cards go instead of the cardpool, e.g. "the Looster": basic lands are then kept like any card. */
+  destination?: string
   /** Adds the confirmed cards; throws with a message to show when it fails. */
   save: (cards: ScannedCard[]) => Promise<ScanSaveResult>
 }>()
@@ -724,7 +727,7 @@ function choosePrinting(printing: ScryfallCard & { collector_number?: string }) 
  * got (a Looster, a draft …), so only basic lands, in every cardpool already, are left out.
  */
 const ownedFlags = computed(() =>
-  Object.fromEntries(cards.value.map((card) => [card.uid, isFreeBasicLand(card.name)])))
+  Object.fromEntries(cards.value.map((card) => [card.uid, !props.destination && isFreeBasicLand(card.name)])))
 
 // ── Camera view and review ───────────────────────────────────────────────────
 
