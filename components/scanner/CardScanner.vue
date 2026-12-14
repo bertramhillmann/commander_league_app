@@ -54,9 +54,9 @@
         </button>
       </div>
       <div class="card-scanner__actions">
-        <!-- The phone's light, where the camera offers it (Android; iPhones do not expose it to web pages). -->
+        <!-- The phone's light: on every phone (cameras often do not report it), elsewhere where the camera offers it. -->
         <button
-          v-if="torchAvailable"
+          v-if="showTorch"
           type="button"
           class="card-scanner__round"
           :class="{ 'card-scanner__round--on': torchOn }"
@@ -191,6 +191,12 @@ const cameraLabel = ref('')
 /** The camera has a light the page may switch (Chrome on Android; not Safari on iOS). */
 const torchAvailable = ref(false)
 const torchOn = ref(false)
+/** Phones get the light button even when the camera does not report a light: the report is unreliable. */
+const isPhone = import.meta.client && window.matchMedia('(pointer: coarse)').matches
+const showTorch = computed(() => cameraReady.value && (torchAvailable.value || isPhone))
+/** Shown in the status line for a moment when the light could not be switched. */
+const torchNote = ref('')
+let torchNoteTimer: ReturnType<typeof setTimeout> | undefined
 const cameraError = ref('')
 const ocr = reactive({ status: 'idle' as OcrStatus, progress: 0 })
 const names = shallowRef<NameIndex | null>(null)
@@ -281,6 +287,7 @@ const problem = computed(() => {
 
 const statusText = computed(() => {
   if (problem.value) return problem.value
+  if (torchNote.value) return torchNote.value
   if (!cameraReady.value) return 'Starting the camera…'
   if (ocr.status !== 'ready') return `Getting ready… loading text recognition ${Math.round(ocr.progress * 100)}%`
   if (!names.value) return 'Getting ready… loading card names'
@@ -441,12 +448,23 @@ async function toggleTorch() {
   const next = !torchOn.value
   try {
     await track.applyConstraints({ advanced: [{ torch: next } as MediaTrackConstraintSet] })
+    // A constraint the camera cannot meet is ignored without an error: check that it took.
+    const setting = (track.getSettings() as MediaTrackSettings & { torch?: boolean }).torch
+    if (next && setting === false) throw new Error('The torch setting stayed off')
     torchOn.value = next
+    if (setting === undefined && next) torchCheck.value = 'switched, setting not reported'
   } catch (error) {
     console.warn('[Scanner] The light could not be switched', error)
     torchCheck.value = `switch failed ${(error as Error)?.name ?? ''}`
-    torchAvailable.value = false
+    torchOn.value = false
+    showTorchNote('This browser does not let the page switch on the light. Turn on more light in the room instead.')
   }
+}
+
+function showTorchNote(text: string) {
+  torchNote.value = text
+  clearTimeout(torchNoteTimer)
+  torchNoteTimer = setTimeout(() => { torchNote.value = '' }, 4000)
 }
 
 // ── Scanned cards ────────────────────────────────────────────────────────────
@@ -617,6 +635,7 @@ onBeforeUnmount(() => {
   singleLoop?.stop()
   sweepLoop?.stop()
   clearTimeout(flashTimer)
+  clearTimeout(torchNoteTimer)
   clearTimeout(rescanTimer)
   clearTimeout(debugTapTimer)
   disposeCardDetector()
