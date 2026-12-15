@@ -196,6 +196,7 @@
           :label="item.fault ?? ''"
           :dots="decorate(item.entry).dots"
           :title="item.fault ? `${decorate(item.entry).title}\n${item.fault}` : decorate(item.entry).title"
+          :slot-mark="group.name === MAYBEBOARD_GROUP ? undefined : decorate(item.entry).slotMark"
           :show-quantity="item.basic"
           class="deck-view__card"
           :class="{ 'deck-view__card--dragging': dragKey === item.key }"
@@ -210,7 +211,7 @@
               class="deck-view__card-select"
               :value="group.name"
               aria-label="Move to group"
-              @change="moveCard(item.key, ($event.target as HTMLSelectElement).value)"
+              @change="onGroupSelect(item.key, group.name, $event)"
             >
               <option v-for="name in deck.groups" :key="name" :value="name">{{ name }}</option>
             </select>
@@ -252,7 +253,13 @@
           v-bind="decorate(entry)"
         >
           <template #actions>
-            <button type="button" class="deck-view__card-add" @click="addCard(entry.id, '')">+ Deck</button>
+            <button
+              type="button"
+              class="deck-view__card-add"
+              :disabled="decorate(entry).blocked"
+              :title="decorate(entry).blocked ? 'No game changer / combo slot left' : undefined"
+              @click="addCard(entry.id, '')"
+            >+ Deck</button>
             <button type="button" class="deck-view__card-add deck-view__card-add--maybe" @click="addCard(entry.id, MAYBEBOARD_GROUP)">+ Maybe</button>
           </template>
         </PlayersCardpoolCardTile>
@@ -566,6 +573,14 @@ function moveCard(key: string, group: string, beforeKey?: string) {
   update({ cards })
 }
 
+/** The picker goes back to the card's group: a move the panel refuses (no slot left) leaves the card where it is. */
+function onGroupSelect(key: string, current: string, event: Event) {
+  const select = event.target as HTMLSelectElement
+  const group = select.value
+  select.value = current
+  if (group !== current) moveCard(key, group)
+}
+
 function addCard(key: string, group: string) {
   const entry = props.entries.get(key)
   if (!entry || deckKeys.value.has(key)) return
@@ -598,7 +613,9 @@ function deckMenuItems(key: string): CardMenuItem[] {
   if (group === null) {
     return [
       { key: 'add-maybe', label: 'Add to Maybeboard', icon: '◇' },
-      { key: 'add-deck', label: 'Add to deck', icon: '+' },
+      blockedByKey(key)
+        ? { key: 'add-deck', label: 'Add to deck', icon: '+', hint: 'No game changer / combo slot left', disabled: true }
+        : { key: 'add-deck', label: 'Add to deck', icon: '+' },
     ]
   }
   // The deck's own groups, so cards reach them without dragging (the list view has no group picker).
@@ -616,6 +633,11 @@ function deckMenuItems(key: string): CardMenuItem[] {
     ? [{ key: 'to-deck', label: `Move back to ${autoGroupFor(key)}`, icon: '↩', hint: `From ${group}` }]
     : []
   return [{ key: 'to-maybe', label: 'Move to Maybeboard', icon: '◇', hint: `From ${group}` }, ...backToType, ...toCustom]
+}
+
+function blockedByKey(key: string) {
+  const entry = props.entries.get(key)
+  return Boolean(entry && props.decorate(entry).blocked)
 }
 
 const GROUP_ACTION_PREFIX = 'group:'

@@ -1,12 +1,20 @@
 import {
   buildLeagueSeasonRanges,
   DEFAULT_COMMANDER_SLOT_2_COST,
+  DEFAULT_COMMANDER_SLOT_2_RELEASE,
   DEFAULT_COMMANDER_SLOT_3_COST,
+  DEFAULT_COMMANDER_SLOT_3_RELEASE,
   hasActiveSeasons,
+  normalizeShopRelease,
   type LeagueSettingsDocument,
+  type ResolvedLeagueSettings,
+  type ShopRelease,
 } from '~/utils/leagueSettings'
 
-export type ShopItemCategory = 'booster' | 'upgrade'
+export type ShopItemCategory = 'booster' | 'upgrade' | 'card'
+
+/** Stored as a purchase's type. Single cards have one each, so a player buys every card once. */
+export type ShopPurchaseType = 'looster' | 'commander_slot_2' | 'commander_slot_3' | `card:${string}`
 
 export interface ShopItem {
   id: string
@@ -14,10 +22,30 @@ export interface ShopItem {
   description: string
   cost: number
   category: ShopItemCategory
-  purchaseType: 'looster' | 'commander_slot_2' | 'commander_slot_3'
-  requiredStartedSeasons: number
+  purchaseType: ShopPurchaseType
+  release: ShopRelease
 }
 
+/** A single card as admins set it up (admin settings, "Shop"). */
+export interface ShopCardConfig {
+  name: string
+  cost: number
+  season: number
+}
+
+/** Everything the admin page "Shop" edits. */
+export interface AdminShopSettings {
+  shop: ResolvedLeagueSettings['shop']
+  cards: ShopCardConfig[]
+}
+
+/** The single cards as pages get them (/api/shop/cards): later seasons only as a number, their cards are a surprise. */
+export interface ShopCards {
+  released: Array<{ season: number, items: ShopItem[] }>
+  upcoming: Array<{ season: number, count: number }>
+}
+
+/** Boosters and upgrades. The single cards are in server/utils/shopCards.ts. */
 export const SHOP_ITEMS: ShopItem[] = [
   {
     id: 'looster',
@@ -26,30 +54,42 @@ export const SHOP_ITEMS: ShopItem[] = [
     cost: 0,
     category: 'booster',
     purchaseType: 'looster',
-    requiredStartedSeasons: 1,
+    release: { season: 1, date: '' },
   },
   {
     id: 'commander_slot_2',
     name: 'Second Game Changer / Combo Slot',
-    description: 'Unlock a second slot for every commander you own. Available from the start of Season 2.',
-    cost: 5,
+    description: 'Unlock a second slot for every commander you own.',
+    cost: DEFAULT_COMMANDER_SLOT_2_COST,
     category: 'upgrade',
     purchaseType: 'commander_slot_2',
-    requiredStartedSeasons: 2,
+    release: DEFAULT_COMMANDER_SLOT_2_RELEASE,
   },
   {
     id: 'commander_slot_3',
     name: 'Third Game Changer / Combo Slot',
-    description: 'Unlock a third slot for every commander you own. Available from the start of Season 4.',
-    cost: 10,
+    description: 'Unlock a third slot for every commander you own.',
+    cost: DEFAULT_COMMANDER_SLOT_3_COST,
     category: 'upgrade',
     purchaseType: 'commander_slot_3',
-    requiredStartedSeasons: 4,
+    release: DEFAULT_COMMANDER_SLOT_3_RELEASE,
   },
 ]
 
-export function getStartedSeasonCount(settings?: LeagueSettingsDocument | null, now = Date.now()) {
-  const seasonalRanking = settings?.standings?.seasonalRanking
+/** Game changer / combo slots of each of a player's decks: one for everyone, more from the shop. */
+export function deckSlotCapacity(purchases: Array<{ type?: string }> | undefined | null) {
+  const owned = new Set((purchases ?? []).map((purchase) => purchase.type))
+  return 1 + SHOP_ITEMS.filter((item) => item.category === 'upgrade' && owned.has(item.purchaseType)).length
+}
+
+/** Takes the stored settings (server) or the resolved ones (useLeagueSettings), which carry `seasons`. */
+export function getStartedSeasonCount(
+  settings?: LeagueSettingsDocument | ResolvedLeagueSettings | null,
+  now = Date.now(),
+) {
+  const seasonalRanking = settings && 'seasons' in settings
+    ? settings.seasons
+    : (settings as LeagueSettingsDocument | null | undefined)?.standings?.seasonalRanking
   if (!hasActiveSeasons(seasonalRanking)) return 1
 
   return Math.max(
@@ -58,20 +98,46 @@ export function getStartedSeasonCount(settings?: LeagueSettingsDocument | null, 
   )
 }
 
-export function getShopItems(settings?: LeagueSettingsDocument | null, loosterCost = 0) {
-  return SHOP_ITEMS.map((item) => ({
-    ...item,
-    cost:
-      item.purchaseType === 'looster'
-        ? loosterCost
-        : item.purchaseType === 'commander_slot_2'
-          ? Number(settings?.shop?.commanderSlot2Cost ?? DEFAULT_COMMANDER_SLOT_2_COST)
-          : Number(settings?.shop?.commanderSlot3Cost ?? DEFAULT_COMMANDER_SLOT_3_COST),
-  }))
+export function isShopReleased(
+  release: ShopRelease,
+  settings?: LeagueSettingsDocument | ResolvedLeagueSettings | null,
+  now = Date.now(),
+) {
+  // Dates begin at midnight UTC, like the seasons.
+  return release.date
+    ? Date.parse(`${release.date}T00:00:00Z`) <= now
+    : release.season <= getStartedSeasonCount(settings, now)
+}
+
+/** "Season 2" or "1 Mar 2027". */
+export function shopReleaseLabel(release: ShopRelease) {
+  return release.date
+    ? new Date(`${release.date}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+    : `Season ${release.season}`
+}
+
+/** "the start of Season 2" or "1 Mar 2027", to follow "from" or "until". */
+export function shopReleaseMoment(release: ShopRelease) {
+  return release.date ? shopReleaseLabel(release) : `the start of ${shopReleaseLabel(release)}`
+}
+
+export function getShopItems(settings?: LeagueSettingsDocument | ResolvedLeagueSettings | null, loosterCost = 0): ShopItem[] {
+  const shop = settings?.shop
+  return SHOP_ITEMS.map((item) => {
+    if (item.purchaseType === 'looster') return { ...item, cost: loosterCost }
+    const second = item.purchaseType === 'commander_slot_2'
+    const release = normalizeShopRelease(second ? shop?.commanderSlot2Release : shop?.commanderSlot3Release, item.release)
+    return {
+      ...item,
+      cost: Number((second ? shop?.commanderSlot2Cost : shop?.commanderSlot3Cost) ?? item.cost),
+      release,
+      description: `${item.description} Available from ${shopReleaseMoment(release)}.`,
+    }
+  })
 }
 
 export function getShopItemByType(
-  purchaseType: ShopItem['purchaseType'],
+  purchaseType: string,
   settings?: LeagueSettingsDocument | null,
   loosterCost = 0,
 ) {

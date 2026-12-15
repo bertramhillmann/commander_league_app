@@ -94,9 +94,9 @@ function buildConfig(): ChartConfiguration<'line' | 'scatter'> {
           backgroundColor: 'rgba(44, 156, 106, 0.12)',
           tension: 0.24,
           borderWidth: props.compact ? 1.6 : 1.9,
-          pointRadius: props.compact ? 1.5 : 2.1,
-          pointHoverRadius: props.compact ? 3 : 3.6,
-          pointBackgroundColor: '#2c9c6a',
+          pointRadius: props.points.map((point) => pointRadius(point)),
+          pointHoverRadius: props.compact ? 3 : 4,
+          pointBackgroundColor: props.points.map((point) => pointColor(point)),
           pointBorderColor: '#13110f',
           pointBorderWidth: 0.9,
           fill: false,
@@ -143,9 +143,11 @@ function buildConfig(): ChartConfiguration<'line' | 'scatter'> {
             label(item: TooltipItem<'line' | 'scatter'>) {
               const point = props.points[item.dataIndex]
               if (!point) return ''
-              const bits = [`Rank ${point.rank} of ${point.totalPlayers}`, `${fmt(point.totalScore)} score`]
-              if (!point.participated) bits.push('Did not participate')
-              return bits.join(' • ')
+              const rank = [`Rank ${point.rank} of ${point.totalPlayers}`, `${fmt(point.totalScore)} score`].join(' • ')
+              const result = point.placement === null
+                ? 'Did not participate'
+                : [`Finished ${point.placement} of ${point.playerCount}`, point.commander].filter(Boolean).join(' • ')
+              return [rank, result]
             },
           },
         },
@@ -187,6 +189,24 @@ function buildConfig(): ChartConfiguration<'line' | 'scatter'> {
     },
     plugins: [missedGamePlugin],
   }
+}
+
+function isLastPlace(point: LeagueRankTimelinePoint) {
+  return point.placement !== null && point.placement === point.playerCount
+}
+
+// Dots show the game's result: first place yellow, last place red, missed games gray.
+function pointColor(point: LeagueRankTimelinePoint) {
+  if (point.placement === null) return '#8e877c'
+  if (point.placement === 1) return '#f5c93b'
+  if (isLastPlace(point)) return '#e5404a'
+  return '#2c9c6a'
+}
+
+function pointRadius(point: LeagueRankTimelinePoint) {
+  const highlighted = point.placement === 1 || isLastPlace(point)
+  if (props.compact) return highlighted ? 2.2 : 1.5
+  return highlighted ? 3.2 : 2.1
 }
 
 const missedGamePlugin: Plugin<'line' | 'scatter'> = {

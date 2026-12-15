@@ -57,7 +57,9 @@
         :disabled="isEmpty"
         :compact="toolbarStuck"
         :match-count="filterMatchCount"
-        :total-count="allEntries.length"
+        :total-count="filterTotalCount"
+        :slots="slotSummary"
+        :search-placeholder="selectedDeck && !building ? 'Search this deck…' : undefined"
       >
         <template #actions>
           <div class="cardpool-view-toggle" role="group" aria-label="Show cards as">
@@ -157,7 +159,7 @@
       <div v-else-if="!isEmpty && building && buildingDeck" class="cardpool-build-bar" role="status">
         <div class="cardpool-build-bar__text">
           <strong>Click a card to add it to {{ deckDisplayName(buildingDeck) }}.</strong>
-          <span>{{ buildIdentityNote }} Right-click for the Maybeboard.</span>
+          <span>{{ buildIdentityNote }} Right-click for the Maybeboard, or to mark a 2-card combo.</span>
         </div>
         <button type="button" class="cardpool-build-bar__import" @click="openImportChooser">Import into deck</button>
         <button type="button" class="cardpool-build-bar__button" @click="endBuilding">End deck building</button>
@@ -230,14 +232,14 @@
           :deck="selectedDeck"
           :entries="entriesByKey"
           :visible-keys="visibleKeys"
-          :decorate="decorateCard"
+          :decorate="decorateDeckCard"
           :deck-color="deckColors.get(selectedDeck.commanderNameKey) ?? DECK_COLOR_PALETTE[0]!"
           :validation="selectedValidation!"
           :save-state="saveState[selectedDeck.commanderNameKey]"
           :view="viewMode"
           :preview-entry="listPreviewEntry"
           :card-actions="deckCardMenuItems"
-          @update="updateDeck"
+          @update="changeDeck"
           @card-action="onDeckCardAction"
           @export="exportDeckCsv(selectedDeck)"
           @menu="onDeckMenu"
@@ -314,6 +316,8 @@
         :deck-color="buildingDeck ? deckColors.get(buildingDeck.commanderNameKey) ?? DECK_COLOR_PALETTE[0]! : DECK_COLOR_PALETTE[0]!"
         :identity="buildIdentity"
         :search-pool="buildSearchPool"
+        :slot-marks="slotUse?.marks"
+        :blocked="isSlotBlocked"
         :save-state="buildingDeck ? saveState[buildingDeck.commanderNameKey] : undefined"
         :deleting="Boolean(buildingDeck) && deletingKey === buildingDeck?.commanderNameKey"
         @add="addToBuildingDeck($event, '')"
@@ -322,6 +326,7 @@
         @end="endBuilding"
         @rename="buildingDeck && openDeckRename(buildingDeck.commanderNameKey)"
         @delete="buildingDeck && deleteDeck(buildingDeck.commanderNameKey)"
+        @contextmenu="onCardContextMenu"
       />
       <PlayersCardpoolDeckList
         v-else
@@ -775,6 +780,7 @@ import {
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import type { ExternalDeckCheck, ExternalDeckResult } from '~/utils/cardSourceOptions'
 import {
+  addToCombo,
   availableCopies,
   buildCardDeckUsage,
   canPairCommanders,
@@ -786,6 +792,7 @@ import {
   deckCardQuantity,
   deckCommanderName,
   deckDisplayName,
+  deckSlotUse,
   MAX_DECK_NAME_LENGTH,
   DEFAULT_CARDPOOL_SORT,
   DEFAULT_DECK_GROUPS,
@@ -795,6 +802,8 @@ import {
   isBasicLand,
   isIrregularCard,
   MAYBEBOARD_GROUP,
+  normalizeDeckCombos,
+  removeFromCombo,
   resolveDeckColors,
   splitCommanderNames,
   validateDeck,
@@ -928,6 +937,7 @@ function toEntry(card: CardpoolResponse['cards'][number]): CardpoolEntry {
     inDeck: card.inDeck,
     unlimited: card.unlimited,
     irregular: card.irregular,
+    gameChanger: card.gameChanger,
     // Looked up and not found (only known once the card data has loaded).
     missing: scryfallCards.value.has(key) && scryfall === null,
     printing: printingOverrides.value.get(key) ?? card.printing,
@@ -1032,13 +1042,89 @@ const deckColorByName = computed(() =>
   new Map(decks.value.map((deck) => [deck.commanderName, deckColors.value.get(deck.commanderNameKey) ?? DECK_COLOR_PALETTE[0]!])),
 )
 
+/** Game changer / combo slots every deck of this player has. */
+const deckSlots = computed(() => props.data?.deckSlots ?? 1)
+
 // Commander rules per deck (the sidebar flags faulty decks, the deck view explains why).
 const deckValidations = computed(() =>
-  new Map(decks.value.map((deck) => [deck.commanderNameKey, validateDeck(deck, entriesByKey.value)])),
+  new Map(decks.value.map((deck) => [deck.commanderNameKey, validateDeck(deck, entriesByKey.value, deckSlots.value)])),
 )
 const selectedValidation = computed(() =>
   selectedDeck.value ? deckValidations.value.get(selectedDeck.value.commanderNameKey) ?? null : null,
 )
+
+// ── Game changer / combo slots of the deck on screen ─────────────────────────
+
+const slotUse = computed(() => (selectedDeck.value ? deckSlotUse(selectedDeck.value, entriesByKey.value) : null))
+const slotSummary = computed(() =>
+  slotUse.value ? { used: slotUse.value.used, total: deckSlots.value, taken: slotUse.value.taken } : null,
+)
+const slotsFull = computed(() => Boolean(slotUse.value && slotUse.value.used >= deckSlots.value))
+
+/** Cards the deck on screen plays (not its Maybeboard), by card key. */
+const mainDeckCards = computed(() => new Map(
+  (selectedDeck.value?.cards ?? [])
+    .filter((card) => card.group !== MAYBEBOARD_GROUP)
+    .map((card) => [cardNameKey(card.name), card]),
+))
+
+/** A game changer the deck has no slot for anymore: greyed out, it cannot go in. */
+function isSlotBlocked(card: CardpoolEntry) {
+  return Boolean(card.gameChanger) && slotsFull.value && !mainDeckCards.value.has(card.id)
+}
+
+/** What a card has to do with the deck's slots, on top of its usual decoration. */
+function decorateDeckCard(card: CardpoolEntry): CardTileDecor {
+  const base = decorateCard(card)
+  const slotMark = slotUse.value?.marks.get(card.id)
+  if (slotMark) return { ...base, title: `${base.title}\n${slotMark.title}`, slotMark }
+  if (isSlotBlocked(card)) return { ...base, title: `${base.title}\nGame changer: this deck has no slot left for it`, blocked: true }
+  return card.gameChanger ? { ...base, title: `${base.title}\nGame changer: takes a slot` } : base
+}
+
+/** Saves a changed deck, unless the change needs a slot the deck does not have. */
+function changeDeck(next: CardpoolDeck) {
+  const current = decks.value.find((deck) => deck.commanderNameKey === next.commanderNameKey)
+  const before = current ? deckSlotUse(current, entriesByKey.value) : null
+  const after = deckSlotUse({ cards: normalizeDeckCombos(next.cards) }, entriesByKey.value)
+  // A deck that is over the limit already (an import) can still be changed, just not further over it.
+  if (after.used > deckSlots.value && after.used > (before?.used ?? 0)) {
+    showToast(`No game changer / combo slot left in this deck${before?.taken.length ? ` (taken by ${before.taken.join(', ')})` : ''}.`)
+    return false
+  }
+  updateDeck(next)
+  return true
+}
+
+/** Marks a card of the deck on screen as part of a 2-card combo, or takes the mark off. */
+function comboMenuItem(entry: CardpoolEntry): CardMenuItem | null {
+  if (!selectedDeck.value || isBasicLand(entry.name)) return null
+  const item = { key: 'combo', label: 'Part of a 2-card combo', icon: '∞' }
+  const card = mainDeckCards.value.get(entry.id)
+  if (!card) return { ...item, hint: 'Only for cards in the deck', disabled: true }
+  if (card.combo) {
+    const partner = selectedDeck.value.cards.find((other) => other !== card && other.combo === card.combo)
+    return { ...item, icon: '✓', done: true, hint: partner ? `With ${partner.name}. Click to undo` : 'Waiting for the second card. Click to undo' }
+  }
+  if (slotsFull.value) return { ...item, hint: 'No slot left in this deck', disabled: true }
+  const open = slotUse.value?.openCombo
+  return { ...item, hint: open ? `Completes the combo with ${open}` : 'Then mark the second card the same way' }
+}
+
+function toggleCombo(entry: CardpoolEntry) {
+  const deck = selectedDeck.value
+  const card = mainDeckCards.value.get(entry.id)
+  if (!deck || !card) return
+  if (card.combo) {
+    changeDeck({ ...deck, cards: removeFromCombo(deck.cards, entry.id) })
+    return
+  }
+  const open = slotUse.value?.openCombo
+  if (!changeDeck({ ...deck, cards: addToCombo(deck.cards, entry.id) })) return
+  showToast(open
+    ? `${open} + ${entry.name} are a combo now: it takes a slot.`
+    : `Marked ${entry.name}. Mark the second card of the combo the same way.`)
+}
 
 const summaryItems = computed(() => {
   if (selectedDeck.value) {
@@ -1360,7 +1446,9 @@ function legalityMenuItems(entry: CardpoolEntry): CardMenuItem[] {
 /** The deck view's menu: the same own-card actions, below its Maybeboard and group moves. */
 function deckCardMenuItems(key: string): CardMenuItem[] {
   const entry = entriesByKey.value.get(key)
-  return entry && isOwner.value ? ownCardMenuItems(entry) : []
+  if (!entry || !isOwner.value) return []
+  const combo = comboMenuItem(entry)
+  return [...(combo ? [combo] : []), ...ownCardMenuItems(entry)]
 }
 
 function onOwnCardAction(action: string, entry: CardpoolEntry) {
@@ -1402,7 +1490,9 @@ async function confirmLegality(entry: CardpoolEntry) {
 
 function onDeckCardAction(action: string, key: string) {
   const entry = entriesByKey.value.get(key)
-  if (entry) onOwnCardAction(action, entry)
+  if (!entry) return
+  if (action === 'combo') toggleCombo(entry)
+  else onOwnCardAction(action, entry)
 }
 
 const cardMenuItems = computed<CardMenuItem[]>(() => {
@@ -1414,13 +1504,17 @@ const cardMenuItems = computed<CardMenuItem[]>(() => {
     if (!buildingDeck.value) return own
     const inDeck = buildingDeckCards.value.get(entry.id)
     const basic = isBasicLand(entry.name)
+    const combo = comboMenuItem(entry)
     return [
       inDeck && inDeck.group !== MAYBEBOARD_GROUP && !basic
         ? { key: 'add-deck', label: 'In the deck', icon: '✓', done: true, disabled: true }
-        : { key: 'add-deck', label: inDeck && basic ? 'Add another copy' : 'Add to deck', icon: '+' },
+        : isSlotBlocked(entry)
+          ? { key: 'add-deck', label: 'Add to deck', icon: '+', hint: 'No game changer / combo slot left', disabled: true }
+          : { key: 'add-deck', label: inDeck && basic ? 'Add another copy' : 'Add to deck', icon: '+' },
       inDeck
         ? { key: 'remove-deck', label: 'Remove from deck', icon: '×' }
         : { key: 'add-maybe', label: 'Add to Maybeboard', icon: '◇' },
+      ...(combo ? [combo] : []),
       ...own,
     ]
   }
@@ -1452,6 +1546,8 @@ function onCardMenuSelect(action: string) {
     addToBuildingDeck(entry.id, MAYBEBOARD_GROUP)
   } else if (action === 'remove-deck') {
     removeFromBuildingDeck(entry.id)
+  } else if (action === 'combo') {
+    toggleCombo(entry)
   } else if (action === 'trade') {
     void requestTrade(entry)
   } else if (action === 'confirm-legality') {
@@ -2048,24 +2144,37 @@ const buildIdentityNote = computed(() => {
 const buildPoolCards = computed(() => visibleCards.value.filter(withinIdentity))
 const buildSearchPool = computed(() => allEntries.value.filter(withinIdentity))
 
+/** Copies the deck on screen plays, commander included, its Maybeboard not: the size it has in "x / y". */
+function countDeckCopies(keys?: Set<string>) {
+  let copies = 0
+  for (const [key, card] of mainDeckCards.value) {
+    if (entriesByKey.value.has(key) && (!keys || keys.has(key))) copies += deckCardQuantity(card)
+  }
+  return copies
+}
+
+/** The "y": the open deck's size, else the cardpool's (also in deck building, which searches the cardpool). */
+const filterTotalCount = computed(() => (selectedDeck.value && !building.value ? countDeckCopies() : allEntries.value.length))
+
 /** Hits for the filter bar's "x / y": whatever the filters leave of the list on screen. */
 const filterMatchCount = computed(() => {
   if (building.value?.step === 'commander') return commanderChoices.value.length
   if (building.value && buildingDeck.value) return buildPoolCards.value.length
+  if (selectedDeck.value) return countDeckCopies(visibleKeys.value)
   return filteredEntries.value.length
 })
 
 function decorateBuildCard(card: CardpoolEntry): CardTileDecor {
-  const base = decorateCard(card)
+  const base = decorateDeckCard(card)
   const inDeck = buildingDeckCards.value.get(card.id)
-  if (!inDeck) return { ...base, highlight: null, label: '', accentColor: undefined }
+  if (!inDeck) return { ...base, highlight: null, label: base.blocked ? 'No slot left' : '', accentColor: undefined }
   const maybe = inDeck.group === MAYBEBOARD_GROUP
   const copies = deckCardQuantity(inDeck)
   return {
     ...base,
     highlight: maybe ? 'maybe' : 'in-deck',
     label: maybe ? 'Maybe' : copies > 1 ? `In deck · ${copies}×` : 'In deck',
-    title: `${base.title}\n${maybe ? 'Click to move it into the deck' : 'Click to remove it from the deck'}`,
+    title: `${base.title}\n${!maybe ? 'Click to remove it from the deck' : base.blocked ? 'On the Maybeboard' : 'Click to move it into the deck'}`,
     accentColor: maybe ? undefined : deckColors.value.get(buildingDeck.value!.commanderNameKey),
   }
 }
@@ -2104,7 +2213,7 @@ function addToBuildingDeck(key: string, group: string) {
     showToast(`${entry.name} is already in the deck.`)
     return
   }
-  updateDeck({ ...deck, cards })
+  changeDeck({ ...deck, cards })
 }
 
 function removeFromBuildingDeck(key: string) {
@@ -2134,8 +2243,10 @@ const SAVE_DELAY_MS = 600
 const saveState = reactive<Record<string, 'saving' | 'saved' | 'error' | undefined>>({})
 
 function updateDeck(next: CardpoolDeck) {
-  decks.value = decks.value.map((deck) => (deck.commanderNameKey === next.commanderNameKey ? next : deck))
-  scheduleSave(next.commanderNameKey)
+  // A card that went to the Maybeboard is no longer part of a combo.
+  const changed = { ...next, cards: normalizeDeckCombos(next.cards) }
+  decks.value = decks.value.map((deck) => (deck.commanderNameKey === changed.commanderNameKey ? changed : deck))
+  scheduleSave(changed.commanderNameKey)
 }
 
 function scheduleSave(key: string) {
@@ -2754,6 +2865,10 @@ $cardpool-half-max: 1040px;
     cursor: pointer;
   }
 
+  &__list--pickable :deep(.card-list__row--blocked) {
+    cursor: not-allowed;
+  }
+
   &__aside {
     position: sticky;
     top: $cardpool-sticky-top;
@@ -2885,6 +3000,10 @@ $cardpool-half-max: 1040px;
     // Deck building: a click picks the card.
     &--pickable :deep(.card-tile) {
       cursor: pointer;
+    }
+
+    &--pickable :deep(.card-tile--blocked) {
+      cursor: not-allowed;
     }
   }
 }

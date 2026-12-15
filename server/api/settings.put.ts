@@ -39,9 +39,15 @@ export default defineEventHandler(async (event) => {
     }
   }
 
+  // The shop and the dates have admin pages of their own (admin/shop.put.ts, admin/dates.put.ts):
+  // nothing here touches them.
   if (!nextSettings || isEmptySettings(nextSettings)) {
-    await Settings.deleteOne({ key: 'league' })
-    return { ok: true, settings: null }
+    const cleared = await Settings.findOneAndUpdate(
+      { key: 'league' },
+      { $unset: { points: 1, playerRating: 1, starter: 1, demo: 1, achievements: 1, level: 1, playerRankingSystem: 1 } },
+      { new: true, strict: false },
+    ).lean()
+    return { ok: true, settings: cleared ? toPublicSettings(cleared) : null }
   }
 
   // $set replaces each top-level field as a whole, which also clears fields of retired systems.
@@ -52,8 +58,6 @@ export default defineEventHandler(async (event) => {
         key: 'league',
         points: nextSettings.points ?? undefined,
         playerRating: nextSettings.playerRating ?? undefined,
-        standings: nextSettings.standings ?? undefined,
-        shop: nextSettings.shop ?? undefined,
         starter: nextSettings.starter ?? undefined,
         demo: nextSettings.demo ?? undefined,
       },
@@ -71,8 +75,6 @@ export default defineEventHandler(async (event) => {
 function isEmptySettings(settings: LeagueSettingsDocument) {
   return Object.keys(settings.points ?? {}).length === 0
     && !hasDefinedValue(settings.playerRating)
-    && !hasDefinedValue(settings.standings)
-    && !hasDefinedValue(settings.shop)
     && !hasDefinedValue(settings.starter)
     && !settings.demo?.enabled
 }

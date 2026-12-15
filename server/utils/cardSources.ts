@@ -41,7 +41,8 @@ const MAX_COPIES_PER_CARD = 250
 export function parseSourceChoice(value: unknown): SourceChoice {
   const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
   const kind = raw.kind as CardSource
-  if (!CARD_SOURCES.includes(kind)) {
+  // Shop cards only come in through their purchase.
+  if (!CARD_SOURCES.includes(kind) || kind === 'shop') {
     throw createError({ statusCode: 400, statusMessage: 'Choose where these cards come from' })
   }
   const purchaseId = typeof raw.purchaseId === 'string' ? raw.purchaseId.trim() : ''

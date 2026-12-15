@@ -1,7 +1,7 @@
 <template>
   <div class="page page--dashboard">
     <div class="dashboard__heading">
-      <h1 class="dashboard__title">{{ activeTable === 'looster' ? 'Looster Points' : 'Standings' }}</h1>
+      <h1 class="dashboard__title">{{ activeTableLabel }}</h1>
       <div class="dashboard__simulation-actions">
         <!-- Hidden for now: "Check new games" and simulation mode controls.
         <button type="button" class="dashboard__simulation-button" :disabled="checkingNewGames" @click="checkForNewGames">
@@ -190,7 +190,7 @@
             />
             <template v-else>{{ row.winRate }}%</template>
           </td>
-          <td v-show="showAveragePerGameColumn" class="standings__td standings__td--num">{{ fmt(row.avgPerGame) }}</td>
+          <td v-show="showAveragePerGameColumn" class="standings__td standings__td--num">{{ formatAveragePoints(row.avgPerGame) }}</td>
           <td
             class="standings__td standings__td--num standings__td--avg-mmr"
             :class="{ 'standings__td--insufficient': row.averageCommanderMmrEstimated }"
@@ -249,6 +249,8 @@
       </tbody>
     </table>
     </div>
+
+    <CommandersPairingsTable v-else-if="activeTable === 'commanders'" />
 
     <section v-else class="dashboard__looster-section">
       <div class="dashboard__looster-wrap">
@@ -406,7 +408,7 @@
                 <span>{{ player.rankLabel }}</span>
                 <span>{{ player.gamesPlayed }} games</span>
                 <span>{{ player.winRate }}% win</span>
-                <span>{{ fmt(player.avgPerGame) }} avg pts</span>
+                <span>{{ formatAveragePoints(player.avgPerGame) }} avg pts</span>
               </div>
               <p class="dashboard__spotlight-mention-summary">{{ withKnownDisplayNames(player.summary) }}</p>
               <div v-if="player.relevantGameIds.length" class="dashboard__spotlight-games">
@@ -917,6 +919,7 @@ import {
   buildLeagueSeasonRanges,
   hasActiveSeasons,
 } from '~/utils/leagueSettings'
+import { formatAveragePoints, toDisplayPoints } from '~/utils/averagePoints'
 import { formatLoosterPoints, roundLoosterPoints } from '~/utils/loosterPoints'
 import { formatPlayerName } from '~/utils/playerNames'
 import type { LoosterPurchaseRecord } from '~/utils/loosterPurchases'
@@ -928,12 +931,16 @@ const { gameRecords, games, leagueSnapshots, players, standings, loading, loaded
 const { settings } = useLeagueSettings()
 const { user, isAdmin, ensureSession } = useAuth()
 const simulationMode = ref(false)
-type DashboardTable = 'standings' | 'looster'
+type DashboardTable = 'standings' | 'commanders' | 'looster'
 const tableOptions: Array<{ key: DashboardTable, label: string }> = [
   { key: 'standings', label: 'Standings' },
+  { key: 'commanders', label: 'Commanders' },
   { key: 'looster', label: 'Looster Points' }
 ]
-const activeTable = ref<DashboardTable>('standings')
+// ?table=commanders opens the page on that table.
+const requestedTable = useRoute().query.table
+const activeTable = ref<DashboardTable>(tableOptions.find((option) => option.key === requestedTable)?.key ?? 'standings')
+const activeTableLabel = computed(() => tableOptions.find((option) => option.key === activeTable.value)?.label)
 const checkingNewGames = ref(false)
 const newGameCheckMessage = ref('')
 const simulatedAverageCommanderMmrs = reactive<Record<string, number>>({})
@@ -1207,6 +1214,8 @@ const loosterTable = computed<LoosterTableRow[]>(() =>
     const playerName = standingRow.name
     const player = players.value[playerName]
     const playerPurchases = purchasesByPlayer.value.get(playerName) ?? []
+    // Upgrades and single cards cost L-Points too, but they are no Loosters.
+    const playerLoosters = playerPurchases.filter((purchase) => purchase.type === 'looster')
     const playerRecords = Object.values(gameRecords.value[playerName] ?? {})
     const loosterAwardRecords = playerRecords.filter((record) => record.placement > 1 && record.lPoints > 0)
     const gameLoosterPoints = roundLoosterPoints(
@@ -1227,7 +1236,7 @@ const loosterTable = computed<LoosterTableRow[]>(() =>
       ? Math.max(0, Math.floor(currentLoosterPoints / loosterCost.value))
       : 0
 
-    const setCounts = playerPurchases.reduce((counts, purchase) => {
+    const setCounts = playerLoosters.reduce((counts, purchase) => {
       counts.set(purchase.set, (counts.get(purchase.set) ?? 0) + 1)
       return counts
     }, new Map<string, number>())
@@ -1283,7 +1292,7 @@ const loosterTable = computed<LoosterTableRow[]>(() =>
       gameLoosterPoints,
       gameLoosterPointsEntries,
       spentLoosterPoints,
-      boughtLoosters: playerPurchases.length,
+      boughtLoosters: playerLoosters.length,
       mostBoughtSet,
       missedGameLoosterPoints,
       missedGameLoosterPointsEntries,
@@ -1881,7 +1890,7 @@ function buildPerformanceChartData(games: typeof chronologicalGames.value): { la
         const record = gameRecords.value[playerName]?.[game.gameId]
         if (record) {
           accumulated.push(record)
-          data.push(computeWeightedScore(accumulated))
+          data.push(toDisplayPoints(computeWeightedScore(accumulated)))
         } else {
           data.push(null)
         }
@@ -2270,7 +2279,7 @@ function formatSeasonDate(date: string) {
 
 function formatSeasonScoreCell(score: number | null, season: { startMs: number, startDate: string }) {
   if (season.startMs > Date.now()) return formatSeasonDate(season.startDate)
-  return score === null ? '-' : fmt(score)
+  return score === null ? '-' : formatAveragePoints(score)
 }
 
 function fmtLooster(n: number | null | undefined): string {
@@ -3096,6 +3105,7 @@ $table-row-height: 52px;
 
 .dashboard__view-toggle-options {
   @include sort-toggle-group;
+  flex-wrap: wrap;
 }
 
 .dashboard__view-toggle-option {

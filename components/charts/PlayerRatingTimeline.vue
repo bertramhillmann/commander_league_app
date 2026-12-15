@@ -19,13 +19,24 @@
 import type { Chart, ChartConfiguration, TooltipItem } from 'chart.js'
 import type { PlayerRatingSnapshot } from '~/composables/usePlayerRating'
 
+export type RatingTimelinePoint = Pick<PlayerRatingSnapshot, 'gameId' | 'date' | 'rating' | 'provisional' | 'commander'>
+
 const props = withDefaults(defineProps<{
-  points: PlayerRatingSnapshot[]
+  points: RatingTimelinePoint[]
   averageRatings?: Array<number | null>
   title?: string
+  /** What the line shows, for the tooltip. */
+  valueLabel?: string
+  /** What the gray comparison line shows, for the tooltip. */
+  averageLabel?: string
+  /** Line colour as #rrggbb. */
+  color?: string
 }>(), {
   averageRatings: () => [],
   title: 'Player Rating Over Time',
+  valueLabel: 'Rating',
+  averageLabel: 'League Avg Rating',
+  color: '#f59e0b',
 })
 
 const emit = defineEmits<{
@@ -59,7 +70,7 @@ const ratingBounds = computed(() => {
   return { min: min - pad, max: max + pad }
 })
 
-watch(() => [props.points, props.averageRatings], async () => { await renderChart() }, { deep: true })
+watch(() => [props.points, props.averageRatings, props.color], async () => { await renderChart() }, { deep: true })
 onMounted(async () => { await renderChart() })
 onBeforeUnmount(() => { if (chart) chart.destroy() })
 
@@ -84,7 +95,7 @@ function buildConfig(): ChartConfiguration<'line'> {
       datasets: [
         ...(hasAverageComparison
           ? [{
-              label: 'League Avg Rating',
+              label: props.averageLabel,
               data: props.averageRatings,
               borderColor: 'rgba(148, 163, 184, 0.3)',
               backgroundColor: 'transparent',
@@ -99,15 +110,15 @@ function buildConfig(): ChartConfiguration<'line'> {
             }]
           : []),
         {
-          label: 'Player Rating',
+          label: props.valueLabel,
           data: ratings,
-          borderColor: '#f59e0b',
-          backgroundColor: 'rgba(245, 158, 11, 0.1)',
+          borderColor: props.color,
+          backgroundColor: `${props.color}1a`,
           tension: 0.28,
           borderWidth: 1.9,
           pointRadius: 2.1,
           pointHoverRadius: 3.6,
-          pointBackgroundColor: props.points.map((p) => p.provisional ? 'rgba(245, 158, 11, 0.45)' : '#f59e0b'),
+          pointBackgroundColor: props.points.map((p) => p.provisional ? `${props.color}73` : props.color),
           pointBorderColor: '#13110f',
           pointBorderWidth: 0.9,
           fill: false,
@@ -126,7 +137,7 @@ function buildConfig(): ChartConfiguration<'line'> {
         tooltip: {
           displayColors: false,
           backgroundColor: 'rgba(18, 16, 14, 0.96)',
-          borderColor: 'rgba(245, 158, 11, 0.24)',
+          borderColor: `${props.color}3d`,
           borderWidth: 1,
           titleColor: '#f1ebe0',
           bodyColor: '#cfc5b4',
@@ -138,12 +149,12 @@ function buildConfig(): ChartConfiguration<'line'> {
               return point?.date ?? item.label
             },
             label(item: TooltipItem<'line'>) {
-              if (item.dataset.label === 'League Avg Rating') {
-                return `League Avg Rating ${Math.round(item.parsed.y)}`
+              if (item.dataset.label === props.averageLabel) {
+                return `${props.averageLabel} ${Math.round(item.parsed.y)}`
               }
               const point = props.points[item.dataIndex]
               if (!point) return ''
-              const bits = [`Rating ${Math.round(point.rating)}`]
+              const bits = [`${props.valueLabel} ${Math.round(point.rating)}`]
               if (point.provisional) bits.push('Provisional')
               if (point.commander) bits.push(point.commander)
               return bits.join(' • ')

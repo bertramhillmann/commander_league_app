@@ -7,7 +7,7 @@
       :subtitle="`${standings.length} players on the ledger, ranked by Player Rating.`"
     />
 
-    <PlayersPlayerRoster />
+    <PlayersPlayerRoster carousel />
   </div>
 </template>
 

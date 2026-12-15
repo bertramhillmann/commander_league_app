@@ -216,6 +216,7 @@ import type {
 } from '~/composables/usePlayerRating'
 import { buildPlayerRatingDetail } from '~/composables/usePlayerRating'
 import { useLeagueSettings } from '~/composables/useLeagueSettings'
+import { formatAveragePoints, toDisplayPoints } from '~/utils/averagePoints'
 import { buildAveragePlayerRatingSeries } from '~/utils/playerRatingTimeline'
 import { buildLeagueSeasonRanges, hasActiveSeasons } from '~/utils/leagueSettings'
 
@@ -430,9 +431,9 @@ function formatRawFactorValue(
   const base = (() => {
   switch (key) {
     case 'recentPerformance':
-      return `raw score ${round3(rawValue)}`
+      return `raw score ${formatAveragePoints(rawValue)}`
     case 'allTimePerformance':
-      return `adjusted avg ${round3(rawValue)}`
+      return `adjusted avg ${formatAveragePoints(rawValue)}`
     case 'winRate':
       return `win rate ${Math.round(rawValue * 100)}%`
     case 'commanderMMRContext':
@@ -539,6 +540,10 @@ function buildAverageFactorContributionSeries(key: PlayerRatingBreakdownKey): Ar
 
 const SEASON_SCORE_COLORS = ['#38bdf8', '#a78bfa', '#f97316', '#f472b6', '#facc15', '#34d399']
 
+function toDisplayScore(score: number | null) {
+  return score === null ? null : toDisplayPoints(score)
+}
+
 function buildSeasonScoreSeries(playerName: string, totalColor: string) {
   if (!hasActiveSeasons(settings.value.seasons)) return []
 
@@ -572,11 +577,11 @@ function buildSeasonScoreSeries(playerName: string, totalColor: string) {
   }
 
   return [
-    { name: 'Season Score', color: totalColor, data: totalData },
+    { name: 'Season Score', color: totalColor, data: totalData.map(toDisplayScore) },
     ...seasons.map((season, index) => ({
       name: season.label,
       color: SEASON_SCORE_COLORS[index % SEASON_SCORE_COLORS.length],
-      data: seasonData[index],
+      data: seasonData[index].map(toDisplayScore),
     })),
   ]
 }
@@ -589,7 +594,7 @@ function buildAverageSeasonScoreSeries(): Array<number | null> {
     const scores = playerTotalSeries
       .map((series) => series[index])
       .filter((score): score is number => typeof score === 'number')
-    return scores.length > 0 ? scores.reduce((sum, score) => sum + score, 0) / scores.length : null
+    return scores.length > 0 ? Math.round(scores.reduce((sum, score) => sum + score, 0) / scores.length) : null
   })
 }
 

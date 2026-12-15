@@ -57,7 +57,7 @@
 
     <div class="cmd-meta__summary">
       <div class="cmd-meta__summary-item">
-        <span class="cmd-meta__summary-val">{{ avgPoints }}</span>
+        <span class="cmd-meta__summary-val">{{ formatAveragePoints(avgPoints) }}</span>
         <span class="cmd-meta__summary-lbl">Avg pts</span>
       </div>
       <div class="cmd-meta__summary-item">
@@ -72,6 +72,7 @@
 import { computed, ref, watch } from 'vue'
 import { compareGamesChronological } from '~/composables/useLeagueState'
 import { getCommanderTierFromMMR, type CommanderMMRTier } from '~/composables/useCommanderMMR'
+import { formatAveragePoints } from '~/utils/averagePoints'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { getCommanderTitleSummary } from '~/utils/titles'
 
@@ -331,9 +332,11 @@ const winRatePct = computed(() =>
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
+  // Sits flush under the stats strip, sharing its bottom border as the divider.
   &__summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    margin-top: $spacing-2;
+    margin-top: 0;
+    border-top: 0;
   }
 
   &__stat,

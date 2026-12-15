@@ -12,6 +12,9 @@ export interface LeagueRankTimelinePoint {
   totalPlayers: number
   totalScore: number
   participated: boolean
+  /** The player's result in this game; null when they missed it. */
+  placement: number | null
+  commander: string
 }
 
 export function buildPlayerLeagueTimeline(
@@ -25,7 +28,7 @@ export function buildPlayerLeagueTimeline(
   for (const game of games) {
     const snapshot = leagueSnapshots[game.gameId] ?? {}
     const entry = snapshot[playerName]
-    const participated = !!gameRecords[playerName]?.[game.gameId]
+    const record = gameRecords[playerName]?.[game.gameId]
 
     timeline.push({
       gameId: game.gameId,
@@ -34,7 +37,9 @@ export function buildPlayerLeagueTimeline(
       playerCount: game.players.length,
       totalPlayers: Object.keys(snapshot).length,
       totalScore: entry?.totalScore ?? 0,
-      participated,
+      participated: Boolean(record),
+      placement: record?.placement ?? null,
+      commander: record?.commander ?? '',
     })
   }
 

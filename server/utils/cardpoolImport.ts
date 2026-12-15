@@ -77,8 +77,9 @@ export async function addCardsToDeck(
     Cardpool.findOne({ playerNameKey: player.nameKey }).select('cards').lean(),
   ])
   const groups = normalizeDeckGroups(existing?.groups)
-  const storedCards: Array<{ name: string, group?: string, quantity?: number }> = existing?.cards ?? []
-  const deckCards = storedCards.map((card) => ({ name: card.name, group: card.group ?? '', quantity: card.quantity ?? 1 }))
+  const storedCards: Array<{ name: string, group?: string, quantity?: number, combo?: number }> = existing?.cards ?? []
+  const deckCards: Array<{ name: string, group: string, quantity: number, combo?: number }> = storedCards
+    .map((card) => ({ name: card.name, group: card.group ?? '', quantity: card.quantity ?? 1, combo: card.combo }))
   for (const card of cards) {
     if (card.board === 'side') continue
     const maybe = card.board === 'maybe'

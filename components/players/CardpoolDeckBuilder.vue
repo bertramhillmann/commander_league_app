@@ -74,14 +74,16 @@
             :key="entry.id"
             role="option"
             class="builder__suggestion"
-            :class="{ 'builder__suggestion--active': index === activeIndex }"
+            :class="{ 'builder__suggestion--active': index === activeIndex, 'builder__suggestion--blocked': blocked(entry) }"
+            :aria-disabled="blocked(entry) || undefined"
             :aria-selected="index === activeIndex"
             :data-card-key="entry.id"
             @mousedown.prevent="addSuggestion(index)"
             @mouseenter="activeIndex = index"
           >
             <span class="builder__name">{{ entry.name }}</span>
-            <span v-if="deckCards.has(entry.id)" class="builder__suggestion-note">+1</span>
+            <span v-if="blocked(entry)" class="builder__suggestion-note">No slot left</span>
+            <span v-else-if="deckCards.has(entry.id)" class="builder__suggestion-note">+1</span>
             <span class="builder__cost">
               <img v-for="(symbol, symbolIndex) in manaCostSymbols(entry.manaCost)" :key="symbolIndex" :src="manaSymbolUrl(symbol)" :alt="symbol" class="builder__symbol" />
             </span>
@@ -115,9 +117,9 @@
             v-for="item in group.cards"
             :key="item.entry.id"
             class="builder__row"
-            :class="{ 'builder__row--faulty': item.fault }"
+            :class="{ 'builder__row--faulty': item.fault, 'builder__row--slot': item.mark, 'builder__row--slot-open': item.mark?.kind === 'combo-open' }"
             :data-card-key="item.entry.id"
-            :title="item.fault ? `${item.entry.name}\n${item.fault}` : item.entry.name"
+            :title="[item.entry.name, item.fault, item.mark?.title].filter(Boolean).join('\n')"
           >
             <span v-if="item.basic" class="builder__qty">
               <button type="button" class="builder__icon" aria-label="One fewer" @click="emit('quantity', item.entry.id, item.quantity - 1)">−</button>
@@ -125,6 +127,7 @@
               <button type="button" class="builder__icon" aria-label="One more" @click="emit('quantity', item.entry.id, item.quantity + 1)">+</button>
             </span>
             <span class="builder__name">{{ item.entry.name }}</span>
+            <span v-if="item.mark" class="builder__slot">{{ item.mark.short }}</span>
             <span class="builder__cost">
               <img v-for="(symbol, index) in manaCostSymbols(item.entry.manaCost)" :key="index" :src="manaSymbolUrl(symbol)" :alt="symbol" class="builder__symbol" />
             </span>
@@ -161,6 +164,7 @@ import {
   type CardpoolColor,
   type CardpoolDeck,
   type CardpoolEntry,
+  type DeckSlotMark,
   type DeckValidation,
 } from '~/utils/cardpool'
 
@@ -177,6 +181,10 @@ const props = defineProps<{
   identity?: CardpoolColor[]
   /** Cards that may be added by name: the cardpool within the commander's colours. */
   searchPool: CardpoolEntry[]
+  /** Cards in the deck's game changer / combo slots, by card key. */
+  slotMarks?: Map<string, DeckSlotMark>
+  /** Whether a card cannot be added now (a game changer without a slot left). */
+  blocked: (entry: CardpoolEntry) => boolean
   saveState?: 'saving' | 'saved' | 'error'
   deleting?: boolean
 }>()
@@ -223,7 +231,7 @@ const deckCards = computed(() => new Map((props.deck?.cards ?? []).map((card) =>
 
 const sortKey = ref<'color' | 'manaValue' | 'name'>('color')
 
-type BuilderRow = { entry: CardpoolEntry, quantity: number, basic: boolean, fault?: string }
+type BuilderRow = { entry: CardpoolEntry, quantity: number, basic: boolean, fault?: string, mark?: DeckSlotMark }
 
 const groups = computed(() => {
   const deck = props.deck
@@ -243,6 +251,7 @@ const groups = computed(() => {
       quantity: deckCardQuantity(card),
       basic: isBasicLand(card.name),
       fault: props.validation?.faultyCards.get(key),
+      mark: card.group === MAYBEBOARD_GROUP ? undefined : props.slotMarks?.get(key),
     })
     byGroup.set(group, rows)
   }
@@ -293,6 +302,8 @@ function addSuggestion(index: number) {
   const entry = suggestions.value[index]
   if (!entry) return
   emit('add', entry.id)
+  // Not added (the panel says why): the search stays, to pick something else.
+  if (props.blocked(entry)) return
   search.value = ''
   searchInput.value?.focus()
 }
@@ -301,6 +312,7 @@ function addSuggestion(index: number) {
 <style lang="scss" scoped>
 $maybe-color: #6fa8d6;
 $faulty-color: #e0605a;
+$slot-color: #c79bff;
 
 .builder {
   --deck-color: #{$color-accent};
@@ -539,7 +551,19 @@ $faulty-color: #e0605a;
     }
   }
 
+  &__suggestion--blocked {
+    color: $color-text-muted;
+    cursor: not-allowed;
+
+    .builder__name,
+    .builder__cost {
+      opacity: 0.45;
+      filter: grayscale(1);
+    }
+  }
+
   &__suggestion-note {
+    flex: none;
     @include ui-label(0.58rem);
     color: $color-accent;
   }
@@ -627,9 +651,34 @@ $faulty-color: #e0605a;
       }
     }
 
+    // In one of the deck's game changer / combo slots.
+    &--slot {
+      background: rgba($slot-color, 0.1);
+      box-shadow: inset 2px 0 0 $slot-color;
+
+      &:hover {
+        background: rgba($slot-color, 0.16);
+      }
+    }
+
+    &--slot-open {
+      background: transparent;
+      box-shadow: inset 2px 0 0 rgba($slot-color, 0.4);
+    }
+
     &--faulty .builder__name {
       color: $faulty-color;
     }
+  }
+
+  &__slot {
+    flex: none;
+    padding: 0 4px;
+    border: 1px solid rgba($slot-color, 0.55);
+    color: $slot-color;
+    @include ui-label(0.54rem);
+    letter-spacing: 0.06em;
+    white-space: nowrap;
   }
 
   &__name {

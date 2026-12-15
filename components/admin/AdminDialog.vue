@@ -15,7 +15,7 @@
           <p v-if="eyebrow" class="admin-dialog__eyebrow">{{ eyebrow }}</p>
           <h2 :id="`${id}-title`" class="admin-dialog__title">{{ title }}</h2>
           <slot />
-          <div class="admin-dialog__actions">
+          <div v-if="$slots.actions" class="admin-dialog__actions">
             <slot name="actions" />
           </div>
         </div>

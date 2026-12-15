@@ -15,6 +15,10 @@
       <CardsCardSourcePrompt v-if="user" />
       <!-- Every "are you sure?" question (useConfirmDialog), in place of window.confirm. -->
       <UIConfirmDialog />
+      <!-- Desktop: every player and who is online, at the right edge. -->
+      <UIPlayersWidget v-if="user && showTopMenu" />
+      <!-- Hold Space to go to your own cardpool. -->
+      <UICardpoolShortcut />
     </ClientOnly>
     <!-- The Play lobby stays connected on every page so invitations arrive anywhere.
          A table runs its own connection, so the lobby steps aside there. -->
@@ -162,14 +166,7 @@ if (import.meta.client) {
     z-index: 1;
     width: min(calc(100vw - $spacing-8 * 2), 20rem);
     padding: $spacing-6 $spacing-6 $spacing-4;
-    background:
-      linear-gradient(180deg, rgba(18, 16, 14, 0.94), rgba(11, 10, 9, 0.97));
-    box-shadow:
-      0 2rem 5rem rgba(0, 0, 0, 0.6),
-      inset 0 0 0 4px rgba(11, 10, 9, 0.9),
-      inset 0 0 0 5px rgba($color-accent, 0.14);
     text-align: center;
-    @include notched(12px);
   }
 
   &__eyebrow,

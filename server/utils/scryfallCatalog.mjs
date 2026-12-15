@@ -147,6 +147,42 @@ export async function cardNameCatalog(db) {
   return cardNamesMemo
 }
 
+// The official game changers (every face name, normalized). Asked of Scryfall at most
+// once a day; an older list is served while a new one is on its way or Scryfall cannot
+// be reached. Only the very first request waits, and only briefly.
+let gameChangerMemo = null
+let gameChangerRequest = null
+let gameChangerRetryAt = 0
+
+async function refreshGameChangers(db) {
+  const state = db.collection('scryfallstate')
+  gameChangerMemo ??= await state.findOne({ _id: 'game-changers' })
+  if (gameChangerMemo && Date.now() - new Date(gameChangerMemo.fetchedAt).getTime() < DAY) return
+  const names = new Set()
+  for (let page = 1; page <= 5; page++) {
+    const result = await upstream(db, '/cards/search?' + new URLSearchParams({ q: 'is:gamechanger', unique: 'cards', page: String(page) }))
+    for (const card of result.data ?? []) for (const name of cardNames(card)) names.add(name)
+    if (!result.has_more) break
+  }
+  if (!names.size) throw new Error('Scryfall sent no game changers')
+  gameChangerMemo = { _id: 'game-changers', names: [...names], fetchedAt: new Date() }
+  await state.updateOne({ _id: 'game-changers' }, { $set: { names: gameChangerMemo.names, fetchedAt: gameChangerMemo.fetchedAt } }, { upsert: true })
+}
+
+export async function gameChangerNames(db) {
+  const fresh = gameChangerMemo && Date.now() - new Date(gameChangerMemo.fetchedAt).getTime() < DAY
+  if (!fresh && !gameChangerRequest && Date.now() >= gameChangerRetryAt) {
+    gameChangerRequest = refreshGameChangers(db)
+      .catch(error => {
+        gameChangerRetryAt = Date.now() + 60_000
+        console.warn('[Card catalog] Could not load the game changers:', error.message)
+      })
+      .finally(() => { gameChangerRequest = null })
+  }
+  if (!gameChangerMemo && gameChangerRequest) await Promise.race([gameChangerRequest, delay(4000)])
+  return gameChangerMemo?.names ?? []
+}
+
 // The cards of one set (the scanner knows the set the cards come from): their names,
 // for matching titles against a few hundred names instead of thirty thousand. The
 // set's printings are saved on the way, so each card's printing in that set is in the

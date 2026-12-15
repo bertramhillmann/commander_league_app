@@ -127,6 +127,17 @@ export async function syncPurchaseCards(
   if (cardNames.length) await queueCardData(cardNames)
 }
 
+/**
+ * Puts a single card bought in the shop into the pool, always as a new copy:
+ * unlike a looster's cards it never claims a copy the player already has.
+ */
+export async function addShopCard(playerName: string, purchaseId: string, cardName: string) {
+  const player = await ensurePlayerExists(playerName)
+  const name = formatCardName(cardName)
+  await mutateCardpool(player, (cards) => [...cards, { name, purchaseId, source: 'shop' }])
+  await queueCardData([name])
+}
+
 /** The pool after (re)placing one purchase's cards; null when nothing changes. Pure, see syncPurchaseCards. */
 export function applyPurchaseCards(
   cards: CardpoolCardRecord[],

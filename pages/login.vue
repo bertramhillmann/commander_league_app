@@ -36,6 +36,9 @@
         </form>
       </div>
     </div>
+
+    <!-- A few cinders blow past in front of the cards. -->
+    <UIFirestormForeground />
   </div>
 </template>
 

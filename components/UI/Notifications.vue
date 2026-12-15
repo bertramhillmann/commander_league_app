@@ -31,8 +31,8 @@
         v-for="item in notifications.slice(0, MAX_SHOWN)"
         :key="item.id"
         class="notice"
-        :class="[`notice--${tone(item)}`, { 'notice--link': item.type === 'admin.log' }]"
-        @click="item.type === 'admin.log' && openAdminLog(item.id)"
+        :class="[`notice--${tone(item)}`, { 'notice--link': PAGES[item.type] }]"
+        @click="openPage(item)"
       >
         <span class="notice__icon" aria-hidden="true"><span>{{ icon(item) }}</span></span>
         <div class="notice__body">
@@ -45,8 +45,8 @@
             <UITradeCardsIcon />
             Open trade
           </button>
-          <button v-else-if="item.type === 'admin.log'" type="button" class="notice__open" @click.stop="openAdminLog(item.id)">
-            Open cardpool log
+          <button v-else-if="PAGES[item.type]" type="button" class="notice__open" @click.stop="openPage(item)">
+            {{ PAGES[item.type]!.label }}
           </button>
         </div>
         <button
@@ -87,10 +87,17 @@ async function dismissNotification(id: string) {
   }
 }
 
-/** An admin log notification opens the admin log; it is read once opened. */
-async function openAdminLog(id: string) {
-  void dismissNotification(id)
-  await navigateTo('/admin/log')
+/** Missives that lead to a page: the whole notice opens it, and is read then. */
+const PAGES: Partial<Record<AppNotification['type'], { path: string, label: string }>> = {
+  'admin.log': { path: '/admin/log', label: 'Open cardpool log' },
+  'date.reminder': { path: '/dates', label: 'Open dates' },
+}
+
+async function openPage(item: AppNotification) {
+  const page = PAGES[item.type]
+  if (!page) return
+  void dismissNotification(item.id)
+  await navigateTo(page.path)
 }
 
 async function dismissAll() {
@@ -104,6 +111,7 @@ async function dismissAll() {
 function tone(item: AppNotification) {
   if (item.type === 'announcement') return 'announcement'
   if (item.type === 'admin.log') return 'admin'
+  if (item.type === 'date.reminder') return 'date'
   if (item.type === 'cardpool.reviewed') return /declined/i.test(item.title) ? 'muted' : 'done'
   if (/completed/i.test(item.title)) return 'done'
   if (/cancelled|taken out|withdrawn/i.test(item.title)) return 'muted'
@@ -112,6 +120,7 @@ function tone(item: AppNotification) {
 
 function icon(item: AppNotification) {
   if (item.type === 'announcement') return '✦'
+  if (item.type === 'date.reminder') return / missing: /.test(item.message) ? '!' : '✦'
   if (item.type === 'admin.log') return /removed/i.test(item.title) ? '−' : '!'
   if (item.type === 'cardpool.reviewed') return /declined/i.test(item.title) ? '×' : '✓'
   if (/comment/i.test(item.title)) return '❝'
@@ -265,7 +274,7 @@ $done-color: #8fbf73;
     border-left-color: rgba($color-accent, 0.6);
   }
 
-  // Admin log notifications: the whole notice opens the log.
+  // Missives that lead to a page: the whole notice opens it.
   &--link {
     cursor: pointer;
   }
@@ -295,6 +304,11 @@ $done-color: #8fbf73;
   .notice--muted & {
     border-color: $border-color-strong;
     color: $color-text-muted;
+  }
+
+  .notice--date & {
+    border-color: rgba($color-primary-light, 0.7);
+    color: $color-primary-light;
   }
 
   .notice--admin & {

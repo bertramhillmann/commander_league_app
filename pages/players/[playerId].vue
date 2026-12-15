@@ -87,35 +87,49 @@
           >
           <div class="player-hero__details-inner">
           <dl class="player-hero__stats">
+            <div class="player-hero__stat player-hero__stat--mmr">
+              <dt>Player MMR</dt>
+              <dd><IconsPlayerRatingIcon :size="22" />{{ Math.round(totalScore) }}</dd>
+            </div>
+            <div class="player-hero__stat player-hero__stat--mmr" :title="averageCommanderMmrTitle">
+              <dt>Avg Cmdr MMR</dt>
+              <dd><IconsMmrIcon :size="22" />{{ averageCommanderMmrInsight ? Math.round(averageCommanderMmrInsight.averageCommanderMmr) : '—' }}</dd>
+            </div>
             <div class="player-hero__stat">
               <dt>Games</dt>
               <dd>{{ player.gamesPlayed }}</dd>
-            </div>
-            <div class="player-hero__stat">
-              <dt>Win rate</dt>
-              <dd>{{ winRate }}%</dd>
-            </div>
-            <div class="player-hero__stat">
-              <dt>Points</dt>
-              <dd>{{ fmt(player.totalPoints) }}</dd>
-            </div>
-            <div class="player-hero__stat">
-              <dt>Avg / game</dt>
-              <dd>{{ fmt(avgPerGame) }}</dd>
             </div>
             <div class="player-hero__stat">
               <dt>Participation</dt>
               <dd>{{ participationRate }}%</dd>
             </div>
             <div class="player-hero__stat">
-              <dt>L-Points</dt>
-              <dd class="player-hero__stat-value--lp">{{ fmtLooster(player.totalLPoints) }}</dd>
+              <dt>Win rate</dt>
+              <dd>{{ winRate }}%</dd>
+            </div>
+            <div class="player-hero__stat" :title="avgSeasonPoints.title">
+              <dt>Avg season pts</dt>
+              <dd>{{ formatAveragePoints(avgSeasonPoints.value) }}</dd>
+            </div>
+            <div class="player-hero__stat">
+              <dt>Loosters</dt>
+              <dd class="player-hero__stat-loosters">
+                {{ playerLoosters.length }}
+                <img
+                  v-if="topLoosterSet && topLoosterSetIcon"
+                  :src="topLoosterSetIcon"
+                  :alt="`Most bought set: ${topLoosterSet.name}`"
+                  :title="`Most bought set: ${topLoosterSet.name} (${topLoosterSet.count}×)`"
+                  class="player-hero__stat-set-icon"
+                  decoding="async"
+                />
+              </dd>
             </div>
           </dl>
 
           <!-- ── Form: chart + prognosis, drawn straight onto the artwork ── -->
           <section
-            v-if="leagueTimeline.length > 0 || (playerRatingDetail?.history.length ?? 0) > 0 || playerMatchTimeline.length > 0"
+            v-if="leagueTimeline.length > 0 || (playerRatingDetail?.history.length ?? 0) > 0"
             class="player-hero__form"
             aria-label="Form"
           >
@@ -146,13 +160,20 @@
                 />
                 <ChartsPlayerRatingTimeline
                   v-else-if="activePlayerChart === 'rating'"
+                  key="rating"
                   :points="playerRatingDetail?.history ?? []"
                   :average-ratings="playerAverageRatingComparison"
                   @point-click="openGameModal"
                 />
-                <ChartsPlayerMatchTimeline
+                <ChartsPlayerRatingTimeline
                   v-else
-                  :points="playerMatchTimeline"
+                  key="commander-mmr"
+                  :points="averageCommanderMmrTimeline"
+                  :average-ratings="averageCommanderMmrComparison"
+                  average-label="League Avg Cmdr MMR"
+                  title="Avg Commander MMR Over Time"
+                  value-label="Avg Cmdr MMR"
+                  :color="RATING_FACTOR_COLORS.averageCommanderMMR"
                   @point-click="openGameModal"
                 />
               </div>
@@ -160,22 +181,35 @@
 
             <aside class="player-hero__prognosis">
               <h2 class="player-hero__form-title">Prognosis</h2>
-              <template v-if="placementPrognosis.hasEnoughData && placementPrognosis.segments">
+              <template v-if="prognosis">
                 <span
                   class="player-hero__prognosis-rank"
                   @mouseenter="onPrognosisEnter($event)"
                   @mousemove="onPrognosisMove($event)"
                   @mouseleave="onPrognosisLeave"
-                >#{{ placementPrognosis.projectedRank }}</span>
-                <span class="player-hero__prognosis-caption">projected rank</span>
+                >#{{ prognosis.projectedRank }}</span>
+                <span class="player-hero__prognosis-caption">{{ prognosis.finished ? 'final rank' : 'projected final rank' }}</span>
                 <dl class="player-hero__prognosis-list">
-                  <div><dt>Weighted</dt><dd>{{ fmt(placementPrognosis.weightedRating ?? 0) }}</dd></div>
-                  <div><dt>Last 10</dt><dd>{{ fmt(placementPrognosis.segments.last10.rating) }}</dd></div>
-                  <div><dt>Last 20</dt><dd>{{ fmt(placementPrognosis.segments.last20.rating) }}</dd></div>
-                  <div><dt>All time</dt><dd>{{ fmt(placementPrognosis.segments.overall.rating) }}</dd></div>
+                  <template v-if="!prognosis.finished">
+                    <div><dt>Likely range</dt><dd>{{ prognosis.likelyRange }}</dd></div>
+                    <div v-if="prognosis.season"><dt>After {{ prognosis.season.label }}</dt><dd>#{{ prognosis.season.rank }}</dd></div>
+                    <div><dt>Games to come</dt><dd>~{{ prognosis.remainingGames }}</dd></div>
+                  </template>
+                  <div>
+                    <dt>MMR</dt>
+                    <dd>{{ Math.round(prognosis.currentRating) }}<template v-if="!prognosis.finished"> → {{ Math.round(prognosis.projectedRating) }}</template></dd>
+                  </div>
+                  <div>
+                    <dt>Points / game</dt>
+                    <dd>{{ formatAveragePoints(prognosis.currentPoints) }}<template v-if="prognosis.expectedPoints !== null"> → {{ formatAveragePoints(prognosis.expectedPoints) }}</template></dd>
+                  </div>
                 </dl>
               </template>
-              <p v-else class="player-hero__prognosis-empty">Not enough games for a prognosis yet.</p>
+              <p v-else-if="projectionPending" class="player-hero__prognosis-empty">Playing out the rest of the league…</p>
+              <p v-else-if="player.gamesPlayed < placementPrognosis.minimumGames" class="player-hero__prognosis-empty">
+                A prognosis needs at least {{ placementPrognosis.minimumGames }} games.
+              </p>
+              <p v-else class="player-hero__prognosis-empty">No prognosis available.</p>
             </aside>
           </section>
           </div>
@@ -501,7 +535,7 @@
                 </div>
                 <div class="cmd-row__stat" :class="{ 'cmd-row__stat--sorted': sortKey === 'avgPoints' }">
                   <dt>Avg Pts</dt>
-                  <dd>{{ fmt(cmd.avgPoints) }}</dd>
+                  <dd>{{ formatAveragePoints(cmd.avgPoints) }}</dd>
                 </div>
                 <div
                   class="cmd-row__stat cmd-row__stat--hoverable"
@@ -633,16 +667,16 @@
 
   <Teleport to="body">
     <div
-      v-if="prognosisPreview.visible"
+      v-if="prognosisPreview.visible && prognosis"
       class="floating-panel"
       :style="{ top: `${prognosisPreview.y}px`, left: `${prognosisPreview.x}px` }"
     >
       <div class="prognosis-tooltip">
         <div class="prognosis-tooltip__title">How prognosis works</div>
-        <p class="prognosis-tooltip__line">{{ placementPrognosis.explanation.summary }}</p>
-        <p class="prognosis-tooltip__line">{{ placementPrognosis.explanation.trend }}</p>
-        <p class="prognosis-tooltip__line">{{ placementPrognosis.explanation.formula }}</p>
-        <p class="prognosis-tooltip__line prognosis-tooltip__line--muted">{{ placementPrognosis.explanation.recencyNote }}</p>
+        <p class="prognosis-tooltip__line">{{ prognosis.explanation.summary }}</p>
+        <p class="prognosis-tooltip__line">{{ prognosis.explanation.pace }}</p>
+        <p class="prognosis-tooltip__line">{{ prognosis.explanation.performance }}</p>
+        <p class="prognosis-tooltip__line prognosis-tooltip__line--muted">{{ prognosis.explanation.method }}</p>
       </div>
     </div>
   </Teleport>
@@ -796,11 +830,11 @@
 import { RATING_FACTOR_COLORS } from '~/utils/ratingFactorColors'
 import { compareGamesChronological, getPlayerCommanderPerformanceEdgeMetrics, getPlayerCommanderMetrics } from '~/composables/useLeagueState'
 import { useAuth } from '~/composables/useAuth'
-import { fetchCardsByName, getCardImageUrl, type ScryfallCard } from '~/services/scryfallService'
+import { fetchCardsByName, fetchSetByCode, getCardImageUrl, type ScryfallCard } from '~/services/scryfallService'
 import { extractArchidektDeckId } from '~/utils/archidekt'
 import { buildCommanderMMRTimeline, buildCommanderPlacementTimeline, type CommanderMMRTimelinePoint, type PlacementTimelinePoint, type PlacementTimelineRange } from '~/utils/commanderTimeline'
 import { buildPlayerLeagueTimeline } from '~/utils/playerLeagueTimeline'
-import { buildPlayerMatchTimeline } from '~/utils/playerMatchTimeline'
+import { buildAverageCommanderMmrTimeline } from '~/utils/averageCommanderMmrTimeline'
 import {
   buildPlayerRatingDetail,
   calculateCommanderSlotReduction,
@@ -810,9 +844,10 @@ import { buildAveragePlayerRatingSeries } from '~/utils/playerRatingTimeline'
 import { buildPlacementPrognosis } from '~/utils/placementPrognosis'
 import { formatPlayerName } from '~/utils/playerNames'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
-import { buildLeagueSeasonRanges, getResolvedLeagueSettings } from '~/utils/leagueSettings'
-import { formatLoosterPoints } from '~/utils/loosterPoints'
+import { formatAveragePoints } from '~/utils/averagePoints'
+import { averageSeasonScore, buildLeagueSeasonRanges, getResolvedLeagueSettings } from '~/utils/leagueSettings'
 import type { CardpoolResponse } from '~/utils/cardpool'
+import { deckSlotCapacity } from '~/utils/shopOptions'
 import type { LoosterCardPrinting, LoosterPurchaseRecord } from '~/utils/loosterPurchases'
 import type { CommanderTitleId } from '~/utils/titles'
 import { getCommanderTierFromMMR, type CommanderMMRTier } from '~/composables/useCommanderMMR'
@@ -876,9 +911,37 @@ const chronologicalGames = computed(() => [...games.value].sort(compareGamesChro
 const leagueTimeline = computed(() =>
   buildPlayerLeagueTimeline(chronologicalGames.value, gameRecords.value, leagueSnapshots.value, playerId.value),
 )
-const playerMatchTimeline = computed(() =>
-  buildPlayerMatchTimeline(chronologicalGames.value, gameRecords.value, playerId.value),
-)
+const averageCommanderMmrTimeline = computed(() => averageCommanderMmrTimelineFor(playerId.value))
+
+// The league's average commander MMR after each of this player's games.
+const averageCommanderMmrComparison = computed(() => {
+  const histories = Object.values(players.value)
+    .filter((playerState) => playerState.gamesPlayed > 0)
+    .map((playerState) => ({ history: averageCommanderMmrTimelineFor(playerState.name) }))
+  return leagueAverageAtGames(histories, averageCommanderMmrTimeline.value)
+})
+
+function averageCommanderMmrTimelineFor(playerName: string) {
+  const records = chronologicalGames.value.flatMap((game) => gameRecords.value[playerName]?.[game.gameId] ?? [])
+  return buildAverageCommanderMmrTimeline(
+    records,
+    new Map(chronologicalGames.value.map((game) => [game.gameId, game.date])),
+    leagueSettings.value.playerRating,
+    calculateCommanderSlotReduction(records, chronologicalGames.value, leagueSettings.value),
+  )
+}
+
+/** The average over all players at the games of `points`, for the gray line in the rating charts. */
+function leagueAverageAtGames(
+  histories: Array<{ history: Array<{ gameId: string, rating: number }> }>,
+  points: Array<{ gameId: string }>,
+) {
+  const timelineGameIds = chronologicalGames.value.map((game) => game.gameId)
+  const averageSeries = buildAveragePlayerRatingSeries(histories, timelineGameIds)
+  const averageByGameId = new Map(timelineGameIds.map((gameId, index) => [gameId, averageSeries[index] ?? null]))
+  return points.map((point) => averageByGameId.get(point.gameId) ?? null)
+}
+
 const playerRatingDetail = computed(() => {
   const playerState = players.value[playerId.value]
   if (!playerState) return null
@@ -937,20 +1000,16 @@ const playerAverageRatingComparison = computed(() => {
   const playerHistory = playerRatingDetail.value?.history ?? []
   if (playerHistory.length === 0) return []
 
-  const timelineGameIds = chronologicalGames.value.map((game) => game.gameId)
-  const averageSeries = buildAveragePlayerRatingSeries(allPlayerRatingDetails.value, timelineGameIds)
-  const averageByGameId = new Map(timelineGameIds.map((gameId, index) => [gameId, averageSeries[index] ?? null]))
-
-  return playerHistory.map((snapshot) => averageByGameId.get(snapshot.gameId) ?? null)
+  return leagueAverageAtGames(allPlayerRatingDetails.value, playerHistory)
 })
 const currentLeagueRank = computed(() =>
   standings.value.find((entry) => entry.name === playerId.value)?.rank ?? standings.value.length,
 )
-const activePlayerChart = ref<'league' | 'rating' | 'results'>('league')
+const activePlayerChart = ref<'league' | 'rating' | 'commanderMmr'>('league')
 const playerChartOptions = [
   { key: 'league', label: 'Placement' },
   { key: 'rating', label: 'Rating' },
-  { key: 'results', label: 'Results' },
+  { key: 'commanderMmr', label: 'Avg Cmdr MMR' },
 ] as const
 
 // ── Panel tabs (synced to ?tab= so a panel can be linked directly) ───────────
@@ -969,13 +1028,23 @@ function setActiveTab(tab: PlayerTabKey) {
 }
 
 const activeCommanderTimeline = ref<"mmr" | "placement">("mmr")
+const { projection: leagueProjection, pending: projectionPending } = useLeagueProjection()
 const placementPrognosis = computed(() => {
-  const prognosis = buildPlacementPrognosis(playerId.value, chronologicalGames.value, gameRecords.value, players.value, commanders.value)
+  const result = buildPlacementPrognosis(
+    playerId.value,
+    chronologicalGames.value,
+    gameRecords.value,
+    players.value,
+    commanders.value,
+    leagueProjection.value,
+    reactiveLeagueSettings.value,
+  )
   return {
-    ...prognosis,
-    commanderSuggestions: prognosis.commanderSuggestions.filter((suggestion) => !isCommanderRetired(suggestion.commander)),
+    ...result,
+    commanderSuggestions: result.commanderSuggestions.filter((suggestion) => !isCommanderRetired(suggestion.commander)),
   }
 })
+const prognosis = computed(() => placementPrognosis.value.prognosis)
 
 // ── Player-level stats ────────────────────────────────────────────────────────
 
@@ -996,6 +1065,22 @@ const winRate = computed(() => {
 const avgPerGame = computed(() => {
   if (!player.value || player.value.gamesPlayed === 0) return 0
   return Math.round((player.value.totalPoints / player.value.gamesPlayed) * 1000) / 1000
+})
+
+// Until a league season has games (demonstration mode, before the league starts),
+// all games shown count as one season.
+const avgSeasonPoints = computed(() => {
+  const average = averageSeasonScore(playerStanding.value?.seasonScores, leagueSeasons.value)
+  return average === null
+    ? { value: avgPerGame.value, title: 'Average points per game (no league season played yet)' }
+    : { value: average, title: 'Average of the season averages (points per game) over every season played' }
+})
+
+const averageCommanderMmrTitle = computed(() => {
+  const insight = averageCommanderMmrInsight.value
+  if (!insight) return undefined
+  const base = `Average ${insight.usePeakCommanderMmr ? 'peak' : 'current'} MMR of the top ${insight.topCount} commanders`
+  return insight.fallbackSlots > 0 ? `${base} (projected with fallback slots)` : base
 })
 
 const allRecords = computed(() => Object.values(gameRecords.value[playerId.value] ?? {}))
@@ -1256,6 +1341,27 @@ const purchaseFetch = import.meta.server ? useRequestFetch() : $fetch
 const playerShopHistory = computed(() =>
   playerPurchases.value.filter((purchase) => purchase.playerName === displayPlayerName.value),
 )
+// Stat strip: bought Loosters only, the shop also sells commander slots.
+const playerLoosters = computed(() => playerShopHistory.value.filter((purchase) => purchase.type === 'looster'))
+// Purchases come newest first, so on a tie the most recently bought set wins.
+const topLoosterSet = computed(() => {
+  const sets = new Map<string, { code: string, name: string, count: number }>()
+  for (const purchase of playerLoosters.value) {
+    const code = purchase.set.trim().toLowerCase()
+    if (!code) continue
+    const entry = sets.get(code) ?? { code, name: purchase.set_name || code.toUpperCase(), count: 0 }
+    entry.count += 1
+    sets.set(code, entry)
+  }
+  return [...sets.values()].sort((left, right) => right.count - left.count)[0] ?? null
+})
+const topLoosterSetIcon = ref('')
+watch(() => topLoosterSet.value?.code, async (code) => {
+  topLoosterSetIcon.value = ''
+  if (!import.meta.client || !code) return
+  const set = await fetchSetByCode(code).catch(() => null)
+  if (topLoosterSet.value?.code === code) topLoosterSetIcon.value = set?.icon_svg_uri ?? ''
+}, { immediate: true })
 // Game changer / combo slots are shown read-only here; editing will live in the cardpool.
 const commanderSlotCards = ref<Record<string, CommanderSlotCard[]>>({})
 
@@ -1284,15 +1390,7 @@ function getCommanderSlotKey(commanderName: string, slotIndex: number) {
 }
 
 function getCommanderSlotCapacity() {
-  const ownedUpgradeTypes = new Set(
-    playerPurchases.value
-      .filter((purchase) => purchase.playerName === displayPlayerName.value)
-      .map((purchase) => purchase.type),
-  )
-
-  return 1
-    + (ownedUpgradeTypes.has('commander_slot_2') ? 1 : 0)
-    + (ownedUpgradeTypes.has('commander_slot_3') ? 1 : 0)
+  return deckSlotCapacity(playerPurchases.value.filter((purchase) => purchase.playerName === displayPlayerName.value))
 }
 
 function getCommanderSlotValue(commanderName: string, slotIndex: number) {
@@ -1554,8 +1652,8 @@ const playerTabs = computed(() => [
 ])
 
 watch(
-  [commanderRows, placementPrognosis],
-  async ([rows, prognosis]) => {
+  commanderRows,
+  async (rows) => {
     const names = rows.map((row) => row.name)
     await preloadCommanderImages(names, ['art_crop', 'normal'])
 
@@ -1699,11 +1797,13 @@ await useAsyncData(
   () => loadCommanderDeckLinks(displayPlayerName.value),
   { watch: [displayPlayerName] },
 )
-await useAsyncData(
+const { data: loadedPurchases } = await useAsyncData(
   () => `player-purchases:${displayPlayerName.value}`,
   () => loadPlayerPurchases(),
   { watch: [displayPlayerName] },
 )
+// After a full page load the loader only ran on the server: take its result from the payload.
+if (loadedPurchases.value) playerPurchases.value = loadedPurchases.value
 // Cards owned by this player. The route decides what this viewer may see:
 // the owner gets every copy and their decks, others only the free copies.
 const {
@@ -1789,14 +1889,14 @@ function onTitleLeave() {
 
 function onPrognosisEnter(e: MouseEvent) {
   prognosisPreview.visible = true
-  const pos = calcPreviewPosition(e, 320, 190)
+  const pos = calcPreviewPosition(e, 320, 260)
   prognosisPreview.x = pos.x
   prognosisPreview.y = pos.y
 }
 
 function onPrognosisMove(e: MouseEvent) {
   if (!prognosisPreview.visible) return
-  const pos = calcPreviewPosition(e, 320, 190)
+  const pos = calcPreviewPosition(e, 320, 260)
   prognosisPreview.x = pos.x
   prognosisPreview.y = pos.y
 }
@@ -2295,10 +2395,6 @@ function fmt(n: number): string {
   return n % 1 === 0 ? String(n) : n.toFixed(3).replace(/\.?0+$/, '')
 }
 
-function fmtLooster(n: number): string {
-  return formatLoosterPoints(n)
-}
-
 function formatSignedPercent(value: number) {
   const rounded = Math.round(value * 1000) / 10
   const prefix = rounded > 0 ? '+' : ''
@@ -2742,7 +2838,7 @@ function getEdgeTooltipText(cmd: CommanderRow) {
   // Stat strip along the bottom edge of the hero.
   &__stats {
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(7, minmax(0, 1fr));
     border-top: 1px solid rgba($color-accent, 0.22);
     background: rgba(5, 4, 4, 0.55);
   }
@@ -2776,10 +2872,28 @@ function getEdgeTooltipText(cmd: CommanderRow) {
         text-underline-offset: 4px;
       }
     }
+
+    &--mmr dd {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: $color-mmr;
+      font-weight: $font-weight-semibold;
+    }
   }
 
-  &__stat-value--lp {
-    color: $color-primary-light !important;
+  &__stat-loosters {
+    display: flex;
+    align-items: center;
+    gap: $spacing-2;
+  }
+
+  &__stat-set-icon {
+    width: 24px;
+    height: 24px;
+    object-fit: contain;
+    // Scryfall set symbols are black SVGs: tint them gold.
+    filter: invert(78%) sepia(38%) saturate(620%) hue-rotate(345deg) brightness(95%);
   }
 
   // Form section: chart + prognosis drawn straight onto the commander art.
@@ -3042,11 +3156,16 @@ function getEdgeTooltipText(cmd: CommanderRow) {
     }
 
     &__stats {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: repeat(4, minmax(0, 1fr));
     }
 
-    &__stat:nth-child(4) {
+    &__stat:nth-child(5) {
       border-left: 0;
+    }
+
+    // Seven stats: the last one fills up the row (4 or 2 columns).
+    &__stat:last-child {
+      grid-column: span 2;
     }
 
     &__form {

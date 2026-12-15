@@ -137,6 +137,9 @@
         <NuxtLink to="/dashboard" class="major-button">Enter the league</NuxtLink>
       </section>
     </div>
+
+    <!-- A few cinders blow past in front of the cards. -->
+    <UIFirestormForeground />
   </div>
 </template>
 

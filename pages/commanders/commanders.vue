@@ -81,7 +81,7 @@
               <span class="commander-row__stat-lbl">Win %</span>
             </div>
             <div class="commander-row__stat" :class="{ 'commander-row__stat--sorted': sortKey === 'avgPoints' }">
-              <span class="commander-row__stat-val commander-row__stat-val--secondary">{{ fmt(displayAvgPoints(row)) }}</span>
+              <span class="commander-row__stat-val commander-row__stat-val--secondary">{{ formatAveragePoints(displayAvgPoints(row)) }}</span>
               <span class="commander-row__stat-lbl">Avg Pts</span>
             </div>
             <div class="commander-row__stat">
@@ -155,6 +155,7 @@
 </template>
 
 <script setup lang="ts">
+import { formatAveragePoints } from '~/utils/averagePoints'
 import { formatLoosterPoints, roundLoosterPoints } from '~/utils/loosterPoints'
 
 import { TIER_META, blendScore, getTier, computeGlobalCommanderBaseline, computePlayerCommanderTier, type Tier } from '~/utils/tiers'
@@ -379,7 +380,7 @@ function displayLPoints(row: CommanderRow) {
 function metricsLabel(row: CommanderRow) {
   const leader = selectedLeader(row)
   if (!leader) return 'Best pairing for this commander'
-  return `${leader.playerName}: ${leader.plays} plays · ${fmt(leader.avgPoints)} avg pts · ${leader.winRate}% wins`
+  return `${leader.playerName}: ${leader.plays} plays · ${formatAveragePoints(leader.avgPoints)} avg pts · ${leader.winRate}% wins`
 }
 
 function playerCommanderRoute(row: CommanderRow) {
@@ -387,11 +388,6 @@ function playerCommanderRoute(row: CommanderRow) {
     path: '/players/' + encodeURIComponent(row.playerName),
     hash: '#commander-' + row.name.trim().toLowerCase().replace(/[\s,]+/g, ''),
   }
-}
-
-function fmt(n: number) {
-  if (n === 0) return '0'
-  return n % 1 === 0 ? String(n) : n.toFixed(3).replace(/\.?0+$/, '')
 }
 
 function fmtLooster(n: number) {

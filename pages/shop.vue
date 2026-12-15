@@ -12,8 +12,8 @@
       <dl class="shop-purse">
         <div class="shop-purse__item">
           <dt>Your balance</dt>
-          <dd :class="{ 'shop-purse__value--low': selectedRemainingBalance < selectedShopItemCost }">
-            {{ fmt(selectedRemainingBalance) }} <small>L-Pts</small>
+          <dd :class="{ 'shop-purse__value--low': ownRemainingBalance < selectedShopItemCost }">
+            {{ fmt(ownRemainingBalance) }} <small>L-Pts</small>
           </dd>
         </div>
         <div class="shop-purse__item">
@@ -98,8 +98,8 @@
                   class="shop-item__badge"
                   :class="{
                     'shop-item__badge--owned': isShopItemOwned(item),
-                    'shop-item__badge--available': !isShopItemOwned(item) && !isShopItemSeasonLocked(item),
-                    'shop-item__badge--locked': isShopItemSeasonLocked(item),
+                    'shop-item__badge--available': !isShopItemOwned(item) && !isShopItemLocked(item),
+                    'shop-item__badge--locked': !isShopItemOwned(item) && isShopItemLocked(item),
                   }"
                 >
                   {{ getShopItemBadge(item) }}
@@ -125,6 +125,75 @@
             </footer>
           </article>
         </div>
+      </section>
+
+      <!-- ─── Single cards: once per player, later seasons' cards only as a teaser ─── -->
+      <section
+        v-if="viewMode === 'shop' && purchasesLoaded && (cardsBySeason.length || shopCards.upcoming.length)"
+        class="shop-section"
+        aria-labelledby="shop-cards-title"
+      >
+        <header class="shop-section__head">
+          <h2 id="shop-cards-title" class="shop-section__title">Single cards</h2>
+          <p class="shop-section__hint">
+            Every card can be bought once and goes straight into your cardpool.
+            <span class="shop-section__hint-mouse">Hold Alt over a card to enlarge it.</span>
+          </p>
+        </header>
+
+        <ul v-for="group in cardsBySeason" :key="group.season" class="shop-cards">
+          <li v-for="item in group.items" :key="item.id" class="shop-card">
+            <div
+              class="shop-card__art"
+              @pointermove="onShopCardMove($event, shopCardImages[item.name])"
+              @pointerleave="onShopCardLeave"
+            >
+              <div class="shop-card__tilt">
+                <img
+                  v-if="shopCardImages[item.name]"
+                  :src="shopCardImages[item.name]"
+                  :alt="item.name"
+                  class="shop-card__img"
+                  loading="lazy"
+                  decoding="async"
+                >
+                <span v-else class="shop-card__img shop-card__img--plate" aria-hidden="true">{{ item.name }}</span>
+                <span class="shop-card__glow" aria-hidden="true" />
+              </div>
+            </div>
+            <h3 class="shop-card__name">{{ item.name }}</h3>
+            <p class="shop-item__price shop-card__price">
+              <span class="shop-item__price-amount">{{ fmt(item.cost) }}</span>
+              <span class="shop-item__price-unit">L-Pts</span>
+            </p>
+            <button
+              type="button"
+              class="shop-item__buy shop-card__buy"
+              :disabled="isShopItemActionDisabled(item) || savingPurchase"
+              :aria-label="`${getShopItemButtonLabel(item)}: ${item.name}`"
+              @click="openShopItem(item)"
+            >
+              {{ getShopItemButtonLabel(item) }}
+            </button>
+          </li>
+        </ul>
+
+        <!-- Later seasons: face down, the server does not say which cards they are. -->
+        <ul v-for="group in shopCards.upcoming" :key="group.season" class="shop-cards">
+          <li v-for="index in group.count" :key="index" class="shop-card">
+            <div
+              class="shop-card__art"
+              @pointermove="tiltShopCard"
+              @pointerleave="resetShopCardTilt"
+            >
+              <div class="shop-card__tilt">
+                <img :src="CARD_BACK_IMAGE" alt="Face-down card" class="shop-card__img" loading="lazy" decoding="async">
+                <span class="shop-card__glow" aria-hidden="true" />
+              </div>
+            </div>
+            <p class="shop-card__teaser">Coming in Season {{ group.season }}</p>
+          </li>
+        </ul>
       </section>
 
       <!-- ─── Purchase history ─── -->
@@ -281,7 +350,13 @@
                 </ul>
 
                 <footer v-if="isAdmin" class="purchase__actions">
-                  <button type="button" class="shop-button shop-button--small" @click="startEditPurchase(purchase)">
+                  <!-- The dialog only edits Loosters: saving an upgrade or single card there would turn it into one. -->
+                  <button
+                    v-if="!isOneTimePurchase(purchase)"
+                    type="button"
+                    class="shop-button shop-button--small"
+                    @click="startEditPurchase(purchase)"
+                  >
                     Edit
                   </button>
                   <button
@@ -615,7 +690,8 @@ import type { ScannedCard, ScanSaveResult } from '~/utils/scanner/types'
 import { formatPlayerName } from '~/utils/playerNames'
 import type { LoosterCardPrinting, LoosterPurchaseRecord } from '~/utils/loosterPurchases'
 import type { ScryfallCard } from '~/services/scryfallService'
-import { getShopItems, getStartedSeasonCount, type ShopItem } from '~/utils/shopOptions'
+import { getShopItemByType, getShopItems, isShopReleased, shopReleaseLabel, type ShopCards, type ShopItem } from '~/utils/shopOptions'
+import { CARD_BACK_IMAGE } from '~/utils/play'
 import { isStandardSet, STANDARD_SETS } from '~/utils/standardSets'
 
 const { displayName } = usePlayerNames()
@@ -700,6 +776,12 @@ const purchaseCardImages = ref<Record<string, PurchaseCardImage>>({})
 const purchaseCardSortMeta = ref<Record<string, PurchaseCardSortMeta>>({})
 const purchaseSetImages = ref<Record<string, PurchaseSetImage>>({})
 const loadingPurchases = ref(false)
+/** Until then it is unknown which single cards the player owns, so none are offered. */
+const purchasesLoaded = ref(false)
+/** Single cards on sale, and how many each later season brings. */
+const shopCards = ref<ShopCards>({ released: [], upcoming: [] })
+/** Single cards' art by card name. */
+const shopCardImages = ref<Record<string, string>>({})
 const loadingPurchaseCardImages = ref(false)
 const savingPurchase = ref(false)
 const importingPurchases = ref(false)
@@ -799,11 +881,15 @@ const loosterCost = computed(() => settings.value.shop.loosterCost)
 /** Admin setting: Loosters only from sets that were once Standard legal. */
 const standardSetsOnly = computed(() => settings.value.shop.standardSetsOnly)
 const shopItems = computed(() => getShopItems(settings.value, loosterCost.value))
+/** Single cards the player has not bought yet, by season. */
+const cardsBySeason = computed(() => shopCards.value.released
+  .map((group) => ({ ...group, items: group.items.filter((item) => !isShopItemOwned(item)) }))
+  .filter((group) => group.items.length))
 const selectedShopItem = computed<ShopItem | null>(() =>
-  shopItems.value.find((item) => item.id === selectedShopItemId.value) ?? shopItems.value[0] ?? null,
+  [...shopItems.value, ...shopCards.value.released.flatMap((group) => group.items)]
+    .find((item) => item.id === selectedShopItemId.value) ?? shopItems.value[0] ?? null,
 )
 const selectedShopItemCost = computed(() => selectedShopItem.value?.cost ?? loosterCost.value)
-const startedSeasonCount = computed(() => getStartedSeasonCount(settings.value))
 const scryfallCardProgress = reactive({
   loaded: 0,
   total: 0,
@@ -855,13 +941,17 @@ const earnedByPlayer = computed(() => {
 })
 
 const selectedEarnedBalance = computed(() => earnedByPlayer.value.get(form.playerName) ?? 0)
+/** What the signed-in player has left: upgrades and single cards are always bought for oneself. */
+const ownRemainingBalance = computed(() => round3(
+  (earnedByPlayer.value.get(currentPlayerName.value) ?? 0) - (spentByPlayer.value.get(currentPlayerName.value) ?? 0),
+))
 const selectedSpentBalance = computed(() => spentByPlayer.value.get(form.playerName) ?? 0)
 const selectedRemainingBalance = computed(() => round3(selectedEarnedBalance.value - selectedSpentBalance.value))
 const projectedRemainingBalance = computed(() => round3(selectedRemainingBalance.value - selectedShopItemCost.value))
 const ownPurchaseCount = computed(() =>
   purchases.value.filter((purchase) => purchase.playerName === currentPlayerName.value).length,
 )
-const ownedUpgradeTypes = computed(() => new Set(
+const ownedItemTypes = computed(() => new Set(
   purchases.value
     .filter((purchase) => purchase.playerName === currentPlayerName.value)
     .map((purchase) => purchase.type),
@@ -898,12 +988,19 @@ watch(
 onMounted(() => {
   resetManualCardEntries()
   void loadPurchases()
+  void loadShopCards()
   window.addEventListener('keydown', onKeydown)
+  window.addEventListener('keydown', onAltKey)
+  window.addEventListener('keyup', onAltKey)
+  window.addEventListener('blur', onWindowBlur)
 })
 
 onBeforeUnmount(() => {
   if (manualCardLookupTimer) clearTimeout(manualCardLookupTimer)
   window.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('keydown', onAltKey)
+  window.removeEventListener('keyup', onAltKey)
+  window.removeEventListener('blur', onWindowBlur)
 })
 
 // ── Dialogs ──────────────────────────────────────────────────────────────────
@@ -973,6 +1070,64 @@ function hideCardPreview() {
 
 watch(viewMode, hideCardPreview)
 
+// Single cards show enlarged while Alt is held, as in the cardpool.
+const altHeld = ref(false)
+const hoveredShopCard = reactive({ url: '', x: 0, y: 0 })
+watch([altHeld, hoveredShopCard], () => {
+  if (!altHeld.value || !hoveredShopCard.url) return hideCardPreview()
+  cardPreview.url = hoveredShopCard.url
+  placeCardPreview(hoveredShopCard.x, hoveredShopCard.y)
+})
+
+function onShopCardMove(event: PointerEvent, url: string | undefined) {
+  tiltShopCard(event)
+  if (event.pointerType !== 'mouse') return
+  altHeld.value = event.altKey
+  Object.assign(hoveredShopCard, { url: url ?? '', x: event.clientX, y: event.clientY })
+}
+
+function onShopCardLeave(event: PointerEvent) {
+  resetShopCardTilt(event)
+  hoveredShopCard.url = ''
+}
+
+function onAltKey(event: KeyboardEvent) {
+  if (event.key !== 'Alt') return
+  altHeld.value = event.type === 'keydown'
+  // Alt on its own would focus the browser's menu (bar) while previewing.
+  if (hoveredShopCard.url) event.preventDefault()
+}
+
+function onWindowBlur() {
+  altHeld.value = false
+}
+
+// ── Single cards: 3D tilt towards the mouse, with a glow that follows it ──────
+// After https://codepen.io/markmiro/pen/wbqMPa. Styles are set on the element
+// itself, so moving the mouse does not re-render the page.
+
+function tiltShopCard(event: PointerEvent) {
+  if (event.pointerType !== 'mouse' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  // The frame stays flat, only the card in it turns: its bounds are steady to measure against.
+  const frame = event.currentTarget as HTMLElement
+  const card = frame.querySelector<HTMLElement>('.shop-card__tilt')
+  const glow = frame.querySelector<HTMLElement>('.shop-card__glow')
+  if (!card || !glow) return
+
+  const bounds = frame.getBoundingClientRect()
+  const x = event.clientX - bounds.left - bounds.width / 2
+  const y = event.clientY - bounds.top - bounds.height / 2
+  const angle = Math.log(Math.max(1, Math.hypot(x, y))) * 3
+  card.style.transform = `scale3d(1.07, 1.07, 1.07) rotate3d(${y / 100}, ${-x / 100}, 0, ${angle}deg)`
+  glow.style.backgroundImage = `radial-gradient(circle at ${x * 2 + bounds.width / 2}px ${y * 2 + bounds.height / 2}px, #ffffff55, #0000000f)`
+}
+
+function resetShopCardTilt(event: PointerEvent) {
+  const frame = event.currentTarget as HTMLElement
+  frame.querySelector<HTMLElement>('.shop-card__tilt')?.style.removeProperty('transform')
+  frame.querySelector<HTMLElement>('.shop-card__glow')?.style.removeProperty('background-image')
+}
+
 function openPurchaseModal() {
   successMessage.value = ''
   errorMessage.value = ''
@@ -985,20 +1140,27 @@ function openPurchaseModal() {
 
 function isShopItemOwned(item: ShopItem) {
   if (item.purchaseType === 'looster') return false
-  return ownedUpgradeTypes.value.has(item.purchaseType)
+  return ownedItemTypes.value.has(item.purchaseType)
 }
 
-function isShopItemSeasonLocked(item: ShopItem) {
-  return startedSeasonCount.value < item.requiredStartedSeasons
+/** Not on sale yet. */
+function isShopItemLocked(item: ShopItem) {
+  return !isShopReleased(item.release, settings.value)
 }
 
 function canAffordShopItem(item: ShopItem) {
-  return selectedRemainingBalance.value >= item.cost
+  return ownRemainingBalance.value >= item.cost
+}
+
+/** Upgrades and single cards, as opposed to Loosters. */
+function isOneTimePurchase(purchase: LoosterPurchaseRecord) {
+  return purchase.type.startsWith('card:')
+    || (purchase.type !== 'looster' && getShopItemByType(purchase.type) !== null)
 }
 
 function getShopItemBadge(item: ShopItem) {
   if (isShopItemOwned(item)) return 'Owned'
-  if (isShopItemSeasonLocked(item)) return `Season ${item.requiredStartedSeasons}`
+  if (isShopItemLocked(item)) return shopReleaseLabel(item.release)
   return 'Available'
 }
 
@@ -1007,6 +1169,7 @@ function getShopItemButtonLabel(item: ShopItem) {
   if (isAdmin.value && item.purchaseType === 'looster') return 'Purchase for player'
   if (!canAffordShopItem(item)) return 'Not enough L-Points'
   if (item.purchaseType === 'looster') return 'Purchase'
+  if (item.category === 'card') return 'Buy'
   return 'Unlock'
 }
 
@@ -1014,7 +1177,7 @@ function isShopItemActionDisabled(item: ShopItem) {
   const cannotAfford = !canAffordShopItem(item)
   const adminCanAssignLooster = isAdmin.value && item.purchaseType === 'looster'
   return isShopItemOwned(item)
-    || isShopItemSeasonLocked(item)
+    || isShopItemLocked(item)
     || (cannotAfford && !adminCanAssignLooster)
 }
 
@@ -1027,7 +1190,7 @@ function openShopItem(item: ShopItem) {
     return
   }
 
-  void purchaseUpgrade(item)
+  void purchaseOnce(item)
 }
 
 function closePurchaseModal() {
@@ -1044,14 +1207,19 @@ async function submitPurchaseAndClose() {
   }
 }
 
-async function purchaseUpgrade(item: ShopItem) {
+/** Buys an upgrade or a single card for the signed-in player. */
+async function purchaseOnce(item: ShopItem) {
   if (isShopItemActionDisabled(item) || !currentPlayerName.value) return
 
+  const isCard = item.category === 'card'
+  // A bought card leaves the page without a pointerleave.
+  hoveredShopCard.url = ''
+  const verb = isCard ? 'Buy' : 'Unlock'
   const confirmed = await askConfirm({
-    eyebrow: 'Commander upgrade',
+    eyebrow: isCard ? 'Single card' : 'Commander upgrade',
     title: item.name,
-    text: `Unlock it for ${fmt(item.cost)} L-Points. You keep ${fmt(round3(selectedRemainingBalance.value - item.cost))} L-Points afterwards.`,
-    confirmLabel: `Unlock for ${fmt(item.cost)} L-Pts`,
+    text: `${verb} it for ${fmt(item.cost)} L-Points. You keep ${fmt(round3(ownRemainingBalance.value - item.cost))} L-Points afterwards.`,
+    confirmLabel: `${verb} for ${fmt(item.cost)} L-Pts`,
   })
   if (!confirmed) return
 
@@ -1073,10 +1241,10 @@ async function purchaseUpgrade(item: ShopItem) {
       },
     })
 
-    successMessage.value = `${item.name} unlocked.`
+    successMessage.value = isCard ? `${item.name} is now in your cardpool.` : `${item.name} unlocked.`
     await loadPurchases()
   } catch (error: any) {
-    errorMessage.value = error?.data?.statusMessage ?? 'Failed to unlock this upgrade.'
+    errorMessage.value = error?.data?.statusMessage ?? (isCard ? 'Failed to buy this card.' : 'Failed to unlock this upgrade.')
   } finally {
     savingPurchase.value = false
   }
@@ -1088,6 +1256,7 @@ async function loadPurchases() {
   try {
     const response = await $fetch<{ purchases: LoosterPurchaseRecord[] }>('/api/purchases')
     purchases.value = response.purchases ?? []
+    purchasesLoaded.value = true
 
     if (viewMode.value === 'history') {
       void ensurePurchaseAssetsLoaded()
@@ -1096,6 +1265,33 @@ async function loadPurchases() {
     errorMessage.value = error?.data?.statusMessage ?? 'Failed to load purchases.'
   } finally {
     loadingPurchases.value = false
+  }
+}
+
+async function loadShopCards() {
+  try {
+    shopCards.value = await $fetch<ShopCards>('/api/shop/cards')
+  } catch (error: any) {
+    errorMessage.value = error?.data?.statusMessage ?? 'Failed to load the single cards.'
+    return
+  }
+  await loadShopCardImages()
+}
+
+async function loadShopCardImages() {
+  let missing = shopCards.value.released.flatMap((group) => group.items.map((item) => item.name))
+  // Cards the catalog has not seen yet are queued by the first lookup and there a little later.
+  for (let attempt = 0; attempt < 4 && missing.length; attempt++) {
+    if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 2000 * attempt))
+    const cards = await fetchCardsByIdentifiers(missing.map((name) => ({ name })))
+    const found: Record<string, string> = {}
+    for (const name of missing) {
+      const card = cards.get(cardIdentifierKey({ name }))
+      const url = card ? getCardImageUrl(card, 'normal') : null
+      if (url) found[name] = url
+    }
+    shopCardImages.value = { ...shopCardImages.value, ...found }
+    missing = missing.filter((name) => !found[name])
   }
 }
 
@@ -1153,7 +1349,7 @@ async function loadPurchaseCardImages() {
 
     for (const entry of uniqueCards) {
       const lookupKey = getPurchaseCardLookupKeyByValues(entry.setCode, entry.card)
-      const card = cardsByKey.get(lookupKey)
+      const card = cardsByKey.get(cardIdentifierKey({ name: entry.card, setCode: entry.setCode }))
       if (!card) continue
 
       const smallUrl = getCardImageUrl(card, 'small')
@@ -1865,6 +2061,13 @@ $faulty-color: #e0605a;
   color: $color-text-muted;
 }
 
+// Only where there is a mouse to hover with.
+@media (hover: none) {
+  .shop-section__hint-mouse {
+    display: none;
+  }
+}
+
 // ── Shop floor ────────────────────────────────────────────────────────────────
 
 .shop-floor {
@@ -2131,6 +2334,104 @@ $faulty-color: #e0605a;
   padding: 8px 14px;
   white-space: nowrap;
   @include button-major(0.66rem, 0.16em);
+}
+
+// ── Single cards ──────────────────────────────────────────────────────────────
+
+.shop-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: $spacing-6 $spacing-4;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  // Each season starts on a row of its own.
+  & + & {
+    margin-top: $spacing-8;
+  }
+}
+
+.shop-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: $spacing-2;
+  text-align: center;
+
+  &__art {
+    position: relative;
+    width: 100%;
+    perspective: 900px;
+
+    &:hover {
+      z-index: 1; // the raised card lies over its neighbours
+    }
+  }
+
+  // Above the raised card's shadow, which would dim the text.
+  &__name,
+  &__teaser {
+    position: relative;
+    z-index: 2;
+  }
+
+  &__tilt {
+    position: relative;
+    border-radius: 4.75% / 3.5%;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.6);
+    transition: transform 300ms ease-out, box-shadow 300ms ease-out;
+  }
+
+  &__art:hover &__tilt {
+    box-shadow: 0 10px 28px 6px rgba(0, 0, 0, 0.7);
+    transition-duration: 150ms;
+  }
+
+  &__glow {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+  }
+
+  &__img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 63 / 88;
+    border-radius: 4.75% / 3.5%;
+
+    &--plate {
+      display: grid;
+      place-items: center;
+      padding: $spacing-3;
+      border: 1px solid rgba($color-accent, 0.35);
+      background: linear-gradient(160deg, #1b1713, #0a0908);
+      font-size: $font-size-sm;
+      color: $color-text-muted;
+    }
+  }
+
+  &__name {
+    flex: 1;
+    font-size: $font-size-sm;
+    line-height: 1.3;
+    color: $color-text;
+  }
+
+  &__buy {
+    width: 100%;
+    white-space: normal;
+  }
+
+  &__teaser {
+    width: 100%;
+    padding: 6px 8px;
+    border: 1px dashed $border-color-strong;
+    @include ui-label(0.62rem);
+    letter-spacing: 0.12em;
+    color: $color-text-muted;
+  }
 }
 
 // ── Buttons (same look as the trade dialog's) ────────────────────────────────
@@ -3153,6 +3454,7 @@ select.shop-field__input {
   }
 
   .shop-item,
+  .shop-card__tilt,
   .booster-fan__card {
     transition: none;
   }
@@ -3227,6 +3529,10 @@ select.shop-field__input {
 }
 
 @media (max-width: $breakpoint-sm) {
+  .shop-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .shop-side__fields {
     grid-template-columns: minmax(0, 1fr);
   }

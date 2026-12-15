@@ -1,3 +1,4 @@
+import { formatAveragePoints } from '~/utils/averagePoints'
 import { formatPlayerName } from '~/utils/playerNames'
 import {
   type CommanderState,
@@ -108,7 +109,7 @@ export function buildPlayerSuggestion(
         ? `${formatPlayerName(anchorCommander.name)} is still your clearest baseline. Use it as the anchor while adjusting around your recent form.`
         : 'Your recent results are fairly balanced, so the best next step is to keep building consistency from game to game.',
       reasons: [
-        `Overall average is ${fmt(overallAvg)} points per game across ${orderedRecords.length} games.`,
+        `Overall average is ${formatAveragePoints(overallAvg)} points per game across ${orderedRecords.length} games.`,
         `Recent form is spread across ${uniqueCommanders} commanders, so there is no single leak dominating the results right now.`,
       ],
     }
@@ -195,7 +196,7 @@ function buildMonoCommanderSuggestion(
       reasons: [
         `${formatPlayerName(topPlayedCommander.name)} accounts for ${Math.round(topShare * 100)}% of your ${totalGames} games so far.`,
         `You have only used ${uniqueCommanders} commander${uniqueCommanders === 1 ? '' : 's'}, so your Commander Diversity factor still has plenty of room to grow.`,
-        `Your current baseline is ${fmt(overallAvg)} points per game, so new reps can still pay off even before they become top-tier performers.`,
+        `Your current baseline is ${formatAveragePoints(overallAvg)} points per game, so new reps can still pay off even before they become top-tier performers.`,
       ],
     },
   }
@@ -230,8 +231,8 @@ function buildOverRotationSuggestion(
       summary: 'You are lowering your win rate by feeding too many recent reps into new commanders. Leaning back into your stronger, more successful commanders should raise both floor and conversion rate.',
       reasons: [
         `Your last ${recentGames} games span ${recentUniqueCommanders} different commanders, with ${recentNewCommanderCount} of them still at two plays or fewer.`,
-        `Recent average is ${fmt(recentAvg)} versus your overall ${fmt(overallAvg)}, and recent win rate is ${Math.round(recentWinRate * 100)}% versus ${Math.round(overallWinRate * 100)}% overall.`,
-        `${formatPlayerName(bestCommander.name)} has been one of your stronger commanders at ${fmt(bestCommander.avgFinalPoints)} points per game with a ${Math.round(bestCommander.winRate * 100)}% win rate.`,
+        `Recent average is ${formatAveragePoints(recentAvg)} versus your overall ${formatAveragePoints(overallAvg)}, and recent win rate is ${Math.round(recentWinRate * 100)}% versus ${Math.round(overallWinRate * 100)}% overall.`,
+        `${formatPlayerName(bestCommander.name)} has been one of your stronger commanders at ${formatAveragePoints(bestCommander.avgFinalPoints)} points per game with a ${Math.round(bestCommander.winRate * 100)}% win rate.`,
       ],
     },
   }
@@ -265,12 +266,12 @@ function buildColdCommanderSuggestion(
 
   const reasons = [
     `${formatPlayerName(recentMostPicked.name)} has been your most-played commander in the last ${recentGames} games (${recentMostPicked.recentPlays} picks).`,
-    `Its recent average is ${fmt(recentMostPicked.recentAvgFinalPoints)} versus its own long-term ${fmt(recentMostPicked.avgFinalPoints)}.`,
+    `Its recent average is ${formatAveragePoints(recentMostPicked.recentAvgFinalPoints)} versus its own long-term ${formatAveragePoints(recentMostPicked.avgFinalPoints)}.`,
     `Recent win rate is ${Math.round(recentMostPicked.recentWinRate * 100)}% versus ${Math.round(recentMostPicked.winRate * 100)}% overall.`,
   ]
 
   if (bestCommander && bestCommander.name !== recentMostPicked.name) {
-    reasons.push(`${formatPlayerName(bestCommander.name)} has been stronger for you overall at ${fmt(bestCommander.avgFinalPoints)} points per game.`)
+    reasons.push(`${formatPlayerName(bestCommander.name)} has been stronger for you overall at ${formatAveragePoints(bestCommander.avgFinalPoints)} points per game.`)
   }
 
   return {
@@ -310,7 +311,7 @@ function buildReturnToStrengthSuggestion(
       title: `Bring ${formatPlayerName(bestCommander.name)} back into the mix`,
       summary: `${formatPlayerName(bestCommander.name)} has been one of your strongest commanders, but it barely showed up in your last ${recentGames} games.`,
       reasons: [
-        `${formatPlayerName(bestCommander.name)} averages ${fmt(bestCommander.avgFinalPoints)} points per game versus your overall ${fmt(overallAvg)}.`,
+        `${formatPlayerName(bestCommander.name)} averages ${formatAveragePoints(bestCommander.avgFinalPoints)} points per game versus your overall ${formatAveragePoints(overallAvg)}.`,
         comparisonCommander && comparisonCommander.name !== bestCommander.name
           ? `You are currently spending more reps on ${formatPlayerName(comparisonCommander.name)}, which has not been as efficient for you.`
           : `Your recent games are spread widely enough that a proven strength may be getting lost.`,
@@ -336,7 +337,7 @@ function buildExpandPoolSuggestion(
 
   const reasons = [
     `${formatPlayerName(topPlayedCommander.name)} accounts for ${Math.round(topShare * 100)}% of your games across ${topPlayedCommander.plays} plays.`,
-    `Its average output (${fmt(topPlayedCommander.avgFinalPoints)}) is close to your overall baseline (${fmt(overallAvg)}), so extra reps are not creating a big edge right now.`,
+    `Its average output (${formatAveragePoints(topPlayedCommander.avgFinalPoints)}) is close to your overall baseline (${formatAveragePoints(overallAvg)}), so extra reps are not creating a big edge right now.`,
   ]
 
   if (bestCommander && bestCommander.name !== topPlayedCommander.name) {
@@ -431,7 +432,7 @@ function buildStabilityPickCandidate(
     commander,
     focus: 'steady',
     title: 'Best bet for steady points',
-    summary: `${commander} is one of this player’s safest scoring picks: ${fmt(avgFinalPoints)} average overall and ${fmt(recentAvg)} over the last few runs.`,
+    summary: `${commander} is one of this player’s safest scoring picks: ${formatAveragePoints(avgFinalPoints)} average overall and ${formatAveragePoints(recentAvg)} over the last few runs.`,
     score: avgEdge + Math.max(recentEdge, 0) + Math.min(plays, 8) * 0.015,
   }
 }
@@ -509,8 +510,4 @@ function toRate(value: number, total: number) {
 
 function round3(value: number) {
   return Math.round(value * 1000) / 1000
-}
-
-function fmt(value: number) {
-  return value % 1 === 0 ? String(value) : value.toFixed(3).replace(/\.?0+$/, '')
 }

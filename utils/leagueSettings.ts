@@ -2,11 +2,21 @@ import {
   DEFAULT_BASE_RATINGS,
   type PlacementRating,
 } from '~/utils/scoringDefaults'
+import { normalizeLeagueEvents, type LeagueEvents } from '~/utils/leagueEvents'
 import { normalizeStarterSets, type StarterSet } from '~/utils/starterSets'
 
 export const DEFAULT_LOOSTER_COST = 2.4
 export const DEFAULT_COMMANDER_SLOT_2_COST = 5
 export const DEFAULT_COMMANDER_SLOT_3_COST = 10
+
+/** When a shop item goes on sale: at the start of a season, or on a date (YYYY-MM-DD) when one is set. */
+export interface ShopRelease {
+  season: number
+  date: string
+}
+
+export const DEFAULT_COMMANDER_SLOT_2_RELEASE: ShopRelease = { season: 2, date: '' }
+export const DEFAULT_COMMANDER_SLOT_3_RELEASE: ShopRelease = { season: 4, date: '' }
 export const DEFAULT_PLAYER_RATING_MIN = 0
 export const DEFAULT_PLAYER_RATING_MAX = 4000
 export const DEFAULT_PLAYER_RATING_PROVISIONAL_GAMES = 10
@@ -17,6 +27,8 @@ export const DEFAULT_PLAYER_RATING_TOP_COMMANDERS_FOR_AVERAGE_MMR = 3
 export const DEFAULT_PLAYER_RATING_MIN_GAMES_FOR_AVERAGE_COMMANDER_MMR = 10
 export const DEFAULT_PLAYER_RATING_MISSING_COMMANDER_MMR = 0
 export const DEFAULT_STANDINGS_SEASON_COUNT = 4
+/** Games a player needs in a season for it to count. */
+export const SEASON_MINIMUM_GAMES = 10
 
 export interface SeasonConfig {
   enabled: boolean
@@ -125,6 +137,8 @@ export interface LeagueSettingsDocument {
     loosterCost?: number
     commanderSlot2Cost?: number
     commanderSlot3Cost?: number
+    commanderSlot2Release?: Partial<ShopRelease>
+    commanderSlot3Release?: Partial<ShopRelease>
     /** Loosters, drafts and starting sets only from sets that were once Standard legal (utils/standardSets). */
     standardSetsOnly?: boolean
   }
@@ -135,6 +149,8 @@ export interface LeagueSettingsDocument {
     /** "Start the league": players see only their starting display until it is complete. */
     leagueStart?: boolean
   }
+  /** Draft / sealed events and free dates (utils/leagueEvents). */
+  dates?: Partial<LeagueEvents>
   /** Show the games of a past league instead of the games in the league window. */
   demo?: {
     enabled?: boolean
@@ -156,12 +172,15 @@ export interface ResolvedLeagueSettings {
     loosterCost: number
     commanderSlot2Cost: number
     commanderSlot3Cost: number
+    commanderSlot2Release: ShopRelease
+    commanderSlot3Release: ShopRelease
     standardSetsOnly: boolean
   }
   starter: {
     sets: StarterSet[]
     leagueStart: boolean
   }
+  dates: LeagueEvents
   demo: DemoConfig
 }
 
@@ -250,16 +269,26 @@ export function getResolvedLeagueSettings(settings?: LeagueSettingsDocument | nu
       loosterCost: toNumberOr(source?.shop?.loosterCost, DEFAULT_LOOSTER_COST),
       commanderSlot2Cost: toNumberOr(source?.shop?.commanderSlot2Cost, DEFAULT_COMMANDER_SLOT_2_COST),
       commanderSlot3Cost: toNumberOr(source?.shop?.commanderSlot3Cost, DEFAULT_COMMANDER_SLOT_3_COST),
+      commanderSlot2Release: normalizeShopRelease(source?.shop?.commanderSlot2Release, DEFAULT_COMMANDER_SLOT_2_RELEASE),
+      commanderSlot3Release: normalizeShopRelease(source?.shop?.commanderSlot3Release, DEFAULT_COMMANDER_SLOT_3_RELEASE),
       standardSetsOnly: source?.shop?.standardSetsOnly === true,
     },
     starter: {
       sets: normalizeStarterSets(source?.starter?.sets),
       leagueStart: source?.starter?.leagueStart === true,
     },
+    dates: normalizeLeagueEvents(source?.dates),
     demo: {
       enabled: source?.demo?.enabled === true,
       year: normalizeLeagueYear(source?.demo?.year),
     },
+  }
+}
+
+export function normalizeShopRelease(value: Partial<ShopRelease> | null | undefined, fallback: ShopRelease): ShopRelease {
+  return {
+    season: Math.max(1, Math.round(toNumberOr(value?.season, fallback.season))),
+    date: value ? normalizeDateInput(value.date) : fallback.date,
   }
 }
 
@@ -322,6 +351,19 @@ export function buildLeagueSeasonRanges(config?: Partial<SeasonConfig> | null): 
   })
 }
 
+/** Average of a player's season averages (points per game), over the started seasons they played in. */
+export function averageSeasonScore(
+  seasonScores: Array<number | null> | undefined,
+  seasons: LeagueSeasonRange[],
+  now = Date.now(),
+): number | null {
+  const scores = seasons
+    .filter((season) => season.startMs <= now)
+    .map((season) => seasonScores?.[season.index] ?? null)
+    .filter((score): score is number => score !== null && Number.isFinite(score))
+  return scores.length ? scores.reduce((sum, score) => sum + score, 0) / scores.length : null
+}
+
 export function hasActiveSeasons(config?: Partial<SeasonConfig> | null) {
   return Boolean(config?.enabled) && buildLeagueSeasonRanges(config).length > 0
 }
@@ -349,7 +391,7 @@ function resolvePoints(raw?: Partial<Record<number, PlacementRating[]>>) {
 }
 
 function parseDateInput(value?: string | null) {
-  if (!value) return null
+  if (typeof value !== 'string' || !value) return null
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim())
   if (!match) return null
   const year = Number(match[1])
@@ -374,7 +416,7 @@ function formatDateInput(date: Date) {
   return `${year}-${month}-${day}`
 }
 
-function normalizeDateInput(value?: string | null) {
+export function normalizeDateInput(value?: string | null) {
   const parsed = parseDateInput(value)
   return parsed ? formatDateInput(parsed) : ''
 }

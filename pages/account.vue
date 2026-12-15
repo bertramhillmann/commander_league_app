@@ -33,9 +33,9 @@
           </p>
         </AccountPanel>
 
-        <AccountPanel id="account-camera" eyebrow="This device" title="Camera">
+        <AccountPanel id="account-camera" eyebrow="This device" title="Camera" :danger="cameraMissing">
           <template #intro>The card scanner reads your cards with this device's camera. The permission is kept per device and browser.</template>
-          <div class="account__camera" :class="`account__camera--${cameraAccess}`">
+          <div class="account__camera" :class="{ 'account__camera--granted': cameraAccess === 'granted', 'account__camera--missing': cameraMissing }">
             <svg class="account__camera-icon" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M4 8.5h3l1.6-2.5h6.8L17 8.5h3v10H4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
               <circle cx="12" cy="13.2" r="3.4" fill="none" stroke="currentColor" stroke-width="1.5" />
@@ -95,6 +95,8 @@ const {
 } = useCameraAccess()
 const { openCardImport } = useCardImport()
 onMounted(() => void refreshCameraAccess())
+// Not while 'unknown': the panel would flash red before the permission is read.
+const cameraMissing = computed(() => cameraAccess.value !== 'granted' && cameraAccess.value !== 'unknown')
 
 const shownName = computed(() => authDisplayName.value ?? user.value ?? '')
 
@@ -163,8 +165,23 @@ function formatDate(value: string) {
     color: $color-accent;
   }
 
-  &--denied .account__camera-icon {
-    color: $color-danger;
+  &--missing {
+    .account__camera-icon,
+    .account__camera-text strong {
+      color: #e06a5c;
+    }
+
+    .account__button {
+      border-color: $color-danger;
+      background: rgba($color-danger, 0.12);
+      color: #e06a5c;
+
+      &:hover:not(:disabled),
+      &:focus-visible {
+        background: $color-danger;
+        color: $color-text;
+      }
+    }
   }
 }
 

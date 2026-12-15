@@ -1,5 +1,5 @@
 import { cardCatalogDatabase } from '../utils/cardCatalog'
-import { initializeCatalog, runCatalogCycle } from '../utils/scryfallCatalog.mjs'
+import { gameChangerNames, initializeCatalog, runCatalogCycle } from '../utils/scryfallCatalog.mjs'
 
 export default defineNitroPlugin(nitro => {
   let active: Promise<void> | undefined
@@ -13,6 +13,8 @@ export default defineNitroPlugin(nitro => {
       if (!initialized) {
         await initializeCatalog(db)
         initialized = true
+        // Deck building needs the game changers: have them before the first cardpool opens.
+        await gameChangerNames(db)
       }
       await runCatalogCycle(db)
     })().catch(error => {

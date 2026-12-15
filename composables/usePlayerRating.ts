@@ -1,8 +1,10 @@
+import { formatAveragePoints } from '~/utils/averagePoints'
 import {
   buildLeagueSeasonRanges,
   getResolvedLeagueSettings,
   getRuntimeLeagueSettings,
   hasActiveSeasons,
+  SEASON_MINIMUM_GAMES,
   type LeagueSeasonRange,
   type LeagueSettingsDocument,
   type PlayerRatingConfig,
@@ -146,7 +148,7 @@ type RatingComputation = {
   factors: Record<PlayerRatingBreakdownKey, PlayerRatingFactorDetail>
 }
 
-const ACTIVITY_MIN_GAMES_FOR_SEASON = 10
+const ACTIVITY_MIN_GAMES_FOR_SEASON = SEASON_MINIMUM_GAMES
 const AVERAGE_COMMANDER_MMR_MIN = 0
 const AVERAGE_COMMANDER_MMR_MAX = 3000
 const AVERAGE_COMMANDER_MMR_LOGISTIC_STEEPNESS = 6
@@ -246,6 +248,8 @@ export function calculatePlayerRatingValues(
   gameRecords: Record<string, Record<string, PlayerRatingRecord>>,
   games: PlayerRatingGame[],
   settings?: LeagueSettingsDocument | null,
+  /** Point in time the ratings are for; defaults to the present. */
+  now?: number,
 ): Record<string, number> {
   const resolved = getResolvedLeagueSettings(settings)
   const options: RatingComputationOptions = {
@@ -253,6 +257,7 @@ export function calculatePlayerRatingValues(
     index: buildRatingGameIndex(games),
     seasons: getActiveSeasons(resolved),
     scoreOnly: true,
+    now,
   }
 
   return Object.fromEntries(Object.values(players).map((player) => [
@@ -900,9 +905,9 @@ function buildFactorDetails(
       'recentPerformance',
       breakdown.recentPerformance,
       [
-        `last 10 avg: ${round3(factors.recentPerformance.last10Average ?? 0)}`,
-        `last 25 avg: ${round3(factors.recentPerformance.last25Average ?? 0)}`,
-        `current season avg: ${round3(factors.recentPerformance.seasonAverage ?? 0)}`,
+        `last 10 avg: ${formatAveragePoints(factors.recentPerformance.last10Average)}`,
+        `last 25 avg: ${formatAveragePoints(factors.recentPerformance.last25Average)}`,
+        `current season avg: ${formatAveragePoints(factors.recentPerformance.seasonAverage)}`,
         'raw = last10*0.3 + last25*0.6 + season*0.1',
       ],
     ),
@@ -910,7 +915,7 @@ function buildFactorDetails(
       'allTimePerformance',
       breakdown.allTimePerformance,
       [
-        `adjusted avg points: ${round3(factors.allTimePerformance.adjustedAverage ?? 0)}`,
+        `adjusted avg points: ${formatAveragePoints(factors.allTimePerformance.adjustedAverage)}`,
         `sample confidence: ${Math.round((factors.allTimePerformance.confidenceMultiplier ?? 0) * 100)}%`,
         'raw = adjusted average * confidence',
       ],
@@ -919,7 +924,7 @@ function buildFactorDetails(
       'seasonPoints',
       breakdown.seasonPoints,
       [
-        `season avg points: ${round3(factors.seasonPoints.seasonAverage ?? 0)}`,
+        `season avg points: ${formatAveragePoints(factors.seasonPoints.seasonAverage)}`,
         `played seasons counted: ${Math.round(factors.seasonPoints.playedSeasons ?? 0)}`,
         (factors.seasonPoints.usesConfiguredSeasons ?? 0) > 0
           ? `configured seasons available: ${Math.round(factors.seasonPoints.configuredSeasons ?? 0)}`

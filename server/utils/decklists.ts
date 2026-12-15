@@ -13,6 +13,7 @@ import {
   isIrregularCard,
   isValidDeckColor,
   MAX_DECK_NAME_LENGTH,
+  normalizeDeckCombos,
   normalizeDeckGroups,
   splitCommanderNames,
   type CardPrinting,
@@ -20,6 +21,7 @@ import {
   type DeckSortKey,
 } from '~/utils/cardpool'
 import type { ArchidektNormalizedCard } from './archidekt'
+import { gameChangers } from './cardCatalog'
 import { normalizeStoredCards } from './cardpoolCards'
 
 export function decklistIdentity(player: { nameKey: string }, commanderName: string) {
@@ -75,7 +77,7 @@ type StoredCardpoolDeck = {
   commanderNameKey: string
   archidektDeckId?: string
   retired?: boolean
-  cards?: Array<{ name: string, group?: string, quantity?: number }>
+  cards?: Array<{ name: string, group?: string, quantity?: number, combo?: number }>
   groups?: string[]
   sortKey?: string
   color?: string
@@ -95,11 +97,12 @@ export function formatCardpoolDeck(deck: StoredCardpoolDeck): CardpoolDeck {
     commanderNameKey: deck.commanderNameKey,
     archidektDeckId: deck.archidektDeckId || undefined,
     retired: Boolean(deck.retired),
-    cards: (deck.cards ?? []).map((card) => ({
+    cards: normalizeDeckCombos((deck.cards ?? []).map((card) => ({
       name: card.name,
       group: card.group ?? '',
       ...(isBasicLand(card.name) ? { quantity: deckCardQuantity(card) } : {}),
-    })),
+      ...(card.combo ? { combo: card.combo } : {}),
+    }))),
     groups: normalizeDeckGroups(deck.groups),
     sortKey: normalizeDeckSortKey(deck.sortKey),
     color: isValidDeckColor(deck.color) ? deck.color : undefined,
@@ -114,7 +117,7 @@ export function sanitizeDeckName(value: unknown) {
 }
 
 /** irregular: copies still waiting for an admin's confirmation. */
-export type CardpoolCopies = { name: string, quantity: number, printing?: CardPrinting, unlimited?: boolean, irregular?: number }
+export type CardpoolCopies = { name: string, quantity: number, printing?: CardPrinting, unlimited?: boolean, irregular?: number, gameChanger?: boolean }
 
 /**
  * Copies per card name, with the printing of the first copy (stored cards may
@@ -140,8 +143,8 @@ export function countCardpoolCopies(cards: unknown) {
 
 /**
  * Cleans deck cards sent by a client: only cards from the cardpool, each name
- * once, more than one copy only for basic lands, and only groups the deck
- * knows (anything else falls back to automatic).
+ * once, more than one copy only for basic lands, only groups the deck knows
+ * (anything else falls back to automatic), and at most two cards per combo.
  */
 export function sanitizeDeckCards(
   cards: unknown,
@@ -149,7 +152,7 @@ export function sanitizeDeckCards(
   groups: string[],
 ) {
   const seen = new Set<string>()
-  const result: Array<{ name: string, group: string, quantity: number }> = []
+  const result: Array<{ name: string, group: string, quantity: number, combo?: number }> = []
   for (const raw of Array.isArray(cards) ? cards : []) {
     const key = cardNameKey(String(raw?.name ?? ''))
     const poolCard = poolCopies.get(key)
@@ -160,9 +163,10 @@ export function sanitizeDeckCards(
       name: poolCard.name,
       group: groups.includes(group) ? group : '',
       quantity: deckCardQuantity({ name: poolCard.name, quantity: Number(raw?.quantity ?? 1) }),
+      ...(raw?.combo ? { combo: Number(raw.combo) } : {}),
     })
   }
-  return result
+  return normalizeDeckCombos(result)
 }
 
 /**
@@ -203,14 +207,16 @@ export function deckCardsFromArchidekt(
 
 /** A player's cards (copies counted) and decks. */
 export async function loadCardpoolWithDecks(playerNameKey: string) {
-  const [pool, storedDecks] = await Promise.all([
+  const [pool, storedDecks, changers] = await Promise.all([
     Cardpool.findOne({ playerNameKey }).select('cards').lean(),
     Decklist.find({ playerNameKey })
       .select('commanderName commanderNameKey archidektDeckId retired cards groups sortKey color commander name')
       .lean(),
+    gameChangers(),
   ])
   return {
-    copies: [...countCardpoolCopies(pool?.cards).values()],
+    copies: [...countCardpoolCopies(pool?.cards).values()]
+      .map((card) => (changers.has(cardNameKey(card.name)) ? { ...card, gameChanger: true } : card)),
     decks: storedDecks
       .map(formatCardpoolDeck)
       .sort((left, right) => left.commanderName.localeCompare(right.commanderName)),

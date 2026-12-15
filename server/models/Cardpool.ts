@@ -26,7 +26,7 @@ const CardpoolCardSchema = new Schema(
   {
     name: { type: String, required: true },
     printing: { type: CardPrintingSchema, default: undefined },
-    // looster | draft | initial | irregular, see CardSource
+    // looster | draft | initial | irregular | shop, see CardSource
     source: { type: String },
     // Irregular copy waiting for an admin's confirmation: kept out of decks.
     irregular: { type: Boolean },

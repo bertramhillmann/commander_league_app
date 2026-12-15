@@ -72,6 +72,8 @@
                 'card-list__row--missing': row.entry.missing,
                 'card-list__row--dragging': dragKey === row.entry.id,
                 'card-list__row--selected': row.decor?.selected,
+                'card-list__row--slot': row.decor?.slotMark,
+                'card-list__row--blocked': row.decor?.blocked,
               },
             ]"
             :style="row.decor?.accentColor ? { '--deck-color': row.decor.accentColor } : undefined"
@@ -79,6 +81,7 @@
             data-list-row
             :tabindex="row.entry.id === tabStopKey ? 0 : -1"
             :title="row.decor?.title ?? row.entry.name"
+            :aria-disabled="row.decor?.blocked || undefined"
             :draggable="movable ? 'true' : undefined"
             @dragstart="onDragStart(row.entry.id, $event)"
             @dragend="onDragEnd"
@@ -87,6 +90,7 @@
             <span class="card-list__name">
               {{ row.entry.name }}
               <span v-if="row.decor?.label" class="card-list__flag">{{ row.decor.label }}</span>
+              <span v-if="row.decor?.slotMark" class="card-list__flag card-list__flag--slot">{{ row.decor.slotMark.label }}</span>
               <span v-if="row.decor?.trade" class="card-list__flag card-list__flag--trade">⇄ {{ row.decor.trade }}</span>
             </span>
             <span v-if="row.decor?.dots?.length" class="card-list__dots">
@@ -438,6 +442,7 @@ function groupCount(group: CardListGroup) {
 <style lang="scss" scoped>
 $maybe-color: #6fa8d6;
 $faulty-color: #e0605a;
+$slot-color: #c79bff;
 $preview-width: 230px;
 
 .card-list {
@@ -657,6 +662,22 @@ $preview-width: 230px;
     border-left-color: var(--deck-color);
   }
 
+  // In one of the deck's game changer / combo slots.
+  &--slot {
+    border-left-color: $slot-color;
+    background: rgba($slot-color, 0.1);
+
+    &:hover {
+      background: rgba($slot-color, 0.16);
+    }
+  }
+
+  // Cannot go into the deck: no slot left.
+  &--blocked {
+    opacity: 0.4;
+    filter: grayscale(1);
+  }
+
   &--maybe,
   &--reserved {
     border-left: 2px dashed rgba($maybe-color, 0.8);
@@ -713,6 +734,12 @@ $preview-width: 230px;
   &--trade {
     border-color: rgba($color-accent-light, 0.6);
     color: $color-accent-light;
+  }
+
+  // Also inside a faulty or irregular row: the chip keeps its own colour.
+  .card-list__row &--slot {
+    border-color: rgba($slot-color, 0.6);
+    color: $slot-color;
   }
 }
 

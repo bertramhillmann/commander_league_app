@@ -106,7 +106,7 @@ async function loadSide(name: string, nameKey: string, session: ClientSession | 
         commanderName: formatted.commanderName,
         commander: formatted.commander ?? '',
         name: formatted.name ?? '',
-        cards: formatted.cards.map((card) => ({ name: card.name, group: card.group, quantity: card.quantity ?? 1 })),
+        cards: formatted.cards.map((card) => ({ name: card.name, group: card.group, quantity: card.quantity ?? 1, ...(card.combo ? { combo: card.combo } : {}) })),
       }
     }),
   }

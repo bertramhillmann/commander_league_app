@@ -19,6 +19,8 @@ const route = useRoute()
 const links = [
   { to: '/admin/createGame', label: 'Create Game' },
   { to: '/admin/settings', label: 'League Settings' },
+  { to: '/admin/dates', label: 'Dates' },
+  { to: '/admin/shop', label: 'Shop' },
   { to: '/admin/players', label: 'Players & Passwords' },
   { to: '/admin/log', label: 'Cardpool Log' },
 ]

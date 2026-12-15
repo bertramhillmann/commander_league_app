@@ -13,7 +13,7 @@ interface IDecklist {
   gameChangerSlots?: string[]
   retired?: boolean
   /** Cardpool cards in this deck. group '' = automatic (by card type). */
-  cards?: Array<{ name: string, group: string, quantity?: number }>
+  cards?: Array<{ name: string, group: string, quantity?: number, combo?: number }>
   /** Group order for this deck; see normalizeDeckGroups. */
   groups?: string[]
   sortKey?: DeckSortKey
@@ -32,6 +32,8 @@ const DeckCardSchema = new Schema(
     name: { type: String, required: true },
     group: { type: String, default: '' },
     quantity: { type: Number, default: 1 },
+    // Two cards with the same number are a 2-card combo.
+    combo: { type: Number },
   },
   { _id: false },
 )

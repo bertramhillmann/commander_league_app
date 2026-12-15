@@ -507,9 +507,10 @@ function isReady(name: string) {
 
   // ── Player cards (after the /players podium) ───────────────────────────────
 
+  // The block of cards is centred; a partly filled last row starts at its left edge.
   &__picker {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, 224px);
     justify-content: center;
     gap: $spacing-6 $spacing-4;
     padding-top: $spacing-4; // room for embers rising off the top of a card
@@ -521,7 +522,6 @@ function isReady(name: string) {
 
     position: relative;
     display: flex;
-    flex: 0 1 224px;
     flex-direction: column;
     min-width: 0;
     padding: 0;
@@ -1229,9 +1229,10 @@ function isReady(name: string) {
 }
 
 @media (max-width: $breakpoint-sm) {
-  .mm__picker { gap: $spacing-3; }
-
-  .mm__pcard { flex-basis: calc(50% - #{$spacing-3} / 2); }
+  .mm__picker {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: $spacing-3;
+  }
 
   .mm__pcard-rating { font-size: 1.4rem; }
 

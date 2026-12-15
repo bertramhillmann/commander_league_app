@@ -5,13 +5,15 @@ export function useRealtimeNotifications() {
   const tradeRevision = useState<number>('realtime:trade-revision', () => 0)
   /** Latest cardpool change pushed by the server; seq goes up with every one. */
   const cardpoolChange = useState<{ playerKey: string, seq: number }>('realtime:cardpool-change', () => ({ playerKey: '', seq: 0 }))
+  /** Keys (normalizeDeckIdentityKey) of the players connected right now. */
+  const onlinePlayers = useState<string[]>('realtime:online-players', () => [])
 
   async function dismiss(id: string) {
     await $fetch('/api/notifications/' + id, { method: 'PATCH' })
     notifications.value = notifications.value.filter(item => item.id !== id)
   }
 
-  return { notifications, tradeRevision, cardpoolChange, dismiss }
+  return { notifications, tradeRevision, cardpoolChange, onlinePlayers, dismiss }
 }
 
 /**
@@ -36,11 +38,12 @@ function showSystemNotification(item: AppNotification, text: (value: string) => 
 
 export function startRealtimeNotifications() {
   const { user } = useAuth()
-  const { notifications, tradeRevision, cardpoolChange } = useRealtimeNotifications()
+  const { notifications, tradeRevision, cardpoolChange, onlinePlayers } = useRealtimeNotifications()
   const { setDisplayName, withDisplayNames } = usePlayerNames()
 
   watch(user, (username, _, onCleanup) => {
     notifications.value = []
+    onlinePlayers.value = []
     if (!username) return
 
     let stopped = false
@@ -62,7 +65,13 @@ export function startRealtimeNotifications() {
 
     async function sync() {
       const items = await $fetch<AppNotification[]>('/api/notifications').catch(() => null)
-      if (items) receive(items)
+      if (!items) return
+      // Yesterday's date reminders give way to today's.
+      const unread = new Set(items.map(item => item.id))
+      if (notifications.value.some(item => item.type === 'date.reminder' && !unread.has(item.id))) {
+        notifications.value = notifications.value.filter(item => item.type !== 'date.reminder' || unread.has(item.id))
+      }
+      receive(items)
     }
 
     function connect() {
@@ -93,11 +102,16 @@ export function startRealtimeNotifications() {
           if (message.version === 1 && message.type === 'cardpool.changed' && !stopped) {
             cardpoolChange.value = { playerKey: message.data.playerKey, seq: cardpoolChange.value.seq + 1 }
           }
+          if (message.version === 1 && message.type === 'players.online' && !stopped) {
+            onlinePlayers.value = message.data.playerKeys
+          }
         } catch {
           // A malformed frame has no effect on notification state.
         }
       }
       connection.onclose = ({ code }) => {
+        // Without a connection nobody is known to be online; the next one brings the list.
+        if (!stopped) onlinePlayers.value = []
         if (stopped || code === 1008) return
         const wait = Math.min(30_000, 1000 * 2 ** attempts++)
         reconnect = setTimeout(connect, wait)

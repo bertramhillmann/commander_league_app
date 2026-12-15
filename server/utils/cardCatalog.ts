@@ -1,11 +1,16 @@
 import mongoose from 'mongoose'
 import { connectToDatabase } from './mongoose'
-import { lookupCards, queueMissingCards, requestCards } from './scryfallCatalog.mjs'
+import { gameChangerNames, lookupCards, queueMissingCards, requestCards } from './scryfallCatalog.mjs'
 import type { ScryfallCardIdentifier } from '~/services/scryfallService'
 
 export async function cardCatalogDatabase() {
   await connectToDatabase()
   return mongoose.connection.db!
+}
+
+/** Names of the official game changers, as card keys. Empty until Scryfall has answered once. */
+export async function gameChangers(): Promise<Set<string>> {
+  return new Set(await gameChangerNames(await cardCatalogDatabase()))
 }
 
 export async function enqueueCardNames(names: string[]) {

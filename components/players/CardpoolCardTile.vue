@@ -8,12 +8,16 @@
         'card-tile--stacked': stackDepth > 0,
         'card-tile--colored': Boolean(accentColor),
         'card-tile--selected': selected,
+        'card-tile--slot': slotMark,
+        'card-tile--slot-open': slotMark?.kind === 'combo-open',
+        'card-tile--blocked': blocked,
       },
     ]"
     :style="accentColor ? { '--deck-color': accentColor } : undefined"
     :data-card-key="entry.id"
     :title="title"
     :aria-selected="selected || undefined"
+    :aria-disabled="blocked || undefined"
   >
     <!-- Copies: darker cards fanned out behind the face -->
     <span
@@ -43,7 +47,8 @@
 
       <span v-if="label" class="card-tile__label">{{ label }}</span>
       <span v-if="selected" class="card-tile__check" aria-hidden="true">✓</span>
-      <span v-if="trade" class="card-tile__trade" :title="title">⇄ {{ trade }}</span>
+      <span v-if="slotMark" class="card-tile__slot" :class="{ 'card-tile__slot--top': !label }" :title="slotMark.title">{{ slotMark.label }}</span>
+      <span v-if="trade" class="card-tile__trade" :class="{ 'card-tile__trade--low': slotMark }" :title="title">⇄ {{ trade }}</span>
       <span v-if="entry.setCode && !$slots.actions" class="card-tile__set">{{ entry.setCode.toUpperCase() }}</span>
 
       <span v-if="dots.length" class="card-tile__dots">
@@ -68,7 +73,7 @@
 </template>
 
 <script setup lang="ts">
-import type { CardpoolEntry, CardTileDot, CardTileHighlight } from '~/utils/cardpool'
+import type { CardpoolEntry, CardTileDot, CardTileHighlight, DeckSlotMark } from '~/utils/cardpool'
 
 const props = withDefaults(defineProps<{
   entry: CardpoolEntry
@@ -83,6 +88,10 @@ const props = withDefaults(defineProps<{
   trade?: string
   /** Picked (another player's cardpool: to request for trade). */
   selected?: boolean
+  /** Game changer or combo piece of the deck on screen. */
+  slotMark?: DeckSlotMark
+  /** Greyed out: it cannot go into the deck (no slot left). */
+  blocked?: boolean
 }>(), {
   highlight: null,
   accentColor: undefined,
@@ -92,6 +101,8 @@ const props = withDefaults(defineProps<{
   showQuantity: true,
   trade: '',
   selected: false,
+  slotMark: undefined,
+  blocked: false,
 })
 
 // Two layers at most: enough to read as a stack, the badge carries the number.
@@ -107,6 +118,7 @@ const stackLayers = computed(() => Array.from({ length: stackDepth.value }, (_, 
 <style lang="scss" scoped>
 $maybe-color: #6fa8d6;
 $faulty-color: #e0605a;
+$slot-color: #c79bff;
 $card-radius: unquote("4.5% / 3.2%");
 
 .card-tile {
@@ -156,6 +168,17 @@ $card-radius: unquote("4.5% / 3.2%");
     outline: 2px dashed rgba($maybe-color, 0.9);
   }
 
+  // In one of the deck's game changer / combo slots; a combo missing its second card is dashed.
+  .card-tile--slot & {
+    outline: 2px solid $slot-color;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.9), 0 0 20px rgba($slot-color, 0.45);
+  }
+
+  .card-tile--slot-open & {
+    outline-style: dashed;
+    box-shadow: 0 6px 14px -8px rgba(0, 0, 0, 0.9);
+  }
+
   .card-tile--faulty & {
     outline: 2px solid rgba($faulty-color, 0.9);
   }
@@ -188,6 +211,17 @@ $card-radius: unquote("4.5% / 3.2%");
   font-weight: $font-weight-bold;
   box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.8), 0 4px 10px rgba(0, 0, 0, 0.7);
   pointer-events: none;
+}
+
+.card-tile--blocked {
+  .card-tile__face,
+  .card-tile__stack {
+    filter: grayscale(1) brightness(0.45);
+  }
+
+  &:hover {
+    transform: none;
+  }
 }
 
 .card-tile--faulty .card-tile__img {
@@ -261,6 +295,34 @@ $card-radius: unquote("4.5% / 3.2%");
   overflow: hidden;
   text-overflow: ellipsis;
   box-shadow: 0 0 10px -2px rgba($color-accent, 0.5);
+
+  &--low {
+    top: 50px;
+  }
+}
+
+// What takes one of the deck's slots: under the deck label, or in its place.
+.card-tile__slot {
+  position: absolute;
+  top: 28px;
+  left: 6px;
+  max-width: calc(100% - 20px);
+  padding: 1px 6px;
+  border: 1px solid rgba($slot-color, 0.7);
+  background: rgba(22, 13, 34, 0.94);
+  color: $slot-color;
+  font-family: $font-family-ui;
+  font-size: 0.66rem;
+  font-weight: $font-weight-bold;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+
+  &--top {
+    top: 6px;
+  }
 }
 
 .card-tile__name {

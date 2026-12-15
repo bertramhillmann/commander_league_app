@@ -1,12 +1,15 @@
 import type { Peer } from 'crossws'
 import {
-  authenticateRealtimeMessage, authorizeRealtime, clearRealtimeAuthTimer, registerRealtimePeer,
-  removeRealtimePeer, sendRealtime, startRealtimeAuthTimer,
+  announceOnlinePlayers, authenticateRealtimeMessage, authorizeRealtime, clearRealtimeAuthTimer,
+  noteRealtimeActivity, registerRealtimePeer, removeRealtimePeer, sendOnlinePlayers, sendRealtime,
+  startRealtimeAuthTimer,
 } from '../utils/realtime'
 
 function admit(peer: Peer) {
   registerRealtimePeer(peer.context.playerKey as string, peer)
   sendRealtime(peer, { version: 1, type: 'connection.ready' })
+  sendOnlinePlayers(peer)
+  announceOnlinePlayers()
 }
 
 export default defineWebSocketHandler({
@@ -20,6 +23,7 @@ export default defineWebSocketHandler({
       if (await authenticateRealtimeMessage(peer, message)) admit(peer)
       return
     }
+    noteRealtimeActivity(peer)
     if (message.uint8Array().length > 1024) return peer.close(1009, 'Message too large')
     try {
       const payload = message.json<{ version?: number, type?: string }>()

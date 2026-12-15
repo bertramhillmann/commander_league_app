@@ -4,14 +4,16 @@
        are no standings yet: the dashboard lists every player's starting set. -->
   <div class="page page--dashboard">
     <UIOrnateHeading
+      class="dashboard-heading"
       tag="h1"
       eyebrow="Season 2027"
-      title="Dashboard"
+      title="Limited Commander League"
       :subtitle="preseason
         ? 'Before the first games: every player and the booster display they start with.'
         : `${standings.length} players on the ledger, ranked by Player Rating.`"
     />
 
+    <DatesLeagueProgress v-if="preseason" link />
     <section v-if="preseason" class="starting-sets" aria-labelledby="starting-sets-title">
       <header class="starting-sets__head">
         <div>
@@ -106,7 +108,9 @@
       </ul>
     </section>
 
-    <PlayersPlayerRoster v-else embers />
+    <PlayersPlayerRoster v-else embers>
+      <DatesLeagueProgress link />
+    </PlayersPlayerRoster>
   </div>
 </template>
 
@@ -227,6 +231,18 @@ function playerRoute(playerName: string) {
 </script>
 
 <style lang="scss" scoped>
+.dashboard-heading {
+  // Lets the title size itself against the heading's width (cqi below).
+  container-type: inline-size;
+
+  // The league name in Jost 600 is ~16.3em wide: dividing by 17 keeps it on
+  // one line on phones; wider screens use the usual heading size.
+  & :deep(.ornate-heading__title) {
+    font-size: min(clamp(1.5rem, 2.4vw, 2.1rem), 100cqi / 17);
+    white-space: nowrap;
+  }
+}
+
 .starting-sets {
   display: flex;
   flex-direction: column;

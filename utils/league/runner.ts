@@ -3,7 +3,13 @@ import {
   type LeagueComputationInput,
   type LeagueComputationResult,
 } from '~/utils/league/engine'
-import type { LeagueWorkerRequest, LeagueWorkerResponse } from '~/workers/league.worker'
+import { buildLeagueProjection, type LeagueProjection, type LeagueProjectionInput } from '~/utils/league/projection'
+import type {
+  LeagueWorkerComputeRequest,
+  LeagueWorkerProjectRequest,
+  LeagueWorkerRequest,
+  LeagueWorkerResponse,
+} from '~/workers/league.worker'
 
 type ProgressCallback = (current: number, total: number) => void
 
@@ -53,15 +59,44 @@ export async function runLeagueComputation(
   return computeLeagueState(input, { onProgress: options.onProgress, yieldEvery: 5 })
 }
 
+/**
+ * Projects the league to its end (see `projection.ts`) from the state that was computed
+ * last. The worker still holds that state; `input` is only used without a worker.
+ */
+export async function runLeagueProjection(input: LeagueProjectionInput): Promise<LeagueProjection | null> {
+  if (worker && !workerUnavailable) {
+    try {
+      return await requestFromWorker(worker, { type: 'project' }, (message) =>
+        message.type === 'projection' ? { value: message.projection } : null)
+    } catch (error) {
+      console.warn('[league] Worker projection failed, projecting on the main thread instead.', error)
+    }
+  }
+
+  return buildLeagueProjection(input, { yieldEvery: 5 })
+}
+
 function runInWorker(
   activeWorker: Worker,
   input: LeagueComputationInput,
   cacheVersion: string | null,
   onProgress?: ProgressCallback,
 ) {
+  return requestFromWorker(activeWorker, { type: 'compute', input, cacheVersion }, (message) => {
+    if (message.type === 'progress') onProgress?.(message.current, message.total)
+    return message.type === 'result' ? { value: message.result } : null
+  })
+}
+
+/** Sends one request and resolves with the first answer `read` accepts. */
+function requestFromWorker<T>(
+  activeWorker: Worker,
+  request: Omit<LeagueWorkerComputeRequest, 'id'> | Omit<LeagueWorkerProjectRequest, 'id'>,
+  read: (message: LeagueWorkerResponse) => { value: T } | null,
+) {
   const id = nextRequestId++
 
-  return new Promise<LeagueComputationResult>((resolve, reject) => {
+  return new Promise<T>((resolve, reject) => {
     const cleanup = () => {
       activeWorker.removeEventListener('message', onMessage)
       activeWorker.removeEventListener('error', onError)
@@ -70,14 +105,15 @@ function runInWorker(
       const message = event.data
       if (message.id !== id) return
 
-      if (message.type === 'progress') {
-        onProgress?.(message.current, message.total)
+      if (message.type === 'error') {
+        cleanup()
+        reject(new LeagueComputationError(message.message))
         return
       }
-
+      const answer = read(message)
+      if (!answer) return
       cleanup()
-      if (message.type === 'result') resolve(message.result)
-      else reject(new LeagueComputationError(message.message))
+      resolve(answer.value)
     }
     const onError = (event: ErrorEvent) => {
       cleanup()
@@ -86,6 +122,6 @@ function runInWorker(
 
     activeWorker.addEventListener('message', onMessage)
     activeWorker.addEventListener('error', onError)
-    activeWorker.postMessage({ id, input, cacheVersion } satisfies LeagueWorkerRequest)
+    activeWorker.postMessage({ ...request, id } as LeagueWorkerRequest)
   })
 }

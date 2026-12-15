@@ -9,6 +9,15 @@ const connections = new Map<string, Set<Peer>>()
 const AUTH_TIMEOUT_MS = 5000
 const authTimers = new Map<string, ReturnType<typeof setTimeout>>()
 
+// Clients ping every 25 s, background tabs about once a minute. A connection
+// silent for longer is gone (a sleeping laptop never sends a close).
+const SILENT_MS = 150_000
+const SWEEP_MS = 30_000
+// A page reload reconnects within this time, so it does not flicker offline.
+const OFFLINE_GRACE_MS = 4000
+let announcedOnline = ''
+let sweepTimer: ReturnType<typeof setInterval> | undefined
+
 type UpgradeRequest = { headers: Headers, url: string, context: Record<string, unknown> }
 
 function adoptSession(context: Record<string, unknown>, session: PlayerSession) {
@@ -104,12 +113,60 @@ export function registerRealtimePeer(playerKey: string, peer: Peer) {
   const peers = connections.get(playerKey) ?? new Set<Peer>()
   peers.add(peer)
   connections.set(playerKey, peers)
+  noteRealtimeActivity(peer)
+  sweepTimer ??= setInterval(sweepConnections, SWEEP_MS)
 }
 
 export function removeRealtimePeer(playerKey: string, peer: Peer) {
   const peers = connections.get(playerKey)
   peers?.delete(peer)
-  if (peers?.size === 0) connections.delete(playerKey)
+  if (peers?.size === 0) {
+    connections.delete(playerKey)
+    setTimeout(announceOnlinePlayers, OFFLINE_GRACE_MS)
+  }
+}
+
+export function noteRealtimeActivity(peer: Peer) {
+  peer.context.seenAt = Date.now()
+}
+
+function onlinePlayersEvent(): RealtimeEvent {
+  const playerKeys = [...connections]
+    .filter(([, peers]) => [...peers].some(hasRealtimeSession))
+    .map(([playerKey]) => playerKey)
+    .sort()
+  return { version: 1, type: 'players.online', data: { playerKeys } }
+}
+
+export function sendOnlinePlayers(peer: Peer) {
+  sendRealtime(peer, onlinePlayersEvent())
+}
+
+/** Tells everyone who is online, if that changed since the last time. */
+export function announceOnlinePlayers() {
+  const event = onlinePlayersEvent()
+  const online = JSON.stringify(event)
+  if (online === announcedOnline) return
+  announcedOnline = online
+  publishToAll(event)
+}
+
+/** Drops connections that went silent or whose session ended. */
+function sweepConnections() {
+  for (const [playerKey, peers] of [...connections]) {
+    for (const peer of [...peers]) {
+      const silent = Date.now() - Number(peer.context.seenAt) > SILENT_MS
+      if (!silent && hasRealtimeSession(peer)) continue
+      removeRealtimePeer(playerKey, peer)
+      // A connection that is silent but alive comes back on its own; an ended session does not.
+      if (silent) peer.close(1001, 'Connection silent')
+      else peer.close(1008, 'Session expired')
+    }
+  }
+  if (!connections.size) {
+    clearInterval(sweepTimer)
+    sweepTimer = undefined
+  }
 }
 
 export function sendRealtime(peer: Peer, event: RealtimeEvent) {

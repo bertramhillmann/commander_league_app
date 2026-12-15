@@ -1,4 +1,5 @@
 import mongoose, { Document, Model, Schema } from 'mongoose'
+import type { LeagueEvents } from '~/utils/leagueEvents'
 
 export interface ISettings extends Document {
   key: string
@@ -33,13 +34,23 @@ export interface ISettings extends Document {
     loosterCost?: number
     commanderSlot2Cost?: number
     commanderSlot3Cost?: number
+    /** On sale from the start of `season`, or from `date` (YYYY-MM-DD) when one is set. */
+    commanderSlot2Release?: { season?: number, date?: string }
+    commanderSlot3Release?: { season?: number, date?: string }
     standardSetsOnly?: boolean
   }
+  /**
+   * The shop's single cards (server/utils/shopCards.ts). Outside of `shop`, which
+   * everyone can read: the cards of later seasons are a secret.
+   */
+  shopCards?: Array<{ name: string, cost: number, season: number }>
   /** Starting booster displays: see utils/starterSets.ts. */
   starter?: {
     sets?: Array<{ set: string, name: string, boosters: number, playBoosters: boolean, cover?: string }>
     leagueStart?: boolean
   }
+  /** Draft / sealed events and free dates: see utils/leagueEvents.ts. */
+  dates?: Partial<LeagueEvents>
   /** Demonstration mode: show the games of league `year` instead of the league window. */
   demo?: {
     enabled?: boolean
@@ -56,7 +67,9 @@ const SettingsSchema = new Schema<ISettings>(
     playerRating: { type: Schema.Types.Mixed, default: undefined },
     standings: { type: Schema.Types.Mixed, default: undefined },
     shop: { type: Schema.Types.Mixed, default: undefined },
+    shopCards: { type: Schema.Types.Mixed, default: undefined },
     starter: { type: Schema.Types.Mixed, default: undefined },
+    dates: { type: Schema.Types.Mixed, default: undefined },
     demo: { type: Schema.Types.Mixed, default: undefined },
   },
   { timestamps: true },

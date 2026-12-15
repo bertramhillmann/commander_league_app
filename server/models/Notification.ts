@@ -17,7 +17,7 @@ export interface INotification {
 const NotificationSchema = new Schema<INotification>({
   recipientKey: { type: String, required: true },
   sourceEventId: { type: String, required: true },
-  type: { type: String, enum: ['trade.created', 'trade.updated', 'announcement', 'admin.log', 'cardpool.reviewed'], required: true },
+  type: { type: String, enum: ['trade.created', 'trade.updated', 'announcement', 'admin.log', 'cardpool.reviewed', 'date.reminder'], required: true },
   title: { type: String, required: true },
   message: { type: String, required: true },
   tradeId: String,

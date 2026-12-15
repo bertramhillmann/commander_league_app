@@ -80,11 +80,11 @@
       </div>
       <div class="game-info__row">
         <span class="game-info__label">Avg per game</span>
-        <span class="game-info__value">{{ fmt(avgRating) }}</span>
+        <span class="game-info__value">{{ formatAveragePoints(avgRating) }}</span>
       </div>
       <div class="game-info__row">
         <span class="game-info__label">Avg w/ {{ record.commander }}</span>
-        <span class="game-info__value">{{ fmt(commanderPlayerAvg) }}</span>
+        <span class="game-info__value">{{ formatAveragePoints(commanderPlayerAvg) }}</span>
       </div>
     </div>
   </div>
@@ -92,6 +92,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { formatAveragePoints } from '~/utils/averagePoints'
 import { TIER_META, type Tier } from '~/utils/tiers'
 import { getCommanderTierFromMMR } from '~/composables/useCommanderMMR'
 

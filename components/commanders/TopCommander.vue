@@ -67,7 +67,7 @@
           <div class="top-commander__metric">
             <span class="top-commander__metric-label">Avg Points</span>
             <span class="top-commander__metric-value">
-              {{ fmt(topEntry.avgPoints) }}
+              {{ formatAveragePoints(topEntry.avgPoints) }}
               <span
                 class="top-commander__metric-delta"
                 :class="topEntry.avgPointsDiff >= 0 ? 'top-commander__metric-delta--up' : 'top-commander__metric-delta--down'"
@@ -172,7 +172,7 @@
           <span><IconsMmrIcon :size="11" />{{ formatMmr(entry.currentMmr) }}</span>
           <span>{{ entry.plays }} games</span>
           <span>{{ pct(entry.winRate) }}% win</span>
-          <span>{{ fmt(entry.avgPoints) }} avg pts</span>
+          <span>{{ formatAveragePoints(entry.avgPoints) }} avg pts</span>
           <span>{{ formatZeroPointDelta(entry.zeroPointAvoidanceDiff) }}</span>
         </div>
       </article>
@@ -205,6 +205,7 @@
 </template>
 
 <script setup lang="ts">
+import { formatAveragePoints } from '~/utils/averagePoints'
 import { compareGamesChronological } from '~/composables/useLeagueState'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { getCommanderTitleSummary, type CommanderTitleResult } from '~/utils/titles'
@@ -371,11 +372,6 @@ watch(
 function relativeDiff(value: number, baseline: number) {
   if (baseline <= 0) return 0
   return ((value - baseline) / baseline) * 100
-}
-
-function fmt(n: number) {
-  if (n === 0) return '0'
-  return n % 1 === 0 ? String(n) : n.toFixed(3).replace(/\.?0+$/, '')
 }
 
 function formatMmr(value: number) {

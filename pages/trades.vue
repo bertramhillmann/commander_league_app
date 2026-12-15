@@ -14,13 +14,19 @@
           </h2>
 
           <!-- Everyone's finished trades are public: pick whose to look at. -->
-          <label v-if="section.key === 'past'" class="trades__filter">
-            <span class="trades__filter-label">Player</span>
-            <select v-model="selectedPlayer" class="trades__filter-select">
-              <option value="">You</option>
-              <option v-for="name in otherPlayers" :key="name" :value="name">{{ displayName(name) }}</option>
-            </select>
-          </label>
+          <div v-if="section.key === 'past'" class="trades__filters">
+            <label class="trades__filter">
+              <span class="trades__filter-label">Search</span>
+              <input v-model="pastSearch" type="search" class="trades__filter-input" placeholder="Card or player…" autocomplete="off" />
+            </label>
+            <label class="trades__filter">
+              <span class="trades__filter-label">Player</span>
+              <select v-model="selectedPlayer" class="trades__filter-select">
+                <option value="">You</option>
+                <option v-for="name in otherPlayers" :key="name" :value="name">{{ displayName(name) }}</option>
+              </select>
+            </label>
+          </div>
         </header>
 
         <p v-if="section.loading" class="trades__empty">Unrolling {{ displayName(selectedPlayer) }}'s trades…</p>
@@ -222,6 +228,37 @@ const openTrades = computed(() => trades.value.filter((trade) => trade.status ==
 const isPastTrade = (trade: TradeRecord) => trade.status === 'closed' && trade.outcome !== 'cancelled'
 const myPastTrades = computed(() => trades.value.filter(isPastTrade).sort(byRecent))
 const pastTrades = computed(() => (viewingSelf.value ? myPastTrades.value : otherTrades.value.filter(isPastTrade).sort(byRecent)))
+
+// Free text over the past trades: card names and the two players.
+const pastSearch = ref('')
+
+/** Lower case, without accents or punctuation, so "jaces" finds "Jace's" and "lim dul" finds "Lim-Dûl". */
+function searchText(value: string) {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f'’]/g, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+}
+
+/** Every word has to hit the same card (or a player), so "sol ring" doesn't match "Solemn Simulacrum" plus "The One Ring". */
+function matchesSearch(trade: TradeRecord, words: string[]) {
+  const players = searchText([trade.requester, trade.owner].flatMap((name) => [name, displayName(name)]).join(' '))
+  const cards = [...trade.requestedCards, ...trade.offeredCards].map((card) => searchText(card.name))
+  return ['', ...cards].some((card) => words.every((word) => card.includes(word) || players.includes(word)))
+}
+
+const shownPastTrades = computed(() => {
+  const words = searchText(pastSearch.value).split(' ').filter(Boolean)
+  return words.length ? pastTrades.value.filter((trade) => matchesSearch(trade, words)) : pastTrades.value
+})
+
+const pastEmpty = computed(() => {
+  if (pastTrades.value.length) return `No past trades match “${pastSearch.value.trim()}”.`
+  return viewingSelf.value ? 'No finished trades yet.' : `${displayName(selectedPlayer.value)} has no finished trades yet.`
+})
+
 const pastViewer = computed(() => (viewingSelf.value ? myName.value : selectedPlayer.value))
 
 const sections = computed(() => [
@@ -238,10 +275,10 @@ const sections = computed(() => [
     key: 'past',
     title: 'Past trades',
     viewer: pastViewer.value,
-    trades: pastTrades.value,
+    trades: shownPastTrades.value,
     loading: !viewingSelf.value && otherLoading.value,
     failed: !viewingSelf.value && otherFailed.value,
-    empty: viewingSelf.value ? 'No finished trades yet.' : `${displayName(selectedPlayer.value)} has no finished trades yet.`,
+    empty: pastEmpty.value,
   },
 ])
 
@@ -379,6 +416,11 @@ function showPreview(card: TradeCard, event: MouseEvent) {
   preview.url = cardImage(card, 'normal') ?? ''
   movePreview(event)
 }
+
+// A card filtered away under the cursor never fires mouseleave.
+watch(pastSearch, () => {
+  preview.url = ''
+})
 </script>
 
 <style lang="scss" scoped>
@@ -416,6 +458,12 @@ $faulty-color: #e0605a;
   font-size: $font-size-xl;
 }
 
+.trades__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-3 $spacing-4;
+}
+
 .trades__filter {
   display: inline-flex;
   align-items: center;
@@ -427,7 +475,8 @@ $faulty-color: #e0605a;
   color: $color-text-muted;
 }
 
-.trades__filter-select {
+.trades__filter-select,
+.trades__filter-input {
   min-width: 12rem;
   padding: 6px 10px;
   border: 1px solid $border-color-strong;
@@ -763,6 +812,26 @@ $faulty-color: #e0605a;
 }
 
 @media (max-width: $breakpoint-md) {
+  // Search and player each take a full row, their fields lined up.
+  .trades__filters {
+    width: 100%;
+  }
+
+  .trades__filter {
+    flex: 1 1 100%;
+  }
+
+  .trades__filter-label {
+    flex: 0 0 3.5rem;
+  }
+
+  .trades__filter-select,
+  .trades__filter-input {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+  }
+
   .trades__list--ledger::before {
     display: none;
   }

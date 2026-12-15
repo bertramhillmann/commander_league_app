@@ -1,5 +1,5 @@
 <template>
-  <div class="filters" :class="{ 'filters--disabled': disabled, 'filters--compact': compact }">
+  <div class="filters" :class="{ 'filters--disabled': disabled, 'filters--compact': compact, 'filters--slots': slots }">
     <!-- Same astrolabe as the ornate page headings, faint behind the frame -->
     <svg class="filters__sigil" viewBox="0 0 400 160" aria-hidden="true" focusable="false">
       <g fill="none" stroke="currentColor" stroke-width="1">
@@ -50,7 +50,7 @@
             :value="query"
             type="search"
             class="filters__input"
-            placeholder="Search name, type, text or set…"
+            :placeholder="searchPlaceholder"
             :disabled="disabled"
             @input="emit('update:query', ($event.target as HTMLInputElement).value)"
           />
@@ -223,6 +223,7 @@
         </div>
       </fieldset>
 
+      <div class="filters__end">
       <p
         v-if="activeCount > 0 && totalCount !== undefined && matchCount !== undefined"
         class="filters__hits"
@@ -235,6 +236,22 @@
           <span class="filters__hits-sep">/</span>{{ totalCount }}
         </span>
       </p>
+
+      <!-- The deck on screen: game changer / combo slots still free. -->
+      <p v-if="slots" class="filters__hits filters__slots" role="status" aria-live="polite" :title="slotsTitle">
+        <span class="filters__legend">{{ slots.used > slots.total ? 'Slots over' : 'Slots left' }}</span>
+        <span class="filters__hits-value">
+          <span class="filters__slot-pips" aria-hidden="true">
+            <i v-for="index in slots.total" :key="index" class="filters__slot-pip" :class="{ 'filters__slot-pip--free': index > slots.used }" />
+          </span>
+          <template v-if="slots.used > slots.total"><strong class="filters__slots-over">{{ slots.used - slots.total }}</strong></template>
+          <template v-else>
+            <strong :class="{ 'filters__hits-none': slots.used === slots.total }">{{ slots.total - slots.used }}</strong>
+            <span class="filters__hits-sep">/</span>{{ slots.total }}
+          </template>
+        </span>
+      </p>
+      </div>
     </div>
   </div>
 </template>
@@ -264,11 +281,16 @@ const props = withDefaults(defineProps<{
   /** Cards left after filtering; shown as matchCount / totalCount while any filter is on. */
   matchCount?: number
   totalCount?: number
+  /** Game changer / combo slots of the deck on screen, and what takes them. */
+  slots?: { used: number, total: number, taken: string[] } | null
+  searchPlaceholder?: string
 }>(), {
   cardType: 'all',
   showSort: true,
   disabled: false,
   compact: false,
+  slots: null,
+  searchPlaceholder: 'Search name, type, text or set…',
 })
 
 const emit = defineEmits<{
@@ -314,6 +336,11 @@ const activeCount = computed(() =>
   props.colors.size + props.manaValues.size + (props.rarity === 'all' ? 0 : 1) + (props.query.trim() ? 1 : 0)
     + (props.cardType === 'all' ? 0 : 1),
 )
+
+const slotsTitle = computed(() => [
+  'Game changers and 2-card combos take one slot each.',
+  ...(props.slots?.taken.length ? ['In slots:', ...props.slots.taken] : []),
+].join('\n'))
 
 /** Scryfall's mana symbol artwork (W, U, B, R, G, C, 0–6 …). */
 function manaSymbolUrl(symbol: string) {
@@ -409,6 +436,7 @@ function clearAll() {
 <style lang="scss" scoped>
 $gilt: $color-accent;
 $frame-bg: #0b0908;
+$slot-color: #c79bff;
 
 .filters {
   position: relative;
@@ -683,15 +711,43 @@ $frame-bg: #0b0908;
     color: $gilt;
   }
 
-  // ── Hit count (right end of the filter groups) ─────────────────────────────
+  // A deck on screen: the groups move closer, so its slots fit on the same line.
+  &--slots &__group:not(:first-child) {
+    padding-left: $spacing-4;
+  }
+
+  &--slots &__group {
+    padding-right: $spacing-4;
+  }
+
+  // ── Hit count and deck slots (right end of the filter groups) ──────────────
+
+  &__end {
+    display: flex;
+    align-items: flex-end;
+    gap: $spacing-3;
+    margin-left: auto;
+
+    // Narrow legends: both counts fit beside the groups.
+    .filters__legend {
+      letter-spacing: 0.14em;
+
+      &::before {
+        display: none;
+      }
+    }
+
+    &:empty {
+      display: none;
+    }
+  }
 
   &__hits {
     display: flex;
     flex-direction: column;
     align-items: flex-end;
     gap: $spacing-2;
-    margin: 0 0 0 auto;
-    padding-left: $spacing-6;
+    margin: 0;
   }
 
   &__hits-value {
@@ -709,6 +765,36 @@ $frame-bg: #0b0908;
       &.filters__hits-none {
         color: $color-text-muted;
       }
+    }
+  }
+
+  &__slots {
+    cursor: help;
+  }
+
+  &__slot-pips {
+    display: inline-flex;
+    gap: 7px;
+    margin-right: 12px;
+  }
+
+  &__slot-pip {
+    width: 10px;
+    height: 10px;
+    border: 1px solid rgba($slot-color, 0.45);
+    transform: rotate(45deg);
+
+    &--free {
+      border-color: $slot-color;
+      background: $slot-color;
+      box-shadow: 0 0 8px rgba($slot-color, 0.6);
+    }
+  }
+
+  &__slots-over {
+    // Over the limit: the deck is not legal.
+    .filters__hits-value & {
+      color: $color-danger;
     }
   }
 
@@ -862,11 +948,20 @@ $frame-bg: #0b0908;
 
   &__pill-select {
     appearance: none;
-    height: 100%;
+    // Fill the pill's height and centre the text in it, whatever the browser's own select box does.
+    display: inline-flex;
+    align-items: center;
+    align-self: stretch;
+    height: auto;
+    min-block-size: 0;
     margin: 0;
-    padding: 0 16px 0 0;
+    padding: 0 14px 0 0;
     border: 0;
+    border-radius: 0;
     background: transparent;
+    line-height: 1;
+    // As wide as the chosen type, not the longest one ("Planeswalkers"): no gap before the caret.
+    field-sizing: content;
     color: inherit;
     font: inherit;
     letter-spacing: inherit;
@@ -1032,6 +1127,16 @@ $frame-bg: #0b0908;
 
   .filters__groups {
     gap: $spacing-4 0;
+  }
+
+  // On the left, clear of the deck list's tab at the screen's right edge.
+  .filters__end {
+    gap: $spacing-6;
+    margin-left: 0;
+  }
+
+  .filters__hits {
+    align-items: flex-start;
   }
 }
 </style>

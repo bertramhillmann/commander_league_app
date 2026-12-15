@@ -10,67 +10,10 @@
 
     <!-- Desktop nav links -->
     <div class="top-menu__links">
-      <template v-for="item in items" :key="item.to">
-      <!-- Players: hovering opens every player; a name opens their commanders, the button their cardpool. -->
-      <div
-        v-if="item.to === '/players'"
-        class="top-menu__dropdown"
-        @mouseenter="openPlayersMenu"
-        @mouseleave="closePlayersMenuSoon"
-        @focusin="openPlayersMenu"
-        @focusout="onPlayersFocusOut"
-        @keydown.esc="playersOpen = false"
-      >
-        <NuxtLink
-          :to="item.to"
-          class="top-menu__link"
-          :class="{ 'top-menu__link--active': isActive(item) }"
-          aria-haspopup="menu"
-          :aria-expanded="playersOpen"
-          @click="playersOpen = false"
-        >
-          {{ item.label }}
-          <span class="top-menu__caret" aria-hidden="true">▾</span>
-        </NuxtLink>
-        <Transition name="players-pop">
-          <div v-if="playersOpen && playerNames.length" class="players-menu" role="menu" aria-label="Players">
-            <span class="players-menu__corner players-menu__corner--tl" aria-hidden="true" />
-            <span class="players-menu__corner players-menu__corner--br" aria-hidden="true" />
-            <ul class="players-menu__list">
-              <li v-for="name in playerNames" :key="name" class="players-menu__row">
-                <NuxtLink
-                  :to="playerPath(name)"
-                  class="players-menu__player"
-                  :class="{ 'players-menu__player--active': isPlayerActive(name, 'commanders') }"
-                  role="menuitem"
-                  :title="`${displayName(name)}'s commanders`"
-                  @click="playersOpen = false"
-                >
-                  <PlayersPlayerPortrait :name="name" :src="portrait(name)" :size="28" alt="" />
-                  <span class="players-menu__name">{{ displayName(name) }}</span>
-                </NuxtLink>
-                <NuxtLink
-                  :to="{ path: playerPath(name), query: { tab: 'cardpool' } }"
-                  class="players-menu__cardpool"
-                  :class="{ 'players-menu__cardpool--active': isPlayerActive(name, 'cardpool') }"
-                  role="menuitem"
-                  :title="`${displayName(name)}'s cardpool`"
-                  :aria-label="`${displayName(name)}'s cardpool`"
-                  @click="playersOpen = false"
-                >
-                  <svg viewBox="0 0 20 20" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.4"><rect x="6.5" y="4" width="9" height="13" /><path d="M4 14.5 V2.5 H12" /></g></svg>
-                  Cardpool
-                </NuxtLink>
-              </li>
-            </ul>
-            <NuxtLink to="/players" class="players-menu__all" @click="playersOpen = false">
-              All players <span aria-hidden="true">→</span>
-            </NuxtLink>
-          </div>
-        </Transition>
-      </div>
+      <!-- Players are in the widget at the right edge (UIPlayersWidget). -->
       <NuxtLink
-        v-else
+        v-for="item in desktopItems"
+        :key="item.to"
         :to="item.to"
         class="top-menu__link"
         :class="{ 'top-menu__link--active': isActive(item), 'top-menu__play': item.to === '/play' }"
@@ -86,7 +29,6 @@
           :aria-label="`${openTradeCount} open trade${openTradeCount === 1 ? '' : 's'}`"
         >{{ openTradeCount }}</span>
       </NuxtLink>
-      </template>
     </div>
 
     <!-- Desktop auth -->
@@ -99,8 +41,10 @@
         :to="adminItem.to"
         class="top-menu__link"
         :class="{ 'top-menu__link--active': isActive(adminItem) }"
+        :aria-label="adminItem.label"
+        :title="adminItem.label"
       >
-        {{ adminItem.label }}
+        <svg class="menu-icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="adminItem.icon" /></svg>
       </NuxtLink>
       <!-- Logout lives in the player menu; shown here only when there is no player menu. -->
       <button v-if="!user" type="button" class="top-menu__logout" @click="signOut">Logout</button>
@@ -232,11 +176,9 @@
 
 <script setup lang="ts">
 import { formatPlayerName } from '~/utils/playerNames'
-import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 
 const route = useRoute()
 const { user, displayName: ownDisplayName, isAdmin, mustChangePassword, logout } = useAuth()
-const { displayName } = usePlayerNames()
 const shownName = computed(() => ownDisplayName.value || user.value || '')
 
 const menuOpen = ref(false)
@@ -263,7 +205,7 @@ interface NavItem {
   label: string
   to: string
   match: readonly string[]
-  /** Path data for a 24×24 line icon (mobile drawer). */
+  /** Path data for a 24×24 line icon (mobile drawer; desktop for the admin gear). */
   icon: string
 }
 
@@ -272,18 +214,20 @@ const items: readonly NavItem[] = [
   { label: 'Play a game', to: '/play', match: ['/play', '/mmr-pod-finder'], icon: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM10 8.5l5.5 3.5-5.5 3.5z' },
   { label: 'Games', to: '/gameList', match: ['/games', '/gameList'], icon: 'M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01' },
   { label: 'Players', to: '/players', match: ['/players'], icon: 'M9 11a3.5 3.5 0 1 0 0-7a3.5 3.5 0 1 0 0 7zM2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 4.5a3.3 3.3 0 0 1 0 6.3M18 14.4c2 .8 3.5 2.8 3.5 5.6' },
-  { label: 'Commanders', to: '/commanders/pairings', match: ['/commanders', '/commanders/pairings'], icon: 'M3 8l4.5 4L12 5l4.5 7L21 8l-2 10H5z' },
-  { label: 'Statistics', to: '/statistics', match: ['/statistics'], icon: 'M4 20h16M7 16v-5M12 16V6M17 16v-8' },
+  { label: 'Statistics', to: '/statistics', match: ['/statistics', '/commanders'], icon: 'M4 20h16M7 16v-5M12 16V6M17 16v-8' },
+  { label: 'Dates', to: '/dates', match: ['/dates'], icon: 'M4 6h16v14H4zM4 10h16M8 3.5v4M16 3.5v4M8 14h3v3H8z' },
   { label: 'Shop', to: '/shop', match: ['/shop'], icon: 'M5 8h14l-1 12H6zM9 8V6.5a3 3 0 0 1 6 0V8' },
   { label: 'Trades', to: '/trades', match: ['/trades'], icon: 'M4 8h14l-3.5-3.5M20 16H6l3.5 3.5' },
 ]
 
-/** Create Game, Settings and Players & passwords: one entry, Create Game first. */
+const desktopItems = items.filter((item) => item.to !== '/players')
+
+/** Create Game, Settings, Dates, Shop and Players & passwords: one entry, Create Game first. */
 const adminItem: NavItem = {
   label: 'Admin Options',
   to: '/admin/createGame',
-  match: ['/admin/createGame', '/admin/settings', '/admin/players', '/admin/createPlayer'],
-  icon: 'M12 3l7 3v5c0 4.5-3 8.2-7 10c-4-1.8-7-5.5-7-10V6zM9.5 12l2 2 3.5-4',
+  match: ['/admin/createGame', '/admin/settings', '/admin/dates', '/admin/shop', '/admin/players', '/admin/createPlayer'],
+  icon: 'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2zM12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6z',
 }
 
 const navItems = computed(() => (isAdmin.value ? [...items, adminItem] : items))
@@ -433,52 +377,6 @@ onBeforeUnmount(() => {
   clearTimeout(settleTimer)
   desktopQuery?.removeEventListener('change', closeOnDesktop)
 })
-
-// ── Players dropdown ─────────────────────────────────────────────────────────
-
-const { standings } = useLeagueState()
-// Everyone but the logged-in player: their own pages are in the user menu.
-const playerNames = computed(() => {
-  const own = normalizeDeckIdentityKey(user.value ?? '')
-  return standings.value
-    .map((player) => player.name)
-    .filter((name) => !own || normalizeDeckIdentityKey(name) !== own)
-    .sort((left, right) => left.localeCompare(right))
-})
-const playersOpen = ref(false)
-let playersCloseTimer: ReturnType<typeof setTimeout> | undefined
-
-function openPlayersMenu() {
-  clearTimeout(playersCloseTimer)
-  playersOpen.value = true
-}
-
-/** A short grace period, so the pointer can cross the gap into the menu. */
-function closePlayersMenuSoon() {
-  clearTimeout(playersCloseTimer)
-  playersCloseTimer = setTimeout(() => (playersOpen.value = false), 180)
-}
-
-function onPlayersFocusOut(event: FocusEvent) {
-  const next = event.relatedTarget as Node | null
-  if (!next || !(event.currentTarget as Node).contains(next)) closePlayersMenuSoon()
-}
-
-watch(() => route.fullPath, () => (playersOpen.value = false))
-onBeforeUnmount(() => clearTimeout(playersCloseTimer))
-
-function playerPath(name: string) {
-  return `/players/${encodeURIComponent(name)}`
-}
-
-function portrait(name: string) {
-  return playerImages[`../../assets/img/${name.toLowerCase()}.png`] ?? null
-}
-
-function isPlayerActive(name: string, tab: 'commanders' | 'cardpool') {
-  if (decodeURIComponent(route.path) !== playerPath(name) && route.path !== playerPath(name)) return false
-  return (typeof route.query.tab === 'string' ? route.query.tab : 'commanders') === tab
-}
 
 async function signOut() {
   await logout()
@@ -698,159 +596,15 @@ async function signOut() {
   }
 }
 
-// ── Players dropdown ──────────────────────────────────────────────────────────
-
-.top-menu__dropdown {
-  position: relative;
-  display: flex;
-}
-
-.top-menu__caret {
-  margin-left: 5px;
-  font-size: 0.6rem;
-  opacity: 0.6;
-  transition: transform $transition-fast;
-
-  [aria-expanded='true'] > & {
-    transform: rotate(180deg);
-  }
-}
-
-.players-menu {
-  position: absolute;
-  top: 100%;
-  left: 50%;
-  z-index: 50;
-  width: min(20rem, calc(100vw - 2rem));
-  padding: $spacing-2 0 0;
-  border: 1px solid rgba($color-accent, 0.3);
-  background:
-    radial-gradient(120% 60% at 50% 0%, rgba($color-accent, 0.07), transparent 65%),
-    linear-gradient(180deg, #15120f, #0a0908);
-  box-shadow:
-    0 1.2rem 3rem rgba(0, 0, 0, 0.7),
-    inset 0 0 0 3px rgba(10, 9, 8, 0.9),
-    inset 0 0 0 4px rgba($color-accent, 0.1);
-  color: $color-text;
-  transform: translateX(-50%);
-}
-
-.players-menu__corner {
-  position: absolute;
-  width: 14px;
-  height: 14px;
-  border: 0 solid rgba($color-accent, 0.7);
-  pointer-events: none;
-
-  &--tl { top: 5px; left: 5px; border-top-width: 1px; border-left-width: 1px; }
-  &--br { right: 5px; bottom: 5px; border-right-width: 1px; border-bottom-width: 1px; }
-}
-
-// Long rosters scroll; the scrollbar stays clear of the corner brackets.
-.players-menu__list {
-  max-height: min(60vh, 28rem);
-  margin: 0 10px 0 0;
-  padding: 0;
-  overflow-y: auto;
-  list-style: none;
-  scrollbar-width: thin;
-  scrollbar-color: rgba($color-accent, 0.3) transparent;
-}
-
-.players-menu__row {
-  display: flex;
-  align-items: center;
-  gap: $spacing-2;
-  padding-right: $spacing-2;
-  border-left: 2px solid transparent;
-  transition: background $transition-fast, border-color $transition-fast;
-
-  &:hover,
-  &:focus-within {
-    background: rgba($color-primary, 0.12);
-    border-left-color: $color-primary-light;
-  }
-}
-
-.players-menu__player {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: $spacing-3;
-  min-width: 0;
-  padding: 6px $spacing-2 6px $spacing-4;
-  color: $color-text-muted;
-  text-decoration: none;
-  @include ui-label(0.74rem);
-  transition: color $transition-fast;
-
-  &:hover,
-  &:focus-visible {
-    color: $color-text;
-    outline: none;
-  }
-
-  &--active {
-    color: $color-accent;
-  }
-}
-
-.players-menu__name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.players-menu__cardpool {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 8px;
-  border: 1px solid rgba($color-accent, 0.3);
-  color: $color-text-muted;
-  text-decoration: none;
-  @include ui-label(0.6rem);
-  transition: color $transition-fast, border-color $transition-fast, background $transition-fast;
-
-  svg {
-    width: 13px;
-    height: 13px;
-  }
-
-  &:hover,
-  &:focus-visible,
-  &--active {
-    border-color: $color-accent;
-    background: rgba($color-accent, 0.1);
-    color: $color-accent;
-    outline: none;
-  }
-}
-
-.players-menu__all {
-  display: block;
-  margin-top: $spacing-1;
-  padding: 8px $spacing-4 10px;
-  border-top: 1px solid $border-color;
-  color: $color-accent;
-  text-decoration: none;
-  @include ui-label(0.66rem);
-
-  &:hover {
-    color: $color-accent-light;
-  }
-}
-
-.players-pop-enter-active,
-.players-pop-leave-active {
-  transition: opacity $transition-fast, transform $transition-fast;
-}
-
-.players-pop-enter-from,
-.players-pop-leave-to {
-  opacity: 0;
-  transform: translate(-50%, -4px);
+.menu-icon {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 // Open trades count next to the "Trades" link.
@@ -1185,17 +939,6 @@ async function signOut() {
     border-radius: 50%;
     background: $color-accent;
     box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.7);
-  }
-
-  .menu-icon {
-    flex-shrink: 0;
-    width: 20px;
-    height: 20px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.6;
-    stroke-linecap: round;
-    stroke-linejoin: round;
   }
 
   .top-menu__drawer-link .top-menu__badge {

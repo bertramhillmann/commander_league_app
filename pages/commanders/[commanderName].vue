@@ -40,7 +40,7 @@
               <span class="cmd-page__agg-lbl">Win %</span>
             </div>
             <div class="cmd-page__agg-stat">
-              <span class="cmd-page__agg-val cmd-page__agg-val--secondary">{{ fmt(globalAvgPts) }}</span>
+              <span class="cmd-page__agg-val cmd-page__agg-val--secondary">{{ formatAveragePoints(globalAvgPts) }}</span>
               <span class="cmd-page__agg-lbl">Avg Pts</span>
             </div>
             <div class="cmd-page__agg-stat">
@@ -124,7 +124,7 @@
                     <span class="player-row__stat-lbl">Plays</span>
                   </div>
                   <div class="player-row__stat" :class="{ 'player-row__stat--sorted': sortKey === 'avgPoints' }">
-                    <span class="player-row__stat-val player-row__stat-val--secondary">{{ fmt(row.avgPoints) }}</span>
+                    <span class="player-row__stat-val player-row__stat-val--secondary">{{ formatAveragePoints(row.avgPoints) }}</span>
                     <span class="player-row__stat-lbl">Avg Pts</span>
                   </div>
                   <div class="player-row__stat" :class="{ 'player-row__stat--sorted': sortKey === 'winRate' }">
@@ -180,6 +180,7 @@
 import { compareGamesChronological } from '~/composables/useLeagueState'
 import { buildCommanderPlacementTimeline, type PlacementTimelinePoint } from '~/utils/commanderTimeline'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
+import { formatAveragePoints } from '~/utils/averagePoints'
 import { formatLoosterPoints } from '~/utils/loosterPoints'
 import { TIER_META, blendScore, getTier, smoothedTierScore } from '~/utils/tiers'
 import { getCommanderTitleSummary, type CommanderTitleResult } from '~/utils/titles'
@@ -341,11 +342,6 @@ const sortedPlayers = computed(() => {
 })
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
-
-function fmt(n: number): string {
-  if (n === 0) return '0'
-  return n % 1 === 0 ? String(n) : n.toFixed(3).replace(/\.?0+$/, '')
-}
 
 function fmtLooster(n: number): string {
   return formatLoosterPoints(n)

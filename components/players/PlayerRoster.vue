@@ -1,7 +1,8 @@
 <template>
   <div class="player-roster" :class="{ 'player-roster--embers': embers }">
-    <!-- ── Podium: top three ──────────────────────────────── -->
-    <section v-if="podium.length" class="podium" aria-label="Top three players">
+    <!-- ── Everyone as cards, or a podium for the top three ── -->
+    <PlayersPlayerCarousel v-if="carousel && ranked.length" :entries="ranked" />
+    <section v-else-if="podium.length" class="podium" aria-label="Top three players">
       <UIPodiumEmbers v-if="embers" />
       <NuxtLink
         v-for="entry in podium"
@@ -34,6 +35,9 @@
         </div>
       </NuxtLink>
     </section>
+
+    <!-- Between the player cards and the table (dashboard: how far the league is). -->
+    <slot />
 
     <!-- ── Roster ─────────────────────────────────────────── -->
     <section class="roster" aria-label="All players">
@@ -127,7 +131,7 @@
             <span class="roster__col--num roster__col--wide roster__muted" role="cell">{{ formatScore(allSeasonsAverage(row.player)) }}</span>
             <span class="roster__col--num roster__col--wide roster__muted" role="cell">{{ formatScore(currentSeasonAverage(row.player)) }}</span>
           </template>
-          <span v-else class="roster__col--num roster__col--wide roster__muted" role="cell">{{ fmt(row.player.avgPerGame) }}</span>
+          <span v-else class="roster__col--num roster__col--wide roster__muted" role="cell">{{ formatAveragePoints(row.player.avgPerGame) }}</span>
 
           <span class="roster__commander roster__col--wide" role="cell">
             <NuxtLink
@@ -167,13 +171,15 @@
 import { getFeaturedPlayers, type FeaturedPlayerCandidate } from '~/utils/featuredPlayer'
 import { compareGamesChronological, type LeagueStanding } from '~/composables/useLeagueState'
 import type { CommanderMMRTier } from '~/composables/useCommanderMMR'
-import { buildLeagueSeasonRanges, hasActiveSeasons, type LeagueSeasonRange } from '~/utils/leagueSettings'
+import { formatAveragePoints } from '~/utils/averagePoints'
+import { averageSeasonScore, buildLeagueSeasonRanges, hasActiveSeasons, type LeagueSeasonRange } from '~/utils/leagueSettings'
 import { formatPlayerName } from '~/utils/playerNames'
 
 const { displayName } = usePlayerNames()
 
 // embers: red glow and sparks radiating from behind the podium (dashboard only).
-defineProps<{ embers?: boolean }>()
+// carousel: a card for every player instead of the podium (/players only).
+defineProps<{ embers?: boolean, carousel?: boolean }>()
 
 const { standings, gameRecords, games } = useLeagueState()
 const { settings } = useLeagueSettings()
@@ -233,11 +239,7 @@ function seasonShortLabel(label: string) {
 
 /** Average of the season averages, over the seasons that have started and in which the player scored. */
 function allSeasonsAverage(player: LeagueStanding): number | null {
-  const scores = seasons.value
-    .filter((season) => season.startMs <= now)
-    .map((season) => player.seasonScores?.[season.index] ?? null)
-    .filter((score): score is number => score !== null && Number.isFinite(score))
-  return scores.length ? scores.reduce((sum, score) => sum + score, 0) / scores.length : null
+  return averageSeasonScore(player.seasonScores, seasons.value, now)
 }
 
 function currentSeasonAverage(player: LeagueStanding): number | null {
@@ -246,7 +248,7 @@ function currentSeasonAverage(player: LeagueStanding): number | null {
 }
 
 function formatScore(score: number | null) {
-  return score === null ? '—' : fmt(Math.round(score * 100) / 100)
+  return score === null ? '—' : formatAveragePoints(score)
 }
 
 // ── Commanders: top commander by MMR and the average commander MMR ─────────────
@@ -265,18 +267,20 @@ const currentSeason = computed(() =>
   ?? null,
 )
 
-const podium = computed(() => {
-  const top = [...standings.value]
-    .filter((player) => player.rank <= 3)
-    .sort((left, right) => left.rank - right.rank)
-    .slice(0, 3)
-  // Visual order 2 · 1 · 3 so the leader stands in the middle.
-  const ordered = top.length === 3 ? [top[1], top[0], top[2]] : top
-  return ordered.map((player) => ({
+const ranked = computed(() => [...standings.value]
+  .sort((left, right) => left.rank - right.rank)
+  .map((player) => ({
     player,
+    portrait: getPortrait(player.name),
+    signal: featuredMap.value.get(player.name) ?? null,
     topCommander: commanderStats.value.get(player.name)?.topCommander ?? null,
     averageMmr: commanderStats.value.get(player.name)?.averageMmr ?? { value: 0, estimated: false },
-  }))
+  })))
+
+const podium = computed(() => {
+  const top = ranked.value.slice(0, 3)
+  // Visual order 2 · 1 · 3 so the leader stands in the middle.
+  return top.length === 3 ? [top[1], top[0], top[2]] : top
 })
 
 type SortKey = 'rank' | 'games' | 'winRate' | 'mmr' | 'allSeasons' | 'season' | 'name'
@@ -331,11 +335,6 @@ const gridColumns = computed(() => {
   const averages = seasons.value.length ? 2 : 1
   return `3rem minmax(13rem, 1.5fr) minmax(8rem, 1fr) 4.5rem 4.5rem 6.5rem repeat(${averages}, 4.5rem) minmax(15rem, 1.6fr)`
 })
-
-function fmt(n: number): string {
-  if (!Number.isFinite(n) || n === 0) return '0'
-  return n % 1 === 0 ? String(n) : n.toFixed(2).replace(/\.?0+$/, '')
-}
 
 // ── Commander hover card (as in the standings table) ───────────────────────────
 

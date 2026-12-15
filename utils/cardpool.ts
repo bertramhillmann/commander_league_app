@@ -22,16 +22,18 @@ export interface CardPrinting {
  * - draft: picked at a league draft
  * - initial: the booster display the player started the league with
  * - irregular: from outside the league; an admin has to confirm it (see irregular)
+ * - shop: a single card bought in the shop; only a purchase adds it, players cannot name it as a source
  */
-export type CardSource = 'looster' | 'draft' | 'initial' | 'irregular'
+export type CardSource = 'looster' | 'draft' | 'initial' | 'irregular' | 'shop'
 
-export const CARD_SOURCES: CardSource[] = ['looster', 'draft', 'initial', 'irregular']
+export const CARD_SOURCES: CardSource[] = ['looster', 'draft', 'initial', 'irregular', 'shop']
 
 export const CARD_SOURCE_LABELS: Record<CardSource, string> = {
   looster: 'Looster',
   draft: 'Draft',
   initial: 'Starting set',
   irregular: 'Irregular',
+  shop: 'Shop',
 }
 
 /** One physical copy in a cardpool. Looster cards remember the purchase they came from. */
@@ -89,6 +91,8 @@ export interface CardpoolEntry {
   oracleText?: string
   /** How the card can share the command zone with a second commander. */
   pairing?: CommanderPairing
+  /** On the official game changer list: takes a slot in every deck that plays it. */
+  gameChanger?: boolean
 }
 
 // ── Two commanders: Partner and its relatives ───────────────────────────────
@@ -377,6 +381,8 @@ export interface DeckCard {
   group: string
   /** Copies in the deck. Only basic lands may have more than one. */
   quantity?: number
+  /** Part of a 2-card combo: the two cards with the same number belong together. */
+  combo?: number
 }
 
 /** Commander decks are 99 cards plus the commander. */
@@ -493,8 +499,12 @@ export interface CardpoolResponse {
     /** Copies waiting for an admin's confirmation. */
     irregular?: number
     printing?: CardPrinting
+    /** On the official game changer list. */
+    gameChanger?: boolean
   }>
   decks?: CardpoolDeck[]
+  /** Owner only: game changers and 2-card combos each deck may hold (one, plus those bought in the shop). */
+  deckSlots?: number
 }
 
 /**
@@ -633,6 +643,115 @@ export function availableCopies(quantity: number, usage: CardDeckUsage | undefin
   return Math.max(0, quantity - (usage && usage.decks.length > 0 ? 1 : 0))
 }
 
+// ── Game changer / combo slots ───────────────────────────────────────────────
+// Every deck has a number of slots (one, more from the shop). A game changer
+// takes one, and so does a 2-card combo. The Maybeboard is not part of the deck,
+// so its cards take none.
+
+/** A combo is two cards; a marked card without its second one is still open and takes no slot. */
+export const COMBO_SIZE = 2
+
+/**
+ * Keeps combo marks sound: only on cards that are in the deck (no Maybeboard,
+ * no basic lands), and at most two cards per combo.
+ */
+export function normalizeDeckCombos<T extends DeckCard>(cards: T[]): T[] {
+  const sizes = new Map<number, number>()
+  return cards.map((card) => {
+    if (card.combo === undefined) return card
+    const combo = Number(card.combo)
+    const size = sizes.get(combo) ?? 0
+    if (Number.isInteger(combo) && combo > 0 && size < COMBO_SIZE && card.group !== MAYBEBOARD_GROUP && !isBasicLand(card.name)) {
+      sizes.set(combo, size + 1)
+      return card
+    }
+    const { combo: _dropped, ...rest } = card
+    return rest as T
+  })
+}
+
+/** Marks a deck card as part of a combo: it joins the one still waiting for its second card, else starts one. */
+export function addToCombo(cards: DeckCard[], key: string): DeckCard[] {
+  const members = new Map<number, number>()
+  for (const card of cards) {
+    if (card.combo) members.set(card.combo, (members.get(card.combo) ?? 0) + 1)
+  }
+  const open = [...members].find(([, size]) => size < COMBO_SIZE)?.[0]
+  const combo = open ?? Math.max(0, ...members.keys()) + 1
+  return cards.map((card) => (cardNameKey(card.name) === key ? { ...card, combo } : card))
+}
+
+/** Takes the mark off again; the combo's other card waits for a new second card. */
+export function removeFromCombo(cards: DeckCard[], key: string): DeckCard[] {
+  return cards.map((card) => {
+    if (cardNameKey(card.name) !== key) return card
+    const { combo: _dropped, ...rest } = card
+    return rest
+  })
+}
+
+/** Why a deck card is marked. combo-open: waits for the second card, so it takes no slot yet. */
+export interface DeckSlotMark {
+  kind: 'game-changer' | 'combo' | 'combo-open'
+  /** Short chip on the card, e.g. "Game changer" or "Combo". */
+  label: string
+  /** The chip where room is tight, e.g. "GC". */
+  short: string
+  /** The same in a sentence, for tooltips. */
+  title: string
+}
+
+export interface DeckSlotUse {
+  /** Slots taken: game changers plus complete combos. */
+  used: number
+  /** Marked cards by card key. */
+  marks: Map<string, DeckSlotMark>
+  /** What takes each slot, e.g. "Rhystic Study" or "Exquisite Blood + Sanguine Bond". */
+  taken: string[]
+  /** The card waiting for the second card of its combo, if any. */
+  openCombo?: string
+}
+
+export function deckSlotUse(
+  deck: Pick<CardpoolDeck, 'cards'>,
+  cardData: Map<string, Pick<CardpoolEntry, 'gameChanger'>>,
+): DeckSlotUse {
+  const marks = new Map<string, DeckSlotMark>()
+  const taken: string[] = []
+  const combos = new Map<number, string[]>()
+  const changers = new Set<string>()
+  for (const card of deck.cards) {
+    if (card.group === MAYBEBOARD_GROUP) continue
+    const key = cardNameKey(card.name)
+    if (cardData.get(key)?.gameChanger) {
+      changers.add(key)
+      taken.push(card.name)
+      marks.set(key, { kind: 'game-changer', label: 'Game changer', short: 'GC', title: 'Game changer: takes a slot' })
+    }
+    if (card.combo) combos.set(card.combo, [...(combos.get(card.combo) ?? []), card.name])
+  }
+
+  const complete = [...combos.values()].filter((names) => names.length >= COMBO_SIZE)
+  let openCombo: string | undefined
+  for (const names of combos.values()) {
+    const isComplete = names.length >= COMBO_SIZE
+    if (isComplete) taken.push(names.join(' + '))
+    else openCombo ??= names[0]
+    for (const name of names) {
+      const key = cardNameKey(name)
+      const label = isComplete && complete.length > 1 ? `Combo ${complete.indexOf(names) + 1}` : isComplete ? 'Combo' : 'Combo: 1 of 2'
+      const title = isComplete
+        ? `2-card combo with ${names.filter((other) => other !== name).join(', ')}: takes a slot`
+        : 'Part of a 2-card combo: mark the second card to complete it'
+      // A game changer in a combo is both: the card itself takes a slot, and so does the combo.
+      marks.set(key, changers.has(key)
+        ? { kind: 'game-changer', label: `Game changer · ${label}`, short: `GC · ${label}`, title: `Game changer: takes a slot\n${title}` }
+        : { kind: isComplete ? 'combo' : 'combo-open', label, short: label, title })
+    }
+  }
+  return { used: taken.length, marks, taken, ...(openCombo ? { openCombo } : {}) }
+}
+
 // ── Card tile decoration ─────────────────────────────────────────────────────
 
 export interface CardTileDot {
@@ -659,12 +778,16 @@ export interface CardTileDecor {
   trade?: string
   /** Picked by the viewer (another player's cardpool: to request for trade). */
   selected?: boolean
+  /** The card is a game changer or combo piece of the deck on screen. */
+  slotMark?: DeckSlotMark
+  /** Greyed out: it cannot go into the deck being built (no slot left). */
+  blocked?: boolean
 }
 
 // ── Commander rules ──────────────────────────────────────────────────────────
 
 export type DeckCardData = Pick<CardpoolEntry, 'typeLine' | 'colorIdentity' | 'canBeCommander' | 'pairing'>
-  & Partial<Pick<CardpoolEntry, 'quantity' | 'irregular' | 'unlimited'>>
+  & Partial<Pick<CardpoolEntry, 'quantity' | 'irregular' | 'unlimited' | 'gameChanger'>>
 
 export interface DeckValidation {
   valid: boolean
@@ -683,12 +806,14 @@ export interface DeckValidation {
 /**
  * Basic commander rules: one commander that can lead a deck (or two that pair,
  * e.g. with Partner), 99 other cards, a single copy of everything but basic
- * lands, and nothing outside the commanders' colour identity. The Maybeboard
- * is not part of the deck.
+ * lands, and nothing outside the commanders' colour identity. On top, the
+ * league's: no more game changers and 2-card combos than the deck has slots.
+ * The Maybeboard is not part of the deck.
  */
 export function validateDeck(
   deck: Pick<CardpoolDeck, 'commanderName' | 'commander' | 'groups' | 'cards'>,
   cardData: Map<string, DeckCardData>,
+  slots = 1,
 ): DeckValidation {
   const issues: string[] = []
   const faultyCards = new Map<string, string>()
@@ -769,6 +894,12 @@ export function validateDeck(
     faultyCards.set(cardNameKey(card.name), 'Irregular: waiting for an admin to confirm it')
   }
   if (irregular) issues.push(`${irregular} irregular card${irregular === 1 ? '' : 's'} waiting for an admin's confirmation`)
+
+  // Game changers and combos: as many as the deck has slots.
+  const slotUse = deckSlotUse(deck, cardData)
+  if (slotUse.used > slots) {
+    issues.push(`${slotUse.used} game changers / combos, ${slots} slot${slots === 1 ? '' : 's'}: ${slotUse.taken.join(', ')}`)
+  }
 
   // Size
   const mainCount = playing.reduce((sum, card) => sum + deckCardQuantity(card), 0)

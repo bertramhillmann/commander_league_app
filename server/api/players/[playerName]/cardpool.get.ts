@@ -6,6 +6,7 @@ import { pinCardpoolPrintings } from '../../../utils/cardpoolCards'
 import { loadCardpoolWithDecks, publicCardpoolCards } from '../../../utils/decklists'
 import type { CardpoolResponse } from '~/utils/cardpool'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
+import { deckSlotCapacity } from '~/utils/shopOptions'
 
 // A player's cardpool. The owner sees every copy and their decks; everyone else
 // sees every card too, flagged when a deck plays it, but never the decks.
@@ -23,7 +24,7 @@ export default defineEventHandler(async (event): Promise<CardpoolResponse> => {
   await connectToDatabase()
 
   const { formattedName, nameKey, query } = buildPlayerLookup(decodeURIComponent(rawName))
-  const player = await Player.findOne(query).select('name nameKey').lean()
+  const player = await Player.findOne(query).select('name nameKey purchases.type').lean()
   const playerName = player?.name ?? formattedName
   const playerNameKey = player?.nameKey ?? nameKey
   const isOwner = normalizeDeckIdentityKey(session.user) === playerNameKey
@@ -37,7 +38,7 @@ export default defineEventHandler(async (event): Promise<CardpoolResponse> => {
 
   const { copies, decks } = await loadCardpoolWithDecks(playerNameKey)
   if (isOwner) {
-    return { playerName, isOwner, cards: copies, decks }
+    return { playerName, isOwner, cards: copies, decks, deckSlots: deckSlotCapacity(player?.purchases) }
   }
   return { playerName, isOwner, cards: publicCardpoolCards(copies, decks) }
 })
