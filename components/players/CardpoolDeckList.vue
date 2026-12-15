@@ -80,7 +80,7 @@ const props = defineProps<{
   totalCards: number
   savingState: Record<string, 'saving' | 'saved' | 'error' | undefined>
   /** Decks holding the card under the cursor: in the deck, or only on its Maybeboard. */
-  highlighted?: Map<string, 'deck' | 'maybe'>
+  highlighted?: ReadonlyMap<string, 'deck' | 'maybe'>
 }>()
 
 const emit = defineEmits<{

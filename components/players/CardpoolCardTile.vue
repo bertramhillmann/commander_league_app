@@ -25,7 +25,7 @@
       :key="layer"
       class="card-tile__stack"
       :class="`card-tile__stack--${layer}`"
-      :style="entry.imageUrl ? { backgroundImage: `url(${entry.imageUrl})` } : undefined"
+      :style="entry.imageUrl ? { '--stack-image': `url(${entry.imageUrl})` } : undefined"
       aria-hidden="true"
     />
 
@@ -233,17 +233,21 @@ $card-radius: unquote("4.5% / 3.2%");
   inset: 0;
   border-radius: $card-radius;
   border: 1px solid rgba(0, 0, 0, 0.8);
-  background: $color-bg-elevated center / cover no-repeat;
+  // Darkened with a black wash instead of filter: brightness(), which costs a
+  // GPU pass per layer for every card on screen.
+  background:
+    linear-gradient(rgba(0, 0, 0, var(--stack-shade)), rgba(0, 0, 0, var(--stack-shade))),
+    $color-bg-elevated var(--stack-image, none) center / cover no-repeat;
   box-shadow: 0 4px 10px -6px rgba(0, 0, 0, 0.9);
 
   &--1 {
     transform: translate(5px, -5px) rotate(2deg);
-    filter: brightness(0.5);
+    --stack-shade: 0.5;
   }
 
   &--2 {
     transform: translate(10px, -9px) rotate(4deg);
-    filter: brightness(0.32);
+    --stack-shade: 0.68;
   }
 }
 

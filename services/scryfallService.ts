@@ -1,4 +1,6 @@
 const COLLECTION_CHUNK_SIZE = 75
+// Lookup requests running side by side (a large cardpool needs a dozen of them).
+const LOOKUP_CONCURRENCY = 4
 const CARD_STORAGE_KEY = 'scryfall-card-cache:v3'
 const LEGACY_CARD_STORAGE_KEYS = ['scryfall-card-cache:v2']
 const SET_STORAGE_KEY = 'scryfall-set-cache:v2'
@@ -77,6 +79,9 @@ interface CardLookup {
 
 // Module-level cache persists for the lifetime of the page.
 const cache = new Map<string, CardCacheEntry>()
+// Exact printings by Scryfall id, kept for this visit only: a cardpool can have
+// more of them than localStorage holds.
+const printingCache = new Map<string, ScryfallCard & { cachedAt: number }>()
 const setCache = new Map<string, ScryfallSet | null>()
 const pendingCardRequests = new Map<string, Promise<ScryfallCard | null>>()
 const pendingSetRequests = new Map<string, Promise<ScryfallSet | null>>()
@@ -302,6 +307,12 @@ function getCachedCardBySet(name: string, setCode?: string): ScryfallCard | null
   return entry
 }
 
+/** `undefined` = needs a request; printings not found are always asked for again. */
+function getCachedPrinting(id: string): ScryfallCard | undefined {
+  const entry = printingCache.get(id.toLowerCase())
+  return entry && Date.now() - entry.cachedAt < CARD_TTL_MS ? entry : undefined
+}
+
 function setSetCacheEntry(code: string, set: ScryfallSet | null) {
   loadBrowserCache()
   setCache.set(normalizeSetCode(code), set ? toCachedSet(set) : null)
@@ -351,15 +362,14 @@ export async function fetchCardsByIdentifiers(
     .map(item => [keyFor(item), item])).values()]
   const results = new Map<string, ScryfallCard | null>()
   const uncached = unique.filter(item => {
-    if (item.id) return true
-    const card = getCachedCardBySet(item.name, item.setCode)
+    const card = item.id ? getCachedPrinting(item.id) : getCachedCardBySet(item.name, item.setCode)
     if (card === undefined) return true
     results.set(keyFor(item), card)
     return false
   })
   options.onProgress?.(results.size, unique.length)
 
-  for (const batch of chunk(uncached, COLLECTION_CHUNK_SIZE)) {
+  const loadBatch = async (batch: ScryfallCardIdentifier[]) => {
     try {
       const response = await $fetch<{ cards: (ScryfallCard | null)[], pending: boolean[] }>('/api/card-catalog/lookup', {
         method: 'POST',
@@ -370,6 +380,7 @@ export async function fetchCardsByIdentifiers(
       batch.forEach((item, index) => {
         const card = response.cards[index]
         if (!item.id) setCardCache(keyFor(item), { card, definitive: !response.pending[index] })
+        else if (card) printingCache.set(item.id.toLowerCase(), { ...toCachedCard(card), cachedAt: Date.now() })
         results.set(keyFor(item), card)
       })
     } catch {
@@ -377,6 +388,10 @@ export async function fetchCardsByIdentifiers(
     }
     options.onProgress?.(results.size, unique.length)
   }
+  const queue = chunk(uncached, COLLECTION_CHUNK_SIZE)
+  await Promise.all(Array.from({ length: Math.min(LOOKUP_CONCURRENCY, queue.length) }, async () => {
+    for (let batch = queue.shift(); batch; batch = queue.shift()) await loadBatch(batch)
+  }))
   return results
 }
 

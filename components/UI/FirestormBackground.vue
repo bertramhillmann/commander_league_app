@@ -150,7 +150,7 @@ function sparkCount() {
 function resize() {
   const el = canvas.value
   if (!el) return
-  const dpr = Math.min(view?.devicePixelRatio || 1, 2)
+  const dpr = Math.min(view?.devicePixelRatio || 1, 1.5) // soft glows: full retina resolution would not show
   width = el.clientWidth
   height = el.clientHeight
   el.width = Math.round(width * dpr)

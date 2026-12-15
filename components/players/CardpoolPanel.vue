@@ -193,16 +193,15 @@
           <template v-else-if="allCommanderEntries.length === 0">There are no legendary creatures in your cardpool yet.</template>
           <template v-else>No commanders match these filters.</template>
         </p>
-        <ul v-else-if="viewMode === 'cards'" class="cardpool__grid cardpool__grid--pickable" @click="onCommanderGridClick">
-          <PlayersCardpoolCardTile
-            v-for="card in commanderChoices"
-            :key="card.id"
-            :entry="card"
-            v-bind="decorateCommanderChoice(card)"
-          />
-        </ul>
+        <PlayersCardpoolGrid
+          v-else-if="viewMode === 'cards'"
+          :cards="commanderChoices"
+          :decorate="decorateCommanderChoice"
+          class="cardpool__grid cardpool__grid--pickable"
+          @click="onCommanderGridClick"
+        />
         <div v-else class="cardpool__list cardpool__list--pickable" @click="onCommanderGridClick">
-          <PlayersCardpoolListView :groups="groupEntriesByType(commanderChoices, decorateCommanderChoice)" :preview-entry="listPreviewEntry" />
+          <PlayersCardpoolListView :groups="listGroups" />
         </div>
       </template>
 
@@ -210,16 +209,16 @@
         <p v-if="buildPoolCards.length === 0" class="cardpool__no-match">
           No cards in your cardpool match these filters and the commander's colours.
         </p>
-        <ul v-else-if="viewMode === 'cards'" class="cardpool__grid cardpool__grid--pickable" @click="onBuildGridClick" @contextmenu="onCardContextMenu">
-          <PlayersCardpoolCardTile
-            v-for="card in buildPoolCards"
-            :key="card.id"
-            :entry="card"
-            v-bind="decorateBuildCard(card)"
-          />
-        </ul>
+        <PlayersCardpoolGrid
+          v-else-if="viewMode === 'cards'"
+          :cards="buildPoolCards"
+          :decorate="decorateBuildCard"
+          class="cardpool__grid cardpool__grid--pickable"
+          @click="onBuildGridClick"
+          @contextmenu="onCardContextMenu"
+        />
         <div v-else class="cardpool__list cardpool__list--pickable" @click="onBuildGridClick" @contextmenu="onCardContextMenu">
-          <PlayersCardpoolListView :groups="groupEntriesByType(buildPoolCards, decorateBuildCard)" :preview-entry="listPreviewEntry" />
+          <PlayersCardpoolListView :groups="listGroups" />
         </div>
       </template>
 
@@ -237,7 +236,6 @@
           :validation="selectedValidation!"
           :save-state="saveState[selectedDeck.commanderNameKey]"
           :view="viewMode"
-          :preview-entry="listPreviewEntry"
           :card-actions="deckCardMenuItems"
           @update="changeDeck"
           @card-action="onDeckCardAction"
@@ -253,20 +251,15 @@
       </p>
 
       <!-- Right click a card for its actions (not in deck building, where the deck view has its own). -->
-      <ul
+      <PlayersCardpoolGrid
         v-else-if="viewMode === 'cards'"
+        :cards="visibleCards"
+        :decorate="decorateCard"
         class="cardpool__grid"
         :class="{ 'cardpool__grid--pickable': !isOwner }"
         @click="onTradePickClick"
         @contextmenu="onCardContextMenu"
-      >
-        <PlayersCardpoolCardTile
-          v-for="card in visibleCards"
-          :key="card.id"
-          :entry="card"
-          v-bind="decorateCard(card)"
-        />
-      </ul>
+      />
       <div
         v-else
         class="cardpool__list"
@@ -274,7 +267,7 @@
         @click="onTradePickClick"
         @contextmenu="onCardContextMenu"
       >
-        <PlayersCardpoolListView :groups="groupEntriesByType(visibleCards, decorateCard)" :preview-entry="listPreviewEntry" />
+        <PlayersCardpoolListView :groups="listGroups" />
       </div>
 
     </div>
@@ -375,8 +368,9 @@
 
     <Teleport to="body">
       <p v-if="toast" class="cardpool-toast" role="status">{{ toast }}</p>
+      <!-- previewEntry last: read on its own it would re-render the panel on every hover. -->
       <img
-        v-if="previewEntry?.imageUrl && viewMode === 'cards' && altHeld"
+        v-if="altHeld && viewMode === 'cards' && previewEntry?.imageUrl"
         :src="previewEntry.imageUrl"
         :alt="previewEntry.name"
         class="cardpool-preview"
@@ -1293,6 +1287,8 @@ watch(previewKey, (key) => {
 const listPreviewEntry = computed(() =>
   (listPreviewKey.value ? entriesByKey.value.get(listPreviewKey.value) : undefined) ?? visibleCards.value[0] ?? null,
 )
+// Read by CardpoolListPreview directly, so a hover re-renders that card and not the whole list.
+provide('cardpool-list-preview', listPreviewEntry)
 
 // Card view: the enlarged card only shows while Alt is held, so it never covers the grid by surprise.
 const altHeld = ref(false)
@@ -1317,11 +1313,13 @@ onBeforeUnmount(() => {
   window.removeEventListener('blur', onWindowBlur)
 })
 
+const NO_DECKS: ReadonlyMap<string, 'deck' | 'maybe'> = new Map()
 /** The decks holding the hovered card light up in the deck list: in the deck itself, or only on its Maybeboard. */
 const hoveredDecks = computed(() => {
-  const marks = new Map<string, 'deck' | 'maybe'>()
   const cardUsage = previewKey.value ? usage.value.get(previewKey.value) : undefined
-  if (!cardUsage) return marks
+  // Always the same empty map: moving between cards in no deck then changes nothing.
+  if (!cardUsage) return NO_DECKS
+  const marks = new Map<string, 'deck' | 'maybe'>()
   for (const deck of decks.value) {
     if (cardUsage.decks.includes(deck.commanderName)) marks.set(deck.commanderNameKey, 'deck')
     else if (cardUsage.maybeboards.includes(deck.commanderName)) marks.set(deck.commanderNameKey, 'maybe')
@@ -2178,6 +2176,13 @@ function decorateBuildCard(card: CardpoolEntry): CardTileDecor {
     accentColor: maybe ? undefined : deckColors.value.get(buildingDeck.value!.commanderNameKey),
   }
 }
+
+/** The cards on screen as the list view shows them (a selected deck has its own groups). */
+const listGroups = computed(() => {
+  if (building.value?.step === 'commander') return groupEntriesByType(commanderChoices.value, decorateCommanderChoice)
+  if (buildingDeck.value) return groupEntriesByType(buildPoolCards.value, decorateBuildCard)
+  return groupEntriesByType(visibleCards.value, decorateCard)
+})
 
 /** A click adds the card; a card already in the deck (not just its Maybeboard) comes out again. */
 function onBuildGridClick(event: MouseEvent) {

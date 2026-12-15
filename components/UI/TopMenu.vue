@@ -435,6 +435,9 @@ async function signOut() {
 // The plate itself smoulders: a red glow that throbs unevenly, like a forge.
 .top-menu .top-menu__link.top-menu__play {
   animation: play-smoulder 2.4s ease-in-out infinite;
+  // A layer of its own: the fire repaints every frame, and only this plate should,
+  // not the whole sticky menu with it.
+  will-change: transform;
 }
 
 .top-menu__play-label {

@@ -116,7 +116,6 @@
     <PlayersCardpoolListView
       v-if="view === 'list'"
       :groups="listGroups"
-      :preview-entry="previewEntry"
       :keep-empty="customGroups"
       :collapsed="[...collapsedGroups]"
       removable
@@ -245,25 +244,18 @@
         </label>
       </header>
       <p v-if="addableCards.length === 0" class="deck-view__drop-hint">Every matching card is already in this deck.</p>
-      <ul v-else class="deck-view__grid">
-        <PlayersCardpoolCardTile
-          v-for="entry in addableCards"
-          :key="entry.id"
-          :entry="entry"
-          v-bind="decorate(entry)"
-        >
-          <template #actions>
-            <button
-              type="button"
-              class="deck-view__card-add"
-              :disabled="decorate(entry).blocked"
-              :title="decorate(entry).blocked ? 'No game changer / combo slot left' : undefined"
-              @click="addCard(entry.id, '')"
-            >+ Deck</button>
-            <button type="button" class="deck-view__card-add deck-view__card-add--maybe" @click="addCard(entry.id, MAYBEBOARD_GROUP)">+ Maybe</button>
-          </template>
-        </PlayersCardpoolCardTile>
-      </ul>
+      <PlayersCardpoolGrid v-else :cards="addableCards" :decorate="decorate" class="deck-view__grid">
+        <template #actions="{ entry }">
+          <button
+            type="button"
+            class="deck-view__card-add"
+            :disabled="decorate(entry).blocked"
+            :title="decorate(entry).blocked ? 'No game changer / combo slot left' : undefined"
+            @click="addCard(entry.id, '')"
+          >+ Deck</button>
+          <button type="button" class="deck-view__card-add deck-view__card-add--maybe" @click="addCard(entry.id, MAYBEBOARD_GROUP)">+ Maybe</button>
+        </template>
+      </PlayersCardpoolGrid>
     </section>
 
     <PlayersCardpoolContextMenu
@@ -319,8 +311,6 @@ const props = defineProps<{
   saveState?: 'saving' | 'saved' | 'error'
   /** Card tiles, or the text list in columns. */
   view?: 'cards' | 'list'
-  /** List view: the card shown large beside the list. */
-  previewEntry?: CardpoolEntry | null
   /** The panel's own actions on a card (switch printing, fix name, Scryfall), added to its right click menu. */
   cardActions?: (key: string) => CardMenuItem[]
 }>()

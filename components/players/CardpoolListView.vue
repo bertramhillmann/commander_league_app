@@ -2,24 +2,7 @@
   <!-- Text list in columns, like Moxfield: the hovered card shows large on the left. -->
   <div class="card-list">
     <aside class="card-list__preview" aria-hidden="true">
-      <div class="card-list__preview-inner">
-        <img
-          v-if="previewEntry?.imageUrl"
-          :key="previewEntry.imageUrl"
-          :src="previewEntry.imageUrl"
-          :alt="previewEntry.name"
-          class="card-list__preview-img"
-          draggable="false"
-        />
-        <div v-else class="card-list__preview-plate">
-          <span>{{ previewEntry?.name ?? 'Hover a card' }}</span>
-          <small v-if="previewEntry?.typeLine">{{ previewEntry.typeLine }}</small>
-        </div>
-        <p v-if="previewEntry" class="card-list__preview-meta">
-          <span>{{ previewEntry.setName ?? previewEntry.setCode?.toUpperCase() ?? '' }}</span>
-          <span v-if="previewEntry.printing?.collectorNumber">#{{ previewEntry.printing.collectorNumber }}</span>
-        </p>
-      </div>
+      <PlayersCardpoolListPreview />
     </aside>
 
     <div
@@ -129,12 +112,10 @@
 </template>
 
 <script setup lang="ts">
-import { manaCostSymbols, manaSymbolUrl, type CardListGroup, type CardListRow, type CardpoolEntry } from '~/utils/cardpool'
+import { manaCostSymbols, manaSymbolUrl, type CardListGroup, type CardListRow } from '~/utils/cardpool'
 
 const props = withDefaults(defineProps<{
   groups: CardListGroup[]
-  /** The card shown large on the left (the last one hovered). */
-  previewEntry?: CardpoolEntry | null
   removable?: boolean
   /** Rows can be dragged from one group to another (a deck's groups). */
   movable?: boolean
@@ -146,7 +127,6 @@ const props = withDefaults(defineProps<{
    */
   collapsed?: string[] | null
 }>(), {
-  previewEntry: null,
   removable: false,
   movable: false,
   keepEmpty: () => [],
@@ -457,48 +437,6 @@ $preview-width: 230px;
 .card-list__preview {
   position: sticky;
   top: calc(var(--cardpool-sticky-top, 66px) + var(--cardpool-toolbar-height, 0px) + #{$spacing-6});
-}
-
-.card-list__preview-inner {
-  display: flex;
-  flex-direction: column;
-  gap: $spacing-2;
-}
-
-.card-list__preview-img,
-.card-list__preview-plate {
-  width: 100%;
-  aspect-ratio: 63 / 88;
-  border-radius: 4.5% / 3.2%;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.9), 0 18px 40px -16px rgba(0, 0, 0, 0.95);
-}
-
-.card-list__preview-plate {
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  gap: 4px;
-  padding: $spacing-4;
-  background: $color-bg-elevated;
-  color: $color-text-muted;
-  font-family: $font-family-ui;
-
-  span {
-    color: $color-text;
-    font-weight: $font-weight-semibold;
-  }
-
-  small {
-    font-size: $font-size-xs;
-  }
-}
-
-.card-list__preview-meta {
-  display: flex;
-  justify-content: space-between;
-  gap: $spacing-2;
-  font-size: $font-size-xs;
-  color: $color-text-muted;
 }
 
 // As many columns as fit; long groups continue in the next column. The script
