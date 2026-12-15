@@ -984,6 +984,8 @@ export interface CardMenuItem {
   disabled?: boolean
   /** Shown with a check: the action already happened (e.g. "Requested"). */
   done?: boolean
+  /** Shown in red: the action takes something away. */
+  danger?: boolean
 }
 
 // ── Export ───────────────────────────────────────────────────────────────────

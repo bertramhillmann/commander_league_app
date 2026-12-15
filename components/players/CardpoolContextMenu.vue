@@ -16,7 +16,7 @@
         type="button"
         role="menuitem"
         class="card-menu__item"
-        :class="{ 'card-menu__item--done': item.done }"
+        :class="{ 'card-menu__item--done': item.done, 'card-menu__item--danger': item.danger }"
         :disabled="item.disabled"
         @click="choose(item)"
       >
@@ -157,6 +157,20 @@ onBeforeUnmount(() => {
 
   &--done .card-menu__icon {
     color: $color-success;
+  }
+
+  // Red instead of the gold highlight, also while hovered or focused.
+  &--danger:not(:disabled) {
+    &,
+    .card-menu__icon {
+      color: $color-primary-light;
+    }
+
+    &:hover,
+    &:focus-visible {
+      background: rgba($color-danger, 0.2);
+      color: $color-primary-light;
+    }
   }
 }
 

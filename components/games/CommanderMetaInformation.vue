@@ -45,10 +45,6 @@
         <dt>1st</dt>
         <dd>{{ firstPlaces }}</dd>
       </div>
-      <div class="cmd-meta__stat cmd-meta__stat--silver">
-        <dt>2nd</dt>
-        <dd>{{ secondPlaces }}</dd>
-      </div>
       <div class="cmd-meta__stat cmd-meta__stat--last">
         <dt>Last</dt>
         <dd>{{ lastPlaces }}</dd>
@@ -137,7 +133,6 @@ const commanderTitle = computed(() =>
 
 const totalGames = computed(() => commanderRecords.value.length)
 const firstPlaces = computed(() => commanderRecords.value.filter((r) => r.placement === 1).length)
-const secondPlaces = computed(() => commanderRecords.value.filter((r) => r.placement === 2).length)
 const lastPlaces = computed(() =>
   commanderRecords.value.filter((r) => r.placement === r.playerCount).length,
 )
@@ -329,7 +324,7 @@ const winRatePct = computed(() =>
   }
 
   &__stats {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   // Sits flush under the stats strip, sharing its bottom border as the divider.
@@ -370,9 +365,8 @@ const winRatePct = computed(() =>
       color: $color-text;
     }
 
-    &--gold dd   { color: #f3cd8a; }
-    &--silver dd { color: #e6e8ec; }
-    &--last dd   { color: $color-primary-light; }
+    &--gold dd { color: #f3cd8a; }
+    &--last dd { color: $color-primary-light; }
   }
 
   &__summary-val {

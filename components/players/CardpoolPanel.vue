@@ -1510,7 +1510,7 @@ const cardMenuItems = computed<CardMenuItem[]>(() => {
           ? { key: 'add-deck', label: 'Add to deck', icon: '+', hint: 'No game changer / combo slot left', disabled: true }
           : { key: 'add-deck', label: inDeck && basic ? 'Add another copy' : 'Add to deck', icon: '+' },
       inDeck
-        ? { key: 'remove-deck', label: 'Remove from deck', icon: '×' }
+        ? { key: 'remove-deck', label: 'Remove from deck', icon: '×', danger: true }
         : { key: 'add-maybe', label: 'Add to Maybeboard', icon: '◇' },
       ...(combo ? [combo] : []),
       ...own,
