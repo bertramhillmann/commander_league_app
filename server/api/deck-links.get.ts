@@ -1,6 +1,7 @@
 import { connectToDatabase } from '../utils/mongoose'
 import { Decklist } from '../models/Decklist'
-import { formatDeckLink } from '../utils/decklists'
+import { gameChangers } from '../utils/cardCatalog'
+import { deckSlotCards, formatDeckLink } from '../utils/decklists'
 import { ensurePlayerExists } from '../utils/playerData'
 
 export default defineEventHandler(async (event) => {
@@ -13,8 +14,11 @@ export default defineEventHandler(async (event) => {
 
   await connectToDatabase()
   const player = await ensurePlayerExists(playerName)
-  const decks = await Decklist.find({ playerNameKey: player.nameKey }).lean()
+  const [decks, changers] = await Promise.all([
+    Decklist.find({ playerNameKey: player.nameKey }).lean(),
+    gameChangers(),
+  ])
 
-  return decks.map(formatDeckLink)
+  return decks.map((deck) => ({ ...formatDeckLink(deck), slotCards: deckSlotCards(deck, changers) }))
     .sort((a, b) => a.commanderName.localeCompare(b.commanderName))
 })

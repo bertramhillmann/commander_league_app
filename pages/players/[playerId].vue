@@ -488,7 +488,7 @@
 
                 <div class="cmd-row__slot-list">
                   <div
-                    v-for="slotNumber in getCommanderSlotCapacity()"
+                    v-for="slotNumber in getCommanderSlotCount(cmd.name)"
                     :key="`${cmd.name}-slot-${slotNumber}`"
                     class="cmd-row__slot"
                     :class="{
@@ -506,7 +506,8 @@
                         target="_blank"
                         rel="noopener noreferrer"
                       >
-                        <img :src="card.imageUrl" :alt="card.name" class="cmd-row__slot-card-image" loading="lazy" />
+                        <img v-if="card.imageUrl" :src="card.imageUrl" :alt="card.name" class="cmd-row__slot-card-image" loading="lazy" />
+                        <span v-else class="cmd-row__slot-card-name">{{ card.name }}</span>
                       </a>
                     </template>
                     <span v-else class="cmd-row__slot-empty">Slot {{ slotNumber }}</span>
@@ -619,6 +620,7 @@
         :data="playerCardpoolData"
         :commander-names="isOwnProfile ? cardpoolCommanderNames : []"
         :loading="playerCardpoolPending"
+        :deck-saved="onDeckSaved"
         @refresh="refreshPlayerCardpool"
       />
 
@@ -1276,7 +1278,8 @@ type CommanderDeckLinkRecord = {
   archidektUrl: string
   archidektDeckId: string
   selectedTitle?: CommanderTitleId
-  gameChangerSlots?: string[]
+  /** Cards in the deck's game changer / combo slots, one entry per slot. */
+  slotCards?: string[][]
   retired?: boolean
   updatedAt?: string
 }
@@ -1284,7 +1287,6 @@ type CommanderDeckLinkRecord = {
 type CommanderSlotCard = {
   name: string
   imageUrl: string
-  previewUrl: string
   scryfallUrl: string
 }
 
@@ -1362,8 +1364,9 @@ watch(() => topLoosterSet.value?.code, async (code) => {
   const set = await fetchSetByCode(code).catch(() => null)
   if (topLoosterSet.value?.code === code) topLoosterSetIcon.value = set?.icon_svg_uri ?? ''
 }, { immediate: true })
-// Game changer / combo slots are shown read-only here; editing will live in the cardpool.
-const commanderSlotCards = ref<Record<string, CommanderSlotCard[]>>({})
+// Game changer / combo slots come from the deck built in the cardpool; every player sees them here.
+/** Images of the cards in the slots, by card name. */
+const commanderSlotCards = ref<Record<string, CommanderSlotCard>>({})
 
 function getCommanderDeckLink(commanderName: string) {
   const normalizedCommanderName = normalizeDeckIdentityKey(commanderName)
@@ -1385,57 +1388,45 @@ function getCommanderDeckEntry(commanderName: string) {
     )
 }
 
-function getCommanderSlotKey(commanderName: string, slotIndex: number) {
-  return `${normalizeDeckIdentityKey(commanderName)}::${slotIndex}`
-}
-
-function getCommanderSlotCapacity() {
-  return deckSlotCapacity(playerPurchases.value.filter((purchase) => purchase.playerName === displayPlayerName.value))
+/** Slots to show: those the player has, or more when an imported deck is over the limit. */
+function getCommanderSlotCount(commanderName: string) {
+  const capacity = deckSlotCapacity(playerPurchases.value.filter((purchase) => purchase.playerName === displayPlayerName.value))
+  return Math.max(capacity, getCommanderDeckEntry(commanderName)?.slotCards?.length ?? 0)
 }
 
 function getCommanderSlotValue(commanderName: string, slotIndex: number) {
-  return getCommanderDeckEntry(commanderName)?.gameChangerSlots?.[slotIndex]?.trim() ?? ''
+  return getCommanderDeckEntry(commanderName)?.slotCards?.[slotIndex]?.join(' + ') ?? ''
 }
 
-function getCommanderSlotCards(commanderName: string, slotIndex: number) {
-  return commanderSlotCards.value[getCommanderSlotKey(commanderName, slotIndex)] ?? []
+function getCommanderSlotCards(commanderName: string, slotIndex: number): CommanderSlotCard[] {
+  return (getCommanderDeckEntry(commanderName)?.slotCards?.[slotIndex] ?? [])
+    .map((name) => commanderSlotCards.value[name] ?? { name, imageUrl: '', scryfallUrl: '' })
 }
 
+let slotCardsRequest = 0
+
+/** Card images for the slots. Runs in the browser only; a card without an image shows its name. */
 async function hydrateCommanderSlotCards() {
-  const nextCards: Record<string, CommanderSlotCard[]> = {}
+  if (!import.meta.client) return
+  const request = ++slotCardsRequest
+  const links = Object.values(commanderDeckLinks.value)
+  const names = [...new Set(links.flatMap((link) => (link.slotCards ?? []).flat()))]
+  const scryfallCards = names.length
+    ? await fetchCardsByName(names).catch(() => new Map<string, ScryfallCard | null>())
+    : new Map<string, ScryfallCard | null>()
+  // The decks changed meanwhile: the newer request fills the slots.
+  if (request !== slotCardsRequest) return
 
-  for (const link of Object.values(commanderDeckLinks.value)) {
-    const commanderName = link.commanderName
-    const slots = Array.isArray(link.gameChangerSlots) ? link.gameChangerSlots : []
-
-    for (const [slotIndex, rawValue] of slots.entries()) {
-      const names = rawValue
-        .split(',')
-        .map((name) => name.trim())
-        .filter(Boolean)
-        .slice(0, 2)
-
-      if (names.length === 0) continue
-
-      const scryfallCards = await fetchCardsByName(names)
-      const cards = names.map((name) => {
-        const card = scryfallCards.get(name)
-        if (!card) return null
-
-        return {
-          name,
-          imageUrl: getCardImageUrl(card, 'small') ?? getCardImageUrl(card, 'normal') ?? '',
-          previewUrl: getCardImageUrl(card, 'normal') ?? getCardImageUrl(card, 'large') ?? '',
-          scryfallUrl: card.scryfall_uri ?? '',
-        } satisfies CommanderSlotCard
-      })
-
-      nextCards[getCommanderSlotKey(commanderName, slotIndex)] = cards.filter((card): card is CommanderSlotCard =>
-        Boolean(card?.imageUrl),
-      )
+  const nextCards: Record<string, CommanderSlotCard> = {}
+  for (const name of names) {
+    const card = scryfallCards.get(name)
+    if (!card) continue
+    nextCards[name] = {
+      name,
+      imageUrl: getCardImageUrl(card, 'small') ?? getCardImageUrl(card, 'normal') ?? '',
+      scryfallUrl: card.scryfall_uri ?? '',
     }
   }
-
   commanderSlotCards.value = nextCards
 }
 
@@ -1792,11 +1783,31 @@ async function loadCommanderDeckLinks(playerName: string) {
   return links
 }
 
-await useAsyncData(
+const { data: loadedDeckLinks } = await useAsyncData(
   () => `player-deck-links:${displayPlayerName.value}`,
   () => loadCommanderDeckLinks(displayPlayerName.value),
   { watch: [displayPlayerName] },
 )
+// After a full page load the loader only ran on the server: take its result from the payload.
+if (loadedDeckLinks.value && !Object.keys(commanderDeckLinks.value).length) applyCommanderDeckLinks(loadedDeckLinks.value)
+
+let deckLinksRequest = 0
+/** Loads the decks' public side again (links, slots); on an error the current one stays. */
+async function refreshCommanderDeckLinks() {
+  const playerName = displayPlayerName.value
+  const request = ++deckLinksRequest
+  const links = await $fetch<CommanderDeckLinkRecord[]>('/api/deck-links', { query: { playerName } }).catch(() => null)
+  if (links && request === deckLinksRequest && playerName === displayPlayerName.value) applyCommanderDeckLinks(links)
+}
+
+// Decks are edited in the cardpool tab: back on the commanders, their slots are up to date.
+// The cardpool saves its last change while closing, so that save reloads them as well.
+watch(activeTab, (tab) => {
+  if (tab === 'commanders') void refreshCommanderDeckLinks()
+})
+function onDeckSaved() {
+  if (activeTab.value === 'commanders') void refreshCommanderDeckLinks()
+}
 const { data: loadedPurchases } = await useAsyncData(
   () => `player-purchases:${displayPlayerName.value}`,
   () => loadPlayerPurchases(),
@@ -1825,7 +1836,10 @@ let cardpoolReloadTimer: ReturnType<typeof setTimeout> | undefined
 watch(() => cardpoolChange.value.seq, () => {
   if (cardpoolChange.value.playerKey !== normalizeDeckIdentityKey(displayPlayerName.value)) return
   clearTimeout(cardpoolReloadTimer)
-  cardpoolReloadTimer = setTimeout(() => void refreshPlayerCardpool(), 250)
+  cardpoolReloadTimer = setTimeout(() => {
+    void refreshPlayerCardpool()
+    void refreshCommanderDeckLinks()
+  }, 250)
 })
 onBeforeUnmount(() => clearTimeout(cardpoolReloadTimer))
 const cardpoolCommanderNames = computed(() => commanderRows.value.map((row) => row.name))
@@ -2001,10 +2015,11 @@ async function saveCommanderDeckLink(commanderName: string) {
     const commanderKey = result.link.commanderNameKey ?? normalizeDeckIdentityKey(commanderName)
     commanderDeckLinks.value = {
       ...commanderDeckLinks.value,
-      [commanderKey]: result.link,
+      [commanderKey]: { ...result.link, slotCards: commanderDeckLinks.value[commanderKey]?.slotCards },
     }
     commanderDeckInputs[commanderName] = result.link.archidektUrl
-    void hydrateCommanderSlotCards()
+    // A deck without cards just got them from Archidekt, slots included.
+    void refreshCommanderDeckLinks()
   } catch (error: any) {
     deckLinkErrors[commanderName] = error?.data?.statusMessage ?? 'Could not save deck link.'
   } finally {
@@ -2097,7 +2112,8 @@ async function clearCommanderDeckLink(commanderName: string) {
     delete nextLinks[normalizeDeckIdentityKey(commanderName)]
     commanderDeckLinks.value = nextLinks
     commanderDeckInputs[commanderName] = ''
-    void hydrateCommanderSlotCards()
+    // Only the link is gone: a deck built in the cardpool keeps its slots.
+    void refreshCommanderDeckLinks()
 
     if (deckPanel.commanderName === commanderName) closeDeckPanel()
   } catch (error: any) {
@@ -3838,6 +3854,22 @@ $cmd-counting-color: #72d6a2;
     width: 100%;
     height: 100%;
     object-fit: cover;
+  }
+
+  // Stands in until the card's image is known.
+  &__slot-card-name {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    padding: 4px;
+    background: rgb(5, 4, 4);
+    color: $color-text-muted;
+    font-size: 0.56rem;
+    line-height: 1.2;
+    text-align: center;
+    overflow-wrap: anywhere;
   }
 
   &__slot-empty {

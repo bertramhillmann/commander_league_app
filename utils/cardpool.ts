@@ -708,6 +708,8 @@ export interface DeckSlotUse {
   marks: Map<string, DeckSlotMark>
   /** What takes each slot, e.g. "Rhystic Study" or "Exquisite Blood + Sanguine Bond". */
   taken: string[]
+  /** The card names in each slot: one for a game changer, two for a combo. */
+  slots: string[][]
   /** The card waiting for the second card of its combo, if any. */
   openCombo?: string
 }
@@ -717,7 +719,7 @@ export function deckSlotUse(
   cardData: Map<string, Pick<CardpoolEntry, 'gameChanger'>>,
 ): DeckSlotUse {
   const marks = new Map<string, DeckSlotMark>()
-  const taken: string[] = []
+  const slots: string[][] = []
   const combos = new Map<number, string[]>()
   const changers = new Set<string>()
   for (const card of deck.cards) {
@@ -725,7 +727,7 @@ export function deckSlotUse(
     const key = cardNameKey(card.name)
     if (cardData.get(key)?.gameChanger) {
       changers.add(key)
-      taken.push(card.name)
+      slots.push([card.name])
       marks.set(key, { kind: 'game-changer', label: 'Game changer', short: 'GC', title: 'Game changer: takes a slot' })
     }
     if (card.combo) combos.set(card.combo, [...(combos.get(card.combo) ?? []), card.name])
@@ -735,7 +737,7 @@ export function deckSlotUse(
   let openCombo: string | undefined
   for (const names of combos.values()) {
     const isComplete = names.length >= COMBO_SIZE
-    if (isComplete) taken.push(names.join(' + '))
+    if (isComplete) slots.push(names)
     else openCombo ??= names[0]
     for (const name of names) {
       const key = cardNameKey(name)
@@ -749,7 +751,7 @@ export function deckSlotUse(
         : { kind: isComplete ? 'combo' : 'combo-open', label, short: label, title })
     }
   }
-  return { used: taken.length, marks, taken, ...(openCombo ? { openCombo } : {}) }
+  return { used: slots.length, marks, taken: slots.map((names) => names.join(' + ')), slots, ...(openCombo ? { openCombo } : {}) }
 }
 
 // ── Card tile decoration ─────────────────────────────────────────────────────

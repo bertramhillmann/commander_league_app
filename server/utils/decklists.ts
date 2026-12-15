@@ -8,6 +8,7 @@ import {
   DEFAULT_DECK_GROUPS,
   MAYBEBOARD_GROUP,
   deckCardQuantity,
+  deckSlotUse,
   FREE_BASIC_LANDS,
   isBasicLand,
   isIrregularCard,
@@ -109,6 +110,21 @@ export function formatCardpoolDeck(deck: StoredCardpoolDeck): CardpoolDeck {
     commander: deck.commander || undefined,
     name: deck.name?.trim() || undefined,
   }
+}
+
+/**
+ * The cards in a deck's game changer / combo slots, one entry per slot. This
+ * part of a deck is public: every player sees it on the owner's commanders.
+ * Decks without cards (only linked) fall back to the slots once filled by hand.
+ */
+export function deckSlotCards(deck: StoredCardpoolDeck & { gameChangerSlots?: string[] }, changers: Set<string>): string[][] {
+  if (!deck.cards?.length) {
+    return (deck.gameChangerSlots ?? [])
+      .map((slot) => (slot ?? '').split(',').map((name) => name.trim()).filter(Boolean).slice(0, 2))
+      .filter((names) => names.length > 0)
+  }
+  const cardData = new Map([...changers].map((key) => [key, { gameChanger: true }]))
+  return deckSlotUse(formatCardpoolDeck(deck), cardData).slots
 }
 
 /** A deck name sent by a client: one line, trimmed, at most MAX_DECK_NAME_LENGTH characters. */

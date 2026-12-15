@@ -827,10 +827,13 @@ const props = withDefaults(defineProps<{
   /** Commanders the player has played; they get a deck entry even before one is saved. */
   commanderNames?: string[]
   loading?: boolean
+  /** Called after every saved deck. Not an event: the last save ends when the panel is gone and cannot emit anymore. */
+  deckSaved?: () => void
 }>(), {
   data: null,
   commanderNames: () => [],
   loading: false,
+  deckSaved: undefined,
 })
 
 // The player is shown by display name; playerName stays the key for API calls.
@@ -2284,6 +2287,7 @@ async function saveDeck(key: string) {
     await request
     // A newer change may have been queued meanwhile; its own save reports then.
     if (!saveTimers.has(key)) saveState[key] = 'saved'
+    props.deckSaved?.()
   } catch {
     saveState[key] = 'error'
   } finally {
