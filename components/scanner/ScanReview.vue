@@ -27,7 +27,7 @@
             picture {{ card.score.toFixed(2) }} vs {{ card.runnerUp?.toFixed(2) ?? '–' }}
           </span>
           <span class="scan-review__tags">
-            <span v-if="owned[card.uid]" class="scan-review__tag scan-review__tag--muted">Basic land, always in your cardpool</span>
+            <span v-if="excluded[card.uid]" class="scan-review__tag" :class="trade ? 'scan-review__tag--danger' : 'scan-review__tag--muted'">{{ excluded[card.uid] }}</span>
             <span v-if="card.status === 'ready' && !card.exact" class="scan-review__tag" title="The set could not be read from the card">Printing guessed</span>
             <span v-if="card.status === 'failed'" class="scan-review__tag scan-review__tag--danger">Printing not found</span>
           </span>
@@ -75,8 +75,10 @@ import type { ScannedCard } from '~/utils/scanner/types'
 
 const props = defineProps<{
   cards: ScannedCard[]
-  /** Per scanned card: true for a basic land, which every cardpool holds already (it is not added). */
-  owned: Record<string, boolean>
+  /** By uid: why a card is left out, e.g. a basic land, which every cardpool holds already. */
+  excluded: Record<string, string>
+  /** The cards are handed to another player instead of added. */
+  trade?: boolean
   eyebrow: string
   /** The deck being built, which the cards also go into. */
   deckLabel?: string
@@ -92,6 +94,7 @@ const METHOD_LABELS: Record<NonNullable<ScannedCard['method']>, string> = {
   collector: 'read from the card',
   image: 'matched by picture',
   only: 'only printing',
+  owned: 'from your cardpool',
   set: 'from the set you chose',
   default: '',
   chosen: 'chosen',
@@ -106,18 +109,27 @@ const emit = defineEmits<{
   confirm: []
 }>()
 
-const ownedCount = computed(() => props.cards.filter((card) => props.owned[card.uid]).length)
-const newCount = computed(() => props.cards.length - ownedCount.value)
+const excludedCount = computed(() => props.cards.filter((card) => props.excluded[card.uid]).length)
+const newCount = computed(() => props.cards.length - excludedCount.value)
 const resolving = computed(() => props.cards.some((card) => card.status === 'resolving'))
 
 const summary = computed(() => {
   if (!props.cards.length) return 'Scan more cards, or close the scanner.'
+  if (props.trade) {
+    return [
+      newCount.value
+        ? `${newCount.value} card${newCount.value === 1 ? '' : 's'} to hand over.`
+        : 'None of these cards can be handed over.',
+      excludedCount.value && newCount.value ? `${excludedCount.value} cannot and stay${excludedCount.value === 1 ? 's' : ''} out.` : '',
+      'A card is wrong? Rescan just that one.',
+    ].filter(Boolean).join(' ')
+  }
   const parts = [
     newCount.value
       ? `${newCount.value} card${newCount.value === 1 ? '' : 's'} will be added to ${props.destination ?? 'your cardpool'}.`
       : 'Basic lands are in every cardpool already.',
   ]
-  if (ownedCount.value && newCount.value) parts.push(`${ownedCount.value} basic land${ownedCount.value === 1 ? ' is' : 's are'} free already.`)
+  if (excludedCount.value && newCount.value) parts.push(`${excludedCount.value} basic land${excludedCount.value === 1 ? ' is' : 's are'} free already.`)
   parts.push('A card is wrong? Rescan just that one.')
   return parts.join(' ')
 })
@@ -126,8 +138,9 @@ const canConfirm = computed(() =>
   !props.saving && !resolving.value && props.cards.length > 0 && (newCount.value > 0 || Boolean(props.deckLabel)))
 
 const confirmLabel = computed(() => {
-  if (props.saving) return 'Adding…'
+  if (props.saving) return props.trade ? 'Handing over…' : 'Adding…'
   if (resolving.value) return 'Looking up cards…'
+  if (props.trade) return newCount.value ? `Choose who gets ${newCount.value === 1 ? 'it' : `the ${newCount.value} cards`}` : 'Nothing to hand over'
   if (props.deckLabel) return `Add to cardpool and ${props.deckLabel}`
   if (!newCount.value) return 'Only basic lands scanned'
   return `Add ${newCount.value} card${newCount.value === 1 ? '' : 's'} to ${props.destination ?? 'cardpool'}`

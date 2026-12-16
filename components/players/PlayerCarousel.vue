@@ -1,6 +1,8 @@
 <script setup lang="ts">
 // Every player as a card, in order of placement, in one row that scrolls sideways.
 // The cards carry what the player cards on /play show, plus the league record.
+// They lead to the player's page, or with `pick` choose that player.
+import { NuxtLink } from '#components'
 import { formatAveragePoints } from '~/utils/averagePoints'
 import type { LeagueStanding } from '~/composables/useLeagueState'
 import type { PlayerCommanderStats } from '~/composables/usePlayerCommanderStats'
@@ -16,7 +18,10 @@ const props = defineProps<{
     portrait: string | null
     signal: FeaturedPlayerSignal | null
   }>
+  pick?: boolean
 }>()
+
+const emit = defineEmits<{ pick: [playerName: string] }>()
 
 const { displayName } = usePlayerNames()
 const { games, gameRecords, players } = useLeagueState()
@@ -137,10 +142,12 @@ watch(() => props.entries.length, measure, { flush: 'post' })
       @scroll.passive="measure" @scrollend.passive="onScrollEnd" @wheel="onWheel"
     >
       <li v-for="card in cards" :key="card.player.name" class="carousel__item">
-        <NuxtLink
+        <component
+          :is="pick ? 'button' : NuxtLink"
           class="pcard"
           :class="[`pcard--rank-${card.player.rank}`, { 'pcard--self': card.status === 'you' }]"
-          :to="`/players/${encodeURIComponent(card.player.name)}`"
+          v-bind="pick ? { type: 'button' } : { to: `/players/${encodeURIComponent(card.player.name)}` }"
+          v-on="pick ? { click: () => emit('pick', card.player.name) } : {}"
         >
           <span class="pcard__portrait">
             <img v-if="card.portrait" :src="card.portrait" alt="" class="pcard__img" draggable="false">
@@ -182,7 +189,7 @@ watch(() => props.entries.length, measure, { flush: 'post' })
               <span>{{ card.topCommander.commander }}</span>
             </span>
           </span>
-        </NuxtLink>
+        </component>
       </li>
     </ol>
 
@@ -296,11 +303,14 @@ watch(() => props.entries.length, measure, { flush: 'post' })
   flex: 1;
   flex-direction: column;
   min-width: 0;
+  padding: 0;
   border: 1px solid $border-color;
   background: #050404;
   color: $color-text;
+  font: inherit;
   text-align: center;
   text-decoration: none;
+  cursor: pointer;
   box-shadow: 0 16px 24px -14px rgba(0, 0, 0, 0.95);
   transition: transform $transition-base, border-color $transition-base;
 

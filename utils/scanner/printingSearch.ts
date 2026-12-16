@@ -14,6 +14,7 @@ import { compareCards, FEATURE_H, FEATURE_W, printingFeature, type CardFeature }
 // When the player named the set the cards come from (a Looster, the starting set, a
 // draft), the card's printing in that set is taken without looking at pictures, or
 // the pictures of only that set's printings are compared when it has several.
+// Likewise for a card from the player's own cardpool: only the printings owned count.
 
 /** How long after the name is recognised the bottom line may still be read. */
 export const COLLECTOR_WINDOW_MS = 1500
@@ -38,8 +39,8 @@ interface CatalogPrinting {
   feature?: string
 }
 
-/** collector: read off the card. image: matched by picture. only: the card has one printing. set: the set the player named. default: a guess. */
-export type PrintingMethod = 'collector' | 'image' | 'only' | 'set' | 'default'
+/** collector: read off the card. image: matched by picture. only: the card has one printing. owned: the one in the player's cardpool. set: the set the player named. default: a guess. */
+export type PrintingMethod = 'collector' | 'image' | 'only' | 'owned' | 'set' | 'default'
 
 export interface PrintingResult {
   name: string
@@ -88,6 +89,15 @@ async function fetchPrintings(name: string, isCancelled: () => boolean) {
   return []
 }
 
+/** The printings among these the player owns; all of them when none is found (or the card is not owned). */
+function ownedPrintings(printings: CatalogPrinting[], owned: CardPrinting[]) {
+  const found = printings.filter((printing) => owned.some((own) => (own.id
+    ? own.id === printing.id.toLowerCase()
+    : own.set === printing.set.toLowerCase()
+      && (!own.collectorNumber || normalizeNumber(own.collectorNumber) === normalizeNumber(printing.collector_number ?? '')))))
+  return found.length ? found : printings
+}
+
 /** The printing a bottom-line reading names, or the printings of the set it names. */
 function fromCollector(printings: CatalogPrinting[], info: CollectorInfo) {
   if (!info.set) return null
@@ -133,6 +143,8 @@ export function startPrintingSearch(options: {
   features: CardFeature[]
   /** The set code the player said the cards come from, if any. */
   preferredSet?: string | null
+  /** The printings of this card in the player's cardpool, when they scan cards of their own. */
+  owned?: CardPrinting[]
   onResult: (result: PrintingResult) => void
   onError: () => void
 }): PrintingSearch {
@@ -197,14 +209,18 @@ export function startPrintingSearch(options: {
         const reading = readings.find((info) => info.set)
         const result = await $fetch<Omit<PrintingResult, 'method'>>('/api/card-catalog/scan-resolve', {
           method: 'POST',
-          body: { name: options.name, set: reading?.set ?? options.preferredSet ?? undefined, collectorNumber: reading?.collectorNumber },
+          body: {
+            name: options.name,
+            set: reading?.set ?? options.preferredSet ?? options.owned?.[0]?.set,
+            collectorNumber: reading ? reading.collectorNumber : options.owned?.[0]?.collectorNumber,
+          },
         })
         finish({ ...result, method: result.exact ? 'collector' : 'default' })
         return
       }
-      printings = list
-      if (list.length === 1) {
-        finish(toResult(list[0]!, 'only', true))
+      printings = options.owned?.length ? ownedPrintings(list, options.owned) : list
+      if (printings.length === 1) {
+        finish(toResult(printings[0]!, list.length === 1 ? 'only' : 'owned', true))
         return
       }
       for (const info of readings) if (check(info)) return

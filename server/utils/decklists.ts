@@ -132,8 +132,11 @@ export function sanitizeDeckName(value: unknown) {
   return String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, MAX_DECK_NAME_LENGTH)
 }
 
-/** irregular: copies still waiting for an admin's confirmation. */
-export type CardpoolCopies = { name: string, quantity: number, printing?: CardPrinting, unlimited?: boolean, irregular?: number, gameChanger?: boolean }
+/**
+ * irregular: copies still waiting for an admin's confirmation.
+ * printings: every printing owned, when the copies are of several.
+ */
+export type CardpoolCopies = { name: string, quantity: number, printing?: CardPrinting, printings?: CardPrinting[], unlimited?: boolean, irregular?: number, gameChanger?: boolean }
 
 /**
  * Copies per card name, with the printing of the first copy (stored cards may
@@ -147,6 +150,12 @@ export function countCardpoolCopies(cards: unknown) {
     const entry = copies.get(key) ?? { name: card.name, quantity: 0, ...(card.printing ? { printing: card.printing } : {}) }
     entry.quantity += 1
     if (card.irregular) entry.irregular = (entry.irregular ?? 0) + 1
+    if (card.printing) {
+      const known = entry.printings ?? (entry.printing ? [entry.printing] : [])
+      const isKnown = known.some((printing) => printing.id === card.printing!.id
+        && printing.set === card.printing!.set && printing.collectorNumber === card.printing!.collectorNumber)
+      if (!isKnown) entry.printings = [...known, card.printing]
+    }
     copies.set(key, entry)
   }
   for (const land of FREE_BASIC_LANDS) {

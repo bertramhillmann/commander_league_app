@@ -1,0 +1,6 @@
+{
+  "appId": "lim.com.lcl",
+  "appName": "Limited Commander League Application",
+  "webDir": "capacitor-www",
+  "server": { "url": "https://dev-commander.artagam.de" }
+}

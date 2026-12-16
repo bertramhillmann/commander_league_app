@@ -193,11 +193,11 @@ watch(() => route.fullPath, () => { menuOpen.value = false })
 // The page behind the open drawer stays put.
 useScrollLock(menuOpen)
 
-const playerImages = import.meta.glob('../../assets/img/*.png', { eager: true, import: 'default' }) as Record<string, string>
+const playerImages = import.meta.glob('../../assets/img/*.webp', { eager: true, import: 'default' }) as Record<string, string>
 
 const userImageUrl = computed(() => {
   if (!user.value) return null
-  const key = `../../assets/img/${user.value.toLowerCase()}.png`
+  const key = `../../assets/img/${user.value.toLowerCase()}.webp`
   return playerImages[key] ?? null
 })
 

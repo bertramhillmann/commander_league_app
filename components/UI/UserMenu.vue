@@ -100,22 +100,37 @@
         </div>
 
         <!-- Card scanner: once the camera is allowed on this device, straight into it. -->
-        <button
-          v-if="cameraAccess === 'granted'"
-          type="button"
-          class="user-menu__item user-menu__camera user-menu__camera--granted"
-          :role="itemRole"
-          @click="openScanner"
-        >
-          <svg class="user-menu__camera-icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M4 8.5h3l1.6-2.5h6.8L17 8.5h3v10H4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
-            <circle cx="12" cy="13.2" r="3.4" fill="none" stroke="currentColor" stroke-width="1.5" />
-          </svg>
-          <span class="user-menu__camera-text">
-            <span>Import cards</span>
-            <small class="user-menu__camera-hint">Scan cards into your cardpool</small>
-          </span>
-        </button>
+        <template v-if="cameraAccess === 'granted'">
+          <button
+            type="button"
+            class="user-menu__item user-menu__camera user-menu__camera--granted"
+            :role="itemRole"
+            @click="openScanner"
+          >
+            <svg class="user-menu__camera-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 8.5h3l1.6-2.5h6.8L17 8.5h3v10H4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+              <circle cx="12" cy="13.2" r="3.4" fill="none" stroke="currentColor" stroke-width="1.5" />
+            </svg>
+            <span class="user-menu__camera-text">
+              <span>Scan Cards</span>
+              <small class="user-menu__camera-hint">Scan cards into your cardpool</small>
+            </span>
+          </button>
+          <button
+            type="button"
+            class="user-menu__item user-menu__camera user-menu__camera--granted"
+            :role="itemRole"
+            @click="startPaperTrade"
+          >
+            <svg class="user-menu__camera-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3.5 4h7v10h-7zM13.5 10h7v10h-7zM13.5 5.5h4V8M10.5 18.5h-4V16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+            </svg>
+            <span class="user-menu__camera-text">
+              <span>Paper Trade Cards</span>
+              <small class="user-menu__camera-hint">Scan your cards to hand them to a player</small>
+            </span>
+          </button>
+        </template>
 
         <!-- Until then: the camera permission (also on the account page). -->
         <button
@@ -187,6 +202,7 @@ const {
 } = useCameraAccess()
 
 const { openCardImport } = useCardImport()
+const { openPaperTrade } = usePaperTrade()
 
 const props = defineProps<{
   /** Render the panel in place, always open, without the trigger (the mobile drawer). */
@@ -217,6 +233,11 @@ function close() {
 function openScanner() {
   close()
   void openCardImport()
+}
+
+function startPaperTrade() {
+  close()
+  void openPaperTrade()
 }
 
 async function signOut() {
@@ -252,10 +273,10 @@ function isActive(tab: ProfileTab) {
   return current === tab
 }
 
-const playerPortraits = import.meta.glob('../../assets/img/*.png', { eager: true, import: 'default' }) as Record<string, string>
+const playerPortraits = import.meta.glob('../../assets/img/*.webp', { eager: true, import: 'default' }) as Record<string, string>
 
 function portrait(name: string) {
-  return playerPortraits[`../../assets/img/${name.toLowerCase()}.png`] ?? null
+  return playerPortraits[`../../assets/img/${name.toLowerCase()}.webp`] ?? null
 }
 
 const portraitUrl = computed(() => (user.value ? portrait(user.value) : null))
@@ -560,6 +581,18 @@ function statusOf(trade: TradeRecord) {
 
   &--expanded {
     color: $color-text;
+  }
+}
+
+// Signing out stands apart from the other entries with a faint red. After .user-menu__item, to override it.
+.user-menu__logout {
+  color: color-mix(in srgb, $color-danger 60%, $color-text);
+  background: rgba($color-danger, 0.07);
+
+  &:hover,
+  &:focus-visible {
+    background: rgba($color-danger, 0.18);
+    border-left-color: $color-danger;
   }
 }
 

@@ -25,9 +25,9 @@ const {
   invite, uninvite, toggleReady, act, deleteTable,
 } = useReadyPod()
 
-const portraitModules = import.meta.glob('../../assets/img/*.png', { eager: true, import: 'default' }) as Record<string, string>
+const portraitModules = import.meta.glob('../../assets/img/*.webp', { eager: true, import: 'default' }) as Record<string, string>
 const portraits = Object.fromEntries(
-  Object.entries(portraitModules).map(([path, url]) => [path.split('/').pop()?.replace(/\.png$/i, '').toLowerCase() ?? '', url]),
+  Object.entries(portraitModules).map(([path, url]) => [path.split('/').pop()?.replace(/\.webp$/i, '').toLowerCase() ?? '', url]),
 )
 const getPortrait = (name: string) => portraits[name.toLowerCase()] ?? null
 const initials = (name: string) => displayName(name).slice(0, 2).toUpperCase()

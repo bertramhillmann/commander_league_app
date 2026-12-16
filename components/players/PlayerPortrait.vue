@@ -42,11 +42,11 @@ const props = withDefaults(defineProps<{
   alt: undefined,
 })
 
-const portraitModules = import.meta.glob('../../assets/img/*.png', { eager: true, import: 'default' }) as Record<string, string>
+const portraitModules = import.meta.glob('../../assets/img/*.webp', { eager: true, import: 'default' }) as Record<string, string>
 
 const portraits: Record<string, string> = Object.fromEntries(
   Object.entries(portraitModules).map(([path, url]) => [
-    path.split('/').pop()?.replace(/\.png$/i, '').toLowerCase() ?? '',
+    path.split('/').pop()?.replace(/\.webp$/i, '').toLowerCase() ?? '',
     url,
   ]),
 )

@@ -22,7 +22,6 @@
           Add prize-pool item
         </button>
         <div class="dashboard__view-toggle" role="group" aria-label="Switch table">
-          <span class="dashboard__view-toggle-label">Table</span>
           <div class="dashboard__view-toggle-options">
             <button
               v-for="option in tableOptions"
@@ -51,7 +50,7 @@
     </div>
 
     <template v-else>
-    <div v-if="activeTable === 'standings'" class="standings-wrap">
+    <UITableScroll v-if="activeTable === 'standings'" label="Standings">
     <table class="standings">
       <thead>
         <tr>
@@ -72,9 +71,10 @@
             <button
               type="button"
               class="standings__sort-button standings__sort-button--num"
+              title="Participation: share of all games played"
               @click="toggleSort('participationRate')"
             >
-              <span>Participation</span>
+              <span class="th-long">Participation</span><span class="th-short">Played</span>
               <span class="standings__sort-indicator">{{ sortIndicator('participationRate') }}</span>
             </button>
           </th>
@@ -102,9 +102,10 @@
             <button
               type="button"
               class="standings__sort-button standings__sort-button--num"
+              title="Average commander MMR"
               @click="toggleSort('averageCommanderMmr')"
             >
-              <span>Avg Cmdr MMR</span>
+              <span class="th-long">Avg Cmdr MMR</span><span class="th-short">MMR</span>
               <span class="standings__sort-indicator">{{ sortIndicator('averageCommanderMmr') }}</span>
             </button>
           </th>
@@ -119,7 +120,8 @@
               class="standings__sort-button standings__sort-button--num"
               @click="toggleSort(seasonSortKey(season.index))"
             >
-              <span>{{ season.label }}</span>
+              <span class="th-long">{{ season.label }}</span>
+              <span class="th-short">{{ season.label.replace(/^Season\s+/i, 'S') }}</span>
               <span class="standings__sort-indicator">{{ sortIndicator(seasonSortKey(season.index)) }}</span>
             </button>
           </th>
@@ -248,25 +250,25 @@
         </tr>
       </tbody>
     </table>
-    </div>
+    </UITableScroll>
 
     <CommandersPairingsTable v-else-if="activeTable === 'commanders'" />
 
     <section v-else class="dashboard__looster-section">
-      <div class="dashboard__looster-wrap">
+      <UITableScroll label="Looster points">
         <table class="looster-table">
           <thead>
             <tr>
               <th class="looster-table__th looster-table__th--name">Player</th>
-              <th class="looster-table__th looster-table__th--num">Loosters Available</th>
-              <th class="looster-table__th looster-table__th--num">Looster Points</th>
+              <th class="looster-table__th looster-table__th--num" title="Loosters available"><span class="th-long">Loosters Available</span><span class="th-short">Available</span></th>
+              <th class="looster-table__th looster-table__th--num" title="Looster points"><span class="th-long">Looster Points</span><span class="th-short">Points</span></th>
               <th v-if="showLoosterDetailColumns" class="looster-table__th looster-table__th--num">Looster Points Spent</th>
-              <th class="looster-table__th looster-table__th--num">Bought Loosters</th>
-              <th class="looster-table__th looster-table__th--set">Most Bought Set</th>
+              <th class="looster-table__th looster-table__th--num" title="Bought loosters"><span class="th-long">Bought Loosters</span><span class="th-short">Bought</span></th>
+              <th class="looster-table__th looster-table__th--set" title="Most bought set"><span class="th-long">Most Bought Set</span><span class="th-short">Top Set</span></th>
               <th v-if="showLoosterDetailColumns" class="looster-table__th looster-table__th--num">LP Over Games</th>
               <th v-if="showLoosterDetailColumns" class="looster-table__th looster-table__th--num">LP Over Missed</th>
               <th v-if="showLoosterDetailColumns" class="looster-table__th looster-table__th--num">Looster Points Total</th>
-              <th class="looster-table__th looster-table__th--num">Prize Pool Balance</th>
+              <th class="looster-table__th looster-table__th--num" title="Prize pool balance"><span class="th-long">Prize Pool Balance</span><span class="th-short">Balance</span></th>
             </tr>
           </thead>
           <tbody>
@@ -334,7 +336,7 @@
             </tr>
           </tbody>
         </table>
-      </div>
+      </UITableScroll>
     </section>
 
     <div class="dashboard__prize-pool">
@@ -1045,11 +1047,11 @@ const projectedPrizePool = computed(() =>
 const prizePoolPlayerOptions = computed(() => table.value.map((row) => row.name).sort((a, b) => a.localeCompare(b)))
 const loosterCost = computed(() => Number(settings.value.shop.loosterCost ?? 0))
 const chronologicalGames = computed(() => [...games.value].sort(compareGamesChronological))
-const playerPortraitModules = import.meta.glob('../assets/img/*.png', { eager: true, import: 'default' })
+const playerPortraitModules = import.meta.glob('../assets/img/*.webp', { eager: true, import: 'default' })
 const playerPortraits = Object.fromEntries(
   Object.entries(playerPortraitModules).map(([path, url]) => {
     const fileName = path.split('/').pop() ?? ''
-    const key = fileName.replace(/\.png$/i, '').toLowerCase()
+    const key = fileName.replace(/\.webp$/i, '').toLowerCase()
     return [key, url as string]
   }),
 )
@@ -3092,39 +3094,21 @@ $table-row-height: 52px;
   }
 }
 
-.dashboard__view-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: $spacing-2;
-}
-
-.dashboard__view-toggle-label {
-  @include ui-label(0.66rem);
-  color: $color-text-muted;
-}
-
 .dashboard__view-toggle-options {
   @include sort-toggle-group;
-  flex-wrap: wrap;
 }
 
 .dashboard__view-toggle-option {
   @include sort-toggle;
+  white-space: nowrap;
 
   &--active {
     @include sort-toggle-active;
   }
 }
 
-.dashboard__looster-wrap {
-  overflow-x: auto;
-  background: $color-bg-card;
-  box-shadow: $shadow-lg;
-}
-
 .looster-table {
   width: 100%;
-  min-width: 720px;
   border-collapse: collapse;
 
   &__th,
@@ -3191,6 +3175,18 @@ $table-row-height: 52px;
   &__th--set,
   &__td--set {
     text-align: center;
+  }
+
+  &__td--num {
+    white-space: nowrap;
+  }
+
+  &__th--name {
+    @include table-sticky-cell(rgba(3, 3, 3, 0.7));
+  }
+
+  &__td--name {
+    @include table-sticky-cell;
   }
 
   &__player {
@@ -3767,13 +3763,6 @@ $table-row-height: 52px;
   }
 }
 
-.standings-wrap {
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-  background: $color-bg-card;
-  box-shadow: $shadow-lg;
-}
-
 .dashboard__heading {
   display: flex;
   flex-wrap: wrap;
@@ -3831,7 +3820,7 @@ $table-row-height: 52px;
 
     &--num  { text-align: center; }
     &--rank { width: 2.5rem; text-align: center; }
-    &--name { text-align: left; }
+    &--name { text-align: left; @include table-sticky-cell(rgba(3, 3, 3, 0.7)); }
     &--commander {
       text-align: left;
       white-space: nowrap;
@@ -3842,7 +3831,7 @@ $table-row-height: 52px;
   &__sort-button {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
     padding: 0;
     border: 0;
     background: transparent;
@@ -3898,7 +3887,7 @@ $table-row-height: 52px;
 
     &--num { text-align: center; font-variant-numeric: tabular-nums; }
     &--rank { text-align: center; }
-    &--name { text-align: left; }
+    &--name { text-align: left; @include table-sticky-cell; }
     &--commander { text-align: left; }
     &--total { font-weight: $font-weight-bold; color: $color-accent; }
     &--avg-mmr { white-space: nowrap; }
@@ -3909,6 +3898,10 @@ $table-row-height: 52px;
   // Your own row: a gilt bar on the left instead of a full outline.
   &__row--self &__td:first-child {
     box-shadow: inset 3px 0 0 $color-accent;
+  }
+
+  &__row--self &__td--name {
+    @include table-sticky-cell(rgba($color-accent, 0.12));
   }
 
   &__avg-mmr {
@@ -3999,7 +3992,46 @@ $table-row-height: 52px;
   }
 }
 
+@media (max-width: $breakpoint-table) {
+  .standings,
+  .looster-table {
+    &__th,
+    &__td {
+      padding-inline: $spacing-2;
+    }
+  }
+
+  .standings__sort-button {
+    gap: 3px;
+  }
+}
+
 @media (max-width: $breakpoint-md) {
+  .standings__player,
+  .looster-table__player {
+    gap: $spacing-2;
+  }
+
+  // Buttons share the width and wrap onto as many rows as they need.
+  .dash-section-head__controls {
+    flex: 1 1 100%;
+  }
+
+  .dash-toggle {
+    display: flex;
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+
+    // The joining bar only reads well on a single row.
+    &::after {
+      display: none;
+    }
+
+    &__option {
+      flex: 1 1 auto;
+    }
+  }
+
   .dashboard__spotlight {
     grid-template-columns: 1fr;
 
@@ -4047,6 +4079,29 @@ $table-row-height: 52px;
     font-size: $font-size-base;
   }
 
+  // Two columns, each with its label above the amount.
+  .dashboard__prize-pool {
+    display: grid;
+    grid-auto-flow: column;
+    grid-template: auto auto / 1fr 1fr;
+    justify-items: start;
+    gap: 2px $spacing-4;
+
+    &-divider {
+      display: none;
+    }
+  }
+
+  // Sized so all three fit one row down to 360px phones.
+  .dashboard__view-toggle-options {
+    gap: $spacing-1;
+  }
+
+  .dashboard__view-toggle-option {
+    padding: 6px 8px;
+    font-size: 0.58rem;
+  }
+
   .dashboard__spotlight {
     &-art {
       max-height: 140px;
@@ -4077,6 +4132,30 @@ $table-row-height: 52px;
     height: 180px;
   }
 }
+
+// Too narrow for the three table toggles side by side: stack them full width.
+@media (max-width: 359px) {
+  .dashboard__simulation-actions,
+  .dashboard__view-toggle {
+    width: 100%;
+  }
+
+  .dashboard__view-toggle-options {
+    display: flex;
+    flex-direction: column;
+
+    // The joining bar runs behind a row, so it has no place in a column.
+    &::after {
+      display: none;
+    }
+  }
+
+  .dashboard__view-toggle-option {
+    padding-block: $spacing-2;
+    font-size: 0.62rem;
+  }
+}
+
 .prize-pool-modal-overlay {
   position: fixed;
   inset: 0;
@@ -4160,6 +4239,25 @@ $table-row-height: 52px;
   }
 
   &__empty { padding: $spacing-6 !important; color: $color-text-muted !important; text-align: center !important; }
+}
+
+@media (max-width: $breakpoint-sm) {
+  .prize-pool-sidebar {
+    &__header {
+      padding: $spacing-4 $spacing-3;
+    }
+
+    &__table-wrap {
+      padding: $spacing-2 $spacing-1;
+    }
+
+    &__table {
+      th,
+      td {
+        padding: $spacing-2;
+      }
+    }
+  }
 }
 
 .prize-pool-modal {

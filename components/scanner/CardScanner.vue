@@ -36,7 +36,7 @@
         :class="{ 'card-scanner__title--beside-modes': !rescanTarget }"
         @click="countDebugTap"
       >
-        {{ rescanTarget ? 'Rescan card' : 'Scan cards' }}
+        {{ rescanTarget ? 'Rescan card' : own ? 'Trade' : 'Scan cards' }}
       </h2>
       <div v-if="!rescanTarget" class="card-scanner__modes" role="radiogroup" aria-label="Scanning mode">
         <button
@@ -122,7 +122,7 @@
           </button>
           <button type="button" class="card-scanner__chip-button" title="Take back the last card" @click="undoLast">Undo</button>
         </div>
-        <span v-else class="card-scanner__hint">{{ preferredSet ? `Cards from ${preferredSet.name} collect here.` : 'Scanned cards collect here.' }}</span>
+        <span v-else class="card-scanner__hint">{{ own ? 'Scan the cards you hand over.' : preferredSet ? `Cards from ${preferredSet.name} collect here.` : 'Scanned cards collect here.' }}</span>
 
         <button type="button" class="card-scanner__done" :disabled="!cards.length" @click="openReview">
           Done<template v-if="cards.length"> · {{ cards.length }}</template>
@@ -133,7 +133,8 @@
     <ScannerScanReview
       v-if="mode === 'review'"
       :cards="cards"
-      :owned="ownedFlags"
+      :excluded="excluded"
+      :trade="Boolean(own)"
       :eyebrow="context || (deckLabel ? `Deck · ${deckLabel}` : 'Cardpool')"
       :deck-label="deckLabel"
       :destination="destination"
@@ -164,6 +165,7 @@ import { loadCardNames, loadSetNames, type NameIndex, type SetIndex } from '~/ut
 import { disposeCardDetector, loadCardDetector } from '~/utils/scanner/cardDetector'
 import { COLLECTOR_BAND, TITLE_BAND, videoRectToView, type Rect } from '~/utils/scanner/frames'
 import { disposeOcr, loadOcr, type OcrStatus } from '~/utils/scanner/ocr'
+import { notTradable, type OwnCards } from '~/utils/scanner/ownCards'
 import { COLLECTOR_WINDOW_MS, startPrintingSearch, type PrintingSearch } from '~/utils/scanner/printingSearch'
 import { createScanLoop, type ScanHit, type ScanLoop, type ScanState } from '~/utils/scanner/scanLoop'
 import { createSweepLoop, type SweepBox, type SweepLoop, type SweepState } from '~/utils/scanner/sweepLoop'
@@ -185,8 +187,10 @@ const props = defineProps<{
   preferredSet?: { code: string, name: string } | null
   /** Where the cards go instead of the cardpool, e.g. "the Looster": basic lands are then kept like any card. */
   destination?: string
-  /** Adds the confirmed cards; throws with a message to show when it fails. */
-  save: (cards: ScannedCard[]) => Promise<ScanSaveResult>
+  /** Scanning cards out of the player's own cardpool, to hand them over: only its cards are expected and passed on. */
+  own?: OwnCards | null
+  /** Adds (or hands over) the confirmed cards; throws with a message to show when it fails, null when the player went back. */
+  save: (cards: ScannedCard[]) => Promise<ScanSaveResult | null>
 }>()
 
 const emit = defineEmits<{ close: [] }>()
@@ -526,7 +530,7 @@ watch([canScan, activeMode, detector], ([scan, active, detection]) => {
       video: video.value!,
       guide: guide.value!,
       names: names.value!,
-      set: () => setIndex.value,
+      set: () => props.own?.set ?? setIndex.value,
       onHit,
       onState: (state) => { scanState.value = state },
     })
@@ -536,7 +540,7 @@ watch([canScan, activeMode, detector], ([scan, active, detection]) => {
     sweepLoop ??= createSweepLoop({
       video: video.value!,
       names: names.value!,
-      set: () => setIndex.value,
+      set: () => props.own?.set ?? setIndex.value,
       onHit,
       onState: (state) => { sweepState.value = state },
     })
@@ -668,6 +672,7 @@ function onHit(hit: ScanHit): PrintingSearch {
     name: hit.name,
     features: hit.features,
     preferredSet: props.preferredSet?.code ?? null,
+    owned: props.own?.find(hit.name)?.printings,
     onResult: (result) => {
       const current = cards.value.find((entry) => entry.uid === uid)
       if (current) Object.assign(current, { ...result, status: 'ready' })
@@ -723,11 +728,17 @@ function choosePrinting(printing: ScryfallCard & { collector_number?: string }) 
 }
 
 /**
- * Per card: whether it is not added. Every scanned copy is a card the player
+ * The cards left out, with the reason. Every scanned copy is a card the player
  * got (a Looster, a draft …), so only basic lands, in every cardpool already, are left out.
+ * Handing over cards: those the player does not own (as often).
  */
-const ownedFlags = computed(() =>
-  Object.fromEntries(cards.value.map((card) => [card.uid, !props.destination && isFreeBasicLand(card.name)])))
+const excluded = computed<Record<string, string>>(() => {
+  if (props.own) return notTradable(cards.value, props.own)
+  if (props.destination) return {}
+  return Object.fromEntries(cards.value
+    .filter((card) => isFreeBasicLand(card.name))
+    .map((card) => [card.uid, 'Basic land, always in your cardpool']))
+})
 
 // ── Camera view and review ───────────────────────────────────────────────────
 
@@ -770,7 +781,7 @@ async function confirm() {
   saving.value = true
   saveError.value = ''
   try {
-    await props.save(cards.value)
+    await props.save(props.own ? cards.value.filter((card) => !excluded.value[card.uid]) : cards.value)
   } catch (error: any) {
     saveError.value = error?.data?.statusMessage ?? error?.statusMessage ?? error?.message ?? 'The cards could not be added.'
   } finally {

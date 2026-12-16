@@ -4,15 +4,10 @@ import { Trade } from '../models/Trade'
 import { getPlayerSession } from '../utils/playerAuth'
 import { buildPlayerLookup, ensurePlayerExists } from '../utils/playerData'
 import { loadCardpoolWithDecks } from '../utils/decklists'
-import { formatTrade, tradeEvent } from '../utils/trades'
+import { describeCards, formatTrade, tradeEvent } from '../utils/trades'
 import { cardNameKey, isFreeBasicLand } from '~/utils/cardpool'
 
 const MAX_CARDS_PER_REQUEST = 100
-
-/** "Sol Ring", or "3 cards: Sol Ring, Arcane Signet, …" for the other player's notification. */
-function describeCards(names: string[]) {
-  return names.length === 1 ? names[0]! : `${names.length} cards: ${names.join(', ')}`
-}
 
 // Asks another player for cards from their cardpool: cardName, or several at
 // once as cardNames. Two players share one open trade: whoever opened it,

@@ -2,6 +2,7 @@ import {
   buildCardDeckUsage,
   cardNameKey,
   type CardpoolCardRecord,
+  type ImpactDeck,
   type TradeCard,
 } from '~/utils/cardpool'
 
@@ -15,9 +16,6 @@ export type DeckState = {
   name?: string
   cards: Array<{ name: string, group: string, quantity: number }>
 }
-
-/** A deck a traded card leaves: its key name, what it is called on screen, and its commander (for its art). */
-export type ImpactDeck = { deck: string, label: string, commander: string }
 
 export interface TradeSideState {
   name: string
@@ -104,6 +102,18 @@ function moveCards(giver: TradeSideState, receiver: TradeSideState, cards: Trade
     }
   }
   return changedDecks
+}
+
+/**
+ * Cards handed over in person, one way, on in-memory pools. `moved` names the copies
+ * that went, in the printing the cardpool had them. Pure; throws TradeTransferError.
+ */
+export function planPaperTransfer(giver: TradeSideState, receiver: TradeSideState, cards: TradeCard[]) {
+  const before = receiver.cards.length
+  const changedDecks = [...moveCards(giver, receiver, cards)]
+  const moved: TradeCard[] = receiver.cards.slice(before)
+    .map(({ name, printing }) => ({ name, ...(printing ? { printing } : {}) }))
+  return { changedDecks, moved }
 }
 
 /** Both directions of a trade on in-memory pools. Pure; throws TradeTransferError. */

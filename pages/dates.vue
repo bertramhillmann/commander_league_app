@@ -7,7 +7,7 @@
       subtitle="The league and its seasons, the drafts and everything else worth keeping a day free for."
     />
 
-    <DatesLeagueProgress />
+    <DatesLeagueProgress class="dates-progress" />
 
     <section v-if="timeline.length" class="dates-timeline" aria-label="Timeline">
       <DatesTimeline :entries="timeline" />
@@ -42,6 +42,11 @@ const undated = computed(() => settings.value.dates.drafts
 </script>
 
 <style lang="scss" scoped>
+// The bars keep to the timeline's column; nested to win over the component's own, wider width.
+.page--dates .dates-progress {
+  width: min(100%, 56rem);
+}
+
 .dates-timeline,
 .dates-undated {
   width: min(100%, 56rem);

@@ -16,13 +16,13 @@
       </label>
     </div>
 
-    <div class="standings-wrap">
+    <UITableScroll label="Commanders">
       <table class="standings">
         <thead>
           <tr>
             <th class="standings__th standings__th--rank">#</th>
             <th class="standings__th standings__th--name standings__th--player">Player</th>
-            <th class="standings__th standings__th--name">Commander</th>
+            <th class="standings__th standings__th--name standings__th--commander">Commander</th>
             <th class="standings__th standings__th--num">
               <button type="button" class="standings__sort-button standings__sort-button--num" @click="toggleSort('commanderMMR')">
                 <span>MMR</span>
@@ -31,7 +31,7 @@
             </th>
             <th class="standings__th standings__th--num">
               <button type="button" class="standings__sort-button standings__sort-button--num" @click="toggleSort('peakCommanderMMR')">
-                <span>Peak MMR</span>
+                <span class="th-long">Peak MMR</span><span class="th-short">Peak</span>
                 <span class="standings__sort-indicator">{{ sortIndicator('peakCommanderMMR') }}</span>
               </button>
             </th>
@@ -61,13 +61,13 @@
             </th>
             <th class="standings__th standings__th--num">
               <button type="button" class="standings__sort-button standings__sort-button--num" @click="toggleSort('avgPerGame')">
-                <span>Avg / Game</span>
+                <span class="th-long">Avg / Game</span><span class="th-short">Avg</span>
                 <span class="standings__sort-indicator">{{ sortIndicator('avgPerGame') }}</span>
               </button>
             </th>
             <th class="standings__th standings__th--num">
               <button type="button" class="standings__sort-button standings__sort-button--num" @click="toggleSort('totalLPoints')">
-                <span>L-Points</span>
+                <span class="th-long">L-Points</span><span class="th-short">L-Pts</span>
                 <span class="standings__sort-indicator">{{ sortIndicator('totalLPoints') }}</span>
               </button>
             </th>
@@ -90,13 +90,13 @@
                 {{ row.rank }}
               </span>
             </td>
-            <td class="standings__td standings__td--name">
+            <td class="standings__td standings__td--name standings__td--player">
               <div class="standings__pairing-name">
                 <PlayersPlayerPortrait :name="row.playerName" :size="34" :tone="rankTone(row.rank)" />
                 <NuxtLink class="standings__player-link" :to="`/players/${encodeURIComponent(row.playerName)}`">{{ displayName(row.playerName) }}</NuxtLink>
               </div>
             </td>
-            <td class="standings__td standings__td--name">
+            <td class="standings__td standings__td--name standings__td--commander">
               <div class="standings__pairing-name">
                 <span class="standings__tier-slot">
                   <IconsTierIcon v-if="row.commanderTier" :tier="row.commanderTier" :size="18" />
@@ -110,15 +110,19 @@
                   class="standings__commander-art"
                 >
                 <span v-else class="standings__commander-art standings__commander-art--fallback" />
-                <NuxtLink
-                  class="standings__commander-name"
-                  :to="`/commanders/${encodeURIComponent(row.commanderName)}`"
-                  @mouseenter="onCommanderEnter(row.playerName, row.commanderName, $event)"
-                  @mousemove="onMouseMove($event)"
-                  @mouseleave="onCommanderLeave"
-                >
-                  {{ row.commanderName }}
-                </NuxtLink>
+                <span class="standings__pairing-text">
+                  <NuxtLink
+                    class="standings__commander-name"
+                    :to="`/commanders/${encodeURIComponent(row.commanderName)}`"
+                    @mouseenter="onCommanderEnter(row.playerName, row.commanderName, $event)"
+                    @mousemove="onMouseMove($event)"
+                    @mouseleave="onCommanderLeave"
+                  >
+                    {{ row.commanderName }}
+                  </NuxtLink>
+                  <!-- Narrow screens: in place of the player column. -->
+                  <NuxtLink class="standings__pairing-player" :to="`/players/${encodeURIComponent(row.playerName)}`">{{ displayName(row.playerName) }}</NuxtLink>
+                </span>
               </div>
             </td>
             <td class="standings__td standings__td--num standings__td--mmr">
@@ -142,7 +146,7 @@
           </tr>
         </tbody>
       </table>
-    </div>
+    </UITableScroll>
 
     <div v-if="totalPages > 1" class="pairings__pagination">
       <div class="pairings__pagination-bar">
@@ -436,13 +440,6 @@ function onMouseMove(e: MouseEvent) {
   }
 }
 
-.standings-wrap {
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-  background: $color-bg-card;
-  box-shadow: $shadow-lg;
-}
-
 .standings {
   width: 100%;
   border-collapse: collapse;
@@ -460,6 +457,7 @@ function onMouseMove(e: MouseEvent) {
     &--rank { width: 2.5rem; text-align: center; }
     &--name { text-align: left; }
     &--player { width: 1%; } // as narrow as the longest name allows
+    &--commander { @include table-sticky-cell(rgba(3, 3, 3, 0.7)); }
   }
 
   &__sort-button {
@@ -516,6 +514,7 @@ function onMouseMove(e: MouseEvent) {
     &--num   { text-align: center; font-variant-numeric: tabular-nums; }
     &--rank  { text-align: center; }
     &--name  { text-align: left; }
+    &--commander { @include table-sticky-cell; }
     &--mmr   { color: $color-mmr; }
     &--total { font-weight: $font-weight-bold; color: $color-info; }
     &--lp    { color: $color-danger; }
@@ -524,6 +523,10 @@ function onMouseMove(e: MouseEvent) {
   // Your own rows: a gilt bar on the left, as on the dashboard.
   &__row--self &__td:first-child {
     box-shadow: inset 3px 0 0 $color-accent;
+  }
+
+  &__row--self &__td--commander {
+    @include table-sticky-cell(rgba($color-accent, 0.12));
   }
 
   &__rank {
@@ -543,6 +546,24 @@ function onMouseMove(e: MouseEvent) {
     align-items: center;
     gap: $spacing-2;
     white-space: nowrap;
+  }
+
+  &__pairing-text {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    min-width: 0;
+  }
+
+  &__pairing-player {
+    display: none;
+    @include ui-label(0.64rem);
+    color: $color-text-muted;
+    text-decoration: none;
+
+    &:hover {
+      color: $color-accent-light;
+    }
   }
 
   &__player-link {
@@ -657,6 +678,56 @@ function onMouseMove(e: MouseEvent) {
   font-variant-numeric: tabular-nums;
   color: $color-text-muted;
   letter-spacing: 0.03em;
+}
+
+@media (max-width: $breakpoint-table) {
+  .standings {
+    &__th,
+    &__td {
+      padding-inline: $spacing-2;
+    }
+
+    &__sort-button {
+      gap: 3px;
+    }
+  }
+}
+
+// The player moves under the commander: one column less to scroll past.
+@media (max-width: $breakpoint-xl) {
+  .standings {
+    &__th--player,
+    &__td--player {
+      display: none;
+    }
+
+    &__pairing-player {
+      display: block;
+    }
+  }
+}
+
+@media (max-width: $breakpoint-sm) {
+  .pairings__filter {
+    width: 100%;
+  }
+
+  .pairings__pagination {
+    padding-inline: 0;
+  }
+
+  // Room for the figures beside the column that stays in view.
+  .standings {
+    &__commander-art {
+      display: none;
+    }
+
+    &__commander-name {
+      width: 8.5rem;
+      line-height: 1.25;
+      white-space: normal;
+    }
+  }
 }
 </style>
 

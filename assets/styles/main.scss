@@ -140,6 +140,22 @@ th {
   letter-spacing: 0.1em;
 }
 
+// Column heads of wide tables: <span class="th-long"> and <span class="th-short">
+// side by side, the short one where the columns have to move together.
+.th-short {
+  display: none;
+}
+
+@media (max-width: $breakpoint-table) {
+  .th-long {
+    display: none;
+  }
+
+  .th-short {
+    display: inline;
+  }
+}
+
 .page {
   padding: $spacing-8;
   max-width: 1445px;

@@ -4,36 +4,39 @@
     <PlayersPlayerCarousel v-if="carousel && ranked.length" :entries="ranked" />
     <section v-else-if="podium.length" class="podium" aria-label="Top three players">
       <UIPodiumEmbers v-if="embers" />
-      <NuxtLink
-        v-for="entry in podium"
-        :key="entry.player.name"
-        class="podium__card"
-        :class="`podium__card--rank-${entry.player.rank}`"
-        :to="playerRoute(entry.player.name)"
-      >
-        <div class="podium__portrait">
-          <img
-            v-if="getPortrait(entry.player.name)"
-            :src="getPortrait(entry.player.name)!"
-            :alt="displayName(entry.player.name)"
-            class="podium__portrait-img"
-          />
-          <span v-else class="podium__portrait-fallback">{{ initials(displayName(entry.player.name)) }}</span>
-        </div>
-        <span class="podium__seal">{{ entry.player.rank }}</span>
-        <div class="podium__body">
-          <span class="podium__name">{{ displayName(entry.player.name) }}</span>
-          <span class="podium__rating">
-            <IconsPlayerRatingIcon :size="22" />{{ Math.round(entry.player.totalScore) }}
-          </span>
-          <dl class="podium__stats">
-            <div><dt>Games</dt><dd>{{ entry.player.gamesPlayed }}</dd></div>
-            <div><dt>Win %</dt><dd>{{ winRate(entry.player) }}</dd></div>
-            <div><dt>Cmdr MMR</dt><dd>{{ Math.round(entry.averageMmr.value) }}</dd></div>
-          </dl>
-          <span v-if="entry.topCommander" class="podium__signature">{{ entry.topCommander.commander }}</span>
-        </div>
-      </NuxtLink>
+      <!-- Phones: the row that is swiped. Wider: no box of its own, the cards sit in the podium grid. -->
+      <div ref="track" class="podium__track" @scroll.passive="focusCards">
+        <NuxtLink
+          v-for="entry in podium"
+          :key="entry.player.name"
+          class="podium__card"
+          :class="`podium__card--rank-${entry.player.rank}`"
+          :to="playerRoute(entry.player.name)"
+        >
+          <div class="podium__portrait">
+            <img
+              v-if="getPortrait(entry.player.name)"
+              :src="getPortrait(entry.player.name)!"
+              :alt="displayName(entry.player.name)"
+              class="podium__portrait-img"
+            />
+            <span v-else class="podium__portrait-fallback">{{ initials(displayName(entry.player.name)) }}</span>
+          </div>
+          <span class="podium__seal">{{ entry.player.rank }}</span>
+          <div class="podium__body">
+            <span class="podium__name">{{ displayName(entry.player.name) }}</span>
+            <span class="podium__rating">
+              <IconsPlayerRatingIcon :size="22" />{{ Math.round(entry.player.totalScore) }}
+            </span>
+            <dl class="podium__stats">
+              <div><dt>Games</dt><dd>{{ entry.player.gamesPlayed }}</dd></div>
+              <div><dt>Win %</dt><dd>{{ winRate(entry.player) }}</dd></div>
+              <div><dt>Cmdr MMR</dt><dd>{{ Math.round(entry.averageMmr.value) }}</dd></div>
+            </dl>
+            <span v-if="entry.topCommander" class="podium__signature">{{ entry.topCommander.commander }}</span>
+          </div>
+        </NuxtLink>
+      </div>
     </section>
 
     <!-- Between the player cards and the table (dashboard: how far the league is). -->
@@ -52,7 +55,7 @@
               class="roster__sort-option"
               :class="{ 'roster__sort-option--active': sortKey === option.key }"
               :aria-pressed="sortKey === option.key"
-              @click="sortKey = option.key"
+              @click="sortBy(option.key)"
             >
               {{ option.label }}
             </button>
@@ -60,99 +63,96 @@
         </div>
       </div>
 
-      <div class="roster__table" role="table" aria-label="Player roster" :style="{ '--roster-columns': gridColumns }">
-        <div class="roster__row roster__row--head" role="row">
-          <span role="columnheader">#</span>
-          <span role="columnheader">Player</span>
-          <span role="columnheader">Rating</span>
-          <span role="columnheader" class="roster__col--num">Games</span>
-          <span role="columnheader" class="roster__col--num">Win %</span>
-          <span role="columnheader" class="roster__col--num roster__col--wide">Avg Cmdr MMR</span>
-          <template v-if="seasons.length">
+      <UITableScroll label="Player roster">
+        <div class="roster__table" role="table" aria-label="Player roster" :style="{ '--roster-columns': gridColumns, '--roster-averages': seasons.length ? 2 : 1 }">
+          <div class="roster__row roster__row--head" role="row">
             <span
+              v-for="column in columns"
+              :key="column.label"
               role="columnheader"
-              class="roster__col--num roster__col--wide"
-              title="Average of the season averages (points per game) over every season played"
-            >Seasons Avg</span>
-            <span
-              role="columnheader"
-              class="roster__col--num roster__col--wide"
-              :title="currentSeason ? `${currentSeason.label}: average points per game` : undefined"
-            >{{ currentSeason ? seasonShortLabel(currentSeason.label) : 'Season' }} Avg</span>
-          </template>
-          <span v-else role="columnheader" class="roster__col--num roster__col--wide">Avg / game</span>
-          <span role="columnheader" class="roster__col--wide">Top Commander</span>
-        </div>
-
-        <div
-          v-for="row in rows"
-          :key="row.player.name"
-          class="roster__row"
-          :class="{ 'roster__row--podium': row.player.rank <= 3, 'roster__row--self': row.player.name === loggedInPlayerName }"
-          role="row"
-          @click="navigateTo(playerRoute(row.player.name))"
-        >
-          <span class="roster__rank" :class="`roster__rank--${row.player.rank}`" role="cell">{{ row.player.rank }}</span>
-
-          <span class="roster__player" role="cell">
-            <PlayersPlayerPortrait
-              :name="row.player.name"
-              :src="getPortrait(row.player.name)"
-              :size="40"
-              :tone="rankTone(row.player.rank)"
-            />
-            <span class="roster__identity">
-              <NuxtLink class="roster__name" :to="playerRoute(row.player.name)" @click.stop>{{ displayName(row.player.name) }}</NuxtLink>
-              <span v-if="row.signal" class="roster__signal" :title="row.signal.summary">{{ row.signal.title }}</span>
-              <span v-else-if="row.player.provisional" class="roster__signal roster__signal--muted">Provisional</span>
-            </span>
-          </span>
-
-          <span class="roster__rating" role="cell">
-            <span class="roster__rating-value"><IconsPlayerRatingIcon :size="18" />{{ Math.round(row.player.totalScore) }}</span>
-            <span class="roster__rating-bar" aria-hidden="true">
-              <span :style="{ width: `${row.ratingShare}%` }" />
-            </span>
-          </span>
-
-          <span class="roster__col--num" role="cell">{{ row.player.gamesPlayed }}</span>
-          <span class="roster__col--num" role="cell">{{ winRate(row.player) }}%</span>
-
-          <span
-            class="roster__col--num roster__col--wide roster__mmr"
-            role="cell"
-            :title="`Avg Commander MMR: ${Math.round(row.averageMmr.value)}${row.averageMmr.estimated ? ' (projected with fallback slots)' : ''}`"
-          >
-            <span v-if="row.averageMmr.estimated" class="roster__mmr-warning" aria-label="Projected value">⚠</span>
-            <IconsMmrIcon v-else :size="11" />{{ Math.round(row.averageMmr.value) }}
-          </span>
-
-          <template v-if="seasons.length">
-            <span class="roster__col--num roster__col--wide roster__muted" role="cell">{{ formatScore(allSeasonsAverage(row.player)) }}</span>
-            <span class="roster__col--num roster__col--wide roster__muted" role="cell">{{ formatScore(currentSeasonAverage(row.player)) }}</span>
-          </template>
-          <span v-else class="roster__col--num roster__col--wide roster__muted" role="cell">{{ formatAveragePoints(row.player.avgPerGame) }}</span>
-
-          <span class="roster__commander roster__col--wide" role="cell">
-            <NuxtLink
-              v-if="row.topCommander"
-              class="roster__commander-link"
-              :to="`/commanders/${encodeURIComponent(row.topCommander.commander)}`"
-              @click.stop
-              @mouseenter="onCommanderEnter(row.player.name, row.topCommander.commander, $event)"
-              @mousemove="onCommanderMove"
-              @mouseleave="hover.visible = false"
+              :class="column.class"
+              :title="column.title"
+              :aria-sort="column.sort === sortKey ? (sortAscending ? 'ascending' : 'descending') : undefined"
             >
-              <IconsTierIcon :tier="row.topCommander.tier" :size="20" :title="tierLabel(row.topCommander.tier)" />
-              <span class="roster__commander-name">{{ row.topCommander.commander }}</span>
-              <span class="roster__commander-mmr"><IconsMmrIcon :size="11" />{{ Math.round(row.topCommander.mmr) }}</span>
-            </NuxtLink>
-            <span v-else class="roster__muted">—</span>
-          </span>
-        </div>
+              <button v-if="column.sort" type="button" class="roster__sort-button" @click="toggleSort(column.sort)">
+                <span v-if="column.short" class="th-long">{{ column.label }}</span>
+                <span :class="{ 'th-short': column.short }">{{ column.short ?? column.label }}</span>
+                <span class="roster__sort-indicator" aria-hidden="true">{{ sortIndicator(column.sort) }}</span>
+              </button>
+              <template v-else>{{ column.label }}</template>
+            </span>
+          </div>
 
-        <p v-if="rows.length === 0" class="roster__empty">No players on the ledger yet.</p>
-      </div>
+          <div
+            v-for="row in rows"
+            :key="row.player.name"
+            class="roster__row"
+            :class="{ 'roster__row--podium': row.player.rank <= 3, 'roster__row--self': row.player.name === loggedInPlayerName }"
+            role="row"
+            @click="navigateTo(playerRoute(row.player.name))"
+          >
+            <span class="roster__rank" :class="`roster__rank--${row.player.rank}`" role="cell">{{ row.player.rank }}</span>
+
+            <span class="roster__player" role="cell">
+              <PlayersPlayerPortrait
+                :name="row.player.name"
+                :src="getPortrait(row.player.name)"
+                :size="40"
+                :tone="rankTone(row.player.rank)"
+              />
+              <span class="roster__identity">
+                <NuxtLink class="roster__name" :to="playerRoute(row.player.name)" @click.stop>{{ displayName(row.player.name) }}</NuxtLink>
+                <span v-if="row.signal" class="roster__signal" :title="row.signal.summary">{{ row.signal.title }}</span>
+                <span v-else-if="row.player.provisional" class="roster__signal roster__signal--muted">Provisional</span>
+              </span>
+            </span>
+
+            <span class="roster__rating" role="cell">
+              <span class="roster__rating-value"><IconsPlayerRatingIcon :size="18" />{{ Math.round(row.player.totalScore) }}</span>
+              <span class="roster__rating-bar" aria-hidden="true">
+                <span :style="{ width: `${row.ratingShare}%` }" />
+              </span>
+            </span>
+
+            <span class="roster__col--num" role="cell">{{ row.player.gamesPlayed }}</span>
+            <span class="roster__col--num" role="cell">{{ winRate(row.player) }}%</span>
+
+            <span
+              class="roster__col--num roster__mmr"
+              role="cell"
+              :title="`Avg Commander MMR: ${Math.round(row.averageMmr.value)}${row.averageMmr.estimated ? ' (projected with fallback slots)' : ''}`"
+            >
+              <span v-if="row.averageMmr.estimated" class="roster__mmr-warning" aria-label="Projected value">⚠</span>
+              <IconsMmrIcon v-else :size="11" />{{ Math.round(row.averageMmr.value) }}
+            </span>
+
+            <template v-if="seasons.length">
+              <span class="roster__col--num roster__muted" role="cell">{{ formatScore(allSeasonsAverage(row.player)) }}</span>
+              <span class="roster__col--num roster__muted" role="cell">{{ formatScore(currentSeasonAverage(row.player)) }}</span>
+            </template>
+            <span v-else class="roster__col--num roster__muted" role="cell">{{ formatAveragePoints(row.player.avgPerGame) }}</span>
+
+            <span class="roster__commander" role="cell">
+              <NuxtLink
+                v-if="row.topCommander"
+                class="roster__commander-link"
+                :to="`/commanders/${encodeURIComponent(row.topCommander.commander)}`"
+                @click.stop
+                @mouseenter="onCommanderEnter(row.player.name, row.topCommander.commander, $event)"
+                @mousemove="onCommanderMove"
+                @mouseleave="hover.visible = false"
+              >
+                <IconsTierIcon :tier="row.topCommander.tier" :size="20" :title="tierLabel(row.topCommander.tier)" />
+                <span class="roster__commander-name">{{ row.topCommander.commander }}</span>
+                <span class="roster__commander-mmr"><IconsMmrIcon :size="11" />{{ Math.round(row.topCommander.mmr) }}</span>
+              </NuxtLink>
+              <span v-else class="roster__muted">—</span>
+            </span>
+          </div>
+
+          <p v-if="rows.length === 0" class="roster__empty">No players on the ledger yet.</p>
+        </div>
+      </UITableScroll>
     </section>
 
     <Teleport to="body">
@@ -190,11 +190,11 @@ const now = Date.now()
 
 // ── Portrait images ────────────────────────────────────────────────────────────
 
-const portraitModules = import.meta.glob('../../assets/img/*.png', { eager: true, import: 'default' }) as Record<string, string>
+const portraitModules = import.meta.glob('../../assets/img/*.webp', { eager: true, import: 'default' }) as Record<string, string>
 
 const portraits = Object.fromEntries(
   Object.entries(portraitModules).map(([path, url]) => {
-    const name = path.split('/').pop()?.replace(/\.png$/i, '').toLowerCase() ?? ''
+    const name = path.split('/').pop()?.replace(/\.webp$/i, '').toLowerCase() ?? ''
     return [name, url]
   }),
 )
@@ -283,6 +283,45 @@ const podium = computed(() => {
   return top.length === 3 ? [top[1], top[0], top[2]] : top
 })
 
+// ── Podium on phones: the card in the middle of the swiped row stands out ──────
+
+const track = ref<HTMLElement | null>(null)
+
+/** --focus on every card: 1 in the middle of the row, falling to 0 one card further. */
+function focusCards() {
+  const el = track.value
+  if (!el?.clientWidth) return // display: contents, so not a row: wider screens
+  const middle = el.scrollLeft + el.clientWidth / 2
+  for (const card of el.children as HTMLCollectionOf<HTMLElement>) {
+    const distance = Math.abs(card.offsetLeft + card.offsetWidth / 2 - middle) / card.offsetWidth
+    card.style.setProperty('--focus', Math.max(0, 1 - distance).toFixed(3))
+  }
+}
+
+/** The row opens on the leader, with second and third place at its sides. */
+function centreLeader() {
+  const el = track.value
+  const leader = el?.querySelector<HTMLElement>('.podium__card--rank-1')
+  if (el && leader) el.scrollLeft = leader.offsetLeft + leader.offsetWidth / 2 - el.clientWidth / 2
+}
+
+// The row gets its width when it first shows, or when a wide window turns narrow.
+let trackWidth = 0
+let trackObserver: ResizeObserver | null = null
+watch(track, (el) => {
+  trackObserver?.disconnect()
+  trackWidth = 0
+  if (!el) return
+  trackObserver = new ResizeObserver(() => {
+    if (!trackWidth && el.clientWidth) centreLeader()
+    trackWidth = el.clientWidth
+    focusCards()
+  })
+  trackObserver.observe(el)
+}, { flush: 'post' })
+watch(podium, focusCards, { flush: 'post' })
+onBeforeUnmount(() => trackObserver?.disconnect())
+
 type SortKey = 'rank' | 'games' | 'winRate' | 'mmr' | 'allSeasons' | 'season' | 'name'
 
 const sortOptions = computed(() => [
@@ -296,6 +335,54 @@ const sortOptions = computed(() => [
 ])
 
 const sortKey = ref<SortKey>('rank')
+const sortReversed = ref(false)
+
+function sortBy(key: SortKey) {
+  sortKey.value = key
+  sortReversed.value = false
+}
+
+/** The column heads: a second click turns the order round. */
+function toggleSort(key: SortKey) {
+  if (sortKey.value === key) sortReversed.value = !sortReversed.value
+  else sortBy(key)
+}
+
+// Figures start with the highest, names with A.
+const sortAscending = computed(() => (sortKey.value === 'name') !== sortReversed.value)
+
+function sortIndicator(key: SortKey) {
+  if (sortKey.value !== key) return '↕'
+  return sortAscending.value ? '↑' : '↓'
+}
+
+type RosterColumn = { label: string, short?: string, sort?: SortKey, title?: string, class?: string }
+
+const columns = computed((): RosterColumn[] => [
+  { label: '#' },
+  { label: 'Player', sort: 'name', class: 'roster__col--player' },
+  { label: 'Rating', sort: 'rank' },
+  { label: 'Games', sort: 'games', class: 'roster__col--num' },
+  { label: 'Win %', sort: 'winRate', class: 'roster__col--num' },
+  { label: 'Cmdr MMR', sort: 'mmr', class: 'roster__col--num', title: 'Average commander MMR' },
+  ...(seasons.value.length
+    ? [
+        {
+          label: 'Seasons Avg', short: 'Avg',
+          sort: 'allSeasons' as const,
+          class: 'roster__col--num',
+          title: 'Average of the season averages (points per game) over every season played',
+        },
+        {
+          label: `${currentSeason.value ? seasonShortLabel(currentSeason.value.label) : 'Season'} Avg`,
+          sort: 'season' as const,
+          class: 'roster__col--num',
+          title: currentSeason.value ? `${currentSeason.value.label}: average points per game` : undefined,
+        },
+      ]
+    : [{ label: 'Avg / game', sort: 'season' as const, class: 'roster__col--num' }]),
+  { label: 'Top Commander' },
+])
 
 const maxRating = computed(() => Math.max(1, ...standings.value.map((player) => player.totalScore)))
 
@@ -303,8 +390,16 @@ function winRate(player: Pick<LeagueStanding, 'gamesPlayed' | 'baseWins'>): numb
   return player.gamesPlayed > 0 ? Math.round((player.baseWins / player.gamesPlayed) * 100) : 0
 }
 
-function seasonAverage(player: LeagueStanding) {
-  return currentSeason.value ? (currentSeasonAverage(player) ?? -Infinity) : player.avgPerGame
+/** The figure a player is sorted by; null when they have none. */
+function sortValue(entry: { player: LeagueStanding, averageMmr: { value: number } }): number | null {
+  switch (sortKey.value) {
+    case 'games': return entry.player.gamesPlayed
+    case 'winRate': return winRate(entry.player)
+    case 'mmr': return entry.averageMmr.value
+    case 'allSeasons': return allSeasonsAverage(entry.player)
+    case 'season': return currentSeason.value ? currentSeasonAverage(entry.player) : entry.player.avgPerGame
+    default: return -entry.player.rank
+  }
 }
 
 const rows = computed(() => {
@@ -316,17 +411,16 @@ const rows = computed(() => {
     ratingShare: Math.max(2, Math.round((player.totalScore / maxRating.value) * 100)),
   }))
 
-  const byRank = (left: typeof entries[number], right: typeof entries[number]) => left.player.rank - right.player.rank
+  const direction = sortReversed.value ? -1 : 1
   return entries.sort((left, right) => {
-    switch (sortKey.value) {
-      case 'games': return right.player.gamesPlayed - left.player.gamesPlayed || byRank(left, right)
-      case 'winRate': return winRate(right.player) - winRate(left.player) || byRank(left, right)
-      case 'mmr': return right.averageMmr.value - left.averageMmr.value || byRank(left, right)
-      case 'allSeasons': return (allSeasonsAverage(right.player) ?? -Infinity) - (allSeasonsAverage(left.player) ?? -Infinity) || byRank(left, right)
-      case 'season': return seasonAverage(right.player) - seasonAverage(left.player) || byRank(left, right)
-      case 'name': return displayName(left.player.name).localeCompare(displayName(right.player.name))
-      default: return byRank(left, right)
+    if (sortKey.value === 'name') {
+      return direction * displayName(left.player.name).localeCompare(displayName(right.player.name))
     }
+    const a = sortValue(left)
+    const b = sortValue(right)
+    // Players without the figure come last, whichever way round.
+    if (a === null || b === null) return Number(a === null) - Number(b === null) || left.player.rank - right.player.rank
+    return direction * (b - a) || left.player.rank - right.player.rank
   })
 })
 
@@ -380,6 +474,10 @@ function onCommanderMove(event: MouseEvent) {
   gap: $spacing-4;
   max-width: 980px;
   margin: 0 auto $spacing-12;
+
+  &__track {
+    display: contents;
+  }
 
   &__card {
     --metal: #{$color-accent};
@@ -584,11 +682,53 @@ function onCommanderMove(event: MouseEvent) {
     }
   }
 
-  // Same table treatment as the standings.
+  // Never narrower than its columns: <UITableScroll> scrolls the rest.
   &__table {
-    overflow-x: auto;
-    background: $color-bg-card;
-    box-shadow: $shadow-lg;
+    min-width: min-content;
+  }
+
+  &__sort-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-align: inherit;
+    text-transform: inherit;
+    cursor: pointer;
+
+    &:hover { color: $color-text; }
+  }
+
+  &__sort-indicator {
+    min-width: 10px;
+    color: $color-accent;
+    text-align: center;
+  }
+
+  // The names stay in view while the figures scroll. The cell fills the row's
+  // whole height (its padding included), so nothing shows above or below it.
+  &__player,
+  &__col--player {
+    align-self: stretch;
+    margin: -6px 0 -6px (-$spacing-2);
+    padding: 6px 0 6px $spacing-2;
+    @include table-sticky-cell;
+  }
+
+  &__col--player {
+    display: flex;
+    align-items: center;
+    margin-block: -$spacing-2;
+    @include table-sticky-cell(rgba(3, 3, 3, 0.7));
+  }
+
+  &__row--self &__player {
+    @include table-sticky-cell(rgba($color-accent, 0.12));
   }
 
   &__row {
@@ -788,38 +928,102 @@ function onCommanderMove(event: MouseEvent) {
   }
 }
 
-@media (max-width: 1100px) {
+// Tighter columns: down to about 1100px they fit, below that the table scrolls.
+@media (max-width: $breakpoint-table) {
   .roster__row {
-    grid-template-columns: 2.5rem minmax(12rem, 1.6fr) minmax(8rem, 1fr) 4rem 4rem;
+    grid-template-columns: 2.5rem minmax(10rem, 1.5fr) minmax(5.5rem, 0.8fr) 4rem 4rem 5.25rem repeat(var(--roster-averages), 4rem) minmax(13.5rem, 1.6fr);
+    gap: $spacing-2;
   }
 
-  .roster__col--wide {
+  .roster__rating-bar {
     display: none;
   }
 }
 
 @media (max-width: $breakpoint-md) {
-  .podium {
-    grid-template-columns: 1fr;
-    max-width: 360px;
+  // The podium spans the screen here and clips the embers itself.
+  .player-roster--embers {
+    overflow-x: visible;
+  }
 
-    &__card--rank-1 {
-      order: -1;
+  // A swiped row: the card in the middle is full size and lit, its neighbours
+  // stand back smaller and darker (--focus, from the script).
+  .podium {
+    --card: min(255px, 68vw);
+
+    display: block;
+    max-width: none;
+    margin: 0 calc(50% - 50vw) $spacing-4;
+    overflow-x: clip;
+
+    &__track {
+      position: relative; // the cards' offsets are measured from here
+      display: flex;
+      // Room at the sides so the first and last card reach the middle too;
+      // above and below for the card shadows, which the scroll box would cut off.
+      padding: $spacing-2 calc(50% - var(--card) / 2) $spacing-8;
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      scroll-snap-type: x mandatory;
+      scrollbar-width: none;
+
+      &::-webkit-scrollbar { display: none; }
     }
+
+    &__card {
+      flex: 0 0 var(--card);
+      min-width: 0;
+      scroll-snap-align: center;
+      scroll-snap-stop: always;
+      transform-origin: center bottom;
+      // Follows the finger: a transition would lag behind it.
+      transition: none;
+
+      &,
+      &:hover {
+        transform: scale(calc(0.84 + 0.16 * var(--focus, 1)));
+      }
+
+      // The shade over the cards at the sides.
+      &::after {
+        content: '';
+        position: absolute;
+        inset: -1px;
+        z-index: 3;
+        background: #050404;
+        opacity: calc(0.6 * (1 - var(--focus, 1)));
+        pointer-events: none;
+      }
+
+      // As tall as the others: here the middle makes a card bigger, not its rank.
+      &--rank-1 .podium__portrait { aspect-ratio: 4 / 3.6; }
+    }
+
+    &__stats > div {
+      min-width: 0;
+      padding-inline: 6px;
+      white-space: nowrap;
+    }
+  }
+
+  // Sorted by the column heads alone.
+  .roster__toolbar {
+    display: none;
   }
 
   .roster__row {
-    grid-template-columns: 2rem minmax(0, 1fr) 5.5rem 3.5rem;
-    gap: $spacing-2;
+    grid-template-columns: 1.75rem minmax(8.5rem, 1fr) 5rem 4rem 4rem 5rem repeat(var(--roster-averages), 4rem) minmax(10.5rem, 1.6fr);
     padding-inline: $spacing-3;
-
-    > :nth-child(5) {
-      display: none;
-    }
   }
 
-  .roster__rating-bar {
-    display: none;
+  .roster__player {
+    gap: $spacing-2;
+  }
+
+  // On two lines, so the column fits beside the names that stay in view.
+  .roster__commander-name {
+    line-height: 1.25;
+    white-space: normal;
   }
 }
 </style>

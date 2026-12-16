@@ -29,6 +29,14 @@ function describeTradeEvent(lastEvent: unknown, counterpart: string): { title: s
     case 'confirmed': return { title: `${who} accepted the conditions`, message: `${who} confirmed your trade. Confirm it too to complete it.` }
     case 'unconfirmed': return { title: 'Confirmation withdrawn', message: `${who} withdrew their confirmation.` }
     case 'completed': return { title: 'Trade completed', message: `The cards of your trade with ${counterpart} changed hands.` }
+    case 'paper': return {
+      title: 'Cards handed over',
+      message: `${who} handed you ${detail ?? 'cards'} in person, now in your cardpool. Gave something back? Scan it today with Paper Trade Cards.`,
+    }
+    case 'paper-matched': return {
+      title: 'Paper Trade completed',
+      message: `${who} handed you ${detail ?? 'cards'} in person. Together with your cards of today it is one Paper Trade.`,
+    }
     case 'cancelled': return { title: 'Trade cancelled', message: `${who} called off your trade.` }
     default: return null
   }

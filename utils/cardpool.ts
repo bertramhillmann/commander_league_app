@@ -499,6 +499,8 @@ export interface CardpoolResponse {
     /** Copies waiting for an admin's confirmation. */
     irregular?: number
     printing?: CardPrinting
+    /** Owner only: every printing owned, when the copies are of several. */
+    printings?: CardPrinting[]
     /** On the official game changer list. */
     gameChanger?: boolean
   }>
@@ -955,10 +957,38 @@ export interface TradeRecord {
   /** Goes up whenever the cards change; a confirmation names the revision it agrees to. */
   revision: number
   comments: TradeComment[]
+  /** Cards were handed over in person and scanned (Paper Trade Cards). */
+  paper?: boolean
   /** Seeded test data. */
   demo?: boolean
   createdAt?: string
   updatedAt?: string
+}
+
+/** What a trade done in person is called: a Paper Trade once both players' cards are in, one way until then. */
+export function paperTradeLabel(trade: Pick<TradeRecord, 'paper' | 'requestedCards' | 'offeredCards'>) {
+  if (!trade.paper) return ''
+  return trade.requestedCards.length && trade.offeredCards.length ? 'Paper Trade' : 'Paper, one way'
+}
+
+/** A deck a traded card leaves: its key name, what it is called on screen, and its commander (for its art). */
+export interface ImpactDeck {
+  deck: string
+  label: string
+  commander: string
+}
+
+/** A card whose last copy goes in a trade, with the decks holding it. */
+export interface DeckImpactCard {
+  name: string
+  decks: string[]
+  deckInfo?: ImpactDeck[]
+}
+
+/** Cards one player handed the other in person, still without the other half of the trade. */
+export interface PaperHalf {
+  giver: string
+  cards: TradeCard[]
 }
 
 /** Splits comment text into plain text and [Card Name] references. */

@@ -49,16 +49,18 @@
               <div class="trade__main">
                 <header class="trade__head">
                   <p class="trade__title">
-                    <span class="trade__direction" :title="isOutgoing(trade, section.viewer) ? `${who(section.viewer)} asked for cards` : `${who(section.viewer)} got asked for cards`">
+                    <span v-if="trade.paper" class="trade__direction" title="Done in person">⇄</span>
+                    <span v-else class="trade__direction" :title="isOutgoing(trade, section.viewer) ? `${who(section.viewer)} asked for cards` : `${who(section.viewer)} got asked for cards`">
                       {{ isOutgoing(trade, section.viewer) ? '→' : '←' }}
                     </span>
                     <template v-if="isMe(trade.requester)">You</template>
                     <NuxtLink v-else :to="playerRoute(trade.requester)">{{ displayName(trade.requester) }}</NuxtLink>
-                    asked
+                    {{ trade.paper ? '&' : 'asked' }}
                     <template v-if="isMe(trade.owner)">you</template>
                     <NuxtLink v-else :to="playerRoute(trade.owner)">{{ displayName(trade.owner) }}</NuxtLink>
                   </p>
                   <span class="trade__status" :class="`trade__status--${statusOf(trade).tone}`">{{ statusOf(trade).label }}</span>
+                  <span v-if="trade.paper" class="trade__paper" title="Cards were handed over in person and scanned">{{ paperTradeLabel(trade) }}</span>
                   <span v-if="trade.demo" class="trade__demo" title="Seeded test data">Demo</span>
                   <span class="trade__dates">
                     Opened {{ formatDate(trade.createdAt) }}
@@ -72,8 +74,8 @@
                     <p v-if="side.cards.length === 0" class="trade__side-empty">{{ side.empty }}</p>
                     <ul v-else class="trade__cards">
                       <li
-                        v-for="card in side.cards"
-                        :key="card.name"
+                        v-for="(card, index) in side.cards"
+                        :key="`${card.name}-${index}`"
                         class="trade__card"
                         @mouseenter="showPreview(card, $event)"
                         @mousemove="movePreview"
@@ -138,7 +140,7 @@ import {
 } from '~/services/scryfallService'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { formatPlayerName } from '~/utils/playerNames'
-import type { TradeCard, TradeRecord } from '~/utils/cardpool'
+import { paperTradeLabel, type TradeCard, type TradeRecord } from '~/utils/cardpool'
 
 const { displayName } = usePlayerNames()
 
@@ -163,6 +165,8 @@ watch(lastChanged, (changed) => {
   if (!changed || !data.value) return
   const rest = data.value.trades.filter((trade) => trade.id !== changed.id)
   data.value = { ...data.value, trades: [changed, ...rest] }
+  // Completing a trade can take the other half of a Paper Trade into it.
+  if (changed.paper) void refresh()
 })
 
 // /trades?trade=<id> opens that trade.
@@ -323,13 +327,13 @@ function tradeSides(trade: TradeRecord, viewer: string) {
       key: 'get',
       label: gets(viewer),
       cards: outgoing ? trade.requestedCards : trade.offeredCards,
-      empty: 'Nothing picked yet',
+      empty: trade.paper ? 'Nothing handed over' : 'Nothing picked yet',
     },
     {
       key: 'give',
       label: gets(counterpart(trade, viewer)),
       cards: outgoing ? trade.offeredCards : trade.requestedCards,
-      empty: 'Nothing picked yet',
+      empty: trade.paper ? 'Nothing handed over' : 'Nothing picked yet',
     },
   ]
 }
@@ -355,10 +359,10 @@ function statusOf(trade: TradeRecord) {
   return { label: 'Open', tone: 'open' }
 }
 
-const playerPortraits = import.meta.glob('../assets/img/*.png', { eager: true, import: 'default' }) as Record<string, string>
+const playerPortraits = import.meta.glob('../assets/img/*.webp', { eager: true, import: 'default' }) as Record<string, string>
 
 function portrait(name: string) {
-  return playerPortraits[`../assets/img/${name.toLowerCase()}.png`] ?? null
+  return playerPortraits[`../assets/img/${name.toLowerCase()}.webp`] ?? null
 }
 
 function playerRoute(name: string) {
@@ -636,6 +640,7 @@ $faulty-color: #e0605a;
 }
 
 .trade__status,
+.trade__paper,
 .trade__demo {
   padding: 1px 8px;
   border-radius: $border-radius-full;
@@ -661,6 +666,11 @@ $faulty-color: #e0605a;
     background: rgba(255, 255, 255, 0.06);
     color: $color-text-muted;
   }
+}
+
+.trade__paper {
+  border: 1px solid rgba($color-accent, 0.6);
+  color: $color-accent;
 }
 
 .trade__demo {

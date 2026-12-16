@@ -32,6 +32,7 @@
             <header class="trade-dialog__head">
               <p class="trade-dialog__eyebrow">
                 Trade · opened {{ formatDate(trade.createdAt) }}
+                <span v-if="trade.paper" class="trade-dialog__chip trade-dialog__chip--paper">{{ paperTradeLabel(trade) }}</span>
                 <span v-if="trade.demo" class="trade-dialog__chip trade-dialog__chip--demo">Demo</span>
               </p>
               <div class="trade-dialog__duel">
@@ -53,6 +54,7 @@
               </div>
               <h2 id="trade-dialog-title" class="trade-dialog__title">You &amp; {{ themShown }}</h2>
               <p class="trade-dialog__status" :class="`trade-dialog__status--${statusTone}`">{{ statusText }}</p>
+              <p v-if="paperNote" class="trade-dialog__paper">{{ paperNote }}</p>
             </header>
 
             <!-- What changes hands -->
@@ -68,8 +70,8 @@
 
                 <ul v-if="side.cards.length" class="trade-side__cards">
                   <li
-                    v-for="card in side.cards"
-                    :key="card.name"
+                    v-for="(card, index) in side.cards"
+                    :key="`${card.name}-${index}`"
                     class="trade-card"
                     :data-preview-key="cardKey(card)"
                     tabindex="0"
@@ -211,41 +213,15 @@
           </div>
 
           <!-- Giving away the last copy of a card a deck plays: ask first. -->
-          <div v-if="deckWarning" class="trade-warning" role="alertdialog" aria-modal="true" aria-labelledby="trade-warning-title">
-            <div class="trade-warning__panel">
-              <p class="trade-warning__eyebrow">Before you confirm</p>
-              <h3 id="trade-warning-title" class="trade-warning__title">Cards will leave your decks</h3>
-              <p class="trade-warning__text">
-                Once this trade completes, these cards are removed automatically from all your deck lists.
-                The decks will be faulty until you replace them.
-              </p>
-              <ul class="trade-warning__list">
-                <li v-for="card in deckWarning" :key="card.name">
-                  <strong>{{ card.name }}</strong>
-                  <!-- The decks it leaves, by their commander's card. -->
-                  <ul class="trade-warning__decks" :aria-label="`Decks holding ${card.name}`">
-                    <li v-for="deck in impactDecks(card)" :key="deck.deck" class="trade-warning__deck" tabindex="0">
-                      <img
-                        v-if="commanderImage(deck.commander)"
-                        :src="commanderImage(deck.commander)!"
-                        :alt="deck.label"
-                        class="trade-warning__commander"
-                        draggable="false"
-                      />
-                      <span v-else class="trade-warning__commander trade-warning__commander--plate">{{ deck.commander }}</span>
-                      <span class="trade-warning__deck-name" role="tooltip">{{ deck.label }}</span>
-                    </li>
-                  </ul>
-                </li>
-              </ul>
-              <div class="trade-warning__actions">
-                <button type="button" class="trade-dialog__button" :disabled="busy" @click="deckWarning = null">Keep my cards</button>
-                <button type="button" class="trade-dialog__button trade-dialog__button--primary" :disabled="busy" @click="confirmWithDeckRemoval">
-                  Remove from decks &amp; confirm
-                </button>
-              </div>
-            </div>
-          </div>
+          <TradesDeckRemovalWarning
+            v-if="deckWarning"
+            :cards="deckWarning"
+            :busy="busy"
+            intro="Once this trade completes, these cards are removed automatically from all your deck lists."
+            confirm-label="Remove from decks & confirm"
+            @keep="deckWarning = null"
+            @confirm="confirmWithDeckRemoval"
+          />
         </section>
       </div>
     </Transition>
@@ -272,8 +248,10 @@ import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { formatPlayerName } from '~/utils/playerNames'
 import {
   splitCardReferences,
-  splitCommanderNames,
+  paperTradeLabel,
   TRADE_COMMENT_MAX_LENGTH,
+  type DeckImpactCard,
+  type PaperHalf,
   type TradeCard,
   type TradeRecord,
 } from '~/utils/cardpool'
@@ -287,6 +265,8 @@ const { notifications, tradeRevision, dismiss } = useRealtimeNotifications()
 const { refreshOpenCount } = useOpenTrades()
 
 const trade = ref<TradeRecord | null>(null)
+/** Cards one of you handed the other in person: they join this open trade when it completes. */
+const paperHalf = ref<PaperHalf | null>(null)
 const loading = ref(false)
 const loadError = ref('')
 const busy = ref(false)
@@ -296,30 +276,7 @@ const cancelArmed = ref(false)
 const draft = ref('')
 const panel = ref<HTMLElement | null>(null)
 /** Own cards that would leave decks; set while the warning is open. */
-type ImpactDeck = { deck: string, label: string, commander: string }
-type DeckImpactCard = { name: string, decks: string[], deckInfo?: ImpactDeck[] }
 const deckWarning = ref<DeckImpactCard[] | null>(null)
-
-// Commander cards for the warning: each deck is shown by its (first) commander.
-const { preloadCommanderImages, getCachedCommanderImage } = useImageCache()
-
-function impactDecks(card: DeckImpactCard): ImpactDeck[] {
-  return card.deckInfo ?? card.decks.map((deck) => ({ deck, label: deck, commander: deck.replace(/\s*\(\d+\)$/, '') }))
-}
-
-function commanderCardName(commander: string) {
-  return splitCommanderNames(commander)[0] ?? commander
-}
-
-function commanderImage(commander: string) {
-  return getCachedCommanderImage(commander, 'art_crop') ?? getCachedCommanderImage(commanderCardName(commander), 'art_crop')
-}
-
-watch(deckWarning, (cards) => {
-  if (!cards?.length) return
-  const names = cards.flatMap((card) => impactDecks(card).map((deck) => commanderCardName(deck.commander)))
-  void preloadCommanderImages([...new Set(names)], ['art_crop'])
-})
 const commentList = ref<HTMLElement | null>(null)
 
 // ── Loading ──────────────────────────────────────────────────────────────────
@@ -328,8 +285,11 @@ async function load(id: string, quiet = false) {
   if (!quiet) loading.value = true
   loadError.value = ''
   try {
-    const response = await $fetch<{ trade: TradeRecord }>(`/api/trades/${encodeURIComponent(id)}`)
-    if (openTradeId.value === id) trade.value = response.trade
+    const response = await $fetch<{ trade: TradeRecord, paperHalf: PaperHalf | null }>(`/api/trades/${encodeURIComponent(id)}`)
+    if (openTradeId.value === id) {
+      trade.value = response.trade
+      paperHalf.value = response.paperHalf
+    }
   } catch (error: any) {
     if (openTradeId.value === id && !quiet) {
       trade.value = null
@@ -342,6 +302,7 @@ async function load(id: string, quiet = false) {
 
 watch(openTradeId, (id) => {
   trade.value = null
+  paperHalf.value = null
   actionError.value = ''
   actionMessage.value = ''
   cancelArmed.value = false
@@ -404,7 +365,7 @@ const sides = computed(() => {
       title: `You get`,
       subtitle: `from ${themShown.value}'s cardpool`,
       cards: toMe,
-      empty: `Nothing picked from ${themShown.value} yet.`,
+      empty: current.paper ? 'Nothing handed over.' : `Nothing picked from ${themShown.value} yet.`,
     },
     {
       key: fromMeKey as 'requested' | 'offered',
@@ -412,7 +373,7 @@ const sides = computed(() => {
       title: `${themShown.value} gets`,
       subtitle: 'from your cardpool',
       cards: fromMe,
-      empty: `${themShown.value} has not picked any of your cards yet. Suggest some in the talk below.`,
+      empty: current.paper ? 'Nothing handed over.' : `${themShown.value} has not picked any of your cards yet. Suggest some in the talk below.`,
     },
   ]
 })
@@ -434,6 +395,18 @@ const statusText = computed(() => {
   return 'Pick cards, talk it through, then confirm.'
 })
 
+/** An open trade in which only one of you gives cards, while the other handed theirs over in person. */
+const paperNote = computed(() => {
+  const half = paperHalf.value
+  if (!half || !isOpen.value) return ''
+  const fromMe = isMe(half.giver)
+  const given = sides.value.find((side) => side.mine === fromMe)
+  const returned = sides.value.find((side) => side.mine !== fromMe)
+  if (given?.cards.length || !returned?.cards.length) return ''
+  const cards = half.cards.map((card) => card.name).join(', ')
+  return `${fromMe ? `You handed ${themShown.value}` : `${themShown.value} handed you`} ${cards} in person. When this trade completes, both become one Paper Trade.`
+})
+
 const statusTone = computed(() => {
   const current = trade.value
   if (!current) return 'neutral'
@@ -441,9 +414,9 @@ const statusTone = computed(() => {
   return theirConfirmed.value && !myConfirmed.value ? 'turn' : 'neutral'
 })
 
-const playerPortraits = import.meta.glob('../../assets/img/*.png', { eager: true, import: 'default' }) as Record<string, string>
+const playerPortraits = import.meta.glob('../../assets/img/*.webp', { eager: true, import: 'default' }) as Record<string, string>
 function portrait(name: string) {
-  return name ? playerPortraits[`../../assets/img/${name.toLowerCase()}.png`] ?? null : null
+  return name ? playerPortraits[`../../assets/img/${name.toLowerCase()}.webp`] ?? null : null
 }
 
 function cardpoolRoute(name: string) {
@@ -733,6 +706,19 @@ $faulty-color: #e0605a;
   @include ui-label;
   letter-spacing: 0.2em;
   color: $color-accent;
+}
+
+.trade-dialog__chip--paper {
+  padding: 0 6px;
+  border: 1px solid rgba($color-accent, 0.6);
+  color: $color-accent;
+  font-size: 0.6rem;
+}
+
+.trade-dialog__paper {
+  max-width: 34rem;
+  color: $color-text-muted;
+  font-size: $font-size-sm;
 }
 
 .trade-dialog__chip--demo {
@@ -1371,152 +1357,6 @@ $comment-avatar-reach: 8px; // how far the turned square pokes out of its box
   border-radius: 13px;
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.6);
   pointer-events: none;
-}
-
-// ── Deck removal warning ─────────────────────────────────────────────────────
-
-.trade-warning {
-  position: absolute;
-  inset: 0;
-  z-index: 3;
-  display: grid;
-  place-items: center;
-  padding: $spacing-6;
-  background: rgba(3, 3, 3, 0.82);
-  backdrop-filter: blur(3px);
-  -webkit-backdrop-filter: blur(3px);
-}
-
-.trade-warning__panel {
-  display: flex;
-  flex-direction: column;
-  gap: $spacing-3;
-  width: min(720px, 100%);
-  max-height: 100%;
-  overflow-y: auto;
-  padding: $spacing-6;
-  border: 1px solid rgba($faulty-color, 0.55);
-  border-top: 3px solid $faulty-color;
-  background: linear-gradient(180deg, #1a1210, #0b0908);
-  box-shadow: 0 1.5rem 3rem rgba(0, 0, 0, 0.8);
-}
-
-.trade-warning__eyebrow {
-  @include ui-label(0.66rem);
-  letter-spacing: 0.24em;
-  color: $faulty-color;
-}
-
-.trade-warning__title {
-  margin-top: -$spacing-2;
-  font-size: $font-size-xl;
-  color: $color-text;
-}
-
-.trade-warning__text {
-  font-size: $font-size-sm;
-  color: $color-text-muted;
-}
-
-.trade-warning__list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-  gap: $spacing-2;
-  list-style: none;
-
-  > li {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    padding: $spacing-2 $spacing-3;
-    border-left: 2px solid $faulty-color;
-    background: rgba(255, 255, 255, 0.03);
-  }
-
-  strong {
-    color: $color-text;
-    font-family: $font-family-ui;
-  }
-}
-
-.trade-warning__decks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: $spacing-2;
-  margin-top: $spacing-2;
-  list-style: none;
-}
-
-.trade-warning__deck {
-  position: relative;
-  width: 64px;
-  outline: none;
-
-  &:hover,
-  &:focus-visible {
-    z-index: 1;
-
-    .trade-warning__commander {
-      box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.9), 0 0 0 2px $faulty-color, 0 8px 18px -8px rgba(0, 0, 0, 0.95);
-    }
-
-    .trade-warning__deck-name {
-      opacity: 1;
-      transform: translate(-50%, 0);
-    }
-  }
-}
-
-.trade-warning__commander {
-  display: block;
-  width: 100%;
-  aspect-ratio: 4 / 3;
-  border-radius: 3px;
-  object-fit: cover;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.9), 0 0 0 2px rgba($faulty-color, 0.55), 0 8px 18px -8px rgba(0, 0, 0, 0.95);
-  transition: box-shadow 0.15s ease;
-
-  &--plate {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    overflow: hidden;
-    padding: 4px;
-    background: $color-bg-elevated;
-    color: $color-text;
-    font-size: 0.55rem;
-    line-height: 1.15;
-    text-align: center;
-  }
-}
-
-// Deck name: only shown on hover / keyboard focus.
-.trade-warning__deck-name {
-  position: absolute;
-  bottom: calc(100% + 6px);
-  left: 50%;
-  max-width: 220px;
-  overflow: hidden;
-  padding: 3px 8px;
-  border: 1px solid rgba($faulty-color, 0.55);
-  background: #0b0908;
-  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.7);
-  color: $color-text;
-  font-size: $font-size-xs;
-  line-height: 1.3;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  pointer-events: none;
-  opacity: 0;
-  transform: translate(-50%, 4px);
-  transition: opacity 0.12s ease, transform 0.12s ease;
-}
-
-.trade-warning__actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: $spacing-2;
 }
 
 // ── Motion ───────────────────────────────────────────────────────────────────

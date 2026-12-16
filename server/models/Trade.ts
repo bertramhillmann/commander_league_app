@@ -12,6 +12,9 @@ export type TradeEventKind =
   | 'unconfirmed'
   | 'completed'
   | 'cancelled'
+  /** Cards handed over in person (see sendPaperTrade); paper-matched when they answer the other player's. */
+  | 'paper'
+  | 'paper-matched'
 
 export interface TradeEvent {
   kind: TradeEventKind
@@ -50,6 +53,8 @@ export interface ITrade {
   revision?: number
   comments?: ITradeComment[]
   lastEvent?: TradeEvent
+  /** Cards changed hands in person: at least one side was scanned and moved at once (see server/utils/paperTrades). */
+  paper?: boolean
   /** Seeded test data (scripts/seedDemoTrades.mjs); removable in one go. */
   demo?: boolean
   createdAt?: Date
@@ -100,6 +105,7 @@ const TradeSchema = new Schema<ITrade>(
     revision: { type: Number, default: 0 },
     comments: { type: [TradeCommentSchema], default: [] },
     lastEvent: { type: TradeEventSchema, default: undefined },
+    paper: { type: Boolean },
     demo: { type: Boolean },
   },
   { collection: 'trades', timestamps: true },

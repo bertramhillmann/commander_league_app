@@ -9,6 +9,10 @@ $color-primary: #9e1c1c;        // blood
 $color-primary-light: #c8402f;  // ember
 $color-primary-dark: #5a1010;   // clotted
 
+$color-arcane: #5f30b4;         // witchfire: the running season, next to the league's ember
+$color-arcane-light: #9a6cf0;   // violet flame
+$color-arcane-dark: #32186a;    // deep amethyst
+
 $color-secondary: #34d399;      // vivid jade
 $color-accent: #e3ad5c;         // gilt
 $color-accent-light: #f3cd8a;   // polished gilt
@@ -84,6 +88,7 @@ $breakpoint-sm: 640px;
 $breakpoint-md: 768px;
 $breakpoint-lg: 1024px;
 $breakpoint-xl: 1280px;
+$breakpoint-table: 1430px; // below this the widest tables no longer fit: short heads, tight cells
 
 // === Transitions ===
 $transition-fast: 120ms ease;
@@ -175,6 +180,20 @@ $tier-silver-min:         0.7; // silver: 0.7 – 1.2× avg
 
   &:hover {
     color: $color-text-inverse;
+  }
+}
+
+// The cells of the column that names the row, in a <UITableScroll>: they stay at
+// the left edge while the other columns pass under them. $tint: the row's own.
+@mixin table-sticky-cell($tint: transparent) {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+
+  // Opaque only once something is under them, so a table at rest looks even.
+  .table-scroll--start & {
+    background: linear-gradient($tint, $tint), #0a0908;
+    box-shadow: 10px 0 14px -8px #000;
   }
 }
 

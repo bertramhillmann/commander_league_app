@@ -2,6 +2,7 @@
   <div
     ref="root"
     class="ember-bar"
+    :class="`ember-bar--${tone}`"
     role="progressbar"
     aria-valuemin="0"
     aria-valuemax="100"
@@ -22,7 +23,10 @@
 <script setup lang="ts">
 // A trough filling up with fire: the fill burns from blood to flame, hottest at
 // its tip, and throws cinders that climb off it and drift away with the heat.
-const props = defineProps<{ value: number, label: string }>()
+// tone: the colour of the fire, red ember or violet arcane.
+type Tone = 'ember' | 'arcane'
+
+const props = withDefaults(defineProps<{ value: number, label: string, tone?: Tone }>(), { tone: 'ember' })
 
 type Cinder = {
   x: number
@@ -48,13 +52,23 @@ const root = ref<HTMLElement | null>(null)
 const fill = ref<HTMLElement | null>(null)
 const canvas = ref<HTMLCanvasElement | null>(null)
 
-// Yellow-hot → orange flame → ember → blood.
-const COLORS: [number, number, number][] = [
-  [255, 206, 124],
-  [244, 128, 52],
-  [224, 74, 40],
-  [178, 36, 28],
-]
+// Cinder colours from hottest to coolest; the CSS below holds the matching fire.
+const COLORS: Record<Tone, [number, number, number][]> = {
+  // Yellow-hot → orange flame → ember → blood.
+  ember: [
+    [255, 206, 124],
+    [244, 128, 52],
+    [224, 74, 40],
+    [178, 36, 28],
+  ],
+  // Pale lilac → violet flame → amethyst → indigo.
+  arcane: [
+    [216, 194, 255],
+    [164, 116, 250],
+    [122, 72, 226],
+    [78, 42, 168],
+  ],
+}
 // How far the canvas reaches past the trough; must match the CSS inset.
 const PAD_X = 24
 const PAD_TOP = 64
@@ -145,10 +159,10 @@ function frame(now: number) {
     const age = cinder.life / cinder.maxLife
     cinder.x += (cinder.vx + Math.cos(elapsed * cinder.swayFreq + cinder.phase) * cinder.swayAmp) * dt
     cinder.y -= cinder.vy * dt
-    // Cinders cool as they climb: smaller, redder, gone.
+    // Cinders cool as they climb: smaller, darker, gone.
     const size = cinder.size * 6 * (1 - 0.5 * age)
     ctx.globalAlpha = Math.min(1, age * 8) * (1 - age * age) * (0.7 + 0.3 * Math.sin(elapsed * cinder.flickerFreq + cinder.phase))
-    const sprite = sprites[Math.min(COLORS.length - 1, cinder.color + (age > 0.6 ? 1 : 0))]!
+    const sprite = sprites[Math.min(sprites.length - 1, cinder.color + (age > 0.6 ? 1 : 0))]!
     ctx.drawImage(sprite, cinder.x - size / 2, cinder.y - size / 2, size, size)
   }
   ctx.globalAlpha = 1
@@ -163,7 +177,7 @@ function stop() {
 onMounted(() => {
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   if (!reducedMotion) {
-    sprites = COLORS.map(makeSprite)
+    sprites = COLORS[props.tone].map(makeSprite)
     resize()
     resizeObserver = new ResizeObserver(resize)
     if (canvas.value) resizeObserver.observe(canvas.value)
@@ -196,6 +210,35 @@ onBeforeUnmount(() => {
 .ember-bar {
   --bar-height: 16px;
 
+  // The fire's colours; those without a theme variable are bare "r, g, b".
+  &--ember {
+    --fire-trough: linear-gradient(180deg, #020202, #120807 70%, #1b0b09);
+    --fire-fill: linear-gradient(90deg, #3d0909, #{$color-primary-dark} 18%, #{$color-primary} 62%, #{$color-primary-light});
+    --fire-glow: #{rgba($color-primary-light, 0.5)};
+    --fire-tip-glow: #{rgba($color-primary-light, 0.6)};
+    --fire-halo: #{rgba($color-primary, 0.45)};
+    --fire-edge: 255, 214, 160;
+    --fire-seam-hot: 255, 190, 100;
+    --fire-seam: 244, 128, 52;
+    --fire-seam-deep: 224, 74, 40;
+    --fire-tip-core: 255, 236, 200;
+    --fire-tip: 255, 170, 84;
+  }
+
+  &--arcane {
+    --fire-trough: linear-gradient(180deg, #020202, #0b0814 70%, #120c20);
+    --fire-fill: linear-gradient(90deg, #1d0d42, #{$color-arcane-dark} 18%, #{$color-arcane} 62%, #{$color-arcane-light});
+    --fire-glow: #{rgba($color-arcane-light, 0.5)};
+    --fire-tip-glow: #{rgba($color-arcane-light, 0.6)};
+    --fire-halo: #{rgba($color-arcane, 0.45)};
+    --fire-edge: 222, 206, 255;
+    --fire-seam-hot: 206, 176, 255;
+    --fire-seam: 164, 116, 250;
+    --fire-seam-deep: 122, 72, 226;
+    --fire-tip-core: 244, 236, 255;
+    --fire-tip: 190, 150, 255;
+  }
+
   position: relative;
   isolation: isolate;
   height: var(--bar-height);
@@ -204,7 +247,7 @@ onBeforeUnmount(() => {
     position: absolute;
     inset: 0;
     border: 1px solid rgba($color-accent-dark, 0.75);
-    background: linear-gradient(180deg, #020202, #120807 70%, #1b0b09);
+    background: var(--fire-trough);
     box-shadow:
       inset 0 2px 5px rgba(0, 0, 0, 0.95),
       0 0 0 3px rgba(5, 4, 4, 0.85),
@@ -214,10 +257,10 @@ onBeforeUnmount(() => {
   &__fill {
     position: relative;
     height: 100%;
-    background: linear-gradient(90deg, #3d0909, $color-primary-dark 18%, $color-primary 62%, $color-primary-light);
+    background: var(--fire-fill);
     box-shadow:
-      0 0 12px rgba($color-primary-light, 0.5),
-      0 0 34px rgba($color-primary, 0.45);
+      0 0 12px var(--fire-glow),
+      0 0 34px var(--fire-halo);
     transition: width 1.8s cubic-bezier(0.16, 0.84, 0.3, 1);
   }
 
@@ -227,10 +270,10 @@ onBeforeUnmount(() => {
     inset: 0;
     overflow: hidden;
     background:
-      linear-gradient(180deg, rgba(255, 214, 160, 0.3), transparent 32%, transparent 70%, rgba(0, 0, 0, 0.4)),
-      radial-gradient(26px 8px at 30px 60%, rgba(244, 128, 52, 0.75), transparent 75%) 0 0 / 130px 100%,
-      radial-gradient(40px 7px at 80px 35%, rgba(224, 74, 40, 0.85), transparent 75%) 0 0 / 190px 100%,
-      radial-gradient(16px 6px at 50px 75%, rgba(255, 190, 100, 0.55), transparent 75%) 0 0 / 110px 100%;
+      linear-gradient(180deg, rgba(var(--fire-edge), 0.3), transparent 32%, transparent 70%, rgba(0, 0, 0, 0.4)),
+      radial-gradient(26px 8px at 30px 60%, rgba(var(--fire-seam), 0.75), transparent 75%) 0 0 / 130px 100%,
+      radial-gradient(40px 7px at 80px 35%, rgba(var(--fire-seam-deep), 0.85), transparent 75%) 0 0 / 190px 100%,
+      radial-gradient(16px 6px at 50px 75%, rgba(var(--fire-seam-hot), 0.55), transparent 75%) 0 0 / 110px 100%;
     animation:
       ember-bar-flow 7s linear infinite,
       ember-bar-flicker 2.3s ease-in-out infinite alternate;
@@ -245,9 +288,9 @@ onBeforeUnmount(() => {
     height: calc(var(--bar-height) * 2.6);
     transform: translateY(-50%);
     background:
-      radial-gradient(9% 26% at 68% 50%, rgba(255, 236, 200, 0.95), transparent 100%),
-      radial-gradient(34% 34% at 66% 50%, rgba(255, 170, 84, 0.8), transparent 100%),
-      radial-gradient(50% 50% at 60% 50%, rgba($color-primary-light, 0.6), transparent 100%);
+      radial-gradient(9% 26% at 68% 50%, rgba(var(--fire-tip-core), 0.95), transparent 100%),
+      radial-gradient(34% 34% at 66% 50%, rgba(var(--fire-tip), 0.8), transparent 100%),
+      radial-gradient(50% 50% at 60% 50%, var(--fire-tip-glow), transparent 100%);
     mix-blend-mode: screen;
     animation: ember-bar-flicker 0.9s ease-in-out infinite alternate;
   }

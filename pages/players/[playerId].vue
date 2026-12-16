@@ -873,11 +873,11 @@ const { user, isAdmin, ensureSession } = useAuth()
 
 await ensureSession()
 
-const playerPortraitModules = import.meta.glob('../../assets/img/*.png', { eager: true, import: 'default' })
+const playerPortraitModules = import.meta.glob('../../assets/img/*.webp', { eager: true, import: 'default' })
 const playerPortraits = Object.fromEntries(
   Object.entries(playerPortraitModules).map(([path, url]) => {
     const fileName = path.split('/').pop() ?? ''
-    const key = fileName.replace(/\.png$/i, '').toLowerCase()
+    const key = fileName.replace(/\.webp$/i, '').toLowerCase()
     return [key, url as string]
   }),
 )
@@ -3236,6 +3236,11 @@ function getEdgeTooltipText(cmd: CommanderRow) {
 
   .player-hero__form-canvas {
     height: 280px;
+  }
+
+  .player__sort,
+  .player__sort-options {
+    flex-wrap: wrap;
   }
 
   .player-tabs {

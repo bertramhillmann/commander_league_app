@@ -7,7 +7,7 @@
         <span class="league-progress__status">{{ span.status }}</span>
         <strong class="league-progress__percent">{{ Math.floor(span.progress * 100) }}%</strong>
       </header>
-      <UIEmberBar :value="span.progress" :label="`${span.label}: share already played`">
+      <UIEmberBar :value="span.progress" :label="`${span.label}: share already played`" :tone="span.key === 'season' ? 'arcane' : 'ember'">
         <span
           v-for="mark in span.marks"
           :key="`${mark.kind}-${mark.at}`"
@@ -25,7 +25,7 @@
 <script setup lang="ts">
 import { buildLeagueProgress, formatDayRange } from '~/utils/leagueTimeline'
 
-// Two burning bars: the whole league, and its current season. Nothing shows until
+// Two burning bars: the whole league in ember, its current season in violet. Nothing shows until
 // admins have set the league's start and end. link: a way to the Dates page.
 defineProps<{ link?: boolean }>()
 
@@ -81,7 +81,7 @@ const spans = computed(() => buildLeagueProgress(settings.value, now.value))
     line-height: 1;
     text-align: right;
     font-variant-numeric: tabular-nums;
-    color: $color-primary-light;
+    color: $color-accent;
   }
 
   // Season starts: a notch across the bar. Drafts: a gilt diamond on its lower edge.

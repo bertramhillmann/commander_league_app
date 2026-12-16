@@ -12,6 +12,7 @@
     <!-- Card scanner (user menu, dashboard, cardpool) and its "where do these cards come from?" question. -->
     <ClientOnly>
       <ScannerImportHost v-if="user" />
+      <TradesPaperTradeHost v-if="user" />
       <CardsCardSourcePrompt v-if="user" />
       <!-- Every "are you sure?" question (useConfirmDialog), in place of window.confirm. -->
       <UIConfirmDialog />
@@ -102,6 +103,9 @@ if (import.meta.client) {
   &__main {
     flex: 1 0 auto;
     min-width: 0;
+    // Glows and sparks reach past the page's edge (EmberBar); on phones that
+    // would widen the whole page. clip, unlike hidden, keeps sticky parts working.
+    overflow-x: clip;
   }
 }
 

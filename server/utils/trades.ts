@@ -5,10 +5,11 @@ import { Decklist } from '../models/Decklist'
 import { Trade, type ITrade, type TradeEvent, type TradeEventKind } from '../models/Trade'
 import { getPlayerSession } from './playerAuth'
 import { normalizeStoredCards } from './cardpoolCards'
+import { findOneWayTradesToday, findPaperHalf, giverField, joinPaperHalf, matchPaperCards } from './paperTrades'
 import { formatCardpoolDeck } from './decklists'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import type { CardpoolCardRecord, TradeCard, TradeRecord } from '~/utils/cardpool'
-import { deckRemovalImpact, planTradeTransfer, TradeTransferError, type TradeSideState } from './tradeTransfer'
+import { deckRemovalImpact, planPaperTransfer, planTradeTransfer, TradeTransferError, type DeckState, type TradeSideState } from './tradeTransfer'
 
 type StoredTrade = Partial<ITrade> & {
   _id: { toString(): string }
@@ -43,6 +44,7 @@ export function formatTrade(trade: StoredTrade): TradeRecord {
       text: comment.text,
       createdAt: isoDate(comment.createdAt),
     })),
+    ...(trade.paper ? { paper: true } : {}),
     ...(trade.demo ? { demo: true } : {}),
     createdAt: isoDate(trade.createdAt),
     updatedAt: isoDate(trade.updatedAt),
@@ -51,6 +53,11 @@ export function formatTrade(trade: StoredTrade): TradeRecord {
 
 export function tradeEvent(kind: TradeEventKind, actor: { name: string, nameKey: string }, detail?: string): TradeEvent {
   return { kind, actor: actor.name, actorKey: actor.nameKey, ...(detail ? { detail: detail.slice(0, 160) } : {}) }
+}
+
+/** "Sol Ring", or "3 cards: Sol Ring, Arcane Signet, …" for the other player's notification. */
+export function describeCards(names: string[]) {
+  return names.length === 1 ? names[0]! : `${names.length} cards: ${names.join(', ')}`
 }
 
 export type TradeRole = 'requester' | 'owner'
@@ -147,6 +154,87 @@ async function savePool(
   if (result.matchedCount !== 1) throw new TradeTransferError('A cardpool changed meanwhile, please confirm again')
 }
 
+async function saveDecks(decks: DeckState[], session: ClientSession) {
+  for (const deck of decks) {
+    await Decklist.updateOne({ _id: deck._id }, { $set: { cards: deck.cards, commander: deck.commander } }, { session })
+  }
+}
+
+/**
+ * Cards handed over in person (Paper Trade Cards): in one transaction, moves them from
+ * the giver's cardpool to the receiver's and records the trade. Cards the receiver gave
+ * the giver the same day, on paper or in an online trade, make it one Paper Trade.
+ * Throws a 409 with the decks concerned while the giver has not agreed to cards leaving them.
+ */
+export async function sendPaperTrade(
+  giver: { name: string, nameKey: string },
+  receiver: { name: string, nameKey: string },
+  cards: TradeCard[],
+  acceptDeckRemoval: boolean,
+) {
+  const session = await mongoose.startSession()
+  try {
+    return await session.withTransaction(async () => {
+      const [giverSide, receiverSide] = await Promise.all([
+        loadSide(giver.name, giver.nameKey, session),
+        loadSide(receiver.name, receiver.nameKey, session),
+      ])
+      if (!acceptDeckRemoval) {
+        const deckImpact = deckRemovalImpact(giverSide.state, cards)
+        if (deckImpact.length) {
+          throw createError({
+            statusCode: 409,
+            statusMessage: 'Some of these cards are in your decks. Confirm that they may be removed.',
+            data: { deckImpact },
+          })
+        }
+      }
+
+      const { changedDecks, moved } = planPaperTransfer(giverSide.state, receiverSide.state, cards)
+      await savePool(giver, giverSide.pool, giverSide.state.cards, session)
+      await savePool(receiver, receiverSide.pool, receiverSide.state.cards, session)
+      await saveDecks(changedDecks, session)
+
+      const now = new Date()
+      const today = await findOneWayTradesToday(giver.nameKey, receiver.nameKey, now, session)
+      const { answered, sameWay } = matchPaperCards(today, giver.nameKey)
+      const lastEvent = tradeEvent(answered ? 'paper-matched' : 'paper', giver, describeCards(moved.map((card) => card.name)))
+
+      // Into the trade it answers, or the one this player started today; else a trade of its own.
+      const existing = answered ?? sameWay
+      if (existing) {
+        const trade = await Trade.findByIdAndUpdate(
+          existing._id,
+          {
+            $push: { [giverField(existing, giver.nameKey)]: { $each: moved } },
+            $set: { paper: true, closedAt: now, lastEvent },
+            $inc: { revision: 1 },
+          },
+          { new: true, session },
+        ).lean()
+        return { trade: trade!, matched: Boolean(answered) }
+      }
+      const [created] = await Trade.create([{
+        requester: giver.name,
+        requesterKey: giver.nameKey,
+        owner: receiver.name,
+        ownerKey: receiver.nameKey,
+        requestedCards: [],
+        offeredCards: moved,
+        status: 'closed',
+        outcome: 'completed',
+        closedAt: now,
+        paper: true,
+        revision: 1,
+        lastEvent,
+      }], { session })
+      return { trade: created!.toObject(), matched: false }
+    })
+  } finally {
+    await session.endSession()
+  }
+}
+
 /**
  * Completes a trade both players confirmed: in one transaction, closes it and
  * moves the cards. Returns false when it was not (or no longer) ready, e.g.
@@ -185,9 +273,11 @@ export async function settleTrade(tradeId: unknown, actor: { name: string, nameK
 
       await savePool(requester, requesterSide.pool, requesterSide.state.cards, session)
       await savePool(owner, ownerSide.pool, ownerSide.state.cards, session)
-      for (const deck of changedDecks) {
-        await Decklist.updateOne({ _id: deck._id }, { $set: { cards: deck.cards, commander: deck.commander } }, { session })
-      }
+      await saveDecks(changedDecks, session)
+
+      // One player's cards only, and the other handed theirs over in person that day: one Paper Trade.
+      const half = await findPaperHalf(trade, session)
+      if (half) await joinPaperHalf(trade, half, session)
       settled = true
     })
     return settled

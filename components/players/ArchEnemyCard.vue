@@ -44,7 +44,7 @@ const props = defineProps<{
   summary: ArchEnemySummary
 }>()
 
-const playerImages = import.meta.glob('../../assets/img/*.png', { eager: true, import: 'default' }) as Record<string, string>
+const playerImages = import.meta.glob('../../assets/img/*.webp', { eager: true, import: 'default' }) as Record<string, string>
 
 const enemyLabel = computed(() =>
   props.summary.enemyName ? displayName(formatPlayerName(props.summary.enemyName)) : '',
@@ -52,7 +52,7 @@ const enemyLabel = computed(() =>
 
 const enemyImageUrl = computed(() => {
   if (!props.summary.enemyName) return null
-  const key = `../../assets/img/${props.summary.enemyName.toLowerCase()}.png`
+  const key = `../../assets/img/${props.summary.enemyName.toLowerCase()}.webp`
   return playerImages[key] ?? null
 })
 
