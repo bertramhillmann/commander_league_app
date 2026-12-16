@@ -86,14 +86,15 @@
       <p v-if="debug && activeMode === 'single'" class="card-scanner__debug">
         motion {{ scanState.motion.toFixed(1) }} · “{{ scanState.text ?? '' }}” → {{ scanState.match ?? '–' }}
         <template v-if="scanState.cost !== undefined"> ({{ scanState.cost.toFixed(2) }})</template>
+        <template v-if="scanState.readMs !== undefined"> · {{ scanState.readMs }} ms</template>
       </p>
       <p v-else-if="debug" class="card-scanner__debug">
-        motion {{ sweepState.motion.toFixed(1) }} · frame {{ sweepState.readMs ?? '–' }} ms · {{ videoSize }} ·
+        motion {{ sweepState.motion.toFixed(1) }} · frame {{ sweepState.readMs ?? '–' }} ms<template v-if="sweepState.frameTextMs !== undefined"> (text {{ sweepState.frameTextMs }})</template> · {{ videoSize }} ·
         cards {{ sweepState.boxes.length }} · read {{ sweepState.boxes.filter((box) => box.text !== undefined).length }} ·
         named {{ sweepState.boxes.filter((box) => box.state !== 'card').length }}
       </p>
       <p v-if="debug" class="card-scanner__debug">
-        camera “{{ cameraLabel }}” ({{ cameraChoice || '–' }}) · light {{ torchCheck || 'checking' }} ·
+        text {{ ocr.engine ?? '–' }} · camera “{{ cameraLabel }}” ({{ cameraChoice || '–' }}) · light {{ torchCheck || 'checking' }} ·
         set {{ preferredSet?.code ?? '–' }}<template v-if="preferredSet"> ({{ setIndex ? `${setIndex.names.size} names` : setError ? 'not loaded' : 'loading' }})</template>
       </p>
 
@@ -164,7 +165,7 @@ import { isFreeBasicLand } from '~/utils/cardpool'
 import { loadCardNames, loadSetNames, type NameIndex, type SetIndex } from '~/utils/scanner/cardNames'
 import { disposeCardDetector, loadCardDetector } from '~/utils/scanner/cardDetector'
 import { COLLECTOR_BAND, TITLE_BAND, videoRectToView, type Rect } from '~/utils/scanner/frames'
-import { disposeOcr, loadOcr, type OcrStatus } from '~/utils/scanner/ocr'
+import { disposeOcr, loadOcr, type OcrEngine, type OcrStatus } from '~/utils/scanner/ocr'
 import { notTradable, type OwnCards } from '~/utils/scanner/ownCards'
 import { COLLECTOR_WINDOW_MS, startPrintingSearch, type PrintingSearch } from '~/utils/scanner/printingSearch'
 import { createScanLoop, type ScanHit, type ScanLoop, type ScanState } from '~/utils/scanner/scanLoop'
@@ -219,7 +220,7 @@ const showTorch = computed(() => cameraReady.value && (torchAvailable.value || i
 const torchNote = ref('')
 let torchNoteTimer: ReturnType<typeof setTimeout> | undefined
 const cameraError = ref('')
-const ocr = reactive({ status: 'idle' as OcrStatus, progress: 0 })
+const ocr = reactive({ status: 'idle' as OcrStatus, progress: 0, engine: null as OcrEngine | null })
 const names = shallowRef<NameIndex | null>(null)
 const namesError = ref(false)
 /** The names of the set being scanned, once loaded (scanning does not wait for them). */
@@ -442,7 +443,7 @@ async function startCamera() {
 async function startOcr() {
   ocr.status = 'loading'
   try {
-    await loadOcr((status, progress) => {
+    ocr.engine = await loadOcr((status, progress) => {
       if (/load/i.test(status)) ocr.progress = progress
     })
     if (!closed) ocr.status = 'ready'

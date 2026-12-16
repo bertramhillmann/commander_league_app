@@ -150,7 +150,7 @@
             </span>
           </div>
 
-          <p v-if="rows.length === 0" class="roster__empty">No players on the ledger yet.</p>
+          <p v-if="rows.length === 0" class="roster__empty">No players yet.</p>
         </div>
       </UITableScroll>
     </section>

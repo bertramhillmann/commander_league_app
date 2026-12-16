@@ -1,3 +1,8 @@
+plugins {
+    // Downloads the Java 21 that the filesystem plugin is compiled with, if the computer has none.
+    id 'org.gradle.toolchains.foojay-resolver-convention' version '1.0.0'
+}
+
 include ':app'
 include ':capacitor-cordova-android-plugins'
 project(':capacitor-cordova-android-plugins').projectDir = new File('./capacitor-cordova-android-plugins/')

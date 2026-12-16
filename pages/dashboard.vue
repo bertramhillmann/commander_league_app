@@ -10,7 +10,7 @@
       title="Limited Commander League"
       :subtitle="preseason
         ? 'Before the first games: every player and the booster display they start with.'
-        : `${standings.length} players on the ledger, ranked by Player Rating.`"
+        : `${standings.length} players competing. Do you have what it takes to stop Franz this year?`"
     />
 
     <DatesLeagueProgress v-if="preseason" link />

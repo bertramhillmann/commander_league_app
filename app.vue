@@ -40,7 +40,7 @@
             <span class="app-boot__ring app-boot__ring--inner" />
             <span class="app-boot__core" />
           </div>
-          <p class="app-boot__label">Reading the ledger…</p>
+          <p class="app-boot__label">loooooading...</p>
           <div class="app-boot__meter" aria-hidden="true">
             <span class="app-boot__meter-fill" />
           </div>

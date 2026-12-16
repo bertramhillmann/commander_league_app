@@ -4,7 +4,7 @@
       tag="h1"
       eyebrow="Season 2027"
       title="Players"
-      :subtitle="`${standings.length} players on the ledger, ranked by Player Rating.`"
+      :subtitle="`${standings.length} players competing. Do you have what it takes to stop Franz this year?`"
     />
 
     <PlayersPlayerRoster carousel />

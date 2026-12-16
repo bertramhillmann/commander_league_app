@@ -39,6 +39,8 @@ export interface ScanState {
   text?: string
   match?: string
   cost?: number
+  /** How long reading the title took, for tuning. */
+  readMs?: number
   /** A name read but not confirmed yet, and since when: the player may add it by hand. */
   candidate?: { name: string, since: number }
 }
@@ -153,10 +155,12 @@ export function createScanLoop(options: ScanLoopOptions) {
     drawRegion(video, card, cardCanvas, 200, 200 / CARD_ASPECT)
     report({ phase: 'reading', motion })
 
+    const started = performance.now()
     const title = await readText(titleCanvas, 'title')
     if (!running) return
+    const readMs = Math.round(performance.now() - started)
     const match = matchTitle(title.text, options.names, options.set?.() ?? null)
-    report({ phase: 'reading', motion, text: title.text, match: match?.name, cost: match?.cost })
+    report({ phase: 'reading', motion, text: title.text, match: match?.name, cost: match?.cost, readMs })
     if (!isConfident(match)) {
       votes = []
       return
@@ -174,11 +178,11 @@ export function createScanLoop(options: ScanLoopOptions) {
     if (!sure) {
       // Read once: offered to the player meanwhile, counted from the first reading.
       candidate = { name: match.name, since: candidate?.name === match.name ? candidate.since : Date.now(), thumbnail, feature, picture: current }
-      return report({ phase: 'reading', motion, text: title.text, match: match.name, cost: match.cost })
+      return report({ phase: 'reading', motion, text: title.text, match: match.name, cost: match.cost, readMs })
     }
 
     hit(match.name, thumbnail, feature, current)
-    report({ phase: 'waiting', motion, text: title.text, match: match.name, cost: match.cost })
+    report({ phase: 'waiting', motion, text: title.text, match: match.name, cost: match.cost, readMs })
   }
 
   // Each start begins a new run; a step still waiting for the OCR from an earlier

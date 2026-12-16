@@ -30,6 +30,8 @@ export interface SweepSighting extends SweepQuad {
   margin?: number
   /** The name is a card of the set the player is scanning (see cardNames.matchTitle). */
   inSet?: boolean
+  /** Only the title was found, not the card's outline (see textSweep): counted more carefully. */
+  loose?: boolean
 }
 
 export interface SweepTrack {
@@ -68,6 +70,8 @@ const INSTANT_LETTERS = 6
 const INSTANT_NEAR = { letters: 8, cost: 0.1, margin: 0.15 }
 /** ...or a good read of a card of the set the player is scanning. */
 const INSTANT_IN_SET_COST = 0.15
+/** A card known by its title alone counts once read for this long: its outline may still show, for a better picture. */
+const LOOSE_AFTER_MS = 1000
 /** With one card on a side, its move is believed only if the camera did not jump further than this many card widths. */
 const MAX_SINGLE_MOVE = 2
 
@@ -252,7 +256,10 @@ export function createSweepTracker() {
     const instant = (cost === 0 && count >= INSTANT_LETTERS)
       || (cost <= INSTANT_NEAR.cost && count >= INSTANT_NEAR.letters && (sighting.margin ?? 0) >= INSTANT_NEAR.margin)
       || (sighting.inSet === true && cost <= INSTANT_IN_SET_COST)
-    if (!track.counted && (track.sightings >= 2 || instant)) {
+    const sure = sighting.loose
+      ? track.sightings >= 2 && now - track.namedAt >= LOOSE_AFTER_MS
+      : track.sightings >= 2 || instant
+    if (!track.counted && sure) {
       track.counted = true
       return { track, counted: true }
     }

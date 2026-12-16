@@ -53,6 +53,13 @@ const undated = computed(() => settings.value.dates.drafts
   margin: 0 auto $spacing-12;
 }
 
+.dates-timeline {
+  padding: 50px 0;
+  background: rgba(0, 0, 0, 0.35);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+}
+
 .dates-undated__title {
   margin-bottom: $spacing-4;
   color: $color-text-muted;

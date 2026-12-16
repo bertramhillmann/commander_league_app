@@ -147,7 +147,7 @@
             <section class="trade-talk" aria-labelledby="trade-talk-title">
               <h3 id="trade-talk-title" class="trade-talk__title">
                 <span class="trade-talk__rule" aria-hidden="true" />
-                Table talk
+                Trade-Chat
                 <span class="trade-talk__rule" aria-hidden="true" />
               </h3>
 
