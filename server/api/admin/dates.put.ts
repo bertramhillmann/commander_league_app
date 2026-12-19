@@ -5,7 +5,7 @@ import { sendDateReminders } from '../../utils/dateReminders'
 import { toPublicSettings } from '../../utils/leagueSettingsDocument'
 import { connectToDatabase } from '../../utils/mongoose'
 import { noStore, requireAdminSession } from '../../utils/playerAuth'
-import { resolveStarterSets } from '../../utils/starterDisplay'
+import { cardCatalogDatabase } from '../../utils/cardCatalog'
 import { MAX_DRAFT_EVENTS, MAX_FREE_DATES, normalizeDay, normalizeLeagueEvents, type LeagueEvents } from '~/utils/leagueEvents'
 import { buildLeagueSeasonRanges, type SeasonConfig } from '~/utils/leagueSettings'
 
@@ -40,6 +40,19 @@ export default defineEventHandler(async (event) => {
 
   return { settings: toPublicSettings(updated!) }
 })
+
+const SET_CODE = /^[a-z0-9]{2,6}$/
+
+/** The name Scryfall gives a set code; empty for a set it does not list (yet). */
+async function catalogSetName(code: string) {
+  try {
+    const db = await cardCatalogDatabase()
+    const set = await db.collection('scryfallsets').findOne({ code }, { projection: { _id: 0, name: 1 } })
+    return typeof set?.name === 'string' ? set.name : ''
+  } catch {
+    return ''
+  }
+}
 
 function parseDay(value: unknown, what: string) {
   const day = normalizeDay(value)
@@ -79,12 +92,14 @@ async function parseEvents(value: Partial<LeagueEvents>): Promise<LeagueEvents> 
   if (drafts.length > MAX_DRAFT_EVENTS) throw fail(`A league year has ${MAX_DRAFT_EVENTS} draft events at most.`)
   if (freeDates.length > MAX_FREE_DATES) throw fail(`There can be ${MAX_FREE_DATES} free dates at most.`)
 
-  // One by one: every event may play the same set.
+  // The set is taken as typed: a draft can be announced before Scryfall lists its set.
   const resolvedDrafts = []
   for (const draft of drafts) {
     parseDay(draft?.date, 'The day of a draft event')
-    const [set] = draft?.set ? await resolveStarterSets([{ set: String(draft.set) }]) : []
-    resolvedDrafts.push({ ...draft, id: draft?.id || randomUUID(), set: set?.set ?? '', setName: set?.name || (set ? draft.setName : '') })
+    const set = typeof draft?.set === 'string' ? draft.set.trim().toLowerCase() : ''
+    if (set && !SET_CODE.test(set)) throw fail(`“${draft.set}” is no set code: use 2 to 6 letters or digits.`)
+    const setName = typeof draft?.setName === 'string' ? draft.setName.trim() : ''
+    resolvedDrafts.push({ ...draft, id: draft?.id || randomUUID(), set, setName: setName || (set ? await catalogSetName(set) : '') })
   }
   for (const entry of freeDates) {
     const title = typeof entry?.title === 'string' ? entry.title.trim() : ''

@@ -4,9 +4,12 @@ import { getCommanderTierFromMMR, type CommanderMMRTier } from '~/composables/us
 
 export type TopCommander = { commander: string, mmr: number, tier: CommanderMMRTier }
 export type AverageCommanderMmr = { value: number, estimated: boolean }
-export type PlayerCommanderStats = { topCommander: TopCommander | null, averageMmr: AverageCommanderMmr }
+export type PlayerCommanderStats = { topCommander: TopCommander | null, averageMmr: AverageCommanderMmr, peakMmr: number | null }
 
-/** Per player, by league name: the top commander by current MMR and the average commander MMR of the player rating. */
+/**
+ * Per player, by league name: the top commander by current MMR, the average commander MMR of the player rating,
+ * and the highest MMR any of their commanders ever reached.
+ */
 export function usePlayerCommanderStats() {
   const { standings, gameRecords, games } = useLeagueState()
   const { settings } = useLeagueSettings()
@@ -21,6 +24,15 @@ export function usePlayerCommanderStats() {
     const [best] = [...latest.entries()]
       .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
     return best ? { commander: best[0], mmr: best[1], tier: getCommanderTierFromMMR(best[1]) } : null
+  }
+
+  function peakCommanderMmr(playerName: string): number | null {
+    let peak: number | null = null
+    for (const record of Object.values(gameRecords.value[playerName] ?? {})) {
+      const mmr = record.commanderMMRAfter
+      if (Number.isFinite(mmr) && (peak === null || mmr > peak)) peak = mmr
+    }
+    return peak
   }
 
   function averageCommanderMmr(playerName: string): AverageCommanderMmr {
@@ -40,5 +52,6 @@ export function usePlayerCommanderStats() {
   return computed(() => new Map<string, PlayerCommanderStats>(standings.value.map(player => [player.name, {
     topCommander: topCommanderByMmr(player.name),
     averageMmr: averageCommanderMmr(player.name),
+    peakMmr: peakCommanderMmr(player.name),
   }])))
 }

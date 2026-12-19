@@ -132,6 +132,11 @@
             </template>
             <span v-else class="roster__col--num roster__muted" role="cell">{{ formatAveragePoints(row.player.avgPerGame) }}</span>
 
+            <span class="roster__colors" role="cell">
+              <PlayersColorCoverage v-if="row.colorCoverage" :coverage="row.colorCoverage" />
+              <span v-else class="roster__muted">—</span>
+            </span>
+
             <span class="roster__commander" role="cell">
               <NuxtLink
                 v-if="row.topCommander"
@@ -254,6 +259,7 @@ function formatScore(score: number | null) {
 // ── Commanders: top commander by MMR and the average commander MMR ─────────────
 
 const commanderStats = usePlayerCommanderStats()
+const colorCoverage = usePlayerColorCoverage()
 
 function tierLabel(tier: CommanderMMRTier) {
   return tier.charAt(0).toUpperCase() + tier.slice(1)
@@ -275,6 +281,7 @@ const ranked = computed(() => [...standings.value]
     signal: featuredMap.value.get(player.name) ?? null,
     topCommander: commanderStats.value.get(player.name)?.topCommander ?? null,
     averageMmr: commanderStats.value.get(player.name)?.averageMmr ?? { value: 0, estimated: false },
+    peakMmr: commanderStats.value.get(player.name)?.peakMmr ?? null,
   })))
 
 const podium = computed(() => {
@@ -381,6 +388,11 @@ const columns = computed((): RosterColumn[] => [
         },
       ]
     : [{ label: 'Avg / game', sort: 'season' as const, class: 'roster__col--num' }]),
+  {
+    label: 'Colours',
+    class: 'roster__col--num',
+    title: 'Colours covered by commanders with enough games. All five are needed by the end of the league, or the player is disqualified.',
+  },
   { label: 'Top Commander' },
 ])
 
@@ -408,6 +420,7 @@ const rows = computed(() => {
     signal: featuredMap.value.get(player.name) ?? null,
     topCommander: commanderStats.value.get(player.name)?.topCommander ?? null,
     averageMmr: commanderStats.value.get(player.name)?.averageMmr ?? { value: 0, estimated: false },
+    colorCoverage: colorCoverage.value.get(player.name) ?? null,
     ratingShare: Math.max(2, Math.round((player.totalScore / maxRating.value) * 100)),
   }))
 
@@ -427,7 +440,7 @@ const rows = computed(() => {
 // All seasons and the current season (or a single Avg / game column without seasons).
 const gridColumns = computed(() => {
   const averages = seasons.value.length ? 2 : 1
-  return `3rem minmax(13rem, 1.5fr) minmax(8rem, 1fr) 4.5rem 4.5rem 6.5rem repeat(${averages}, 4.5rem) minmax(15rem, 1.6fr)`
+  return `3rem minmax(13rem, 1.5fr) minmax(8rem, 1fr) 4.5rem 4.5rem 6.5rem repeat(${averages}, 4.5rem) 7.5rem minmax(15rem, 1.6fr)`
 })
 
 // ── Commander hover card (as in the standings table) ───────────────────────────
@@ -877,6 +890,14 @@ function onCommanderMove(event: MouseEvent) {
     color: $color-warning;
   }
 
+  // The colour rule: the five colours the player's commanders cover.
+  &__colors {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+  }
+
   // Top commander: tier, name and MMR, as in the standings table.
   &__commander {
     display: flex;
@@ -931,7 +952,7 @@ function onCommanderMove(event: MouseEvent) {
 // Tighter columns: down to about 1100px they fit, below that the table scrolls.
 @media (max-width: $breakpoint-table) {
   .roster__row {
-    grid-template-columns: 2.5rem minmax(10rem, 1.5fr) minmax(5.5rem, 0.8fr) 4rem 4rem 5.25rem repeat(var(--roster-averages), 4rem) minmax(13.5rem, 1.6fr);
+    grid-template-columns: 2.5rem minmax(10rem, 1.5fr) minmax(5.5rem, 0.8fr) 4rem 4rem 5.25rem repeat(var(--roster-averages), 4rem) 6.75rem minmax(13.5rem, 1.6fr);
     gap: $spacing-2;
   }
 
@@ -1012,7 +1033,7 @@ function onCommanderMove(event: MouseEvent) {
   }
 
   .roster__row {
-    grid-template-columns: 1.75rem minmax(8.5rem, 1fr) 5rem 4rem 4rem 5rem repeat(var(--roster-averages), 4rem) minmax(10.5rem, 1.6fr);
+    grid-template-columns: 1.75rem minmax(8.5rem, 1fr) 5rem 4rem 4rem 5rem repeat(var(--roster-averages), 4rem) 6.25rem minmax(10.5rem, 1.6fr);
     padding-inline: $spacing-3;
   }
 

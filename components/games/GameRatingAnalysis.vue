@@ -1,10 +1,16 @@
 <script setup lang="ts">
 import {
   buildPlayerRatingDetail,
+  formatPodDiff,
   type PlayerRatingBreakdownKey,
   type PlayerRatingSnapshot,
 } from '~/composables/usePlayerRating'
-import { compareGamesChronological, type ProcessedGame } from '~/composables/useLeagueState'
+import {
+  signedNumber,
+  toneOf,
+  type RatingExplanation,
+} from '~/utils/ratingExplanation'
+import { compareGamesChronological, type PlayerGameRecord, type ProcessedGame } from '~/composables/useLeagueState'
 import { formatPlayerName } from '~/utils/playerNames'
 import { getResolvedLeagueSettings } from '~/utils/leagueSettings'
 
@@ -24,6 +30,12 @@ type RatingRow = {
   rawAfter: number
   ratingContributionBefore: number
   ratingContributionAfter: number
+  /** The share of the player rating the factor can make up, e.g. "10%". */
+  share: string
+  /** How the factor's value is calculated. */
+  valueExplanation: RatingExplanation
+  /** What the factor adds to the rating, and its share of it. */
+  ratingExplanation: RatingExplanation
 }
 
 type PlayerAnalysis = {
@@ -35,6 +47,9 @@ type PlayerAnalysis = {
   ratingBefore: number
   ratingAfter: number
   rows: RatingRow[]
+  gamePointsExplanation: RatingExplanation
+  lPointsExplanation: RatingExplanation
+  totalExplanation: RatingExplanation
 }
 
 const resolvedSettings = computed(() => getResolvedLeagueSettings(settings.value))
@@ -66,17 +81,26 @@ const analyses = computed<PlayerAnalysis[]>(() => {
       const after = detail.history[snapshotIndex]
       if (!after) return null
       const before = detail.history[snapshotIndex - 1] ?? emptySnapshot(minimumRating)
+      const who = displayName(playerName)
 
       const rows = (Object.keys(after.breakdown) as PlayerRatingBreakdownKey[])
         .filter((key) => after.breakdown[key].weight > 0)
-        .map((key) => ({
-          key,
-          label: after.factors[key].label,
-          rawBefore: before.breakdown[key].rawValue,
-          rawAfter: after.breakdown[key].rawValue,
-          ratingContributionBefore: toRatingContribution(before, key),
-          ratingContributionAfter: toRatingContribution(after, key),
-        }))
+        .map((key) => {
+          const row = {
+            key,
+            label: after.factors[key].label,
+            rawBefore: before.breakdown[key].rawValue,
+            rawAfter: after.breakdown[key].rawValue,
+            ratingContributionBefore: toRatingContribution(before, key),
+            ratingContributionAfter: toRatingContribution(after, key),
+          }
+          return {
+            ...row,
+            share: pct(factorShare(after, key) * 100),
+            valueExplanation: factorValueExplanation(who, before, after, key, factorChange(row)),
+            ratingExplanation: factorRatingExplanation(who, before, after, key),
+          }
+        })
 
       return {
         name: playerName,
@@ -87,6 +111,9 @@ const analyses = computed<PlayerAnalysis[]>(() => {
         ratingBefore: before.rating,
         ratingAfter: after.rating,
         rows,
+        gamePointsExplanation: gamePointsExplanation(who, record),
+        lPointsExplanation: lPointsExplanation(who, record),
+        totalExplanation: totalExplanation(who, before, after, minimumRating),
       }
     })
     .filter((analysis): analysis is PlayerAnalysis => analysis !== null)
@@ -115,7 +142,7 @@ function signed(value: number, digits = 2) {
   return `${rounded > 0 ? '+' : ''}${rounded.toLocaleString('en-US', { maximumFractionDigits: digits })}`
 }
 
-function factorChange(row: RatingRow) {
+function factorChange(row: Pick<RatingRow, 'key' | 'rawBefore' | 'rawAfter'>) {
   if (row.key === 'seasonPoints') {
     return `${row.rawBefore.toFixed(3)} → ${row.rawAfter.toFixed(3)}`
   }
@@ -125,11 +152,198 @@ function factorChange(row: RatingRow) {
   return signed(row.rawAfter - row.rawBefore)
 }
 
+const ratingSpan = computed(() =>
+  resolvedSettings.value.playerRating.maxRating - resolvedSettings.value.playerRating.minRating,
+)
+
 function toRatingContribution(snapshot: PlayerRatingSnapshot, key: PlayerRatingBreakdownKey) {
-  const ratingSpan = resolvedSettings.value.playerRating.maxRating - resolvedSettings.value.playerRating.minRating
   const scoreShare = snapshot.breakdown[key].weightedContribution / totalFactorWeight.value
   const confidenceAdjustedShare = scoreShare * snapshot.confidenceMultiplier
-  return (confidenceAdjustedShare / 100) * ratingSpan
+  return (confidenceAdjustedShare / 100) * ratingSpan.value
+}
+
+// ── Explanations: how each value comes about ───────────────────────────────────
+
+function num(value: number, digits = 3) {
+  return value.toLocaleString('en-US', { maximumFractionDigits: digits })
+}
+
+function pct(value: number) {
+  return `${num(value, 1)}%`
+}
+
+/** What a factor's value is, in one line. */
+const FACTOR_VALUES: Record<PlayerRatingBreakdownKey, string> = {
+  recentPerformance: 'Average game points: last 10 games × 0.3, last 25 × 0.6, this season × 0.1.',
+  allTimePerformance: 'Average game points over all games, counted in full from 20 games on.',
+  seasonPoints: 'Average game points per season, averaged over the seasons played.',
+  winRate: 'Wins ÷ games played.',
+  commanderMMRContext: 'Starts at 0. Every game adds the placements finished above the one commander MMR predicted, or takes those below it.',
+  averageCommanderMMR: 'Average MMR of the best commanders played.',
+  activityPoints: 'Games played.',
+  clutch: 'Wins and finishes above expectation against higher-rated players.',
+  commanderDiversity: 'How evenly games spread over different commanders (0–100).',
+}
+
+function rawText(key: PlayerRatingBreakdownKey, value: number) {
+  switch (key) {
+    case 'winRate': return pct(value * 100)
+    case 'seasonPoints': return value.toFixed(3)
+    case 'commanderMMRContext': return formatPodDiff(value)
+    case 'averageCommanderMMR': return num(value, 0)
+    case 'activityPoints': return `${num(value, 0)} games`
+    default: return num(value)
+  }
+}
+
+/** The snapshot stands for "no games yet" (before a player's first game). */
+function isEmpty(snapshot: PlayerRatingSnapshot) {
+  return !snapshot.gameId
+}
+
+/** The share of the player rating a factor can make up. */
+function factorShare(after: PlayerRatingSnapshot, key: PlayerRatingBreakdownKey) {
+  return after.breakdown[key].weight / totalFactorWeight.value
+}
+
+function factorValueExplanation(
+  who: string,
+  before: PlayerRatingSnapshot,
+  after: PlayerRatingSnapshot,
+  key: PlayerRatingBreakdownKey,
+  shownChange: string,
+): RatingExplanation {
+  const rawBefore = before.breakdown[key].rawValue
+  const rawAfter = after.breakdown[key].rawValue
+  const valueRows = [
+    { label: 'Before', value: isEmpty(before) ? 'no games yet' : rawText(key, rawBefore), tone: isEmpty(before) ? 'muted' as const : undefined },
+    { label: 'After', value: rawText(key, rawAfter) },
+  ]
+
+  if (key === 'commanderMMRContext') {
+    const values = after.factors[key].values
+    const change = values.lastChange ?? 0
+    return {
+      eyebrow: who,
+      title: after.factors[key].label,
+      headline: formatPodDiff(change),
+      headlineTone: toneOf(change),
+      summary: FACTOR_VALUES[key],
+      sections: [
+        {
+          title: 'This game',
+          rows: [
+            { label: 'Expected', detail: 'by commander MMR in this pod', value: num(values.lastExpectedPlacement ?? 0, 1) },
+            { label: 'Finished', value: num(values.lastPlacement ?? 0, 0) },
+            { label: 'Pod diff', value: formatPodDiff(change), tone: toneOf(change), total: true },
+          ],
+          notes: (values.lastExpectedPlacement ?? 0) % 1 !== 0 ? ['Commanders with the same MMR share their expected places.'] : undefined,
+        },
+        { title: 'Pod diff', rows: valueRows },
+      ],
+    }
+  }
+
+  return {
+    eyebrow: who,
+    title: after.factors[key].label,
+    headline: shownChange,
+    headlineTone: key === 'seasonPoints' || key === 'winRate' ? undefined : toneOf(rawAfter - rawBefore),
+    summary: FACTOR_VALUES[key],
+    sections: [{ title: 'Value', rows: valueRows }],
+  }
+}
+
+function factorRatingExplanation(
+  who: string,
+  before: PlayerRatingSnapshot,
+  after: PlayerRatingSnapshot,
+  key: PlayerRatingBreakdownKey,
+): RatingExplanation {
+  const share = factorShare(after, key)
+  const contributionBefore = toRatingContribution(before, key)
+  const contributionAfter = toRatingContribution(after, key)
+  const change = contributionAfter - contributionBefore
+
+  return {
+    eyebrow: who,
+    title: after.factors[key].label,
+    headline: signed(change),
+    headlineTone: toneOf(change),
+    summary: `${pct(share * 100)} of the player rating: up to ${num(share * ratingSpan.value, 0)} points.`,
+    sections: [{
+      title: 'Rating points',
+      rows: [
+        { label: 'Before', value: num(contributionBefore, 2) },
+        { label: 'After', value: num(contributionAfter, 2) },
+        { label: 'Change', value: signed(change), tone: toneOf(change), total: true },
+      ],
+    }],
+  }
+}
+
+function totalExplanation(
+  who: string,
+  before: PlayerRatingSnapshot,
+  after: PlayerRatingSnapshot,
+  minimumRating: number,
+): RatingExplanation {
+  const change = after.rating - before.rating
+  return {
+    eyebrow: who,
+    title: 'Player rating',
+    headline: signed(change),
+    headlineTone: toneOf(change),
+    summary: `${num(minimumRating)} plus the rating points of every factor.`,
+    sections: [{
+      title: 'Rating',
+      rows: [
+        { label: 'Before', value: num(before.rating, 2) },
+        { label: 'After', value: num(after.rating, 2) },
+        { label: 'Change', value: signed(change), tone: toneOf(change), total: true },
+      ],
+    }],
+  }
+}
+
+function gamePointsExplanation(who: string, record: PlayerGameRecord): RatingExplanation {
+  return {
+    eyebrow: who,
+    title: 'Game points',
+    headline: signed(record.finalPoints),
+    summary: 'From the placement points table for the pod size. The rating counts them through Recent Form, All-Time Performance and Season Points.',
+    sections: [{
+      title: 'This game',
+      rows: [
+        { label: 'Placement', value: `${placementLabel(record.placement)} of ${record.playerCount}` },
+        { label: 'Game points', value: signed(record.finalPoints), total: true },
+      ],
+    }],
+  }
+}
+
+function lPointsExplanation(who: string, record: PlayerGameRecord): RatingExplanation {
+  const modifier = record.lPointModifier
+  const rows = modifier
+    ? [
+        { label: 'Base', detail: `for ${placementLabel(record.placement)}`, value: num(modifier.baseLPoints, 2) },
+        {
+          label: 'Pod strength',
+          detail: modifier.percent > 0 ? 'pod stronger than this player' : modifier.percent < 0 ? 'pod weaker than this player' : 'even pod',
+          value: `${signedNumber(modifier.percent, 0)}%`,
+          tone: toneOf(modifier.percent, 0),
+        },
+        { label: 'L-points', value: num(modifier.adjustedLPoints, 2), total: true },
+      ]
+    : [{ label: 'L-points', detail: `for ${placementLabel(record.placement)}`, value: num(record.lPoints, 2), total: true }]
+
+  return {
+    eyebrow: who,
+    title: 'L-points',
+    headline: signed(record.lPoints),
+    summary: 'Spent in the shop. Not part of the player rating.',
+    sections: [{ title: 'This game', rows }],
+  }
 }
 </script>
 
@@ -158,20 +372,20 @@ function toRatingContribution(snapshot: PlayerRatingSnapshot, key: PlayerRatingB
           </header>
 
           <div class="game-rating-analysis__game-points">
-            <span>Game points <strong>{{ signed(player.gamePoints) }}</strong></span>
-            <span>L-points <strong>{{ signed(player.lPoints) }}</strong></span>
+            <span>Game points <strong><GamesRatingExplainer :explanation="player.gamePointsExplanation">{{ signed(player.gamePoints) }}</GamesRatingExplainer></strong></span>
+            <span>L-points <strong><GamesRatingExplainer :explanation="player.lPointsExplanation">{{ signed(player.lPoints) }}</GamesRatingExplainer></strong></span>
           </div>
 
           <div class="game-rating-analysis__factor-head">
-            <span>Rating factor</span><span>Value / change</span><span>Partial rating</span>
+            <span>Rating factor</span><span>Value / change</span><span>Rating change</span>
           </div>
           <div v-for="row in player.rows" :key="row.key" class="game-rating-analysis__factor">
-            <span>{{ row.label }}</span>
+            <span>{{ row.label }} <small class="game-rating-analysis__share" title="Share of the player rating">{{ row.share }}</small></span>
             <span :class="{ 'is-positive': row.key !== 'seasonPoints' && row.key !== 'winRate' && row.rawAfter - row.rawBefore > 0, 'is-negative': row.key !== 'seasonPoints' && row.key !== 'winRate' && row.rawAfter - row.rawBefore < 0 }">
-              {{ factorChange(row) }}
+              <GamesRatingExplainer :explanation="row.valueExplanation">{{ factorChange(row) }}</GamesRatingExplainer>
             </span>
             <span :class="{ 'is-positive': row.ratingContributionAfter - row.ratingContributionBefore > 0, 'is-negative': row.ratingContributionAfter - row.ratingContributionBefore < 0 }">
-              {{ signed(row.ratingContributionAfter - row.ratingContributionBefore) }}
+              <GamesRatingExplainer :explanation="row.ratingExplanation">{{ signed(row.ratingContributionAfter - row.ratingContributionBefore) }}</GamesRatingExplainer>
             </span>
           </div>
 
@@ -179,7 +393,7 @@ function toRatingContribution(snapshot: PlayerRatingSnapshot, key: PlayerRatingB
             <span class="game-rating-analysis__total-label">Player rating</span>
             <div>
               <strong :class="{ 'is-positive': player.ratingAfter - player.ratingBefore > 0, 'is-negative': player.ratingAfter - player.ratingBefore < 0 }">
-                {{ signed(player.ratingAfter - player.ratingBefore) }}
+                <GamesRatingExplainer :explanation="player.totalExplanation">{{ signed(player.ratingAfter - player.ratingBefore) }}</GamesRatingExplainer>
               </strong>
               <strong class="game-rating-analysis__total-value">
                 <IconsPlayerRatingIcon :size="14" />{{ player.ratingAfter.toLocaleString('en-US', { maximumFractionDigits: 2 }) }}
@@ -412,6 +626,13 @@ function toRatingContribution(snapshot: PlayerRatingSnapshot, key: PlayerRatingB
   color: $color-text-muted;
   font-size: $font-size-sm;
   line-height: 1.5;
+}
+
+.game-rating-analysis__share {
+  margin-left: 2px;
+  font-size: 0.62rem;
+  color: rgba($color-text-muted, 0.75);
+  font-variant-numeric: tabular-nums;
 }
 
 .is-positive { color: #72d6a2; }

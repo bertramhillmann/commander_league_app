@@ -65,7 +65,7 @@
             </span>
           </div>
           <div class="top-commander__metric">
-            <span class="top-commander__metric-label">Avg Points</span>
+            <span class="top-commander__metric-label">Avg Game</span>
             <span class="top-commander__metric-value">
               {{ formatAveragePoints(topEntry.avgPoints) }}
               <span
@@ -172,7 +172,7 @@
           <span><IconsMmrIcon :size="11" />{{ formatMmr(entry.currentMmr) }}</span>
           <span>{{ entry.plays }} games</span>
           <span>{{ pct(entry.winRate) }}% win</span>
-          <span>{{ formatAveragePoints(entry.avgPoints) }} avg pts</span>
+          <span>{{ formatAveragePoints(entry.avgPoints) }} avg game</span>
           <span>{{ formatZeroPointDelta(entry.zeroPointAvoidanceDiff) }}</span>
         </div>
       </article>

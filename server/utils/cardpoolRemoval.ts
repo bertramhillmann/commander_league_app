@@ -14,29 +14,45 @@ export async function removeCardCopies(
   cardName: string,
   pick: (copies: CardpoolCardRecord[]) => CardpoolCardRecord[],
 ) {
-  const key = cardNameKey(cardName)
-  let removed: CardpoolCardRecord[] = []
-  let remaining = 0
+  const { cards, decks } = await removeCardsCopies(player, [cardName], pick)
+  const result = cards[0]!
+  return { name: result.name, removed: result.removed, remaining: result.remaining, decks }
+}
+
+/**
+ * removeCardCopies for several cards in one cardpool write: `pick` runs once per
+ * card, on that card's copies. `decks` names every deck that lost a card.
+ */
+export async function removeCardsCopies(
+  player: { name: string, nameKey: string },
+  cardNames: string[],
+  pick: (copies: CardpoolCardRecord[]) => CardpoolCardRecord[],
+) {
+  const wanted = [...new Map(cardNames.map((name) => [cardNameKey(name), name])).entries()]
+  let results: Array<{ key: string, name: string, removed: number, remaining: number }> = []
   await mutateCardpool(player, (cards) => {
-    const copies = cards.filter((card) => cardNameKey(card.name) === key)
-    removed = pick(copies)
-    remaining = copies.length - removed.length
-    if (!removed.length) return null
-    const gone = new Set(removed)
-    return cards.filter((card) => !gone.has(card))
+    const gone = new Set<CardpoolCardRecord>()
+    results = wanted.map(([key, name]) => {
+      const copies = cards.filter((card) => cardNameKey(card.name) === key)
+      const removed = pick(copies)
+      for (const card of removed) gone.add(card)
+      return { key, name: removed[0]?.name ?? name, removed: removed.length, remaining: copies.length - removed.length }
+    })
+    return gone.size ? cards.filter((card) => !gone.has(card)) : null
   })
 
+  const lastCopyGone = new Set(results.filter((result) => result.removed && result.remaining === 0).map((result) => result.key))
   const decks: string[] = []
-  if (removed.length && remaining === 0) {
+  if (lastCopyGone.size) {
     const stored = await Decklist.find({ playerNameKey: player.nameKey }).select('cards commander commanderName name').lean()
     for (const deck of stored) {
-      const cards = (deck.cards ?? []).filter((entry: { name: string }) => cardNameKey(entry.name) !== key)
-      const clearsCommander = cardNameKey(deck.commander ?? '') === key
+      const cards = (deck.cards ?? []).filter((entry: { name: string }) => !lastCopyGone.has(cardNameKey(entry.name)))
+      const clearsCommander = lastCopyGone.has(cardNameKey(deck.commander ?? ''))
       if (cards.length === (deck.cards ?? []).length && !clearsCommander) continue
       await Decklist.updateOne({ _id: deck._id }, { $set: { cards, ...(clearsCommander ? { commander: '' } : {}) } })
       decks.push(deck.name?.trim() || deck.commanderName)
     }
   }
 
-  return { name: removed[0]?.name ?? cardName, removed: removed.length, remaining, decks }
+  return { cards: results.map(({ name, removed, remaining }) => ({ name, removed, remaining })), decks }
 }

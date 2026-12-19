@@ -74,34 +74,57 @@ export async function recordAdminLog(entry: NewEntry) {
   }
 }
 
+/** Most cards one confirm or decline request may decide. */
+export const MAX_REVIEW_CARDS = 200
+
 /**
- * An admin confirmed or declined a player's irregular card: every logged
- * irregular addition of it not decided yet shows that decision.
+ * The cards of a confirm or decline request: `cardName` for one card, or
+ * `cardNames` for several at once (one log entry's cards). Duplicates go.
  */
-export async function recordIrregularReview(playerName: string, cardName: string, status: AdminLogReview, admin: string) {
-  const key = cardNameKey(cardName)
+export function readReviewCardNames(body: { cardName?: unknown, cardNames?: unknown } | null | undefined) {
+  const raw = Array.isArray(body?.cardNames) ? body.cardNames : [body?.cardName]
+  const names = raw.map((name) => (typeof name === 'string' ? name.trim() : '')).filter((name) => name && name.length <= 200)
+  const unique = [...new Map(names.map((name) => [cardNameKey(name), name])).values()]
+  if (!unique.length) throw createError({ statusCode: 400, statusMessage: 'Which card should be decided?' })
+  if (unique.length > MAX_REVIEW_CARDS) throw createError({ statusCode: 400, statusMessage: `Decide at most ${MAX_REVIEW_CARDS} cards at once` })
+  return unique
+}
+
+/**
+ * An admin confirmed or declined a player's irregular cards: every logged
+ * irregular addition of them not decided yet shows that decision.
+ */
+export async function recordIrregularReview(playerName: string, cardNames: string[], status: AdminLogReview, admin: string) {
+  const keys = [...new Set(cardNames.map(cardNameKey))]
+  if (!keys.length) return
   await AdminLog.updateMany(
-    { kind: { $in: REVIEWABLE_LOG_KINDS }, playerKey: normalizeDeckIdentityKey(playerName), 'cards.key': key },
+    { kind: { $in: REVIEWABLE_LOG_KINDS }, playerKey: normalizeDeckIdentityKey(playerName), 'cards.key': { $in: keys } },
     { $set: { 'cards.$[card].review': { status, by: admin, at: new Date() } } },
-    { arrayFilters: [{ 'card.key': key, 'card.review': { $exists: false } }] },
+    { arrayFilters: [{ 'card.key': { $in: keys }, 'card.review': { $exists: false } }] },
   ).catch((error) => console.warn('[Admin log] Could not record a review', error?.message))
 }
 
-/** Tells the player what an admin decided about their irregular card. Never throws. */
+/** Tells the player, in one notification, what an admin decided about their irregular cards. Never throws. */
 export async function notifyIrregularReview(
   playerName: string,
-  cardName: string,
+  cards: Array<{ name: string, copies: number }>,
   status: AdminLogReview,
   admin: string,
-  details: { copies: number, decks?: string[] },
+  details: { decks?: string[] } = {},
 ) {
   const recipientKey = normalizeDeckIdentityKey(playerName)
-  if (!recipientKey || recipientKey === normalizeDeckIdentityKey(admin)) return
-  const copies = details.copies === 1 ? cardName : `${details.copies} copies of ${cardName}`
-  const decks = details.decks?.length ? ` It left ${details.decks.length === 1 ? 'the deck' : 'the decks'} ${details.decks.join(', ')}.` : ''
+  if (!cards.length || !recipientKey || recipientKey === normalizeDeckIdentityKey(admin)) return
+  const single = cards.length === 1
+  const only = cards[0]!
+  const copies = single
+    ? (only.copies === 1 ? only.name : `${only.copies} copies of ${only.name}`)
+    : describeLogCards(cards.map((card) => ({ name: card.name, quantity: card.copies })), 6)
+  const subject = single ? only.name : `${cards.length} cards`
+  const pronoun = single ? 'It' : 'They'
+  const decks = details.decks?.length ? ` ${pronoun} left ${details.decks.length === 1 ? 'the deck' : 'the decks'} ${details.decks.join(', ')}.` : ''
   const text = status === 'confirmed'
-    ? { title: `${cardName} confirmed`, message: `${admin} confirmed ${copies}. It can go into your decks now.` }
-    : { title: `${cardName} declined`, message: `${admin} declined ${copies} and took it out of your cardpool.${decks}` }
+    ? { title: `${subject} confirmed`, message: `${admin} confirmed ${copies}. ${pronoun} can go into your decks now.` }
+    : { title: `${subject} declined`, message: `${admin} declined ${copies} and took ${single ? 'it' : 'them'} out of your cardpool.${decks}` }
   await Notification.create({
     recipientKey,
     sourceEventId: `irregular-review:${randomUUID()}`,

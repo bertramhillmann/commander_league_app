@@ -1,0 +1,74 @@
+import { cardIdentifierKey, fetchCardsByIdentifiers } from '~/services/scryfallService'
+import { getLeagueWindow } from '~/utils/leagueSettings'
+import { buildPlayerColorCoverage, commanderColorKey, type PlayerColorCoverage } from '~/utils/commanderColors'
+
+// Commanders being looked up right now, so a second component does not ask again.
+const inFlight = new Set<string>()
+
+/** Colour identities of commanders, by commanderColorKey(name). Unknown names are absent. */
+function useCommanderColorIdentities() {
+  const identities = useState<Record<string, string[]>>('commander-colors:identities', () => ({}))
+
+  async function ensure(names: string[]) {
+    if (import.meta.server) return
+    const wanted = [...new Map(names
+      .map((name) => [commanderColorKey(name), name.trim()] as const)
+      .filter(([key, name]) => name && !(key in identities.value) && !inFlight.has(key))).entries()]
+    if (!wanted.length) return
+
+    for (const [key] of wanted) inFlight.add(key)
+    try {
+      const cards = await fetchCardsByIdentifiers(wanted.map(([, name]) => ({ name })))
+      const found: Record<string, string[]> = {}
+      for (const [key, name] of wanted) {
+        const card = cards.get(cardIdentifierKey({ name }))
+        if (card) found[key] = card.color_identity ?? []
+      }
+      if (Object.keys(found).length) identities.value = { ...identities.value, ...found }
+    } finally {
+      for (const [key] of wanted) inFlight.delete(key)
+    }
+  }
+
+  return { identities, ensure }
+}
+
+/** Per player, by league name: which of the five colours their commanders cover (utils/commanderColors). */
+export function usePlayerColorCoverage() {
+  const { gameRecords } = useLeagueState()
+  const { settings } = useLeagueSettings()
+  const { identities, ensure } = useCommanderColorIdentities()
+
+  const gamesByPlayer = computed(() => {
+    const result = new Map<string, Map<string, number>>()
+    for (const [playerName, records] of Object.entries(gameRecords.value)) {
+      const games = new Map<string, number>()
+      for (const record of Object.values(records)) {
+        if (record.commander) games.set(record.commander, (games.get(record.commander) ?? 0) + 1)
+      }
+      result.set(playerName, games)
+    }
+    return result
+  })
+
+  const commanderNames = computed(() =>
+    [...new Set([...gamesByPlayer.value.values()].flatMap((games) => [...games.keys()]))].sort(),
+  )
+
+  if (import.meta.client) {
+    watch(commanderNames, (names) => { void ensure(names) }, { immediate: true })
+  }
+
+  const leagueEnded = computed(() => {
+    const { endMs } = getLeagueWindow(settings.value.seasons)
+    return endMs !== null && Date.now() > endMs
+  })
+
+  return computed(() => {
+    const minimumGames = settings.value.playerRating.minimumGamesForAverageCommanderMmr
+    return new Map<string, PlayerColorCoverage>([...gamesByPlayer.value].map(([playerName, games]) => [
+      playerName,
+      buildPlayerColorCoverage(games, identities.value, minimumGames, leagueEnded.value),
+    ]))
+  })
+}

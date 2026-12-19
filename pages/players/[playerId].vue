@@ -61,19 +61,12 @@
               </button>
               <span v-if="!heroDetailsCollapsed" class="player-hero__rating-hint">Hover for factors · click for breakdown</span>
 
-              <div v-if="profileRatingPieRows.length && !heroDetailsCollapsed" class="player-hero__rating-popover">
-                <div class="player-hero__rating-pie" :style="{ background: profileRatingPieBackground }">
-                  <span>+{{ Math.round(profileRatingPieTotal) }}</span>
-                </div>
-                <div class="player-hero__rating-legend">
-                  <span v-for="entry in profileRatingPieRows" :key="entry.key">
-                    <i :style="{ background: entry.color }" />
-                    <span class="player-hero__rating-legend-label">{{ entry.label }}</span>
-                    <span class="player-hero__rating-legend-value">
-                      {{ Math.round(entry.value) }} / {{ Math.round(entry.maxValue) }}
-                    </span>
-                  </span>
-                </div>
+              <!-- The same breakdown as the hover on the standings table. -->
+              <div v-if="!heroDetailsCollapsed" class="player-hero__rating-popover">
+                <div class="player-hero__rating-popover-title">{{ shownPlayerName }}'s Player Rating</div>
+                <PlayersPlayerRatingPie v-if="profileRatingPieRows.length" :rows="profileRatingPieRows" />
+                <div v-else class="player-hero__rating-popover-empty">No factor breakdown is available for this rating.</div>
+                <div v-if="playerStanding?.provisional" class="player-hero__rating-popover-status">Provisional rating</div>
               </div>
             </div>
           </div>
@@ -87,10 +80,6 @@
           >
           <div class="player-hero__details-inner">
           <dl class="player-hero__stats">
-            <div class="player-hero__stat player-hero__stat--mmr">
-              <dt>Player MMR</dt>
-              <dd><IconsPlayerRatingIcon :size="22" />{{ Math.round(totalScore) }}</dd>
-            </div>
             <div class="player-hero__stat player-hero__stat--mmr" :title="averageCommanderMmrTitle">
               <dt>Avg Cmdr MMR</dt>
               <dd><IconsMmrIcon :size="22" />{{ averageCommanderMmrInsight ? Math.round(averageCommanderMmrInsight.averageCommanderMmr) : '—' }}</dd>
@@ -107,9 +96,9 @@
               <dt>Win rate</dt>
               <dd>{{ winRate }}%</dd>
             </div>
-            <div class="player-hero__stat" :title="avgSeasonPoints.title">
-              <dt>Avg season pts</dt>
-              <dd>{{ formatAveragePoints(avgSeasonPoints.value) }}</dd>
+            <div class="player-hero__stat" :title="podDiff?.title ?? POD_DIFF_TITLE">
+              <dt>Pod diff</dt>
+              <dd>{{ podDiff?.value ?? '—' }}</dd>
             </div>
             <div class="player-hero__stat">
               <dt>Loosters</dt>
@@ -269,6 +258,14 @@
             </div>
           </div>
         </div>
+
+        <PlayersColorCoverage
+          v-if="playerColorCoverage"
+          class="player__color-coverage"
+          :coverage="playerColorCoverage"
+          :size="20"
+          detailed
+        />
 
         <div class="cmd-list">
           <article
@@ -535,7 +532,7 @@
                   <dd>{{ cmd.winRate }}%</dd>
                 </div>
                 <div class="cmd-row__stat" :class="{ 'cmd-row__stat--sorted': sortKey === 'avgPoints' }">
-                  <dt>Avg Pts</dt>
+                  <dt>Avg Game</dt>
                   <dd>{{ formatAveragePoints(cmd.avgPoints) }}</dd>
                 </div>
                 <div
@@ -830,6 +827,7 @@
 
 <script setup lang="ts">
 import { RATING_FACTOR_COLORS } from '~/utils/ratingFactorColors'
+import { podDiffSummary, POD_DIFF_TITLE, ratingFactorPoints } from '~/utils/ratingFactorPoints'
 import { compareGamesChronological, getPlayerCommanderPerformanceEdgeMetrics, getPlayerCommanderMetrics } from '~/composables/useLeagueState'
 import { useAuth } from '~/composables/useAuth'
 import { fetchCardsByName, fetchSetByCode, getCardImageUrl, type ScryfallCard } from '~/services/scryfallService'
@@ -840,14 +838,13 @@ import { buildAverageCommanderMmrTimeline } from '~/utils/averageCommanderMmrTim
 import {
   buildPlayerRatingDetail,
   calculateCommanderSlotReduction,
-  type PlayerRatingBreakdownKey,
 } from '~/composables/usePlayerRating'
 import { buildAveragePlayerRatingSeries } from '~/utils/playerRatingTimeline'
 import { buildPlacementPrognosis } from '~/utils/placementPrognosis'
 import { formatPlayerName } from '~/utils/playerNames'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { formatAveragePoints } from '~/utils/averagePoints'
-import { averageSeasonScore, buildLeagueSeasonRanges, getResolvedLeagueSettings } from '~/utils/leagueSettings'
+import { buildLeagueSeasonRanges, getResolvedLeagueSettings } from '~/utils/leagueSettings'
 import type { CardpoolResponse } from '~/utils/cardpool'
 import { deckSlotCapacity } from '~/utils/shopOptions'
 import type { LoosterCardPrinting, LoosterPurchaseRecord } from '~/utils/loosterPurchases'
@@ -896,6 +893,8 @@ function closeGameModal() {
 }
 
 const { games, commanders, players, gameRecords, leagueSnapshots, commanderTitleSelections, standings } = useLeagueState()
+const colorCoverage = usePlayerColorCoverage()
+const playerColorCoverage = computed(() => colorCoverage.value.get(playerId.value) ?? null)
 const { preloadCommanderImages, getCachedCommanderImage } = useImageCache()
 const isOwnProfile = computed(() =>
   Boolean(user.value) && formatPlayerName(user.value ?? '').toLowerCase() === displayPlayerName.value.toLowerCase(),
@@ -954,37 +953,17 @@ const playerRatingDetail = computed(() => {
     games: chronologicalGames.value,
   })
 })
-const profileRatingFactorColors: Partial<Record<PlayerRatingBreakdownKey, string>> = RATING_FACTOR_COLORS
-const profileRatingPieRows = computed(() => {
-  const factors = playerRatingDetail.value?.current?.factors
-  if (!factors) return []
-  const totalWeight = Object.values(leagueSettings.value.playerRating.weights).reduce((sum, value) => sum + value, 0) || 1
-  const confidence = Math.min(1, Math.max(0.45, (player.value?.gamesPlayed ?? 0) / 12))
-  const span = leagueSettings.value.playerRating.maxRating - leagueSettings.value.playerRating.minRating
-  return Object.entries(factors)
-    .filter(([, factor]) => factor.weight > 0)
-    .map(([key, factor]) => ({
-      key,
-      label: key.replace(/([A-Z])/g, ' $1').trim(),
-      color: profileRatingFactorColors[key as PlayerRatingBreakdownKey] ?? '#aaa',
-      value: (factor.weightedContribution / totalWeight) * confidence / 100 * span,
-      maxValue: (factor.weight / totalWeight) * span,
-    }))
-    .sort((left, right) => right.maxValue - left.maxValue || left.label.localeCompare(right.label))
-})
-const profileRatingPieTotal = computed(() => profileRatingPieRows.value.reduce((sum, row) => sum + row.value, 0))
-const profileRatingPieBackground = computed(() => {
-  if (profileRatingPieTotal.value <= 0) return 'rgba(255,255,255,.08)'
-  let angle = 0
-  return 'conic-gradient(' + profileRatingPieRows.value.map((row) => {
-    const segment = row.value / profileRatingPieTotal.value * 360
-    const gap = Math.min(3.5, segment * .38)
-    const end = angle + Math.max(0, segment - gap)
-    const value = row.color + ' ' + angle + 'deg ' + end + 'deg, rgba(12, 10, 9,.98) ' + end + 'deg ' + (angle + segment) + 'deg'
-    angle += segment
-    return value
-  }).join(',') + ')'
-})
+// The rating hover: the same standing breakdown, settings and figures as the standings table.
+const profileRatingPieRows = computed(() => ratingFactorPoints(
+  playerStanding.value?.ratingBreakdown,
+  player.value?.gamesPlayed ?? 0,
+  reactiveLeagueSettings.value.playerRating,
+))
+const podDiff = computed(() => podDiffSummary(
+  playerStanding.value?.ratingBreakdown,
+  player.value?.gamesPlayed ?? 0,
+  reactiveLeagueSettings.value.playerRating,
+))
 
 const allPlayerRatingDetails = computed(() => {
   return Object.values(players.value)
@@ -1062,20 +1041,6 @@ function openRatingSidebar() {
 const winRate = computed(() => {
   if (!player.value || player.value.gamesPlayed === 0) return 0
   return Math.round((player.value.baseWins / player.value.gamesPlayed) * 100)
-})
-
-const avgPerGame = computed(() => {
-  if (!player.value || player.value.gamesPlayed === 0) return 0
-  return Math.round((player.value.totalPoints / player.value.gamesPlayed) * 1000) / 1000
-})
-
-// Until a league season has games (demonstration mode, before the league starts),
-// all games shown count as one season.
-const avgSeasonPoints = computed(() => {
-  const average = averageSeasonScore(playerStanding.value?.seasonScores, leagueSeasons.value)
-  return average === null
-    ? { value: avgPerGame.value, title: 'Average points per game (no league season played yet)' }
-    : { value: average, title: 'Average of the season averages (points per game) over every season played' }
 })
 
 const averageCommanderMmrTitle = computed(() => {
@@ -2190,7 +2155,7 @@ const COMMANDER_TIER_SORT_ORDER: Record<CommanderMMRTier, number> = {
 const sortOptions = [
   { key: 'tier',      label: 'Tier' },
   { key: 'plays',     label: 'Plays' },
-  { key: 'avgPoints', label: 'Avg Pts' },
+  { key: 'avgPoints', label: 'Avg Game' },
   { key: 'winRate',   label: 'Win %' },
   { key: 'alpha',     label: 'A–Z' },
 ]
@@ -2460,6 +2425,10 @@ function getEdgeTooltipText(cmd: CommanderRow) {
     flex-direction: column;
     gap: $spacing-1;
     min-width: 0;
+  }
+
+  &__color-coverage {
+    margin-bottom: $spacing-4;
   }
 
   &__section-summary {
@@ -2764,9 +2733,6 @@ function getEdgeTooltipText(cmd: CommanderRow) {
     top: calc(100% + 8px);
     right: 0;
     z-index: 30;
-    display: flex;
-    align-items: center;
-    gap: 12px;
     min-width: 300px;
     padding: 12px;
     border: 1px solid rgba($color-accent, 0.4);
@@ -2778,59 +2744,28 @@ function getEdgeTooltipText(cmd: CommanderRow) {
     transition: opacity $transition-fast, transform $transition-fast;
   }
 
-  &__rating-pie {
-    position: relative;
-    display: grid;
-    place-items: center;
-    flex: 0 0 84px;
-    width: 84px;
-    aspect-ratio: 1;
-    border-radius: 50%;
-
-    &::after {
-      content: '';
-      position: absolute;
-      width: 40px;
-      height: 40px;
-      border-radius: 50%;
-      background: #050404;
-    }
-
-    span {
-      position: relative;
-      z-index: 1;
-      font-size: 11px;
-      font-weight: $font-weight-bold;
-    }
+  &__rating-popover-title {
+    margin-bottom: $spacing-3;
+    font-family: $font-family-ui;
+    font-size: $font-size-sm;
+    font-weight: $font-weight-semibold;
+    color: $color-accent;
   }
 
-  &__rating-legend {
-    display: grid;
-    gap: 3px;
-    flex: 1;
-    font-size: 0.68rem;
-
-    > span {
-      display: grid;
-      grid-template-columns: 8px minmax(0, 1fr) auto;
-      align-items: center;
-      gap: 6px;
-    }
-
-    i {
-      width: 8px;
-      height: 8px;
-    }
-  }
-
-  &__rating-legend-label {
-    text-transform: capitalize;
-    color: $color-text;
-  }
-
-  &__rating-legend-value {
+  &__rating-popover-empty {
+    font-size: 0.72rem;
     color: $color-text-muted;
-    font-variant-numeric: tabular-nums;
+  }
+
+  &__rating-popover-status {
+    margin-top: $spacing-3;
+    padding-top: $spacing-2;
+    border-top: 1px solid rgba($color-accent, 0.18);
+    color: $color-text-muted;
+    font-size: 10px;
+    text-align: center;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
   }
 
   // Wrapper around stats + Form; animates its height to zero when collapsed.
@@ -2854,7 +2789,7 @@ function getEdgeTooltipText(cmd: CommanderRow) {
   // Stat strip along the bottom edge of the hero.
   &__stats {
     display: grid;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     border-top: 1px solid rgba($color-accent, 0.22);
     background: rgba(5, 4, 4, 0.55);
   }
@@ -3171,17 +3106,13 @@ function getEdgeTooltipText(cmd: CommanderRow) {
       right: auto;
     }
 
+    // Six stats: two rows of three.
     &__stats {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(3, minmax(0, 1fr));
     }
 
-    &__stat:nth-child(5) {
+    &__stat:nth-child(4) {
       border-left: 0;
-    }
-
-    // Seven stats: the last one fills up the row (4 or 2 columns).
-    &__stat:last-child {
-      grid-column: span 2;
     }
 
     &__form {

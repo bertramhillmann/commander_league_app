@@ -100,6 +100,7 @@ const others = computed(() => [...standings.value]
     signal: null,
     topCommander: commanderStats.value.get(player.name)?.topCommander ?? null,
     averageMmr: commanderStats.value.get(player.name)?.averageMmr ?? { value: 0, estimated: false },
+    peakMmr: commanderStats.value.get(player.name)?.peakMmr ?? null,
   })))
 
 const picker = ref<HTMLElement | null>(null)

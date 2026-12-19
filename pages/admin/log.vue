@@ -10,7 +10,7 @@
         <h1 class="log-hero__title">Cardpool Log</h1>
         <p class="log-hero__subtitle">
           Irregular cards players add, cards past the size of a player's starting display, and cards they remove from their cardpools by hand.
-          Every admin is notified as it happens. Hover a card to see it. Confirm a card to make it playable, or decline it to take it out of the player's cardpool.
+          Every admin is notified as it happens. Hover a card to see it. Confirm a card to make it playable, or decline it to take it out of the player's cardpool. When an entry holds several open cards, you can decide them all at once.
         </p>
         <div v-if="alertState !== 'unsupported'" class="log-hero__alerts">
           <button v-if="alertState === 'default'" type="button" class="btn btn--muted" @click="enableAlerts">
@@ -94,7 +94,7 @@
                         type="button"
                         class="btn btn--ghost"
                         :disabled="Boolean(busyKey)"
-                        @click="declining = { player: entry.player, card: card.name, copies: card.irregularNow }"
+                        @click="declining = { player: entry.player, cards: [{ name: card.name, copies: card.irregularNow }] }"
                       >
                         Decline
                       </button>
@@ -103,6 +103,27 @@
                   </template>
                 </li>
               </ul>
+              <div v-if="openCards(entry).length > 1" class="log-entry__bulk">
+                <span class="log-entry__bulk-label">{{ openCards(entry).length }} cards wait for a decision</span>
+                <span class="log-entry__actions">
+                  <button
+                    type="button"
+                    class="btn btn--confirm"
+                    :disabled="Boolean(busyKey)"
+                    @click="confirmAll(entry)"
+                  >
+                    {{ busyKey === bulkKey(entry) && !declining ? 'Confirming…' : `Confirm all ${openCards(entry).length}` }}
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn--ghost"
+                    :disabled="Boolean(busyKey)"
+                    @click="declining = { player: entry.player, cards: openCards(entry).map((card) => ({ name: card.name, copies: card.irregularNow ?? 0 })), key: bulkKey(entry) }"
+                  >
+                    Decline all {{ openCards(entry).length }}
+                  </button>
+                </span>
+              </div>
               <p v-if="entry.decks?.length" class="log-entry__decks">Left {{ entry.decks.length === 1 ? 'the deck' : 'the decks' }} {{ entry.decks.join(', ') }}</p>
             </div>
           </li>
@@ -120,11 +141,16 @@
       id="admin-log-decline"
       :open="Boolean(declining)"
       eyebrow="Please confirm"
-      :title="`Decline ${declining?.card}?`"
+      :title="declining && declining.cards.length > 1 ? `Decline ${declining.cards.length} cards?` : `Decline ${declining?.cards[0]?.name}?`"
       @close="busyKey || (declining = null)"
     >
-      <p class="admin-dialog__note">
-        {{ declining?.copies === 1 ? 'The irregular copy' : `All ${declining?.copies} irregular copies` }} of {{ declining?.card }}
+      <p v-if="declining && declining.cards.length > 1" class="admin-dialog__note">
+        The irregular copies of these cards leave {{ displayName(declining.player) }}'s cardpool:
+        {{ describeLogCards(declining.cards.map((card) => ({ name: card.name, quantity: card.copies }))) }}.
+        Confirmed copies stay. A card with no copy left also leaves their decks. {{ displayName(declining.player) }} is notified once.
+      </p>
+      <p v-else class="admin-dialog__note">
+        {{ declining?.cards[0]?.copies === 1 ? 'The irregular copy' : `All ${declining?.cards[0]?.copies} irregular copies` }} of {{ declining?.cards[0]?.name }}
         leave {{ declining ? displayName(declining.player) : '' }}'s cardpool. Confirmed copies stay.
         If no copy is left, the card also leaves their decks. {{ declining ? displayName(declining.player) : '' }} is notified.
       </p>
@@ -152,6 +178,7 @@
 import {
   ADMIN_LOG_KIND_LABELS,
   ADMIN_LOG_VIA_LABELS,
+  describeLogCards,
   isReviewableLogKind,
   type AdminLogEntry,
   type AdminLogKind,
@@ -286,23 +313,33 @@ function hidePreview() {
 
 // ── Confirming and declining irregular cards ─────────────────────────────────
 
+type ReviewResult = { cards: Array<{ name: string, copies: number }>, skipped: string[] }
+
 const busyKey = ref('')
-const declining = ref<{ player: string, card: string, copies: number } | null>(null)
+/** The cards about to be declined: one card, or every open card of an entry (with that entry's key). */
+const declining = ref<{ player: string, cards: Array<{ name: string, copies: number }>, key?: string } | null>(null)
 const actionMessage = ref<{ tone: 'success' | 'error', text: string } | null>(null)
 const { user } = useAuth()
 
 const actionKey = (player: string, card: string) => `${player}\n${cardNameKey(card)}`
+const bulkKey = (entry: AdminLogEntry) => `entry\n${entry.id}`
 
-/** The decision shows on every open irregular entry of that card, as the server records it. */
-function markReviewed(player: string, card: string, status: 'confirmed' | 'declined') {
-  const key = cardNameKey(card)
+/** An entry's cards that still wait for a decision. */
+function openCards(entry: AdminLogEntry) {
+  if (!isReviewableLogKind(entry.kind)) return []
+  return entry.cards.filter((card) => !card.review && card.irregularNow)
+}
+
+/** The decision shows on every open irregular entry of those cards, as the server records it. */
+function markReviewed(player: string, cards: string[], status: 'confirmed' | 'declined') {
+  const keys = new Set(cards.map(cardNameKey))
   const at = new Date().toISOString()
   entries.value = entries.value.map((entry) => {
     if (!isReviewableLogKind(entry.kind) || entry.player !== player) return entry
-    if (!entry.cards.some((item) => cardNameKey(item.name) === key)) return entry
+    if (!entry.cards.some((item) => keys.has(cardNameKey(item.name)))) return entry
     return {
       ...entry,
-      cards: entry.cards.map((item) => cardNameKey(item.name) !== key ? item : {
+      cards: entry.cards.map((item) => !keys.has(cardNameKey(item.name)) ? item : {
         ...item,
         irregularNow: 0,
         review: item.review ?? { status, by: user.value ?? '', at },
@@ -311,23 +348,36 @@ function markReviewed(player: string, card: string, status: 'confirmed' | 'decli
   })
 }
 
-async function reviewCard(player: string, card: string, status: 'confirmed' | 'declined') {
-  if (busyKey.value) return
-  busyKey.value = actionKey(player, card)
+function successText(player: string, cards: string[], status: 'confirmed' | 'declined') {
+  const name = displayName(player)
+  if (cards.length === 1) {
+    return status === 'confirmed'
+      ? `Confirmed ${cards[0]} for ${name}. It can go into decks now.`
+      : `Declined ${cards[0]}: it left ${name}'s cardpool.`
+  }
+  return status === 'confirmed'
+    ? `Confirmed ${cards.length} cards for ${name}. They can go into decks now.`
+    : `Declined ${cards.length} cards: they left ${name}'s cardpool.`
+}
+
+async function reviewCards(player: string, cards: string[], status: 'confirmed' | 'declined', key: string) {
+  if (busyKey.value || !cards.length) return
+  busyKey.value = key
   actionMessage.value = null
   try {
     const action = status === 'confirmed' ? 'confirm' : 'decline'
-    await $fetch(`/api/players/${encodeURIComponent(player)}/cardpool/${action}`, { method: 'POST', body: { cardName: card } })
-    markReviewed(player, card, status)
-    actionMessage.value = {
-      tone: 'success',
-      text: status === 'confirmed'
-        ? `Confirmed ${card} for ${displayName(player)}. It can go into decks now.`
-        : `Declined ${card}: it left ${displayName(player)}'s cardpool.`,
-    }
+    const body = cards.length === 1 ? { cardName: cards[0] } : { cardNames: cards }
+    const result = await $fetch<ReviewResult>(`/api/players/${encodeURIComponent(player)}/cardpool/${action}`, { method: 'POST', body })
+    const decided = result.cards?.map((card) => card.name) ?? cards
+    markReviewed(player, decided, status)
+    const skipped = result.skipped?.length
+      ? ` ${result.skipped.length === 1 ? `${result.skipped[0]} had` : `${result.skipped.length} cards had`} no irregular copy left.`
+      : ''
+    actionMessage.value = { tone: 'success', text: successText(player, decided, status) + skipped }
+    // Someone else decided some of them meanwhile, or the player removed them: show the current state.
+    if (result.skipped?.length) void load(false)
   } catch (failure: any) {
     actionMessage.value = { tone: 'error', text: failure?.data?.statusMessage ?? 'That did not work. Try again.' }
-    // Someone else decided it meanwhile, or the player removed it: show the current state.
     if (failure?.statusCode === 400) void load(false)
   } finally {
     busyKey.value = ''
@@ -335,13 +385,18 @@ async function reviewCard(player: string, card: string, status: 'confirmed' | 'd
 }
 
 function confirmCard(player: string, card: string) {
-  void reviewCard(player, card, 'confirmed')
+  void reviewCards(player, [card], 'confirmed', actionKey(player, card))
+}
+
+function confirmAll(entry: AdminLogEntry) {
+  void reviewCards(entry.player, openCards(entry).map((card) => card.name), 'confirmed', bulkKey(entry))
 }
 
 async function declineCard() {
   const target = declining.value
   if (!target) return
-  await reviewCard(target.player, target.card, 'declined')
+  const names = target.cards.map((card) => card.name)
+  await reviewCards(target.player, names, 'declined', target.key ?? actionKey(target.player, names[0] ?? ''))
   declining.value = null
 }
 
@@ -580,6 +635,22 @@ $removed-color: #e0605a;
 .log-entry__actions {
   display: inline-flex;
   gap: $spacing-2;
+}
+
+.log-entry__bulk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px $spacing-3;
+  margin-top: $spacing-2;
+  padding-top: $spacing-2;
+  border-top: 1px dashed $border-color;
+}
+
+.log-entry__bulk-label {
+  @include ui-label(0.6rem);
+  color: $color-text-muted;
 }
 
 .log-review {

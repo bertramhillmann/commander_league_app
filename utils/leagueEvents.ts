@@ -18,7 +18,7 @@ export interface DraftEvent {
   kind: DraftEventKind
   /** Empty while the day is not decided. */
   date: string
-  /** Scryfall set code, lower case; empty while the set is not decided. */
+  /** Set code, lower case; empty while the set is not decided. Scryfall may not list it yet (unreleased sets). */
   set: string
   setName: string
   /** Id of the uploaded picture (server/models/EventArtwork); empty without one. */
@@ -67,7 +67,7 @@ export function normalizeLeagueEvents(raw: unknown): LeagueEvents {
       setName: text(entry.setName, 100),
       artwork: typeof entry.artwork === 'string' && /^[a-f0-9]{24}$/i.test(entry.artwork) ? entry.artwork : '',
     }
-  }).filter((event) => event.date || event.set || event.artwork)
+  }).filter((event) => event.date || event.set || event.setName || event.artwork)
 
   const freeDates = entries(source.freeDates).map((entry): FreeDate => {
     const date = normalizeDay(entry.date)

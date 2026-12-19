@@ -72,11 +72,12 @@ const playerOptions = computed(() => {
   }
   return [...options.values()]
 })
-// League standing per player, for the cards: rating, average commander MMR and top commander.
+// League standing per player, for the cards: rating, average and peak commander MMR, and top commander.
 const leagueStats = computed(() => new Map(standings.value.map(player => [normalizeDeckIdentityKey(player.name), {
   rating: player.totalScore,
   gamesPlayed: player.gamesPlayed,
   averageMmr: commanderStats.value.get(player.name)?.averageMmr ?? null,
+  peakMmr: commanderStats.value.get(player.name)?.peakMmr ?? null,
   topCommander: commanderStats.value.get(player.name)?.topCommander ?? null,
 }])))
 const playerCards = computed(() => playerOptions.value.map(option => ({
@@ -387,15 +388,15 @@ function isReady(name: string) {
               <IconsPlayerRatingIcon :size="22" />{{ Math.round(opt.stats.rating) }}
             </span>
             <span class="mm__pcard-stats">
-              <span class="mm__pcard-stat" title="Matchmaking MMR: the play-weighted MMR of their available commanders">
-                <span class="mm__pcard-stat-label">MMR</span>
-                <span class="mm__pcard-stat-value">{{ opt.commanderCount ? Math.round(opt.overallMMR) : '—' }}</span>
-              </span>
               <span class="mm__pcard-stat"
                 :title="opt.stats?.averageMmr?.estimated ? 'Average commander MMR (projected with fallback slots)' : 'Average commander MMR'"
               >
-                <span class="mm__pcard-stat-label">Cmdr MMR</span>
+                <span class="mm__pcard-stat-label">Avg Cmdr MMR</span>
                 <span class="mm__pcard-stat-value">{{ opt.stats?.averageMmr && opt.stats.gamesPlayed ? Math.round(opt.stats.averageMmr.value) : '—' }}</span>
+              </span>
+              <span class="mm__pcard-stat" title="Top commander MMR: the highest MMR any of their commanders has ever reached">
+                <span class="mm__pcard-stat-label">Top Cmdr MMR</span>
+                <span class="mm__pcard-stat-value">{{ opt.stats?.peakMmr != null && opt.stats.gamesPlayed ? Math.round(opt.stats.peakMmr) : '—' }}</span>
               </span>
             </span>
             <span v-if="!opt.commanderCount && !deckError" class="mm__pcard-none">Needs a deck</span>

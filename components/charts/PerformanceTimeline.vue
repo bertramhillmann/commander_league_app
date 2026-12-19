@@ -380,7 +380,8 @@ function withAlpha(color: string, alpha: number) {
 
 function fmt(n: number) {
   if (n === 0) return '0'
-  return n % 1 === 0 ? String(n) : n.toFixed(2).replace(/\.?0+$/, '')
+  // Average points sit on a 0–1.2 scale: keep three decimals there (0.566).
+  return n % 1 === 0 ? String(n) : n.toFixed(Math.abs(n) < 10 ? 3 : 2).replace(/\.?0+$/, '')
 }
 </script>
 

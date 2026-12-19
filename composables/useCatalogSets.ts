@@ -29,5 +29,11 @@ export function useCatalogSets() {
       : { set: null, text: 'No set has this name or code.', error: true }
   }
 
-  return { options, resolve }
+  /** The set with this code, if Scryfall knows it (a set not yet released may not be there). */
+  function findByCode(code: string): CatalogSet | null {
+    const typed = code.trim().toLowerCase()
+    return typed ? sets.value.find((set) => set.code.toLowerCase() === typed) ?? null : null
+  }
+
+  return { options, resolve, findByCode }
 }

@@ -361,7 +361,7 @@ const playerRatingWeightFields: Array<{
   { key: 'allTimePerformance', label: 'Long-Term Performance', hint: 'Full-history adjusted performance.' },
   { key: 'seasonPoints', label: 'Season Points', hint: 'How strong your season-average points are across the active league seasons.' },
   { key: 'winRate', label: 'Win Rate', hint: 'How often a player turns games into wins.' },
-  { key: 'commanderMMRContext', label: 'Finishes vs Stronger Opponents', hint: 'How often a player beats MMR-based placement expectations.' },
+  { key: 'commanderMMRContext', label: 'Pod Diff', hint: 'Starts at 0 and adds up, game by game, the placements a player finishes above or below the one commander MMR predicted.' },
   { key: 'averageCommanderMMR', label: 'Average Commander MMR', hint: 'Average commander strength across the player pool.' },
   { key: 'commanderPoints', label: 'Activity', hint: 'A participation reward in which every played game counts toward the configured maximum.' },
   { key: 'clutch', label: 'Clutch', hint: 'Big wins and overperforming into tough pods.' },

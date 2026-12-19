@@ -75,11 +75,12 @@
           <h2 class="settings-card__title">Draft &amp; Sealed Events</h2>
           <p class="settings-card__subtitle">
             {{ MAX_DRAFT_EVENTS }} per league year. Day, set and artwork can each follow later; an event shows on the Dates page as soon as one of them is there.
+            The set may be one Scryfall does not list yet: a known code fills in its name, any other code and name are kept as typed.
           </p>
         </div>
 
         <datalist id="draft-set-options">
-          <option v-for="set in setOptions" :key="set.code" :value="set.name">{{ set.code.toUpperCase() }}</option>
+          <option v-for="set in setOptions" :key="set.code" :value="set.code.toUpperCase()">{{ set.name }}</option>
         </datalist>
 
         <div class="draft-slots">
@@ -120,13 +121,25 @@
                   <option value="sealed">Sealed</option>
                 </select>
               </label>
-              <label class="form-field draft-slot__set">
-                <span class="form-label">Set (name or code)</span>
-                <input v-model="draft.query" type="text" class="form-input" list="draft-set-options" placeholder="e.g. Bloomburrow or BLB" />
-                <span v-if="draft.query.trim()" class="form-help" :class="{ 'form-help--error': resolveSet(draft.query).error }">{{ resolveSet(draft.query).text }}</span>
+              <label class="form-field">
+                <span class="form-label">Set code</span>
+                <input
+                  :value="draft.code"
+                  type="text"
+                  class="form-input"
+                  list="draft-set-options"
+                  maxlength="6"
+                  placeholder="e.g. BLB"
+                  @input="onCodeInput(draft, ($event.target as HTMLInputElement).value)"
+                />
+                <span v-if="draft.code.trim()" class="form-help" :class="{ 'form-help--error': codeHint(draft.code).error }">{{ codeHint(draft.code).text }}</span>
+              </label>
+              <label class="form-field">
+                <span class="form-label">Set name</span>
+                <input v-model="draft.name" type="text" class="form-input" maxlength="100" placeholder="e.g. Bloomburrow" />
               </label>
             </div>
-            <button v-if="draft.date || draft.query || draft.artwork" type="button" class="draft-slot__reset" @click="form.drafts[index] = emptyDraft()">
+            <button v-if="draft.date || draft.code || draft.name || draft.artwork" type="button" class="draft-slot__reset" @click="form.drafts[index] = emptyDraft()">
               Clear this event
             </button>
           </fieldset>
@@ -193,21 +206,22 @@ const { settings, init, applyLocalSettings } = useLeagueSettings()
 const { refresh: refreshLeagueState } = useLeagueState()
 await init(true)
 
-const { options: setOptions, resolve: resolveSet } = useCatalogSets()
+const { options: setOptions, findByCode } = useCatalogSets()
 
 type DraftRow = {
   id: string
   kind: DraftEventKind
   date: string
-  /** The set as typed, a name or a code; the server stores its code and name. */
-  query: string
+  /** Set code as typed; it need not be on Scryfall yet (sets not yet released). */
+  code: string
+  name: string
   artwork: string
   uploading: boolean
   problem: string
 }
 
 let nextKey = 1
-const emptyDraft = (): DraftRow => ({ id: '', kind: 'draft', date: '', query: '', artwork: '', uploading: false, problem: '' })
+const emptyDraft = (): DraftRow => ({ id: '', kind: 'draft', date: '', code: '', name: '', artwork: '', uploading: false, problem: '' })
 
 function createForm({ seasons, dates }: ResolvedLeagueSettings) {
   const drafts = dates.drafts.map((draft): DraftRow => ({
@@ -215,7 +229,8 @@ function createForm({ seasons, dates }: ResolvedLeagueSettings) {
     id: draft.id,
     kind: draft.kind,
     date: draft.date,
-    query: draft.setName || draft.set.toUpperCase(),
+    code: draft.set.toUpperCase(),
+    name: draft.setName,
     artwork: draft.artwork,
   }))
   while (drafts.length < MAX_DRAFT_EVENTS) drafts.push(emptyDraft())
@@ -236,6 +251,25 @@ const seasonRanges = computed(() => buildLeagueSeasonRanges({
 function outsideLeague(day: string) {
   const { leagueStartDate: start, leagueEndDate: end } = form.seasons
   return Boolean(day) && Boolean((start && day < start) || (end && day > end))
+}
+
+const SET_CODE = /^[a-z0-9]{2,6}$/i
+
+function codeHint(code: string): { text: string, error: boolean } {
+  const typed = code.trim()
+  if (!SET_CODE.test(typed)) return { text: 'A set code has 2 to 6 letters or digits.', error: true }
+  const known = findByCode(typed)
+  return known
+    ? { text: `On Scryfall: ${known.name}`, error: false }
+    : { text: 'Not on Scryfall (yet): type the name yourself.', error: false }
+}
+
+/** A known code fills in the set's name, unless the admin typed a name of their own. */
+function onCodeInput(draft: DraftRow, value: string) {
+  // The name came from the code typed before when it is that set's name.
+  const filledIn = !draft.name.trim() || draft.name === findByCode(draft.code.trim())?.name
+  draft.code = value.toUpperCase()
+  if (filledIn) draft.name = findByCode(value.trim())?.name ?? ''
 }
 
 function addFreeDate() {
@@ -311,14 +345,14 @@ async function save() {
         seasons: form.seasons,
         events: {
           drafts: form.drafts
-            .filter((draft) => draft.date || draft.query.trim() || draft.artwork)
-            .map(({ id, kind, date, query, artwork }) => ({
+            .filter((draft) => draft.date || draft.code.trim() || draft.name.trim() || draft.artwork)
+            .map(({ id, kind, date, code, name, artwork }) => ({
               id,
               kind,
               date,
               artwork,
-              // A code when the set is known here; else as typed, for the server to resolve.
-              set: query.trim() ? resolveSet(query).set?.code ?? query.trim() : '',
+              set: code.trim(),
+              setName: name.trim(),
             })),
           freeDates: form.freeDates.map(({ key: _key, ...entry }) => entry),
         },
@@ -420,8 +454,6 @@ async function save() {
     grid-template-columns: 1fr 1fr;
     gap: $spacing-3;
   }
-
-  &__set { grid-column: 1 / -1; }
 
   &__reset {
     align-self: flex-start;

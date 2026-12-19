@@ -50,6 +50,8 @@ export type PlayerRatingFactorDetail = {
   weight: number
   weightedContribution: number
   detailLines: string[]
+  /** The factor's figures by name, as the detail lines show them (e.g. lastExpectedPlacement). */
+  values: Record<string, number>
 }
 
 export type PlayerRatingSnapshot = {
@@ -152,6 +154,13 @@ const ACTIVITY_MIN_GAMES_FOR_SEASON = SEASON_MINIMUM_GAMES
 const AVERAGE_COMMANDER_MMR_MIN = 0
 const AVERAGE_COMMANDER_MMR_MAX = 3000
 const AVERAGE_COMMANDER_MMR_LOGISTIC_STEEPNESS = 6
+// The raw value of a factor that gives it a full score (100%); 0 gives none.
+const RECENT_PERFORMANCE_MAX = 1.8
+const ALL_TIME_PERFORMANCE_MAX = 1.7
+const SEASON_POINTS_MAX = 1
+/** Without configured seasons, the latest calendar year's average counts instead. */
+const CALENDAR_SEASON_POINTS_MAX = 1.8
+const CLUTCH_MAX = 2.5
 
 export function normalizeScore(value: number, min: number, max: number) {
   if (!Number.isFinite(value)) return 0
@@ -597,7 +606,7 @@ export function calculateRecentPerformanceScore(
   const rawValue = last10Average * 0.3 + last25Average * 0.6 + seasonAverage * 0.1
   return {
     rawValue,
-    normalizedScore: normalizeScore(rawValue, 0, 1.8),
+    normalizedScore: normalizeScore(rawValue, 0, RECENT_PERFORMANCE_MAX),
     last10Average: round3(last10Average),
     last25Average: round3(last25Average),
     seasonAverage: round3(seasonAverage),
@@ -613,7 +622,7 @@ export function calculateAllTimePerformanceScore(
   const rawValue = adjustedAverage * confidenceMultiplier
   return {
     rawValue,
-    normalizedScore: normalizeScore(rawValue, 0, 1.7),
+    normalizedScore: normalizeScore(rawValue, 0, ALL_TIME_PERFORMANCE_MAX),
     adjustedAverage: round3(adjustedAverage),
     confidenceMultiplier: round3(confidenceMultiplier),
   }
@@ -652,7 +661,7 @@ export function calculateSeasonPointsScore(
 
     return {
       rawValue,
-      normalizedScore: normalizeScore(rawValue, 0, 1),
+      normalizedScore: normalizeScore(rawValue, 0, SEASON_POINTS_MAX),
       seasonAverage: round3(rawValue),
       playedSeasons: seasonAverages.length,
       configuredSeasons: configuredSeasons.length,
@@ -673,7 +682,7 @@ export function calculateSeasonPointsScore(
 
   return {
     rawValue,
-    normalizedScore: normalizeScore(rawValue, 0, 1.8),
+    normalizedScore: normalizeScore(rawValue, 0, CALENDAR_SEASON_POINTS_MAX),
     seasonAverage: round3(rawValue),
     playedSeasons: currentSeasonYear === null ? 0 : 1,
     configuredSeasons: 0,
@@ -691,12 +700,41 @@ export function calculateWinRateScore(player: PlayerRatingPlayerState) {
   }
 }
 
-export function calculateCommanderMMRContextScore(gameContexts: RatingGameContext[]) {
-  const rawValue = average(gameContexts.map((context) => context.performanceDelta))
+/**
+ * The pod diff that gives the factor its full score (and its negative none; 0 gives half).
+ * Pod diff only adds up, so a long history moves towards either end.
+ */
+export const POD_DIFF_RANGE = 30
+
+/**
+ * Pod diff: a running sum over all of a player's games. It starts at 0 and every game adds
+ * the placements finished above the one commander MMR predicted against that pod, or takes
+ * those finished below it: expected 1st and finished 4th is −3, expected 4th and finished 1st +3.
+ */
+export function calculatePodDiff(gameContexts: RatingGameContext[]) {
+  let podDiff = 0
+  for (const context of gameContexts) podDiff += context.performanceDelta
+  const last = gameContexts.at(-1)
+  const lastChange = last?.performanceDelta ?? 0
   return {
-    rawValue,
-    normalizedScore: normalizeScore(rawValue, -1.5, 1.5),
-    averagePerformanceDelta: round3(rawValue),
+    podDiff,
+    podDiffBefore: podDiff - lastChange,
+    lastChange,
+    lastExpectedPlacement: last?.expectedPlacement ?? 0,
+    lastPlacement: last?.ownRecord.placement ?? 0,
+  }
+}
+
+export function calculateCommanderMMRContextScore(gameContexts: RatingGameContext[]) {
+  const { podDiff, podDiffBefore, lastChange, lastExpectedPlacement, lastPlacement } = calculatePodDiff(gameContexts)
+  return {
+    rawValue: podDiff,
+    normalizedScore: normalizeScore(podDiff, -POD_DIFF_RANGE, POD_DIFF_RANGE),
+    podDiffBefore: round3(podDiffBefore),
+    lastChange: round3(lastChange),
+    lastExpectedPlacement,
+    lastPlacement,
+    averagePerformanceDelta: round3(average(gameContexts.map((context) => context.performanceDelta))),
     averageMmrGap: round3(average(gameContexts.map((context) => context.mmrGap))),
   }
 }
@@ -887,7 +925,7 @@ export function calculateClutchScore(gameContexts: RatingGameContext[]) {
 
   return {
     rawValue,
-    normalizedScore: normalizeScore(rawValue, 0, 2.5),
+    normalizedScore: normalizeScore(rawValue, 0, CLUTCH_MAX),
     averageWinBonus: round3(average(clutchValues.map((entry) => entry.winBonus))),
     averageOutperformBonus: round3(average(clutchValues.map((entry) => entry.outperformBonus))),
     averagePlayerRatingGap: round3(average(gameContexts.map((context) => context.playerRatingGap))),
@@ -900,7 +938,7 @@ function buildFactorDetails(
   breakdown: Record<PlayerRatingBreakdownKey, RatingBreakdownEntry>,
   factors: Record<PlayerRatingBreakdownKey, ScoreResult & Record<string, number>>,
 ) {
-  return {
+  const details = {
     recentPerformance: buildFactorDetail(
       'recentPerformance',
       breakdown.recentPerformance,
@@ -944,9 +982,11 @@ function buildFactorDetails(
       'commanderMMRContext',
       breakdown.commanderMMRContext,
       [
+        `last game: expected ${round3(factors.commanderMMRContext.lastExpectedPlacement ?? 0)}, finished ${factors.commanderMMRContext.lastPlacement ?? 0}: ${formatPodDiff(factors.commanderMMRContext.lastChange ?? 0)}`,
+        `pod diff: ${formatPodDiff(factors.commanderMMRContext.podDiffBefore ?? 0)} → ${formatPodDiff(factors.commanderMMRContext.rawValue ?? 0)}`,
         `avg placement over/under expectation: ${round3(factors.commanderMMRContext.averagePerformanceDelta ?? 0)}`,
         `avg MMR gap vs pod: ${round3(factors.commanderMMRContext.averageMmrGap ?? 0)}`,
-        'positive values mean you beat MMR expectations',
+        'starts at 0; positive values mean you beat MMR expectations',
       ],
     ),
     averageCommanderMMR: buildFactorDetail(
@@ -994,6 +1034,8 @@ function buildFactorDetails(
       ],
     ),
   } satisfies Record<PlayerRatingBreakdownKey, PlayerRatingFactorDetail>
+  for (const key of FACTOR_KEYS) details[key].values = factors[key]
+  return details
 }
 
 function buildFactorDetail(
@@ -1011,6 +1053,7 @@ function buildFactorDetail(
     weight: breakdown.weight,
     weightedContribution: breakdown.weightedContribution,
     detailLines,
+    values: {},
   }
 }
 
@@ -1113,9 +1156,9 @@ const FACTOR_META: Record<PlayerRatingBreakdownKey, { label: string, description
     formula: 'Normalize(wins / games played) × weight',
   },
   commanderMMRContext: {
-    label: 'Finishes Against Stronger Commanders',
-    description: 'Rewards beating the placement your commander MMR predicted against the pod you faced.',
-    formula: 'Normalize(avg(expected placement - actual placement)) × weight',
+    label: 'Pod Diff',
+    description: 'Starts at 0. Every game adds the placements you finished above the one your commander MMR predicted against the pod, or takes those you finished below it.',
+    formula: 'Normalize(sum of (expected placement - actual placement)) × weight',
   },
   averageCommanderMMR: {
     label: 'Average Commander MMR',
@@ -1278,6 +1321,18 @@ function getCurrentSeasonRange(
   return seasons.find((season) => now >= season.startMs && now <= season.endMs)
     ?? seasons.filter((season) => season.startMs <= now).at(-1)
     ?? null
+}
+
+/**
+ * A pod diff as shown to players, with a sign: "+12", "−3", "+1.5". Placements are whole,
+ * but tied commanders share their expected places, so halves occur.
+ */
+export function formatPodDiff(value: number) {
+  const rounded = Math.round(value * 10) / 10
+  const text = Math.abs(rounded).toLocaleString('en-US', { maximumFractionDigits: 1 })
+  if (rounded > 0) return `+${text}`
+  if (rounded < 0) return `−${text}`
+  return '0'
 }
 
 function average(values: number[]) {

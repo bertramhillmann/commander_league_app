@@ -410,7 +410,7 @@
                 <span>{{ player.rankLabel }}</span>
                 <span>{{ player.gamesPlayed }} games</span>
                 <span>{{ player.winRate }}% win</span>
-                <span>{{ formatAveragePoints(player.avgPerGame) }} avg pts</span>
+                <span>{{ formatAveragePoints(player.avgPerGame) }} avg game</span>
               </div>
               <p class="dashboard__spotlight-mention-summary">{{ withKnownDisplayNames(player.summary) }}</p>
               <div v-if="player.relevantGameIds.length" class="dashboard__spotlight-games">
@@ -602,6 +602,7 @@
     <Teleport to="body">
       <div
         v-if="catchupHover.visible"
+        ref="catchupPanel"
         class="floating-panel mult-tooltip"
         :style="{ top: `${catchupHover.y}px`, left: `${catchupHover.x}px` }"
       >
@@ -671,6 +672,7 @@
     <Teleport to="body">
       <div
         v-if="loosterHover.visible"
+        ref="loosterPanel"
         class="floating-panel mult-tooltip looster-tooltip"
         :style="{ top: `${loosterHover.y}px`, left: `${loosterHover.x}px` }"
       >
@@ -698,6 +700,7 @@
     <Teleport to="body">
       <div
         v-if="hover.visible"
+        ref="commanderPanel"
         class="floating-panel"
         :style="{ top: `${hover.y}px`, left: `${hover.x}px` }"
       >
@@ -711,30 +714,12 @@
     <Teleport to="body">
       <div
         v-if="ratingHover.visible"
+        ref="ratingPanel"
         class="floating-panel mult-tooltip"
         :style="{ top: `${ratingHover.y}px`, left: `${ratingHover.x}px` }"
       >
         <div class="mult-tooltip__title">{{ displayName(ratingHover.playerName) }}'s Player Rating</div>
-        <div v-if="ratingHoverRows.length" class="rating-hover">
-          <div
-            class="rating-hover__pie"
-            :style="{ background: ratingHoverPieBackground }"
-            aria-label="Player rating points by factor"
-          >
-            <span class="rating-hover__pie-value">+{{ Math.round(ratingHoverTotal) }}</span>
-          </div>
-          <div class="rating-hover__legend">
-            <div v-for="entry in ratingHoverRows" :key="entry.key" class="rating-hover__legend-row">
-              <span class="rating-hover__swatch" :style="{ backgroundColor: entry.color }"></span>
-              <span class="rating-hover__label">{{ entry.label }}</span>
-              <span class="rating-hover__value">
-                <span>{{ Math.round(entry.value) }}</span>
-                <span class="rating-hover__value-separator">/</span>
-                <span>{{ Math.round(entry.maxValue) }}</span>
-              </span>
-            </div>
-          </div>
-        </div>
+        <PlayersPlayerRatingPie v-if="ratingHoverRows.length" :rows="ratingHoverRows" />
         <div v-else class="mult-tooltip__summary">No factor breakdown is available for this rating.</div>
         <div v-if="ratingHover.provisional" class="rating-hover__status">Provisional rating</div>
       </div>
@@ -743,6 +728,7 @@
     <Teleport to="body">
       <div
         v-if="participationHover.visible"
+        ref="participationPanel"
         class="floating-panel mult-tooltip"
         :style="{ top: `${participationHover.y}px`, left: `${participationHover.x}px` }"
       >
@@ -774,6 +760,7 @@
     <Teleport to="body">
       <div
         v-if="averageCommanderMmrHover.visible"
+        ref="averageCommanderMmrPanel"
         class="floating-panel mult-tooltip"
         :style="{ top: `${averageCommanderMmrHover.y}px`, left: `${averageCommanderMmrHover.x}px` }"
       >
@@ -804,6 +791,7 @@
     <Teleport to="body">
       <div
         v-if="seasonGamesHover.visible"
+        ref="seasonGamesPanel"
         class="floating-panel mult-tooltip"
         :style="{ top: `${seasonGamesHover.y}px`, left: `${seasonGamesHover.x}px` }"
       >
@@ -907,8 +895,8 @@
 </template>
 
 <script setup lang="ts">
-import { RATING_FACTOR_COLORS } from '~/utils/ratingFactorColors'
-import { computed, reactive, ref, watch } from 'vue'
+import { RATING_FACTOR_LABELS, ratingFactorPoints, ratingFactorWeight } from '~/utils/ratingFactorPoints'
+import { computed, reactive, ref, toRaw, watch } from 'vue'
 import { compareGamesChronological, type PlayerGameRecord } from '~/composables/useLeagueState'
 import { calculateAverageCommanderMMRScore, calculateCommanderSlotReduction, calculatePlayerRatingValues } from '~/composables/usePlayerRating'
 import { getCommanderTierFromMMR, getInitialCommanderMMR, type CommanderMMRTier } from '~/composables/useCommanderMMR'
@@ -1124,10 +1112,10 @@ const activePerfChartSubtitle = computed(() => {
     : 'Games played per week for each player.'
 })
 const totalScoreColumnTitle = [
-  'Player Rating combines recent form, long-term performance, season points, win rate, commander MMR context, commander points, clutch play, and commander diversity.',
+  'Player Rating combines recent form, long-term performance, season points, win rate, pod diff, commander points, clutch play, and commander diversity.',
   'Recent games count more than old ones.',
   'Low sample sizes are confidence-adjusted, so provisional players move more as they build a history.',
-  'Commander MMR context rewards strong results into stronger pods and softens results farmed only in easier ones.',
+  'Pod diff starts at 0 and adds up, game by game, the placements a player finishes above or below the one commander MMR predicted.',
 ].join('\n')
 
 function playerRatingTooltip(row: {
@@ -1135,7 +1123,7 @@ function playerRatingTooltip(row: {
   ratingBreakdown?: any
 }) {
   const lines = [
-    'Player Rating combines recent form, long-term performance, season points, win rate, commander MMR context, total points as a small activity signal, clutch play, and commander diversity.',
+    'Player Rating combines recent form, long-term performance, season points, win rate, pod diff, total points as a small activity signal, clutch play, and commander diversity.',
     'Missed games never count against this rating.',
   ]
 
@@ -1147,7 +1135,7 @@ function playerRatingTooltip(row: {
     lines.push(`All-time performance: ${fmt(breakdown.allTimePerformance?.weightedContribution ?? 0)}`)
     lines.push(`Season points: ${fmt(breakdown.seasonPoints?.weightedContribution ?? 0)}`)
     lines.push(`Win rate: ${fmt(breakdown.winRate?.weightedContribution ?? 0)}`)
-    lines.push(`Finishes vs stronger opponents: ${fmt(breakdown.commanderMMRContext?.weightedContribution ?? 0)}`)
+    lines.push(`Pod diff: ${fmt(breakdown.commanderMMRContext?.weightedContribution ?? 0)}`)
     lines.push(`Average commander MMR: ${fmt(breakdown.averageCommanderMMR?.weightedContribution ?? 0)}`)
     lines.push(`Total points / activity: ${fmt(breakdown.activityPoints?.weightedContribution ?? 0)}`)
     lines.push(`Clutch: ${fmt(breakdown.clutch?.weightedContribution ?? 0)}`)
@@ -2357,42 +2345,42 @@ function onCommanderEnter(playerName: string, commanderName: string, e: MouseEve
   hover.y = pos.y
 }
 
+const catchupPanel = ref<HTMLElement | null>(null)
+const commanderPanel = ref<HTMLElement | null>(null)
+const loosterPanel = ref<HTMLElement | null>(null)
+const ratingPanel = ref<HTMLElement | null>(null)
+const participationPanel = ref<HTMLElement | null>(null)
+const averageCommanderMmrPanel = ref<HTMLElement | null>(null)
+const seasonGamesPanel = ref<HTMLElement | null>(null)
+
+// A tooltip follows the mouse by writing its position straight to its panel. Set as
+// reactive state, every mouse move re-rendered the whole page and the hovers stuttered.
+// The raw state keeps the position, so a re-render for another reason keeps it too.
+function followMouse(
+  state: { visible: boolean, x: number, y: number },
+  panel: HTMLElement | null,
+  calc: (e: MouseEvent) => { x: number, y: number },
+  e: MouseEvent,
+) {
+  if (!state.visible) return
+  const pos = calc(e)
+  const raw = toRaw(state)
+  raw.x = pos.x
+  raw.y = pos.y
+  if (panel) {
+    panel.style.left = `${pos.x}px`
+    panel.style.top = `${pos.y}px`
+  }
+}
+
 function onMouseMove(e: MouseEvent) {
-  if (catchupHover.visible) {
-    const pos = calcCatchupPosition(e)
-    catchupHover.x = pos.x
-    catchupHover.y = pos.y
-  }
-  if (hover.visible) {
-    const pos = calcPosition(e)
-    hover.x = pos.x
-    hover.y = pos.y
-  }
-  if (loosterHover.visible) {
-    const pos = calcMultPosition(e)
-    loosterHover.x = pos.x
-    loosterHover.y = pos.y
-  }
-  if (ratingHover.visible) {
-    const pos = calcRatingPosition(e)
-    ratingHover.x = pos.x
-    ratingHover.y = pos.y
-  }
-  if (participationHover.visible) {
-    const pos = calcMultPosition(e)
-    participationHover.x = pos.x
-    participationHover.y = pos.y
-  }
-  if (averageCommanderMmrHover.visible) {
-    const pos = calcMultPosition(e)
-    averageCommanderMmrHover.x = pos.x
-    averageCommanderMmrHover.y = pos.y
-  }
-  if (seasonGamesHover.visible) {
-    const pos = calcMultPosition(e)
-    seasonGamesHover.x = pos.x
-    seasonGamesHover.y = pos.y
-  }
+  followMouse(catchupHover, catchupPanel.value, calcCatchupPosition, e)
+  followMouse(hover, commanderPanel.value, calcPosition, e)
+  followMouse(loosterHover, loosterPanel.value, calcMultPosition, e)
+  followMouse(ratingHover, ratingPanel.value, calcRatingPosition, e)
+  followMouse(participationHover, participationPanel.value, calcMultPosition, e)
+  followMouse(averageCommanderMmrHover, averageCommanderMmrPanel.value, calcMultPosition, e)
+  followMouse(seasonGamesHover, seasonGamesPanel.value, calcMultPosition, e)
 }
 
 function onCommanderLeave() {
@@ -2633,75 +2621,19 @@ type PlayerRatingComparisonEntry = {
   note: string
 }
 
-const dashboardRatingFactorRows: Array<{
-  key: PlayerRatingBreakdownKey
-  label: string
-}> = [
-  { key: 'recentPerformance', label: 'Recent' },
-  { key: 'allTimePerformance', label: 'All-time' },
-  { key: 'seasonPoints', label: 'Season points' },
-  { key: 'winRate', label: 'Win rate' },
-  { key: 'commanderMMRContext', label: 'Finishes vs stronger commanders' },
-  { key: 'averageCommanderMMR', label: 'Average commander MMR' },
-  { key: 'activityPoints', label: 'Activity' },
-  { key: 'clutch', label: 'Finishes vs stronger players' },
-  { key: 'commanderDiversity', label: 'Diversity' },
-]
-
-const ratingFactorColors = RATING_FACTOR_COLORS
+const dashboardRatingFactorRows = RATING_FACTOR_LABELS
 
 function dashboardRatingFactorWeight(key: PlayerRatingBreakdownKey) {
-  return key === 'activityPoints'
-    ? settings.value.playerRating.weights.commanderPoints ?? 0
-    : settings.value.playerRating.weights[key] ?? 0
+  return ratingFactorWeight(settings.value.playerRating, key)
 }
 
 const enabledDashboardRatingFactorRows = computed(() =>
   dashboardRatingFactorRows.filter((entry) => dashboardRatingFactorWeight(entry.key) > 0),
 )
 
-const ratingHoverRows = computed(() => {
-  const breakdown = ratingHover.breakdown
-  if (!breakdown) return []
-
-  const totalFactorWeight = Object.values(settings.value.playerRating.weights)
-    .reduce((sum, weight) => sum + weight, 0) || 1
-  const confidenceMultiplier = Math.min(1, Math.max(0.45, ratingHover.gamesPlayed / 12))
-  const ratingSpan = Math.max(0, settings.value.playerRating.maxRating - settings.value.playerRating.minRating)
-
-  return enabledDashboardRatingFactorRows.value
-    .map((entry) => ({
-      ...entry,
-      color: ratingFactorColors[entry.key],
-      value: r3(
-        ((breakdown[entry.key]?.weightedContribution ?? 0) / totalFactorWeight)
-        * confidenceMultiplier
-        / 100
-        * ratingSpan,
-      ),
-      maxValue: r3((dashboardRatingFactorWeight(entry.key) / totalFactorWeight) * ratingSpan),
-    }))
-    .sort((left, right) => right.maxValue - left.maxValue || left.label.localeCompare(right.label))
-})
-
-const ratingHoverTotal = computed(() => r3(
-  ratingHoverRows.value.reduce((sum, entry) => sum + entry.value, 0),
-))
-
-const ratingHoverPieBackground = computed(() => {
-  if (ratingHoverTotal.value <= 0) return 'rgba(255, 255, 255, 0.08)'
-
-  let currentAngle = 0
-  const segments = ratingHoverRows.value.map((entry) => {
-    const startAngle = currentAngle
-    const segmentAngle = (entry.value / ratingHoverTotal.value) * 360
-    const gapAngle = Math.min(3.5, segmentAngle * 0.38)
-    const endAngle = startAngle + Math.max(0, segmentAngle - gapAngle)
-    currentAngle += segmentAngle
-    return `${entry.color} ${startAngle}deg ${endAngle}deg, rgba(12, 10, 9, 0.98) ${endAngle}deg ${currentAngle}deg`
-  })
-  return `conic-gradient(${segments.join(', ')})`
-})
+const ratingHoverRows = computed(() =>
+  ratingFactorPoints(ratingHover.breakdown, ratingHover.gamesPlayed, settings.value.playerRating),
+)
 
 type CatchupHoverData = {
   visible: boolean
@@ -2757,9 +2689,9 @@ const PLAYER_RATING_FACTOR_META: Record<PlayerRatingBreakdownKey, {
     tip: 'Close the win-rate gap by turning top-table appearances into actual wins more often.',
   },
   commanderMMRContext: {
-    label: 'Finishes Against Stronger Opponents',
-    note: 'stronger results into stronger commander pods',
-    tip: 'Push this factor by finishing well into stronger commander pools rather than farming only softer pods.',
+    label: 'Pod Diff',
+    note: 'beating the placements commander MMR predicts',
+    tip: 'Every placement you finish above the one your commander MMR predicts adds 1 to your pod diff; every one below takes 1.',
   },
   averageCommanderMMR: {
     label: 'Average Commander MMR',
@@ -4418,83 +4350,6 @@ $table-row-height: 52px;
   }
 }
 
-.rating-hover {
-  display: flex;
-  align-items: center;
-  gap: $spacing-4;
-}
-
-.rating-hover__pie {
-  position: relative;
-  display: grid;
-  place-content: center;
-  flex: 0 0 112px;
-  width: 112px;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  text-align: center;
-
-  &::after {
-    content: '';
-    position: absolute;
-    inset: 24px;
-    border-radius: 50%;
-    background: rgba(12, 10, 9, 0.98);
-  }
-}
-
-.rating-hover__pie-value {
-  position: relative;
-  z-index: 1;
-}
-
-.rating-hover__pie-value {
-  font-size: $font-size-sm;
-  font-weight: $font-weight-bold;
-  color: $color-text;
-  font-variant-numeric: tabular-nums;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
-}
-
-.rating-hover__legend {
-  display: grid;
-  gap: 4px;
-  min-width: 170px;
-}
-
-.rating-hover__legend-row {
-  display: grid;
-  grid-template-columns: 8px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 6px;
-  font-size: 11px;
-}
-
-.rating-hover__swatch {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-}
-
-.rating-hover__label {
-  overflow: hidden;
-  color: $color-text-muted;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.rating-hover__value {
-  display: grid;
-  grid-template-columns: 4ch 1ch 4ch;
-  column-gap: 5px;
-  align-items: center;
-  color: $color-text;
-  font-variant-numeric: tabular-nums;
-
-  span:first-child { text-align: right; }
-  span:last-child { text-align: left; }
-}
-
 .standings__avg-mmr--estimated,
 .player__estimated-mmr {
   color: $color-alert;
@@ -4528,10 +4383,6 @@ $table-row-height: 52px;
   .standings__season-score {
     color: $color-text-muted;
   }
-}
-
-.rating-hover__value-separator {
-  text-align: center;
 }
 
 .rating-hover__status {

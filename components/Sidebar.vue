@@ -214,7 +214,7 @@ import type {
   PlayerRatingFactorDetail,
   PlayerRatingSnapshot,
 } from '~/composables/usePlayerRating'
-import { buildPlayerRatingDetail } from '~/composables/usePlayerRating'
+import { buildPlayerRatingDetail, formatPodDiff } from '~/composables/usePlayerRating'
 import { useLeagueSettings } from '~/composables/useLeagueSettings'
 import { formatAveragePoints, toDisplayPoints } from '~/utils/averagePoints'
 import { buildAveragePlayerRatingSeries } from '~/utils/playerRatingTimeline'
@@ -376,9 +376,9 @@ const PLAYER_RATING_FACTOR_META: Record<PlayerRatingBreakdownKey, {
     tip: 'Convert more top-table appearances into actual wins to close the cleanest rating gap.',
   },
   commanderMMRContext: {
-    label: 'Finishes Against Stronger Commanders',
-    note: 'beating stronger commanders and expectations',
-    tip: 'Gain here by outperforming the expected finish when your commander enters tougher MMR pods.',
+    label: 'Pod Diff',
+    note: 'beating the placements commander MMR predicts',
+    tip: 'Every placement you finish above the one your commander MMR predicts adds 1 to your pod diff; every one below takes 1.',
   },
   averageCommanderMMR: {
     label: 'Average Commander MMR',
@@ -408,7 +408,7 @@ const COMPARISON_VIEWER_COLOR = '#38bdf8'
 function formatFactorExplanation(factor: PlayerRatingFactorDetail) {
   switch (factor.key) {
     case 'commanderMMRContext':
-      return 'Shows how often you finish better than your commander MMR would have predicted against the pods you faced.'
+      return 'Starts at 0: every game adds the placements you finished above the one your commander MMR predicted against the pod, or takes those below it.'
     case 'averageCommanderMMR':
       return 'Shows the average strength of the commanders you bring into league games.'
     case 'activityPoints':
@@ -437,7 +437,7 @@ function formatRawFactorValue(
     case 'winRate':
       return `win rate ${Math.round(rawValue * 100)}%`
     case 'commanderMMRContext':
-      return `${Math.round(Math.max(0, Math.min(100, ((rawValue + 1.5) / 3) * 100)))}% MMR context`
+      return `pod diff ${formatPodDiff(rawValue)}`
     case 'averageCommanderMMR':
       return `avg commander MMR ${round3(rawValue)}`
     case 'activityPoints':

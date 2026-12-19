@@ -41,7 +41,7 @@
             </div>
             <div class="cmd-page__agg-stat">
               <span class="cmd-page__agg-val cmd-page__agg-val--secondary">{{ formatAveragePoints(globalAvgPts) }}</span>
-              <span class="cmd-page__agg-lbl">Avg Pts</span>
+              <span class="cmd-page__agg-lbl">Avg Game</span>
             </div>
             <div class="cmd-page__agg-stat">
               <span class="cmd-page__agg-val">{{ cmdState.wins }}</span>
@@ -125,7 +125,7 @@
                   </div>
                   <div class="player-row__stat" :class="{ 'player-row__stat--sorted': sortKey === 'avgPoints' }">
                     <span class="player-row__stat-val player-row__stat-val--secondary">{{ formatAveragePoints(row.avgPoints) }}</span>
-                    <span class="player-row__stat-lbl">Avg Pts</span>
+                    <span class="player-row__stat-lbl">Avg Game</span>
                   </div>
                   <div class="player-row__stat" :class="{ 'player-row__stat--sorted': sortKey === 'winRate' }">
                     <span class="player-row__stat-val">{{ row.winRate }}%</span>
@@ -323,7 +323,7 @@ const TIER_ORDER: Record<string, number> = {
 }
 
 const sortOptions = [
-  { key: 'avgPoints', label: 'Avg Pts' },
+  { key: 'avgPoints', label: 'Avg Game' },
   { key: 'plays',     label: 'Plays' },
   { key: 'winRate',   label: 'Win %' },
   { key: 'tier',      label: 'Tier' },

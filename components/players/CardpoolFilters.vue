@@ -23,7 +23,11 @@
 
     <div class="filters__row">
       <div class="filters__search">
-        <!-- The magnifier explains the search operators: on hover, on focus, or pinned by a click / tap. -->
+        <svg viewBox="0 0 20 20" aria-hidden="true" class="filters__search-icon">
+          <circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="1.6" />
+          <path d="M13 13 L18 18" stroke="currentColor" stroke-width="1.6" />
+        </svg>
+        <!-- The "?" beside the magnifier explains the search operators: on hover, on focus, or pinned by a click / tap. -->
         <button
           ref="helpButton"
           type="button"
@@ -39,10 +43,7 @@
           @click="toggleHelpPin"
           @keydown.esc="closeHelp"
         >
-          <svg viewBox="0 0 20 20" aria-hidden="true" class="filters__search-icon">
-            <circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="1.6" />
-            <path d="M13 13 L18 18" stroke="currentColor" stroke-width="1.6" />
-          </svg>
+          <span class="filters__search-help-mark" aria-hidden="true">?</span>
         </button>
         <label class="filters__search-field">
           <span class="visually-hidden">Search cards</span>
@@ -377,7 +378,7 @@ const helpOpen = ref(false)
 const helpPinned = ref(false)
 const helpPosition = reactive({ top: 0, left: 0 })
 
-/** Below the magnifier, kept inside the viewport (fixed, so the pinned filter bar can carry it). */
+/** Below the "?" button, kept inside the viewport (fixed, so the pinned filter bar can carry it). */
 function placeHelp() {
   const rect = helpButton.value?.getBoundingClientRect()
   if (!rect) return
@@ -402,7 +403,7 @@ function toggleHelpPin() {
   else helpOpen.value = false
 }
 
-// The page moves under a fixed popover: follow the magnifier.
+// The page moves under a fixed popover: follow the "?" button.
 function onViewportChange() {
   if (helpOpen.value) placeHelp()
 }
@@ -538,16 +539,29 @@ $slot-color: #c79bff;
     display: flex;
   }
 
-  // The magnifier: hover, focus or tap for the search help.
+  // The magnifier: decoration only.
+  &__search-icon {
+    position: absolute;
+    top: 50%;
+    left: 11px;
+    z-index: 1;
+    width: 16px;
+    height: 16px;
+    color: rgba($gilt, 0.7);
+    transform: translateY(-50%);
+    pointer-events: none;
+  }
+
+  // The "?" beside it: hover, focus or tap for the search help.
   &__search-help {
     position: absolute;
     top: 50%;
-    left: 5px;
+    left: 31px;
     z-index: 1;
     display: grid;
     place-items: center;
-    width: 28px;
-    height: 28px;
+    width: 24px;
+    height: 24px;
     padding: 0;
     border: 0;
     border-radius: 50%;
@@ -569,9 +583,17 @@ $slot-color: #c79bff;
     }
   }
 
-  &__search-icon {
-    width: 16px;
-    height: 16px;
+  &__search-help-mark {
+    display: grid;
+    place-items: center;
+    width: 15px;
+    height: 15px;
+    border: 1.4px solid currentColor;
+    border-radius: 50%;
+    font-family: $font-family-ui;
+    font-size: 0.62rem;
+    font-weight: $font-weight-bold;
+    line-height: 1;
   }
 
   &__input,
@@ -593,7 +615,7 @@ $slot-color: #c79bff;
   }
 
   &__input {
-    padding-left: 38px;
+    padding-left: 60px;
   }
 
   &__sort {

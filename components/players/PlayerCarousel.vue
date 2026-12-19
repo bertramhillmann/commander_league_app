@@ -3,13 +3,11 @@
 // The cards carry what the player cards on /play show, plus the league record.
 // They lead to the player's page, or with `pick` choose that player.
 import { NuxtLink } from '#components'
-import { formatAveragePoints } from '~/utils/averagePoints'
+import { podDiffSummary, POD_DIFF_TITLE } from '~/utils/ratingFactorPoints'
 import type { LeagueStanding } from '~/composables/useLeagueState'
 import type { PlayerCommanderStats } from '~/composables/usePlayerCommanderStats'
 import type { FeaturedPlayerSignal } from '~/utils/featuredPlayer'
-import type { PodPick } from '~/utils/play'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
-import { buildMatchmakingPlayerOptions } from '~/utils/gameMatchMaking'
 
 const props = defineProps<{
   /** Ordered by rank. */
@@ -24,40 +22,26 @@ const props = defineProps<{
 const emit = defineEmits<{ pick: [playerName: string] }>()
 
 const { displayName } = usePlayerNames()
-const { games, gameRecords, players } = useLeagueState()
 const { you, active, connected } = useReadyPod()
-
-// ── Matchmaking MMR, as on /play: over the commanders a player has a deck for ──
-
-const { data: playDecks } = useLazyFetch<PodPick[]>('/api/play-decks', { server: false })
-const { data: retiredCommanders } = useLazyFetch<Array<{ playerName: string, commanderName: string }>>('/api/retired-commanders', { server: false })
-
-const matchmakingMmr = computed(() => {
-  if (!playDecks.value || !retiredCommanders.value) return new Map<string, number>()
-  const decks: Record<string, string[]> = Object.create(null)
-  for (const deck of playDecks.value) (decks[deck.name] ??= []).push(deck.commander)
-  const retired: Record<string, Set<string>> = {}
-  for (const entry of retiredCommanders.value) (retired[entry.playerName] ??= new Set()).add(entry.commanderName)
-  return new Map(buildMatchmakingPlayerOptions(games.value, gameRecords.value, players.value, retired, decks)
-    .map(option => [normalizeDeckIdentityKey(option.name), option.overallMMR]))
-})
+const { settings } = useLeagueSettings()
 
 const onlineKeys = computed(() => new Set(active.value.map(player => player.key)))
 
 const cards = computed(() => props.entries.map((entry) => {
   const { player } = entry
   const key = normalizeDeckIdentityKey(player.name)
-  const mmr = matchmakingMmr.value.get(key)
   const played = player.gamesPlayed > 0
+  const podDiff = podDiffSummary(player.ratingBreakdown, player.gamesPlayed, settings.value.playerRating)
   return {
     ...entry,
     name: displayName(player.name),
     status: key === you.value ? 'you' as const : onlineKeys.value.has(key) ? 'online' as const : 'offline' as const,
     games: player.gamesPlayed,
     winRate: played ? `${Math.round((player.baseWins / player.gamesPlayed) * 100)}%` : '—',
-    average: played ? formatAveragePoints(player.avgPerGame) : '—',
-    mmr: mmr === undefined ? '—' : Math.round(mmr),
+    podDiff: podDiff?.value ?? '—',
+    podDiffTitle: podDiff?.title ?? POD_DIFF_TITLE,
     commanderMmr: played ? Math.round(entry.averageMmr.value) : '—',
+    peakMmr: played && entry.peakMmr !== null ? Math.round(entry.peakMmr) : '—',
   }
 }))
 
@@ -170,15 +154,15 @@ watch(() => props.entries.length, measure, { flush: 'post' })
             <span class="pcard__stats">
               <span class="pcard__stat"><span>Games</span><b>{{ card.games }}</b></span>
               <span class="pcard__stat"><span>Win %</span><b>{{ card.winRate }}</b></span>
-              <span class="pcard__stat" title="Average points per game"><span>Avg pts</span><b>{{ card.average }}</b></span>
-              <span
-                class="pcard__stat pcard__stat--mmr"
-                title="Matchmaking MMR: the play-weighted MMR of their available commanders"
-              ><span>MMR</span><b>{{ card.mmr }}</b></span>
+              <span class="pcard__stat" :title="card.podDiffTitle"><span>Pod diff</span><b>{{ card.podDiff }}</b></span>
               <span
                 class="pcard__stat pcard__stat--mmr"
                 :title="card.averageMmr.estimated ? 'Average commander MMR (projected with fallback slots)' : 'Average commander MMR'"
-              ><span>Cmdr MMR</span><b>{{ card.commanderMmr }}</b></span>
+              ><span>Avg Cmdr MMR</span><b>{{ card.commanderMmr }}</b></span>
+              <span
+                class="pcard__stat pcard__stat--mmr"
+                title="Top commander MMR: the highest MMR any of their commanders has ever reached"
+              ><span>Top Cmdr MMR</span><b>{{ card.peakMmr }}</b></span>
             </span>
 
             <span

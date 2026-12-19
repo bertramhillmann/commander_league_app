@@ -54,7 +54,7 @@
     <div class="cmd-meta__summary">
       <div class="cmd-meta__summary-item">
         <span class="cmd-meta__summary-val">{{ formatAveragePoints(avgPoints) }}</span>
-        <span class="cmd-meta__summary-lbl">Avg pts</span>
+        <span class="cmd-meta__summary-lbl">Avg game</span>
       </div>
       <div class="cmd-meta__summary-item">
         <span class="cmd-meta__summary-val">{{ winRatePct }}%</span>

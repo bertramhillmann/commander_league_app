@@ -3,8 +3,8 @@
     <UIOrnateHeading
       tag="h1"
       eyebrow="Season 2027"
-      title="Dates"
-      subtitle="The league and its seasons, the drafts and everything else worth keeping a day free for."
+      title="Events"
+      subtitle=""
     />
 
     <DatesLeagueProgress class="dates-progress" />

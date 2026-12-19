@@ -82,7 +82,7 @@
             </div>
             <div class="commander-row__stat" :class="{ 'commander-row__stat--sorted': sortKey === 'avgPoints' }">
               <span class="commander-row__stat-val commander-row__stat-val--secondary">{{ formatAveragePoints(displayAvgPoints(row)) }}</span>
-              <span class="commander-row__stat-lbl">Avg Pts</span>
+              <span class="commander-row__stat-lbl">Avg Game</span>
             </div>
             <div class="commander-row__stat">
               <span class="commander-row__stat-val">{{ displayWins(row) }}</span>
@@ -194,7 +194,7 @@ const { preloadCommanderImages, getCachedCommanderImage } = useImageCache()
 const sortOptions: Array<{ key: SortKey; label: string }> = [
   { key: 'plays', label: 'Plays' },
   { key: 'winRate', label: 'Win %' },
-  { key: 'avgPoints', label: 'Avg Pts' },
+  { key: 'avgPoints', label: 'Avg Game' },
 ]
 
 const sortKey = ref<SortKey>('plays')
@@ -291,7 +291,7 @@ const sortedCommanders = computed(() => {
 const leaderLabel = computed(() => {
   switch (sortKey.value) {
     case 'winRate': return 'Win %'
-    case 'avgPoints': return 'Avg Pts'
+    case 'avgPoints': return 'Avg Game'
     default: return 'Plays'
   }
 })
@@ -380,7 +380,7 @@ function displayLPoints(row: CommanderRow) {
 function metricsLabel(row: CommanderRow) {
   const leader = selectedLeader(row)
   if (!leader) return 'Best pairing for this commander'
-  return `${leader.playerName}: ${leader.plays} plays · ${formatAveragePoints(leader.avgPoints)} avg pts · ${leader.winRate}% wins`
+  return `${leader.playerName}: ${leader.plays} plays · ${formatAveragePoints(leader.avgPoints)} avg game · ${leader.winRate}% wins`
 }
 
 function playerCommanderRoute(row: CommanderRow) {
