@@ -793,6 +793,26 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
       if (!action.open && [...table.cards.values()].some(card => card.zone === 'stack')) return false
       table.stackOpen = action.open
       return true
+    // Anyone at the table may reorder the stack, their own spells and the others' alike.
+    // index is the card's new place, counted from the bottom; the top of the stack is last.
+    case 'stackOrder': {
+      const stack = [...table.cards.values()].filter(card => card.zone === 'stack')
+      const from = stack.findIndex(card => card.id === action.id)
+      if (from < 0 || typeof action.index !== 'number' || !Number.isInteger(action.index)) return false
+      const to = Math.max(0, Math.min(action.index, stack.length - 1))
+      if (to === from) return false
+      const [card] = stack.splice(from, 1) as [LiveCard]
+      stack.splice(to, 0, card)
+      // The stack is the stack cards in table order: setting them again in the new order moves
+      // them behind every other card, whose own order stays as it was.
+      for (const entry of stack) {
+        table.cards.delete(entry.id)
+        table.cards.set(entry.id, entry)
+      }
+      const where = to === stack.length - 1 ? ' to the top of the stack' : to === 0 ? ' to the bottom of the stack' : to > from ? ' up the stack' : ' down the stack'
+      addLog(table, seat, ['moved ', card.faceDown ? 'a face-down card' : cardPart(card), where])
+      return true
+    }
     case 'token': {
       const name = typeof action.name === 'string' ? action.name.trim().slice(0, 100) : ''
       if (!name || tokenCount(table, seat) >= MAX_TOKENS) return false

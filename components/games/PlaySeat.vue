@@ -50,7 +50,39 @@ const emit = defineEmits<{
   areaEdit: [area: TableArea]
   areaDelete: [id: string]
   areaMove: [id: string, x: number, y: number]
+  selectPile: [zone: PlayZone]
 }>()
+
+// Holding the left button on your graveyard or exile selects the whole pile, to move it at once.
+const HOLD_MS = 450
+const holding = ref<PlayZone>()
+let holdTimer: ReturnType<typeof setTimeout> | undefined
+// The click that ends a hold opens no card menu.
+let held = false
+const holdable = (zone: PlayZone) => mine.value && props.canPlay && (zone === 'graveyard' || zone === 'exile')
+function startHold(event: PointerEvent, zone: PlayZone) {
+  if (event.button !== 0 || !holdable(zone)) return
+  cancelHold()
+  held = false
+  holding.value = zone
+  holdTimer = setTimeout(() => {
+    holding.value = undefined
+    held = true
+    emit('selectPile', zone)
+  }, HOLD_MS)
+}
+function cancelHold() {
+  clearTimeout(holdTimer)
+  holding.value = undefined
+}
+function clickPileCard(card: TableCard, event: MouseEvent) {
+  if (held) {
+    held = false
+    return
+  }
+  emit('menu', card, event)
+}
+onBeforeUnmount(cancelHold)
 
 // A mat that does not load leaves the felt showing instead of a broken image.
 const matFailed = ref(false)
@@ -267,7 +299,11 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
     <div class="seat__dock">
     <div class="seat__zones">
       <section
-        v-for="pile in piles" :key="pile.zone" class="zone" :class="`zone--${pile.zone}`" :data-zone="pile.zone"
+        v-for="pile in piles" :key="pile.zone" class="zone" :data-zone="pile.zone"
+        :class="[`zone--${pile.zone}`, {
+          'zone--selected': pile.cards.some(card => selected?.has(card.id)),
+          'zone--holding': holding === pile.zone,
+        }]"
         @dragover.prevent @drop.prevent.stop="emit('drop', $event, pile.zone, player.key)"
       >
         <h3 v-if="pile.zone === 'command'">{{ compact ? SHORT[pile.zone] : PLAY_ZONES[pile.zone] }} <span>{{ pile.cards.length }}</span></h3>
@@ -282,9 +318,10 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
             :class="{ 'table-card--dragging': draggingId === card.id || lifted?.has(card.id) }"
             :style="{ '--z': pile.shown.length - index }"
             :tokens="canPlay && pile.zone === 'command' && canHandle(card, you) ? tokensOf?.(card) : undefined"
-            @contextmenu.prevent.stop="emit('menu', card, $event)" @click.stop="emit('menu', card, $event)"
-            @mouseenter="emit('hover', card)" @mouseleave="emit('hover', null)"
-            @dragstart="emit('drag', card, $event)" @token="emit('token', card, $event)"
+            @contextmenu.prevent.stop="emit('menu', card, $event)" @click.stop="clickPileCard(card, $event)"
+            @mouseenter="emit('hover', card)" @mouseleave="emit('hover', null); cancelHold()"
+            @pointerdown="startHold($event, pile.zone)" @pointerup="cancelHold" @pointercancel="cancelHold"
+            @dragstart="cancelHold(); emit('drag', card, $event)" @token="emit('token', card, $event)"
           />
           <span v-if="!pile.cards.length" class="zone__empty" />
         </div>
@@ -816,6 +853,19 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
     line-height: 1.4;
 
     span { color: $color-accent; }
+  }
+
+  // Held down: a gilt ring grows around the pile until it is selected.
+  &--holding {
+    border-color: rgba($color-accent, 0.6);
+    box-shadow: 0 0 0 1px rgba($color-accent, 0.5), 0 0 14px rgba($color-accent, 0.35);
+    transition: border-color 0.45s ease-in, box-shadow 0.45s ease-in;
+  }
+
+  // The whole pile is selected: it wears the bright ring of selected battlefield cards.
+  &--selected {
+    border-color: $color-accent-light;
+    box-shadow: 0 0 0 1px $color-accent-light, 0 0 16px 2px rgba($color-accent, 0.6);
   }
 
   &--command { grid-area: command; }

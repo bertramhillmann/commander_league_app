@@ -206,6 +206,7 @@ export type TableAction =
   | { type: 'roll', sides: number }
   | { type: 'rollStart' | 'shuffleSeats' | 'restart' }
   | { type: 'stack', open: boolean }
+  | { type: 'stackOrder', id: string, index: number }
 
 export type PlayEvent =
   | { type: 'pong' }

@@ -62,6 +62,30 @@
         :search-placeholder="selectedDeck && !building ? 'Search this deck…' : undefined"
       >
         <template #actions>
+          <!-- Card size: smaller or bigger tiles, always filling whole rows. Double-click resets it. -->
+          <label
+            v-if="viewMode === 'cards'"
+            class="cardpool-card-size"
+            title="Card size (double-click to reset)"
+            @dblclick="cardScale = 1"
+          >
+            <svg viewBox="0 0 20 20" aria-hidden="true" class="cardpool-card-size__icon cardpool-card-size__icon--small">
+              <rect x="6.5" y="5" width="7" height="10" rx="1" fill="none" stroke="currentColor" stroke-width="1.5" />
+            </svg>
+            <input
+              v-model.number="cardScale"
+              type="range"
+              class="cardpool-card-size__range"
+              aria-label="Card size"
+              :min="CARD_SCALE_MIN"
+              :max="CARD_SCALE_MAX"
+              step="0.05"
+              :disabled="isEmpty"
+            />
+            <svg viewBox="0 0 20 20" aria-hidden="true" class="cardpool-card-size__icon">
+              <rect x="4" y="1.5" width="12" height="17" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5" />
+            </svg>
+          </label>
           <div class="cardpool-view-toggle" role="group" aria-label="Show cards as">
             <button
               type="button"
@@ -874,6 +898,30 @@ watch(viewMode, (mode) => {
     // See above.
   }
 })
+
+// Card size in the card view: a factor on the tiles' narrowest width, kept in this browser.
+// The grids stretch their tiles to fill every row, so the size moves in steps of whole columns.
+const CARD_SCALE_STORAGE_KEY = 'cardpool:card-scale:v1'
+const CARD_SCALE_MIN = 0.6
+const CARD_SCALE_MAX = 2.4
+const cardScale = ref(1)
+onMounted(() => {
+  try {
+    const stored = Number(localStorage.getItem(CARD_SCALE_STORAGE_KEY))
+    if (stored >= CARD_SCALE_MIN && stored <= CARD_SCALE_MAX) cardScale.value = stored
+  } catch {
+    // Blocked storage only costs the remembered size.
+  }
+})
+watch(cardScale, (scale) => {
+  try {
+    localStorage.setItem(CARD_SCALE_STORAGE_KEY, String(scale))
+  } catch {
+    // See above.
+  }
+})
+// The virtual grid measures its columns again when the size changes (its width stays the same).
+provide('cardpool-card-scale', cardScale)
 
 const isOwner = computed(() => Boolean(props.data?.isOwner))
 
@@ -1992,6 +2040,7 @@ onBeforeUnmount(() => {
 const sectionStyle = computed(() => ({
   ...(stickyTop.value ? { '--cardpool-sticky-top': `${stickyTop.value}px` } : {}),
   '--cardpool-toolbar-height': `${toolbarHeight.value}px`,
+  '--cardpool-card-scale': String(cardScale.value),
 }))
 
 function measureStickyTop() {
@@ -3028,7 +3077,8 @@ $cardpool-half-max: 1040px;
 
   &__grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    // The card size of the filter bar sets the narrowest a tile may get; tiles stretch to fill each row.
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(160px * var(--cardpool-card-scale, 1))), 1fr));
     gap: $spacing-3;
     list-style: none;
 
@@ -3448,6 +3498,91 @@ $aside-drawer-speed: 280ms;
   &:disabled {
     opacity: 0.6;
     cursor: progress;
+  }
+}
+
+// Card size: a small card, a gilt slider, a big card. Only in the card view.
+.cardpool-card-size {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 31px;
+  padding: 0 10px;
+  border: 1px solid rgba($color-accent, 0.3);
+  background: rgba(3, 3, 3, 0.85);
+  color: $color-text-muted;
+  cursor: pointer;
+
+  &:hover,
+  &:focus-within {
+    color: $color-accent;
+  }
+
+  &__icon {
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+
+    &--small {
+      width: 13px;
+      height: 13px;
+    }
+  }
+
+  &__range {
+    width: 96px;
+    height: 16px;
+    margin: 0;
+    background: transparent;
+    cursor: pointer;
+    appearance: none;
+
+    &:focus {
+      outline: none;
+    }
+
+    &:disabled {
+      cursor: not-allowed;
+      opacity: 0.5;
+    }
+
+    &::-webkit-slider-runnable-track {
+      height: 2px;
+      background: rgba($color-accent, 0.35);
+    }
+
+    &::-moz-range-track {
+      height: 2px;
+      background: rgba($color-accent, 0.35);
+    }
+
+    // A gilt diamond, like the legends of the filter bar.
+    &::-webkit-slider-thumb {
+      width: 10px;
+      height: 10px;
+      margin-top: -4px;
+      border: 0;
+      background: $color-accent;
+      transform: rotate(45deg);
+      appearance: none;
+    }
+
+    &::-moz-range-thumb {
+      width: 10px;
+      height: 10px;
+      border: 0;
+      border-radius: 0;
+      background: $color-accent;
+      transform: rotate(45deg);
+    }
+
+    &:focus-visible::-webkit-slider-thumb {
+      box-shadow: 0 0 0 3px rgba($color-accent, 0.3);
+    }
+
+    &:focus-visible::-moz-range-thumb {
+      box-shadow: 0 0 0 3px rgba($color-accent, 0.3);
+    }
   }
 }
 

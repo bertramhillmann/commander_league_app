@@ -18,6 +18,7 @@
 // page keeps its full height. The parent's class sets the columns and the gap.
 // A component of its own, so the panel re-rendering (a hover, the toolbar) does
 // not touch the tiles.
+import type { Ref } from 'vue'
 import type { CardpoolEntry, CardTileDecor } from '~/utils/cardpool'
 
 const props = defineProps<{
@@ -93,6 +94,26 @@ function scheduleUpdate() {
 
 // A new filter or sorting can move the grid itself (the bars above it change).
 watch(() => props.cards, scheduleUpdate, { flush: 'post' })
+
+// The card size of the filter bar changes the columns, not the grid's width: measure again,
+// and keep the card at the top of the screen there (the rows above it got taller or shorter).
+const cardScale = inject<Ref<number> | null>('cardpool-card-scale', null)
+watch(() => cardScale?.value, () => {
+  const element = root.value
+  const before = layout.value
+  if (!element || !before) return
+  const top = -element.getBoundingClientRect().top
+  const row = Math.floor(Math.max(0, top) / before.rowStep)
+  const intoRow = (Math.max(0, top) - row * before.rowStep) / before.rowStep
+  measuredWidth = -1
+  measure()
+  const after = layout.value
+  if (top > 0 && after && after !== before) {
+    const newRow = Math.floor((row * before.columns) / after.columns)
+    window.scrollBy({ top: (newRow + intoRow) * after.rowStep - top, behavior: 'instant' })
+  }
+  update()
+}, { flush: 'post' })
 
 onMounted(() => {
   measure()

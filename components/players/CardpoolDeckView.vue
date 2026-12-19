@@ -1221,7 +1221,8 @@ $faulty-color: #e0605a;
 
   &__grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    // The card size of the filter bar sets the narrowest a tile may get; tiles stretch to fill each row.
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(150px * var(--cardpool-card-scale, 1))), 1fr));
     gap: $spacing-3;
     list-style: none;
   }

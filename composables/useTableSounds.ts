@@ -56,6 +56,52 @@ function tone({ audio, out }: Voice, at: number, frequency: number, length: numb
   oscillator.stop(at + length + 0.02)
 }
 
+// A sung or moaned note: a buzzing tone shaped into a vowel by its formants (centre
+// frequency and weight), swelling in and fading out, with a slight waver if given one.
+type VoiceShape = {
+  formants: Array<[number, number]>
+  attack: number
+  release: number
+  type?: OscillatorType
+  // The pitch it slides to by the end.
+  to?: number
+  // Waver speed in Hz and depth in Hz.
+  vibrato?: [number, number]
+  q?: number
+}
+function sing({ audio, out }: Voice, at: number, frequency: number, length: number, peak: number, shape: VoiceShape) {
+  const oscillator = audio.createOscillator()
+  oscillator.type = shape.type ?? 'sawtooth'
+  oscillator.frequency.setValueAtTime(frequency, at)
+  if (shape.to) oscillator.frequency.exponentialRampToValueAtTime(shape.to, at + length)
+  const envelope = audio.createGain()
+  envelope.gain.setValueAtTime(0.0001, at)
+  envelope.gain.exponentialRampToValueAtTime(peak, at + shape.attack)
+  envelope.gain.setValueAtTime(peak, at + Math.max(shape.attack, length - shape.release))
+  envelope.gain.exponentialRampToValueAtTime(0.0001, at + length)
+  for (const [centre, weight] of shape.formants) {
+    const band = audio.createBiquadFilter()
+    band.type = 'bandpass'
+    band.frequency.value = centre
+    band.Q.value = shape.q ?? 6
+    const level = audio.createGain()
+    level.gain.value = weight
+    oscillator.connect(band).connect(level).connect(envelope)
+  }
+  envelope.connect(out)
+  if (shape.vibrato) {
+    const lfo = audio.createOscillator()
+    lfo.frequency.value = shape.vibrato[0]
+    const depth = audio.createGain()
+    depth.gain.value = shape.vibrato[1]
+    lfo.connect(depth).connect(oscillator.frequency)
+    lfo.start(at)
+    lfo.stop(at + length + 0.05)
+  }
+  oscillator.start(at)
+  oscillator.stop(at + length + 0.05)
+}
+
 // Your sound settings from the table, which Play follows too: on at 60% unless you changed it.
 function savedLevel(view: Window) {
   try {
@@ -198,5 +244,109 @@ export function useTableSounds({ enabled, volume }: TableSoundSettings) {
     })
   }
 
-  return { draw, shuffle, turn }
+  // Into the graveyard: a stone lid grinding and a low, wavering moan sliding down.
+  // A board wipe moans once; moans closer together than a second are skipped.
+  let lastMoan = -Infinity
+  function graveyard() {
+    const out = ready()
+    if (!out) return
+    const now = out.audio.currentTime
+    if (now - lastMoan < 1) return
+    lastMoan = now
+    hiss(out, now, 0.9, 0.45, { type: 'lowpass', from: 320, to: 110, q: 0.8 })
+    const moan: VoiceShape = { formants: [[420, 1], [760, 0.55], [2400, 0.12]], attack: 0.4, release: 0.7, vibrato: [4.2, 3], q: 5 }
+    sing(out, now + 0.12, 98, 1.6, 1.3, { ...moan, to: 70 })
+    sing(out, now + 0.18, 99.6, 1.55, 0.8, { ...moan, to: 71.5, vibrato: [3.7, 4] })
+    hiss(out, now + 0.15, 1.3, 0.07, { type: 'bandpass', from: 650, to: 300, q: 1.5 })
+  }
+
+  // Life lost: a dull hit with a scrape. Bigger losses hit harder.
+  function wound(amount: number) {
+    const out = ready()
+    if (!out) return
+    const now = out.audio.currentTime
+    const force = Math.min(1, 0.55 + amount * 0.05)
+    tone(out, now, 170, 0.24, 0.6 * force, 'sine', 45)
+    hiss(out, now, 0.13, 0.35 * force, { type: 'bandpass', from: 1800, to: 550, q: 1.2 })
+    tone(out, now + 0.01, 92, 0.16, 0.12 * force, 'square', 60)
+  }
+
+  // Life gained: soft rising bells over a warm note, with a breath of sparkle.
+  function heal(amount: number) {
+    const out = ready()
+    if (!out) return
+    const now = out.audio.currentTime
+    const notes = [1046.5, 1318.51, 1567.98, 2093].slice(0, amount >= 5 ? 4 : 3)
+    notes.forEach((frequency, index) => tone(out, now + index * 0.065, frequency, 0.55, 0.09))
+    tone(out, now, 523.25, 0.7, 0.07)
+    hiss(out, now + 0.05, 0.6, 0.04, { type: 'highpass', from: 5500, q: 0.7 })
+  }
+
+  // A commander leaves the command zone: a choir swells into a major chord, lowest voice
+  // first, over a deep hum, and a shimmer rises at the end.
+  function summon() {
+    const out = ready()
+    if (!out) return
+    const now = out.audio.currentTime
+    const ah: VoiceShape = { formants: [[750, 1], [1150, 0.6], [2600, 0.12]], attack: 0.5, release: 0.9, q: 6 }
+    ;[220, 329.63, 440, 554.37].forEach((frequency, index) => {
+      const at = now + index * 0.08
+      for (const detune of [0.996, 1.004]) {
+        sing(out, at, frequency * detune, 2.2, 0.5, { ...ah, vibrato: [4.8 + index * 0.2, frequency * 0.006] })
+      }
+    })
+    sing(out, now, 110, 2.3, 0.25, { formants: [[110, 1]], attack: 0.6, release: 1, type: 'sine', q: 0.7 })
+    hiss(out, now + 0.5, 1.4, 0.04, { type: 'highpass', from: 6000, q: 0.7 })
+  }
+
+  // A card put down on the battlefield: a light snap and a soft tap on the felt.
+  function flick(quiet = false) {
+    const out = ready()
+    if (!out) return
+    const now = out.audio.currentTime
+    const level = quiet ? 0.55 : 1
+    hiss(out, now, 0.012, 0.35 * level, { type: 'highpass', from: 3000, q: 0.7 })
+    hiss(out, now + 0.006, 0.05, 0.25 * level, { type: 'bandpass', from: 900, q: 1.5 })
+  }
+
+  // Cards taken off the library to scry or surveil: a short whoosh rising in pitch.
+  function zoom() {
+    const out = ready()
+    if (!out) return
+    const now = out.audio.currentTime
+    hiss(out, now, 0.22, 0.28, { type: 'bandpass', from: 400, to: 5000, q: 1.4 })
+    tone(out, now, 320, 0.22, 0.05, 'sine', 1900)
+  }
+
+  // A card being ripped: fibres snapping in a crackle over a papery hiss.
+  function rip(out: Voice, at: number, length: number, snaps: number, from: number, to: number, peak: number) {
+    hiss(out, at, length, peak * 0.45, { type: 'bandpass', from, to, q: 0.9 })
+    for (let index = 0; index < snaps; index++) {
+      const share = Math.pow(Math.random(), 0.8)
+      const pitch = from * Math.pow(to / from, share) * (0.8 + Math.random() * 0.4)
+      hiss(out, at + share * length, 0.006 + Math.random() * 0.012, peak * (0.4 + Math.random() * 0.6), { type: 'bandpass', from: pitch, q: 2 })
+    }
+  }
+  // Three ways a card tears, one picked at random each time.
+  const TEARS: Array<(out: Voice, now: number) => void> = [
+    // One quick rip.
+    (out, now) => rip(out, now, 0.26, 28, 900, 3200, 0.5),
+    // A slow tear that gives way with a snap at the end.
+    (out, now) => {
+      rip(out, now, 0.55, 34, 700, 1900, 0.38)
+      hiss(out, now + 0.55, 0.04, 0.5, { type: 'highpass', from: 2500, q: 0.8 })
+    },
+    // Torn twice, the second rip shorter and higher.
+    (out, now) => {
+      rip(out, now, 0.14, 14, 800, 2400, 0.48)
+      rip(out, now + 0.22, 0.12, 12, 1300, 3800, 0.5)
+    },
+  ]
+  function tear() {
+    const out = ready()
+    if (!out) return
+    TEARS[Math.floor(Math.random() * TEARS.length)]!(out, out.audio.currentTime)
+  }
+
+  return { draw, shuffle, turn, graveyard, wound, heal, summon, flick, zoom, tear }
 }

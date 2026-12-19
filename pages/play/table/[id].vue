@@ -99,6 +99,23 @@ function zoneSide(row: unknown[], index: number) {
 }
 // Oldest first: each spell cascades over the one below it, the top of the stack last and fully visible.
 const stack = computed(() => cards.value.filter(card => card.zone === 'stack'))
+// Anyone at the table can put any spell in another place on the stack, 0 being the bottom.
+function placeOnStack(card: TableCard, index: number) {
+  const from = stack.value.findIndex(entry => entry.id === card.id)
+  const to = Math.max(0, Math.min(index, stack.value.length - 1))
+  if (from >= 0 && to !== from) act({ type: 'stackOrder', id: card.id, index: to })
+}
+// Where on the stack the pointer is: the number of spells whose title line starts above it.
+// Each spell shows only its title line over the one beneath, about a fifth of its height.
+function stackIndexAt(clientY: number, skip?: string) {
+  let index = 0
+  for (const el of document.querySelectorAll<HTMLElement>('.stack-rail__cards > [data-card-id]')) {
+    if (el.dataset.cardId === skip) continue
+    const rect = el.getBoundingClientRect()
+    if (clientY > rect.top + rect.height * 0.1) index++
+  }
+  return index
+}
 const turnPlayer = computed(() => players.value.find(player => player.key === state.value?.turn))
 const yourTurn = computed(() => Boolean(state.value && state.value.turn === you.value))
 // Who plays after the current player, skipping anyone who conceded.
@@ -282,30 +299,108 @@ function notify(text: string) {
 // ── Sound effects ───────────────────────────────────────────────────────────
 
 const sound = useTableSounds({ enabled: sounds, volume: soundVolume })
-// A library getting smaller while that player's hand grows is a draw; a library's shuffle
-// count going up is a shuffle. Opening or reloading the table plays nothing.
-type Piles = { library: number, hand: number, shuffles: number }
+// Each change is worked out from the table before and after it, so everyone hears what
+// anyone does. Opening or reloading the table plays nothing.
+// - A library getting smaller while that player's hand grows is a draw.
+// - A library getting smaller while none of its cards turn up anywhere you can see, and the
+//   hand does not grow, is a scry or surveil: those cards sit in their owner's scry zone.
+// - A library's shuffle count going up is a shuffle.
+// - A card arriving in a graveyard moans, from wherever it came.
+// - A commander leaving the command zone for the stack or the battlefield is a summoning.
+// - A permanent put onto the battlefield from a hand, or resolving from the stack, flicks.
+//   Other players' hands are hidden, so their card counts as from their hand when it was not
+//   on the table before and their hand just got smaller.
+// - Moritz's cards tear instead, whenever he puts one down or moves one.
+type Piles = { library: number, hand: number, shuffles: number, life: number }
+type Spot = { zone: PlayZone, x?: number, y?: number }
 let piles: Map<string, Piles> | undefined
+let spots: Map<string, Spot> | undefined
+const NOT_PERMANENT = /\b(Instant|Sorcery)\b/
+const TEARING_PLAYERS = new Set(['moritz'])
+const tears = (key: string) => {
+  const player = players.value.find(entry => entry.key === key)
+  return [key, player?.name, displayName(player?.name)].some(name => Boolean(name) && TEARING_PLAYERS.has(String(name).trim().toLowerCase()))
+}
 watch(state, (view) => {
-  const now = new Map((view?.players ?? []).map(player => [player.key, { library: player.libraryCount, hand: player.handCount, shuffles: player.shuffles ?? 0 }]))
+  const now = new Map((view?.players ?? []).map(player => [player.key, {
+    library: player.libraryCount, hand: player.handCount, shuffles: player.shuffles ?? 0, life: player.life,
+  }]))
+  const nowSpots = new Map((view?.cards ?? []).map(card => [card.id, { zone: card.zone, x: card.x, y: card.y }]))
   const before = piles
+  const spotsBefore = spots
   piles = view ? now : undefined
-  if (!before) return
+  spots = view ? nowSpots : undefined
+  if (!before || !spotsBefore || !view) return
+
+  let buried = false
+  let summoned = false
+  let torn = false
+  let flickedYours = false
+  let flickedTheirs = false
+  // Cards of each player that came into view outside a scry zone this time.
+  const surfaced = new Map<string, number>()
+  for (const card of view.cards) {
+    const was = spotsBefore.get(card.id)
+    if (!was && card.zone !== 'look') surfaced.set(card.owner, (surfaced.get(card.owner) ?? 0) + 1)
+    const moved = was && was.zone === card.zone && card.zone === 'battlefield' && (was.x !== card.x || was.y !== card.y)
+    if (was?.zone === card.zone && !moved) continue
+    const tearing = tears(card.controller) || tears(card.owner)
+    if (card.zone === 'graveyard') buried = true
+    if (card.commander && was?.zone === 'command' && (card.zone === 'battlefield' || card.zone === 'stack')) summoned = true
+    const handShrank = (now.get(card.owner)?.hand ?? 0) < (before.get(card.owner)?.hand ?? 0)
+    const putDown = card.zone === 'battlefield' && !card.commander && !NOT_PERMANENT.test(card.typeLine ?? '') &&
+      (was?.zone === 'hand' || was?.zone === 'stack' || (!was && handShrank))
+    if (tearing && (putDown || (was && was.zone !== 'library'))) torn = true
+    else if (putDown && card.owner === you.value) flickedYours = true
+    else if (putDown) flickedTheirs = true
+  }
+
   let shuffled = false
   let drawn = 0
   let yoursDrawn = false
+  let looked = false
   for (const [key, pile] of now) {
     const old = before.get(key)
     if (!old) continue
     if (pile.shuffles !== old.shuffles) shuffled = true
-    const count = Math.min(old.library - pile.library, pile.hand - old.hand)
+    const fromLibrary = old.library - pile.library
+    const count = Math.min(fromLibrary, pile.hand - old.hand)
     if (count > 0) {
       drawn = Math.max(drawn, count)
       if (key === you.value) yoursDrawn = true
     }
+    if (fromLibrary > 0 && pile.hand <= old.hand && (surfaced.get(key) ?? 0) < fromLibrary) looked = true
+    if (pile.life !== old.life) lifeChanged(key, pile.life - old.life)
   }
+
   if (shuffled) sound.shuffle()
   if (drawn) sound.draw(drawn, !yoursDrawn)
+  if (looked) sound.zoom()
+  if (buried) sound.graveyard()
+  if (summoned) sound.summon()
+  if (torn) sound.tear()
+  else if (flickedYours || flickedTheirs) sound.flick(!flickedYours)
+})
+
+// Life changes add up while someone keeps clicking; the sound comes once they stop,
+// a wound for a net loss and healing for a net gain.
+const LIFE_SETTLE_MS = 350
+const lifeChanges = new Map<string, { total: number, timer: ReturnType<typeof setTimeout> }>()
+function lifeChanged(player: string, change: number) {
+  const pending = lifeChanges.get(player)
+  clearTimeout(pending?.timer)
+  const total = (pending?.total ?? 0) + change
+  lifeChanges.set(player, {
+    total,
+    timer: setTimeout(() => {
+      lifeChanges.delete(player)
+      if (total < 0) sound.wound(-total)
+      else if (total > 0) sound.heal(total)
+    }, LIFE_SETTLE_MS),
+  })
+}
+onBeforeUnmount(() => {
+  for (const pending of lifeChanges.values()) clearTimeout(pending.timer)
 })
 // Moving the volume slider plays a swoosh at the new volume.
 watch(soundVolume, () => sound.draw())
@@ -663,7 +758,10 @@ function saveNode() {
 
 const selected = shallowRef<ReadonlySet<string>>(new Set())
 const selectedCards = computed(() => cards.value.filter(card => selected.value.has(card.id)))
-const selectable = (card: TableCard) => card.zone === 'battlefield' && mine(card)
+// Your graveyard or exile can be selected as a whole, by holding the button down on it.
+const PILE_ZONES: readonly PlayZone[] = ['graveyard', 'exile']
+const selectable = (card: TableCard) => (card.zone === 'battlefield' || PILE_ZONES.includes(card.zone)) && mine(card)
+const pileSelected = computed(() => selectedCards.value.some(card => PILE_ZONES.includes(card.zone)))
 const marquee = ref<{ x0: number, y0: number, x1: number, y1: number, pointer: number, additive: boolean }>()
 const marqueeStyle = computed(() => {
   const box = marquee.value
@@ -685,7 +783,50 @@ function toggleSelected(card: TableCard) {
 }
 
 function selectAll() {
-  selected.value = new Set(cards.value.filter(selectable).map(card => card.id))
+  selected.value = new Set(cards.value.filter(card => card.zone === 'battlefield' && mine(card)).map(card => card.id))
+}
+
+function selectPile(zone: PlayZone) {
+  if (!canPlay.value) return
+  closeMenu()
+  selected.value = new Set(cards.value.filter(card => card.zone === zone && card.owner === you.value).map(card => card.id))
+}
+
+// A selected pile stays lit until you press anywhere but the pile or the selection bar.
+function dropPileSelection(event: PointerEvent) {
+  if (!pileSelected.value) return
+  if ((event.target as HTMLElement | null)?.closest?.('.zone--selected, .selection-bar')) return
+  clearSelection()
+}
+onMounted(() => window.addEventListener('pointerdown', dropPileSelection, { capture: true }))
+onBeforeUnmount(() => window.removeEventListener('pointerdown', dropPileSelection, { capture: true }))
+
+// Cards from a pile land fanned out from one spot, each a little right of the one before and
+// each row a little lower, so every name stays readable. Positions are percentages of the play
+// area, card the size of a card there.
+function fanOnField(ids: string[], x: number, y: number, card: { w: number, h: number }) {
+  const maxX = Math.max(0, 100 - card.w)
+  const maxY = Math.max(0, 100 - card.h)
+  const stepX = Math.max(1, card.w * 0.4)
+  const stepY = Math.max(1, card.h * 0.2)
+  const across = Math.max(1, Math.min(ids.length, Math.floor(maxX / stepX) + 1))
+  const left = Math.min(maxX - (across - 1) * stepX, Math.max(0, x))
+  const top = Math.min(maxY, Math.max(0, y))
+  const round = (value: number) => Math.round(value * 100) / 100
+  return ids.map((id, index) => ({
+    id,
+    x: round(Math.max(0, left + (index % across) * stepX)),
+    y: round(Math.min(maxY, top + Math.floor(index / across) * stepY)),
+  }))
+}
+
+// The selection bar's Battlefield button: the selected pile fans out on your battlefield.
+function selectionToField() {
+  const area = viewport.value?.querySelector<HTMLElement>('.seat--self .seat__area')?.getBoundingClientRect()
+  const point = area && ownAreaPoint(area.left + area.width / 2, area.top + area.height / 2)
+  if (!point) return
+  const ids = selectedCards.value.filter(card => card.zone !== 'battlefield').map(card => card.id)
+  moveCards(fanOnField(ids, point.x - point.card.w, point.y - point.card.h, point.card), 'battlefield')
 }
 
 function startMarquee(event: PointerEvent) {
@@ -895,17 +1036,48 @@ let dragGroup: string[] = []
 // Where on the card the pointer picked it up, as a fraction of its size.
 const grab = { x: 0.5, y: 0.5 }
 function startDrag(card: TableCard, event: DragEvent) {
-  if (!canPlay.value || !mine(card) || !event.dataTransfer) return event.preventDefault()
+  // Any spell on the stack can be picked up, to put it in another place on the stack.
+  if (!canPlay.value || !(mine(card) || card.zone === 'stack') || !event.dataTransfer) return event.preventDefault()
   closeMenu()
   dragging.value = card
   dragGroup = selected.value.has(card.id) && selected.value.size > 1 ? [...selected.value] : []
   if (!dragGroup.length && card.zone === 'battlefield') clearSelection()
-  const rect = (event.target as HTMLElement).getBoundingClientRect()
+  const target = event.target as HTMLElement
+  const rect = target.getBoundingClientRect()
   grab.x = rect.width ? (event.clientX - rect.left) / rect.width : 0.5
   grab.y = rect.height ? (event.clientY - rect.top) / rect.height : 0.5
+  if (card.tapped) dragTurned(target.closest<HTMLElement>('.table-card') ?? target, event)
   event.dataTransfer.setData('text/plain', 'Commander card')
   event.dataTransfer.effectAllowed = 'move'
   cursorShare.now()
+}
+
+// Browsers draw the drag picture without the card's own transform, so a tapped card would
+// travel upright. It gets a turned copy as its drag picture instead, held where it was picked
+// up, and the grab point is counted on the upright card it lands as, around the same centre.
+function dragTurned(el: HTMLElement, event: DragEvent) {
+  const rect = el.getBoundingClientRect()
+  const width = el.offsetWidth
+  const height = el.offsetHeight
+  const transform = getComputedStyle(el).transform
+  if (!width || !height || !transform || transform === 'none' || !event.dataTransfer) return
+  const { a, b, c, d } = new DOMMatrix(transform)
+  // The camera's zoom, from how big the turned card is on screen against its own size.
+  const zoom = rect.width / (Math.abs(a) * width + Math.abs(c) * height) || 1
+
+  const holder = document.createElement('div')
+  holder.style.cssText = `position:fixed;left:-10000px;top:0;width:${rect.width}px;height:${rect.height}px;pointer-events:none;`
+  const copy = el.cloneNode(true) as HTMLElement
+  copy.style.cssText = `--w:${width}px;position:absolute;left:50%;top:50%;margin:0;width:${width}px;height:${height}px;`
+    + `transition:none;transform:translate(-50%,-50%) scale(${zoom}) matrix(${a},${b},${c},${d},0,0);`
+  holder.append(copy)
+  document.body.append(holder)
+  event.dataTransfer.setDragImage(holder, event.clientX - rect.left, event.clientY - rect.top)
+  setTimeout(() => holder.remove())
+
+  const upright = { width: width * zoom, height: height * zoom }
+  grab.x = 0.5 + (event.clientX - (rect.left + rect.width / 2)) / upright.width
+  grab.y = 0.5 + (event.clientY - (rect.top + rect.height / 2)) / upright.height
 }
 
 // ── Live cursors ────────────────────────────────────────────────────────────
@@ -970,6 +1142,13 @@ function dropCard(event: DragEvent, zone: PlayZone, player?: string) {
   const group = dragGroup
   endDrag()
   if (!card) return
+  // Dropped on the stack it came from: it takes the place it was dropped on.
+  if (zone === 'stack' && card.zone === 'stack') {
+    if ((event.currentTarget as HTMLElement).classList.contains('stack-rail')) placeOnStack(card, stackIndexAt(event.clientY, card.id))
+    return
+  }
+  // Someone else's spell only moves within the stack.
+  if (!mine(card)) return
   // A selection goes to each card's owner's pile, wherever it is dropped.
   if (group.length && zone !== 'battlefield') return moveSelected(zone)
   if (player && zone !== 'battlefield' && player !== card.owner) return
@@ -998,6 +1177,15 @@ function dropCard(event: DragEvent, zone: PlayZone, player?: string) {
       ? bounds.bottom - (event.clientY + (1 - grab.y) * height)
       : event.clientY - bounds.top - grab.y * height) / bounds.height * 100
     const anchor = group.length ? fieldPosition(card.id) : undefined
+    // A selected graveyard or exile has no layout to keep: it fans out from where it was let go,
+    // the card in hand first. Anything already on the battlefield stays where it is.
+    if (group.length && !anchor) {
+      const byId = new Map(cards.value.map(entry => [entry.id, entry]))
+      const ids = [card.id, ...group.filter(id => id !== card.id)].filter(id => byId.get(id) && byId.get(id)!.zone !== 'battlefield')
+      const size = { w: width / bounds.width * 100, h: height / bounds.height * 100 }
+      moveCards(fanOnField(ids, fitX(x), fitY(y), size), zone, { controller: player })
+      return
+    }
     if (anchor) {
       // The whole selection moves by the same offset, keeping its layout.
       const round = (value: number) => Math.round(value * 100) / 100
@@ -1099,7 +1287,14 @@ const menuCard = computed(() => allVisibleCards.value.find(card => card.id === m
 const hovered = computed(() => allVisibleCards.value.find(card => card.id === (hoveredId.value || menu.value.id)))
 // The commander damage chip under the pointer: Alt shows that commander's card.
 const chipCard = shallowRef<{ id: string, name: string, image?: string }>()
+// The Paste button under the pointer: the copied card shows beside it.
+const pasteHover = ref(false)
 const preview = computed<TableCard | undefined>(() => {
+  if (pasteHover.value && clipboard.value) {
+    const { id, name } = clipboard.value
+    const source = allVisibleCards.value.find(card => card.id === id)
+    return { id: 'paste', owner: '', controller: '', zone: 'battlefield', tapped: false, faceDown: false, transformed: false, name, image: source?.image, backImage: source?.backImage }
+  }
   if (logCard.value) {
     const { card: name, image, backImage } = logCard.value
     return { id: 'log', owner: '', controller: '', zone: 'graveyard', tapped: false, faceDown: false, transformed: false, name, image, backImage }
@@ -1155,6 +1350,8 @@ function openMenu(card: TableCard, event: MouseEvent) {
 
 function closeMenu() {
   menu.value.id = ''
+  // The menu goes before the pointer can leave its Paste button.
+  pasteHover.value = false
 }
 
 // A clicked hand card keeps the focus, and with it stays raised in the fan: it settles back
@@ -1426,6 +1623,7 @@ onBeforeUnmount(() => {
             <p>Wheel to zoom · left-drag the table to pan · <kbd>0</kbd> reset</p>
             <p>Right-drag on empty battlefield to select cards · <kbd>Shift</kbd>/<kbd>Ctrl</kbd>+click adds one · <kbd>Ctrl</kbd>+<kbd>A</kbd> all</p>
             <p>Drag a selected card to move the whole selection · <kbd>Esc</kbd> clear</p>
+            <p>Hold the left button on your graveyard or exile to select the whole pile</p>
             <p>Click a graveyard, exile or your library to list it in order</p>
             <p>Click or right-click a card for actions</p>
             <p>Drag cards between zones and seats · drag within your hand to reorder it</p>
@@ -1490,7 +1688,7 @@ onBeforeUnmount(() => {
                   :current="state.turn === player.key" :can-play="canPlay" :felt="felt" :playmat="playmatOf(player)" :selected="selected"
                   :compact="!expandedSeats.includes(player.key)" :land-bottom="landBottom(player.key)" :areas="areasOf(player.key)" :dragging-id="dragging?.id" :lifted="remoteLifted" :still="stillCards" :tokens-of="tokensOf"
                   @compact="setCompact(player, $event)"
-                  @menu="openMenu" @hover="hover" @drag="startDrag" @drop="drop" @view="viewFromSeat" @drag-top="startTopDrag"
+                  @menu="openMenu" @hover="hover" @drag="startDrag" @drop="drop" @view="viewFromSeat" @drag-top="startTopDrag" @select-pile="selectPile"
                   @token="createTokenFrom" @area-edit="editArea" @area-delete="act({ type: 'areaDelete', id: $event })"
                   @area-move="(id, x, y) => act({ type: 'areaMove', id, x, y })"
                 >
@@ -1519,7 +1717,7 @@ onBeforeUnmount(() => {
           </header>
           <div class="stack-rail__cards">
             <GamesPlayCard
-              v-for="card in stack" :key="card.id" :card="card" :movable="mine(card) && canPlay"
+              v-for="card in stack" :key="card.id" :card="card" :movable="canPlay" :data-card-id="card.id"
               :class="{ 'table-card--dragging': dragging?.id === card.id || remoteLifted.has(card.id) }"
               :tokens="canPlay && mine(card) ? tokensOf(card) : undefined"
               @click.stop="openMenu(card, $event)" @contextmenu.prevent.stop="openMenu(card, $event)"
@@ -1527,15 +1725,18 @@ onBeforeUnmount(() => {
             />
             <p v-if="!stack.length" class="stack-rail__empty">Drop spells here</p>
           </div>
-          <small v-if="stack.length > 1" class="stack-rail__hint">Top of stack last</small>
+          <small v-if="stack.length > 1" class="stack-rail__hint">Top of stack last{{ canPlay ? ' · drag to reorder' : '' }}</small>
         </section>
       </div>
 
       <section v-if="!spectating" class="hand-dock" aria-label="Your hand" @dragover.prevent @drop.prevent.stop="drop($event, 'hand', you)">
         <div v-if="selectedCards.length" class="selection-bar" role="toolbar" aria-label="Selected cards" @click.stop>
           <strong>{{ selectedCards.length }} selected</strong>
-          <button type="button" :disabled="!canPlay" @click="tapSelected()">{{ selectedCards.some(card => !card.tapped) ? 'Tap' : 'Untap' }} · T</button>
-          <span class="selection-bar__rule" aria-hidden="true" />
+          <template v-if="!pileSelected">
+            <button type="button" :disabled="!canPlay" @click="tapSelected()">{{ selectedCards.some(card => !card.tapped) ? 'Tap' : 'Untap' }} · T</button>
+            <span class="selection-bar__rule" aria-hidden="true" />
+          </template>
+          <button v-else type="button" :disabled="!canPlay" @click="selectionToField()">Battlefield</button>
           <button type="button" :disabled="!canPlay" @click="moveSelected('hand')">Hand</button>
           <button type="button" :disabled="!canPlay" @click="moveSelected('graveyard')">Graveyard</button>
           <button type="button" :disabled="!canPlay" @click="moveSelected('exile')">Exile</button>
@@ -1691,7 +1892,7 @@ onBeforeUnmount(() => {
       <aside v-if="pile" v-draggable-panel="'pile'" class="table-panel pile-panel" :aria-label="pile.title" @click.stop>
         <header>
           <h2>{{ pile.title }} <span>{{ pile.cards.length }}</span></h2>
-          <button type="button" @click="closePile">Close</button>
+          <button type="button" class="table-close" aria-label="Close" title="Close" @click="closePile">✕</button>
         </header>
         <input v-model="libraryFilter" :aria-label="`Filter ${pile.title.toLowerCase()} by card name`" placeholder="Find a card by name">
         <p class="pile-panel__order">Top card first</p>
@@ -1711,7 +1912,7 @@ onBeforeUnmount(() => {
       <aside v-if="logOpen" v-draggable-panel="'log'" class="table-panel log-panel" aria-label="Game log" @click.stop>
         <header>
           <h2>Log <span>{{ log.length }}</span></h2>
-          <button type="button" @click="logOpen = false">Close</button>
+          <button type="button" class="table-close" aria-label="Close" title="Close" @click="logOpen = false">✕</button>
         </header>
         <ol ref="logList" class="log-list">
           <li
@@ -1742,7 +1943,7 @@ onBeforeUnmount(() => {
         :style="{ left: `${tokenPosition.left}px`, bottom: `${tokenPosition.bottom}px` }"
         @submit.prevent="createToken" @click.stop
       >
-        <header><h2>Create token</h2><button type="button" @click="tokenOpen = false">Close</button></header>
+        <header><h2>Create token</h2><button type="button" class="table-close" aria-label="Close" title="Close" @click="tokenOpen = false">✕</button></header>
         <label><span>Name</span><input v-model="tokenName" maxlength="100" required></label>
         <label><span>Power, toughness, or abilities</span><textarea v-model="tokenNote" maxlength="500" rows="2" /></label>
         <button type="submit" class="tbtn--primary">Add to battlefield</button>
@@ -1753,7 +1954,7 @@ onBeforeUnmount(() => {
         :style="{ left: `${nodeForm.left}px`, top: `${nodeForm.top}px` }"
         @submit.prevent="saveNode" @click.stop
       >
-        <header><h2>{{ nodeForm.id ? 'Edit area' : 'New area' }}</h2><button type="button" @click="nodeForm = undefined">Close</button></header>
+        <header><h2>{{ nodeForm.id ? 'Edit area' : 'New area' }}</h2><button type="button" class="table-close" aria-label="Close" title="Close" @click="nodeForm = undefined">✕</button></header>
         <label>
           <span>Text shown in the area</span>
           <textarea
@@ -1801,9 +2002,12 @@ onBeforeUnmount(() => {
         v-if="menuCard" class="table-panel card-menu" aria-label="Card actions"
         :style="{ left: `${menu.x}px`, top: `${menu.y}px` }" @click.stop @contextmenu.prevent
       >
-        <header><h2>{{ menuCard.name || 'Face-down card' }}</h2><button type="button" @click="closeMenu">Close</button></header>
+        <header><h2>{{ menuCard.name || 'Face-down card' }}</h2><button type="button" class="table-close" aria-label="Close" title="Close" @click="closeMenu">✕</button></header>
         <p v-if="menuCard.note">{{ menuCard.note }}</p>
-        <p v-if="menuCard.counters?.length">{{ menuCard.counters.map(formatCounter).join(' · ') }}</p>
+        <!-- Your own permanents list their counters in the Counters section below. -->
+        <p v-if="menuCard.counters?.length && !(canPlay && mine(menuCard) && menuCard.zone === 'battlefield')">
+          {{ menuCard.counters.map(formatCounter).join(' · ') }}
+        </p>
         <div v-if="menuCard.commander" class="card-menu__tax">
           <span>Commander tax <strong>+{{ (menuCard.casts ?? 0) * 2 }}</strong> <small>({{ menuCard.casts ?? 0 }} cast{{ menuCard.casts === 1 ? '' : 's' }})</small></span>
           <template v-if="canPlay && mine(menuCard)">
@@ -1813,10 +2017,23 @@ onBeforeUnmount(() => {
         </div>
         <div v-if="canPlay" class="card-menu__actions">
           <button v-if="menuCard.name" type="button" @click="copyCard(menuCard); closeMenu()">Copy · Ctrl+C</button>
-          <button v-if="clipboard" type="button" :title="`Put a copy of ${clipboard.name} on your battlefield`" @click="pasteCard(); closeMenu()">Paste {{ clipboard.name }} · Ctrl+V</button>
+          <button
+            v-if="clipboard" type="button" :aria-label="`Paste ${clipboard.name} on your battlefield`"
+            @mouseenter="pasteHover = true" @mouseleave="pasteHover = false" @click="pasteCard(); closeMenu()"
+          >Paste · Ctrl+V</button>
           <button v-if="menuCard.zone === 'hand' && menuCard.backImage" type="button" @click="toggleBack(menuCard)">
             Show {{ handBack.has(menuCard.id) ? 'front' : 'back' }} · F
           </button>
+        </div>
+        <div v-if="canPlay && menuCard.zone === 'stack' && stack.length > 1" class="card-menu__actions">
+          <button
+            type="button" :disabled="stack.at(-1)?.id === menuCard.id"
+            @click="placeOnStack(menuCard, stack.findIndex(entry => entry.id === menuCard?.id) + 1)"
+          >Up the stack</button>
+          <button
+            type="button" :disabled="stack[0]?.id === menuCard.id"
+            @click="placeOnStack(menuCard, stack.findIndex(entry => entry.id === menuCard?.id) - 1)"
+          >Down the stack</button>
         </div>
         <template v-if="canPlay && mine(menuCard)">
           <div class="card-menu__actions">
@@ -2045,6 +2262,17 @@ kbd {
   align-items: center;
   gap: $spacing-2;
   margin-left: auto;
+}
+
+// A popup closes with a plain square ✕.
+.commander-table .table-panel button.table-close {
+  flex: 0 0 auto;
+  width: 28px;
+  padding: 0;
+  font-family: $font-family-base;
+  font-size: 0.95rem;
+  line-height: 1;
+  cursor: pointer;
 }
 
 // Popups that move by their title bar.
@@ -3174,17 +3402,29 @@ kbd {
     padding-top: $spacing-2;
   }
 
+  // The section toggles (Move card, Counters, Edit note) read as buttons, with a chevron
+  // that turns when the section is open.
   summary {
-    justify-content: flex-start;
+    justify-content: space-between;
     width: 100%;
-    border-color: transparent;
-    background: transparent;
-    color: $color-text-muted;
+    list-style: none;
+
+    &::-webkit-details-marker { display: none; }
+
+    &::after {
+      content: '▸';
+      margin-left: $spacing-2;
+      color: $color-accent;
+      transition: transform $transition-fast;
+    }
   }
 
   details[open] > summary {
     margin-bottom: 6px;
-    color: $color-accent;
+    border-color: $color-accent;
+    color: $color-accent-light;
+
+    &::after { transform: rotate(90deg); }
   }
 
   textarea {
