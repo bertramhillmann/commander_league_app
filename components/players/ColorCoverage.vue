@@ -9,15 +9,10 @@
     role="group"
   >
     <template v-if="detailed">
-      <div class="color-coverage__head">
-        <span class="color-coverage__label">Colours</span>
-        <span class="color-coverage__count">{{ coverage.countedCount }}/5</span>
-        <span v-if="coverage.status === 'disqualified'" class="color-coverage__badge">Disqualified</span>
-        <span v-else-if="coverage.status === 'complete'" class="color-coverage__badge">All colours covered</span>
-        <span class="color-coverage__rule">
-          Every colour must appear among commanders with {{ coverage.minimumGames }}+ games by the end of the league.
-        </span>
-      </div>
+      <span class="color-coverage__label">Colours</span>
+      <span class="color-coverage__count">{{ coverage.countedCount }}/5</span>
+      <span v-if="coverage.status === 'disqualified'" class="color-coverage__badge">Disqualified</span>
+      <span v-else-if="coverage.status === 'complete'" class="color-coverage__badge">All colours covered</span>
       <!-- The commanders behind a colour show only on hover (or focus / tap) of its symbol. -->
       <ul class="color-coverage__list">
         <li
@@ -26,21 +21,36 @@
           class="color-coverage__entry"
           :class="`color-coverage__entry--${entry.state}`"
           tabindex="0"
+          @mouseenter="onPointerEnter(entry.color, $event)"
+          @mousemove="onPointerMove"
+          @mouseleave="hidePopover"
+          @focus="onFocus(entry.color, $event)"
+          @blur="hidePopover"
         >
           <img :src="manaSymbolUrl(entry.color)" :alt="MAGIC_COLOR_NAMES[entry.color]" class="color-coverage__symbol" :style="symbolStyle" draggable="false" />
-          <span class="color-coverage__popover" role="tooltip">
-            <span class="color-coverage__popover-title">{{ MAGIC_COLOR_NAMES[entry.color] }}</span>
-            <template v-if="entry.state === 'missing'">
-              <span class="color-coverage__popover-empty">not played yet</span>
-            </template>
-            <template v-else>
-              <span v-for="commander in entry.commanders" :key="commander.name" class="color-coverage__popover-commander">
-                {{ commander.name }}<span v-if="!commander.counts" class="color-coverage__games" :aria-label="`${commander.games} of ${coverage.minimumGames} games: does not count yet`">{{ commander.games }}/{{ coverage.minimumGames }}</span>
-              </span>
-            </template>
-          </span>
         </li>
       </ul>
+
+      <!-- One popover, on the body, that follows the cursor. -->
+      <Teleport to="body">
+        <span
+          v-if="activeEntry"
+          ref="popoverEl"
+          class="color-coverage__popover"
+          role="tooltip"
+          :style="{ left: `${popoverPos.left}px`, top: `${popoverPos.top}px` }"
+        >
+          <span class="color-coverage__popover-title">{{ MAGIC_COLOR_NAMES[activeEntry.color] }}</span>
+          <template v-if="activeEntry.state === 'missing'">
+            <span class="color-coverage__popover-empty">not played yet</span>
+          </template>
+          <template v-else>
+            <span v-for="commander in activeEntry.commanders" :key="commander.name" class="color-coverage__popover-commander">
+              {{ commander.name }}<span v-if="!commander.counts" class="color-coverage__games" :aria-label="`${commander.games} of ${coverage.minimumGames} games: does not count yet`">{{ commander.games }}/{{ coverage.minimumGames }}</span>
+            </span>
+          </template>
+        </span>
+      </Teleport>
     </template>
 
     <template v-else>
@@ -61,7 +71,7 @@
 
 <script setup lang="ts">
 import { manaSymbolUrl } from '~/utils/cardpool'
-import { describeColorCoverage, MAGIC_COLOR_NAMES, type PlayerColorCoverage } from '~/utils/commanderColors'
+import { describeColorCoverage, MAGIC_COLOR_NAMES, type MagicColor, type PlayerColorCoverage } from '~/utils/commanderColors'
 
 const props = withDefaults(defineProps<{
   coverage?: PlayerColorCoverage | null
@@ -79,6 +89,66 @@ const ariaLabel = computed(() => {
   const missing = coverage.missing.map((color) => MAGIC_COLOR_NAMES[color]).join(', ')
   return `${coverage.countedCount} of 5 colours covered${missing ? `; missing ${missing}` : ''}`
 })
+
+// ── Popover (detailed only): follows the cursor, flips at the viewport edges ──
+
+const POPOVER_OFFSET = 14
+const VIEWPORT_MARGIN = 8
+
+const activeColor = ref<MagicColor | null>(null)
+const activeEntry = computed(() => props.coverage?.colors.find((entry) => entry.color === activeColor.value) ?? null)
+const popoverEl = ref<HTMLElement | null>(null)
+const popoverPos = ref({ left: 0, top: 0 })
+let anchor = { x: 0, y: 0 }
+
+function placePopover() {
+  const width = popoverEl.value?.offsetWidth ?? 220
+  const height = popoverEl.value?.offsetHeight ?? 80
+  let left = anchor.x + POPOVER_OFFSET
+  let top = anchor.y + POPOVER_OFFSET
+  if (left + width > window.innerWidth - VIEWPORT_MARGIN) left = anchor.x - POPOVER_OFFSET - width
+  if (top + height > window.innerHeight - VIEWPORT_MARGIN) top = anchor.y - POPOVER_OFFSET - height
+  popoverPos.value = { left: Math.max(VIEWPORT_MARGIN, left), top: Math.max(VIEWPORT_MARGIN, top) }
+}
+
+function showPopover(color: MagicColor, x: number, y: number) {
+  anchor = { x, y }
+  activeColor.value = color
+  placePopover()
+  // Re-place once the popover has rendered and its real size is known.
+  nextTick(placePopover)
+}
+
+function onPointerEnter(color: MagicColor, event: MouseEvent) {
+  showPopover(color, event.clientX, event.clientY)
+}
+
+function onPointerMove(event: MouseEvent) {
+  if (!activeColor.value) return
+  anchor = { x: event.clientX, y: event.clientY }
+  placePopover()
+}
+
+// Keyboard focus (or a tap) anchors at the symbol; a click keeps the cursor anchor.
+function onFocus(color: MagicColor, event: FocusEvent) {
+  if (activeColor.value === color) return
+  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  showPopover(color, rect.left + rect.width / 2, rect.top + rect.height / 2)
+}
+
+function hidePopover() {
+  activeColor.value = null
+}
+
+// A fixed popover would drift from its symbol while the page scrolls.
+function onScroll() {
+  if (activeColor.value) hidePopover()
+}
+
+onMounted(() => {
+  if (props.detailed) window.addEventListener('scroll', onScroll, { passive: true, capture: true })
+})
+onBeforeUnmount(() => window.removeEventListener('scroll', onScroll, { capture: true }))
 </script>
 
 <style lang="scss" scoped>
@@ -125,21 +195,24 @@ const ariaLabel = computed(() => {
 
   // ── Player page ────────────────────────────────────────────────────────────
 
+  // A compact, right-aligned row, underlined only as wide as its content.
   &--detailed {
     display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: $spacing-2;
-    padding: $spacing-3 $spacing-4;
-    border: 1px solid rgba($color-accent, 0.18);
-    background: rgba($color-bg-elevated, 0.6);
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: $spacing-2 $spacing-3;
+    width: fit-content;
+    max-width: 100%;
+    margin-left: auto;
+    padding-bottom: $spacing-1;
+    border-bottom: 2px solid rgba($color-accent, 0.6);
   }
 
   // Not enough colours (yet, or for good): red. All five covered: green.
   &--detailed#{&}--open,
   &--detailed#{&}--disqualified {
-    border-color: rgba($color-alert, 0.6);
-    background: rgba($color-alert, 0.08);
+    border-bottom-color: $color-alert;
 
     .color-coverage__count {
       color: $color-alert;
@@ -147,8 +220,7 @@ const ariaLabel = computed(() => {
   }
 
   &--detailed#{&}--complete {
-    border-color: rgba($color-success, 0.6);
-    background: rgba($color-success, 0.08);
+    border-bottom-color: $color-success;
 
     .color-coverage__count {
       color: $color-success;
@@ -157,13 +229,6 @@ const ariaLabel = computed(() => {
 
   &--detailed &__badge {
     margin-left: 0;
-  }
-
-  &__head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: $spacing-1 $spacing-3;
   }
 
   &__label {
@@ -176,11 +241,6 @@ const ariaLabel = computed(() => {
     font-size: $font-size-sm;
     color: $color-accent;
     font-variant-numeric: tabular-nums;
-  }
-
-  &__rule {
-    font-size: $font-size-xs;
-    color: $color-text-muted;
   }
 
   &__list {
@@ -205,20 +265,6 @@ const ariaLabel = computed(() => {
       box-shadow: 0 0 0 2px rgba($color-accent, 0.9);
     }
 
-    &:hover .color-coverage__popover,
-    &:focus .color-coverage__popover,
-    &:focus-within .color-coverage__popover {
-      visibility: visible;
-      opacity: 1;
-      transform: translateY(0);
-    }
-
-    // The last symbols open their popover leftwards, so it stays on narrow screens.
-    &:nth-child(n + 4) .color-coverage__popover {
-      left: auto;
-      right: 0;
-    }
-
     &--pending .color-coverage__symbol {
       opacity: 0.55;
       box-shadow: 0 0 0 1px rgba($color-warning, 0.9);
@@ -234,11 +280,10 @@ const ariaLabel = computed(() => {
     }
   }
 
+  // Teleported to the body and placed at the cursor (see placePopover).
   &__popover {
-    position: absolute;
-    top: calc(100% + #{$spacing-2});
-    left: 0;
-    z-index: 20;
+    position: fixed;
+    z-index: 9999;
     display: flex;
     flex-direction: column;
     gap: 2px;
@@ -248,12 +293,11 @@ const ariaLabel = computed(() => {
     border: 1px solid rgba($color-accent, 0.35);
     background: $color-bg-elevated;
     box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+    font-size: $font-size-xs;
+    color: $color-text;
     line-height: 1.35;
     pointer-events: none;
-    visibility: hidden;
-    opacity: 0;
-    transform: translateY(-2px);
-    transition: opacity $transition-fast, transform $transition-fast, visibility $transition-fast;
+    animation: color-coverage-popover-in $transition-fast;
   }
 
   &__popover-title {
@@ -269,6 +313,12 @@ const ariaLabel = computed(() => {
     margin-left: 0.3em;
     color: $color-warning;
     font-variant-numeric: tabular-nums;
+  }
+}
+
+@keyframes color-coverage-popover-in {
+  from {
+    opacity: 0;
   }
 }
 </style>

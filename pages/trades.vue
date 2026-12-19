@@ -34,13 +34,18 @@
         <p v-else-if="section.trades.length === 0" class="trades__empty">{{ section.empty }}</p>
 
         <ol v-else class="trades__list" :class="{ 'trades__list--ledger': section.key === 'past' }">
-          <li v-for="trade in section.trades" :key="trade.id" :class="{ trades__entry: section.key === 'past' }">
+          <li
+            v-for="(trade, index) in section.trades"
+            :key="trade.id"
+            :class="section.key === 'past' ? ['trades__entry', `trades__entry--${statusOf(trade).tone}`] : undefined"
+          >
             <!-- Past trades read like a player's shop history: the day it closed, on a timeline. -->
-            <div v-if="section.key === 'past'" class="trades__date">
-              <span class="trades__date-day">{{ dateParts(trade.closedAt ?? trade.updatedAt).day }}</span>
-              <span class="trades__date-month">{{ dateParts(trade.closedAt ?? trade.updatedAt).month }}</span>
-              <span class="trades__date-year">{{ dateParts(trade.closedAt ?? trade.updatedAt).year }}</span>
-            </div>
+            <UITimelineDate
+              v-if="section.key === 'past'"
+              :date="closedAt(trade)"
+              :repeat="closedSameDayAsPrevious(section.trades, index)"
+              :label="statusOf(trade).label"
+            />
             <article class="trade" :class="[`trade--${trade.status}`, { 'trade--incoming': !isOutgoing(trade, section.viewer) }]">
               <NuxtLink :to="playerRoute(counterpart(trade, section.viewer))" class="trade__player">
                 <PlayersPlayerPortrait :name="counterpart(trade, section.viewer)" :src="portrait(counterpart(trade, section.viewer))" :size="72" class="trade__portrait" />
@@ -374,12 +379,15 @@ function formatDate(value?: string) {
   return value ? dateFormat.format(new Date(value)) : '—'
 }
 
-// Day / month / year, stacked in the past trades' date column.
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-function dateParts(value?: string) {
-  const date = value ? new Date(value) : null
-  if (!date || Number.isNaN(date.getTime())) return { day: '—', month: '', year: '' }
-  return { day: String(date.getDate()).padStart(2, '0'), month: MONTHS[date.getMonth()], year: String(date.getFullYear()) }
+/** When a past trade closed: its day on the timeline. */
+function closedAt(trade: TradeRecord) {
+  return trade.closedAt ?? trade.updatedAt
+}
+
+/** Closed on the same day as the trade above it: the timeline shows that day once. */
+function closedSameDayAsPrevious(trades: TradeRecord[], index: number) {
+  const previous = trades[index - 1]
+  return Boolean(previous) && formatDate(closedAt(previous!)) === formatDate(closedAt(trades[index]!))
 }
 
 // ── Card images (in the printing the trade names) ────────────────────────────
@@ -529,48 +537,23 @@ $faulty-color: #e0605a;
   &::before {
     content: '';
     position: absolute;
-    top: 0;
+    top: $timeline-node-y;
     bottom: 0;
-    left: 2.75rem;
+    left: $timeline-spine-x;
     width: 1px;
-    background: linear-gradient(180deg, rgba($color-accent, 0.4), rgba($color-accent, 0.05));
+    background: linear-gradient(180deg, rgba($color-accent, 0.45), rgba($color-accent, 0.04));
   }
 }
 
 .trades__entry {
   position: relative;
   display: grid;
-  grid-template-columns: 5.5rem minmax(0, 1fr);
+  grid-template-columns: $timeline-date-width minmax(0, 1fr);
   gap: $spacing-4;
-}
 
-.trades__date {
-  position: relative;
-  z-index: 1;
-  align-self: start;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: $spacing-2 0;
-  background: $color-bg;
-  line-height: 1.05;
-}
-
-.trades__date-day {
-  font-family: $font-family-display;
-  font-size: 1.6rem;
-  font-weight: $font-weight-semibold;
-  color: $color-accent;
-}
-
-.trades__date-month {
-  @include ui-label(0.66rem);
-  color: $color-text;
-}
-
-.trades__date-year {
-  font-size: $font-size-xs;
-  color: $color-text-muted;
+  // The diamond in the status's colour: green for a completed trade, ash for a cancelled one.
+  &--done   { --timeline-tone: #8fbf73; }
+  &--closed { --timeline-tone: #{$color-text-muted}; }
 }
 
 // ── One trade ────────────────────────────────────────────────────────────────
@@ -849,18 +832,6 @@ $faulty-color: #e0605a;
   .trades__entry {
     grid-template-columns: 1fr;
     gap: $spacing-1;
-  }
-
-  .trades__date {
-    flex-direction: row;
-    align-items: baseline;
-    gap: $spacing-2;
-    background: none;
-    padding: 0;
-  }
-
-  .trades__date-day {
-    font-size: 1.1rem;
   }
 
   .trade {

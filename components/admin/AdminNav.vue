@@ -23,6 +23,7 @@ const links = [
   { to: '/admin/shop', label: 'Shop' },
   { to: '/admin/players', label: 'Players & Passwords' },
   { to: '/admin/log', label: 'Cardpool Log' },
+  { to: '/admin/returns', label: 'Returns' },
 ]
 </script>
 

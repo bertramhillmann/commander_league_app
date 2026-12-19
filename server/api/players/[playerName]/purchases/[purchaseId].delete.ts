@@ -3,6 +3,7 @@ import { Player } from '../../../../models/Player'
 import { getPlayerSession, isAdminUser } from '../../../../utils/playerAuth'
 import { flattenPlayerPurchases } from '../../../../utils/purchases'
 import { removePurchaseCards } from '../../../../utils/cardpoolCards'
+import { dropOpenShopReturns } from '../../../../utils/shopReturns'
 import { formatPlayerName } from '~/utils/playerNames'
 
 export default defineEventHandler(async (event) => {
@@ -42,6 +43,7 @@ export default defineEventHandler(async (event) => {
   }
 
   await removePurchaseCards(playerName, purchaseId)
+  await dropOpenShopReturns(purchaseId)
 
   const player = await Player.findOne({ name: playerName }).lean()
   return {

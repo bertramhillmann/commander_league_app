@@ -405,11 +405,11 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
     &.seat--zones-left { grid-template-areas: 'zones field'; }
   }
 
-  // On turn: a blood-red frame that smoulders, with a tongue of fire running round it,
-  // like the "Play a game" button.
+  // On turn: a blood-red frame, like the "Play a game" button. Every 5s a tongue of fire
+  // runs round it once and the glow flares; in between the frame rests.
   &--current {
     border-color: rgba($color-primary-light, 0.6);
-    animation: seat-smoulder 2.4s ease-in-out infinite;
+    animation: seat-smoulder 5s ease-in-out infinite;
 
     &::before {
       content: '';
@@ -430,7 +430,8 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
       -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
       -webkit-mask-composite: xor;
       mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-      animation: seat-flame 3.4s linear infinite;
+      opacity: 0;
+      animation: seat-flame 5s linear infinite;
       pointer-events: none;
     }
   }
@@ -447,22 +448,27 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   initial-value: 0deg;
 }
 
+// One lap in the first 2s of the cycle, fading in and out; hidden for the other 3s.
 @keyframes seat-flame {
-  to { --seat-flame-angle: 360deg; }
+  0% { --seat-flame-angle: 0deg; opacity: 0; }
+  5% { opacity: 1; }
+  35% { opacity: 1; }
+  40%, 100% { --seat-flame-angle: 360deg; opacity: 0; }
 }
 
-// The red glow throbs unevenly, like a forge; the dark inner rings stay put.
+// The red glow flares unevenly, like a forge, while the flame runs, then rests;
+// the dark inner rings stay put.
 @keyframes seat-smoulder {
-  0%, 100% {
+  0%, 45%, 100% {
     box-shadow: inset 0 0 0 3px rgba(8, 7, 6, 0.9), inset 0 0 0 4px rgba($color-primary-light, 0.2), 0 0 10px rgba($color-primary, 0.35);
   }
-  30% {
+  14% {
     box-shadow: inset 0 0 0 3px rgba(8, 7, 6, 0.9), inset 0 0 0 4px rgba($color-primary-light, 0.4), 0 0 24px rgba($color-primary-light, 0.5);
   }
-  45% {
+  22% {
     box-shadow: inset 0 0 0 3px rgba(8, 7, 6, 0.9), inset 0 0 0 4px rgba($color-primary-light, 0.25), 0 0 14px rgba($color-primary, 0.4);
   }
-  70% {
+  32% {
     box-shadow: inset 0 0 0 3px rgba(8, 7, 6, 0.9), inset 0 0 0 4px rgba(#f48034, 0.35), 0 0 28px rgba($color-primary-light, 0.55);
   }
 }

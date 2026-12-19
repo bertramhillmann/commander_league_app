@@ -22,13 +22,14 @@ export function useRealtimeNotifications() {
  * events pushed live, not for ones fetched on a later sync.
  */
 function showSystemNotification(item: AppNotification, text: (value: string) => string) {
-  if (item.type !== 'admin.log' || typeof Notification === 'undefined') return
+  const page = item.type === 'admin.log' ? '/admin/log' : item.type === 'shop.return-requested' ? '/admin/returns' : ''
+  if (!page || typeof Notification === 'undefined') return
   if (Notification.permission !== 'granted' || document.visibilityState === 'visible') return
   try {
     const alert = new Notification(text(item.title), { body: text(item.message), tag: item.id })
     alert.onclick = () => {
       window.focus()
-      void navigateTo('/admin/log')
+      void navigateTo(page)
       alert.close()
     }
   } catch {

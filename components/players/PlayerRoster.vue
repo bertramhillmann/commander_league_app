@@ -64,7 +64,7 @@
       </div>
 
       <UITableScroll label="Player roster">
-        <div class="roster__table" role="table" aria-label="Player roster" :style="{ '--roster-columns': gridColumns, '--roster-averages': seasons.length ? 2 : 1 }">
+        <div class="roster__table" role="table" aria-label="Player roster" :style="{ '--roster-averages': seasons.length ? 2 : 1 }">
           <div class="roster__row roster__row--head" role="row">
             <span
               v-for="column in columns"
@@ -437,12 +437,6 @@ const rows = computed(() => {
   })
 })
 
-// All seasons and the current season (or a single Avg / game column without seasons).
-const gridColumns = computed(() => {
-  const averages = seasons.value.length ? 2 : 1
-  return `3rem minmax(13rem, 1.5fr) minmax(8rem, 1fr) 4.5rem 4.5rem 6.5rem repeat(${averages}, 4.5rem) 7.5rem minmax(15rem, 1.6fr)`
-})
-
 // ── Commander hover card (as in the standings table) ───────────────────────────
 
 const hover = reactive({ visible: false, playerName: '', commanderName: '', x: 0, y: 0 })
@@ -695,8 +689,20 @@ function onCommanderMove(event: MouseEvent) {
     }
   }
 
-  // Never narrower than its columns: <UITableScroll> scrolls the rest.
+  // One grid for all rows (each row is a subgrid), so the player column can be
+  // as wide as the longest name and no wider. --roster-averages: all seasons
+  // and the current season, or a single Avg / game column without seasons.
+  // The edge columns include the rows' side padding (a subgrid's padding sits
+  // inside its outer tracks). Never narrower than its columns:
+  // <UITableScroll> scrolls the rest.
   &__table {
+    --roster-pad: #{$spacing-4};
+
+    display: grid;
+    grid-template-columns:
+      calc(3rem + var(--roster-pad)) max-content minmax(8rem, 1fr) 4.5rem 4.5rem 6.5rem
+      repeat(var(--roster-averages), 4.5rem) 7.5rem minmax(calc(15rem + var(--roster-pad)), 1.6fr);
+    column-gap: $spacing-3;
     min-width: min-content;
   }
 
@@ -746,11 +752,11 @@ function onCommanderMove(event: MouseEvent) {
 
   &__row {
     display: grid;
-    grid-template-columns: var(--roster-columns);
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
     align-items: center;
-    gap: $spacing-3;
     min-height: 56px;
-    padding: 6px $spacing-4;
+    padding: 6px var(--roster-pad);
     border-bottom: 1px solid rgba($border-color, 0.7);
     color: $color-text;
     cursor: pointer;
@@ -819,7 +825,9 @@ function onCommanderMove(event: MouseEvent) {
     min-width: 0;
   }
 
+  // The name sets the column's width; a very long one is cut off.
   &__name {
+    max-width: 14rem;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -833,7 +841,9 @@ function onCommanderMove(event: MouseEvent) {
     transition: color $transition-fast;
   }
 
+  // Under the name and as wide as the column, but never widening it.
   &__signal {
+    contain: inline-size;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -943,6 +953,7 @@ function onCommanderMove(event: MouseEvent) {
   }
 
   &__empty {
+    grid-column: 1 / -1;
     padding: $spacing-6;
     text-align: center;
     color: $color-text-muted;
@@ -951,9 +962,11 @@ function onCommanderMove(event: MouseEvent) {
 
 // Tighter columns: down to about 1100px they fit, below that the table scrolls.
 @media (max-width: $breakpoint-table) {
-  .roster__row {
-    grid-template-columns: 2.5rem minmax(10rem, 1.5fr) minmax(5.5rem, 0.8fr) 4rem 4rem 5.25rem repeat(var(--roster-averages), 4rem) 6.75rem minmax(13.5rem, 1.6fr);
-    gap: $spacing-2;
+  .roster__table {
+    grid-template-columns:
+      calc(2.5rem + var(--roster-pad)) max-content minmax(5.5rem, 0.8fr) 4rem 4rem 5.25rem
+      repeat(var(--roster-averages), 4rem) 6.75rem minmax(calc(13.5rem + var(--roster-pad)), 1.6fr);
+    column-gap: $spacing-2;
   }
 
   .roster__rating-bar {
@@ -1032,9 +1045,17 @@ function onCommanderMove(event: MouseEvent) {
     display: none;
   }
 
-  .roster__row {
-    grid-template-columns: 1.75rem minmax(8.5rem, 1fr) 5rem 4rem 4rem 5rem repeat(var(--roster-averages), 4rem) 6.25rem minmax(10.5rem, 1.6fr);
-    padding-inline: $spacing-3;
+  .roster__table {
+    --roster-pad: #{$spacing-3};
+
+    grid-template-columns:
+      calc(1.75rem + var(--roster-pad)) max-content 5rem 4rem 4rem 5rem
+      repeat(var(--roster-averages), 4rem) 6.25rem minmax(calc(10.5rem + var(--roster-pad)), 1.6fr);
+  }
+
+  // The names stay in view: a narrower cut on a phone.
+  .roster__name {
+    max-width: 8.5rem;
   }
 
   .roster__player {

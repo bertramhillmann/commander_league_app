@@ -1,3 +1,5 @@
+import type { PurchaseReturnRequest } from '~/utils/shopReturns'
+
 export interface LoosterPurchaseDocument {
   name?: string
   type?: string
@@ -21,6 +23,8 @@ export interface LoosterCardPrinting {
 export interface LoosterPurchaseRecord extends Required<Pick<LoosterPurchaseDocument, 'name' | 'type' | 'cost' | 'set' | 'set_name' | 'cards' | 'date' | 'priceEuro'>> {
   id: string
   playerName: string
+  /** Asked to be returned: waiting for an admin, or denied. */
+  returnRequest?: PurchaseReturnRequest
   createdAt?: string
   updatedAt?: string
 }

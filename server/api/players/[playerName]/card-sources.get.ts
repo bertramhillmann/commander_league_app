@@ -17,7 +17,8 @@ export default defineEventHandler(async (event): Promise<CardSourceOptions> => {
   await connectToDatabase()
   const player = await ensurePlayerExists(playerName)
   const loosters = player.purchases
-    .filter((purchase) => purchase.type === 'looster')
+    // A Looster waiting for its return takes no cards.
+    .filter((purchase) => purchase.type === 'looster' && purchase.returnRequest?.status !== 'pending')
     .map((purchase: any) => ({
       id: String(purchase._id),
       set: purchase.set ?? '',

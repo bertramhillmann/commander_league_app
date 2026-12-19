@@ -40,13 +40,25 @@
       <p class="ledger__empty-text">{{ displayName(playerName) }} has not spent any L-Points in the shop.</p>
     </div>
 
-    <ol v-else class="ledger__list">
-      <li v-for="purchase in purchases" :key="purchase.id" class="ledger__entry">
-        <div class="ledger__date">
-          <span class="ledger__date-day">{{ dateParts(purchase.date).day }}</span>
-          <span class="ledger__date-month">{{ dateParts(purchase.date).month }}</span>
-          <span class="ledger__date-year">{{ dateParts(purchase.date).year }}</span>
-        </div>
+    <ul v-if="!loading && !error && purchases.length > 0" class="ledger__key" aria-label="Diamond colours">
+      <li v-for="category in shownCategories" :key="category" class="ledger__key-item" :class="`ledger__tone--${category}`">
+        <span class="ledger__key-mark" aria-hidden="true" />
+        {{ PURCHASE_CATEGORY_LABELS[category] }}
+      </li>
+    </ul>
+
+    <ol v-if="!loading && !error && purchases.length > 0" class="ledger__list">
+      <li
+        v-for="(purchase, index) in purchases"
+        :key="purchase.id"
+        class="ledger__entry"
+        :class="`ledger__tone--${purchaseCategory(purchase.type)}`"
+      >
+        <UITimelineDate
+          :date="purchase.date"
+          :repeat="index > 0 && purchases[index - 1]?.date === purchase.date"
+          :label="PURCHASE_CATEGORY_LABELS[purchaseCategory(purchase.type)]"
+        />
 
         <div class="ledger__body">
           <div class="ledger__head">
@@ -95,15 +107,52 @@
               </a>
             </li>
           </ul>
+
+          <div v-if="purchase.returnRequest || canReturn" class="ledger__return">
+            <p
+              v-if="purchase.returnRequest"
+              class="ledger__return-status"
+              :class="`ledger__return-status--${purchase.returnRequest.status}`"
+            >
+              <template v-if="purchase.returnRequest.status === 'pending'">↩ Return requested · waiting for an admin</template>
+              <template v-else>
+                × Return denied<template v-if="purchase.returnRequest.decidedBy"> by {{ displayName(purchase.returnRequest.decidedBy) }}</template><template v-if="purchase.returnRequest.note">: “{{ purchase.returnRequest.note }}”</template>
+              </template>
+            </p>
+            <template v-if="canReturn">
+              <button
+                v-if="purchase.returnRequest?.status === 'pending'"
+                type="button"
+                class="ledger__return-button"
+                :disabled="Boolean(busyId)"
+                @click="withdrawReturn(purchase)"
+              >
+                {{ busyId === purchase.id ? 'Withdrawing…' : 'Withdraw return' }}
+              </button>
+              <button
+                v-else-if="!purchase.returnRequest"
+                type="button"
+                class="ledger__return-button"
+                :disabled="Boolean(busyId) || Boolean(purchaseReturnBlock(purchase))"
+                :title="purchaseReturnBlock(purchase) || 'Ask an admin to take this purchase back and refund its L-Points'"
+                @click="requestReturn(purchase)"
+              >
+                {{ busyId === purchase.id ? 'Requesting…' : 'Request return' }}
+              </button>
+            </template>
+          </div>
         </div>
       </li>
     </ol>
+    <p v-if="returnMessage" class="ledger__status" :class="{ 'ledger__status--error': returnMessage.error }" role="status">{{ returnMessage.text }}</p>
   </section>
 </template>
 
 <script setup lang="ts">
 import { fetchCardsByIdentifiers, fetchSetByCode, getCardImageUrl } from '~/services/scryfallService'
 import type { LoosterCardPrinting, LoosterPurchaseRecord } from '~/utils/loosterPurchases'
+import { describeReturnEffect, purchaseReturnBlock } from '~/utils/shopReturns'
+import { PURCHASE_CATEGORY_LABELS, purchaseCategory, type ShopItemCategory } from '~/utils/shopOptions'
 
 const { displayName } = usePlayerNames()
 
@@ -120,13 +169,58 @@ const props = withDefaults(defineProps<{
   purchases?: ShopHistoryPurchase[]
   loading?: boolean
   error?: string
+  /** The player's own history: each purchase offers asking an admin to return it. */
+  canReturn?: boolean
 }>(), {
   purchases: () => [],
   loading: false,
   error: '',
+  canReturn: false,
 })
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+/** A return was requested or withdrawn: the purchases should be loaded again. */
+const emit = defineEmits<{ changed: [] }>()
+
+const { askConfirm } = useConfirmDialog()
+const busyId = ref('')
+const returnMessage = ref<{ text: string, error: boolean } | null>(null)
+
+function returnUrl(purchase: ShopHistoryPurchase) {
+  return `/api/players/${encodeURIComponent(purchase.playerName)}/purchases/${encodeURIComponent(purchase.id)}/return`
+}
+
+async function requestReturn(purchase: ShopHistoryPurchase) {
+  if (busyId.value || purchaseReturnBlock(purchase)) return
+  const confirmed = await askConfirm({
+    eyebrow: 'Return a purchase',
+    title: `Return ${purchase.name}?`,
+    message: `An admin confirms or denies the return. If they confirm, ${describeReturnEffect(purchase)}`,
+    confirmLabel: 'Request return',
+  })
+  if (!confirmed) return
+  await changeReturn(purchase, 'POST', `Return of ${purchase.name} requested. You are notified once an admin decides.`)
+}
+
+function withdrawReturn(purchase: ShopHistoryPurchase) {
+  if (busyId.value) return
+  void changeReturn(purchase, 'DELETE', `Return of ${purchase.name} withdrawn.`)
+}
+
+async function changeReturn(purchase: ShopHistoryPurchase, method: 'POST' | 'DELETE', success: string) {
+  busyId.value = purchase.id
+  returnMessage.value = null
+  try {
+    await $fetch(returnUrl(purchase), { method })
+    returnMessage.value = { text: success, error: false }
+  } catch (failure: any) {
+    returnMessage.value = { text: failure?.data?.statusMessage ?? 'That did not work. Try again.', error: true }
+  } finally {
+    busyId.value = ''
+    emit('changed')
+  }
+}
+
+const CATEGORY_ORDER: ShopItemCategory[] = ['booster', 'card', 'upgrade']
 const RARITY_ORDER = ['mythic', 'rare', 'uncommon', 'common', 'special', 'bonus']
 
 const cardInfos = ref<Record<string, CardInfo>>({})
@@ -138,6 +232,12 @@ const summary = computed(() => ({
   euro: props.purchases.reduce((sum, purchase) => sum + (purchase.priceEuro || 0), 0),
   cards: props.purchases.reduce((sum, purchase) => sum + purchase.cards.length, 0),
 }))
+
+/** The kinds of purchase in the list, for the diamonds' key above it. */
+const shownCategories = computed(() => {
+  const shown = new Set(props.purchases.map((purchase) => purchaseCategory(purchase.type)))
+  return CATEGORY_ORDER.filter((category) => shown.has(category))
+})
 
 function normalizeSet(code: string | undefined) {
   return (code ?? '').trim().toLowerCase()
@@ -173,12 +273,6 @@ function sortedCards(purchase: ShopHistoryPurchase) {
     rarityRank(cardInfo(purchase, left)?.rarity) - rarityRank(cardInfo(purchase, right)?.rarity)
     || left.localeCompare(right),
   )
-}
-
-function dateParts(value: string) {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value ?? '')
-  if (!match) return { day: '—', month: '', year: '' }
-  return { day: match[3], month: MONTHS[Number(match[2]) - 1] ?? '', year: match[1] }
 }
 
 function fmtNumber(value: number) {
@@ -328,7 +422,41 @@ watch(
     font-size: $font-size-sm;
   }
 
-  // Ledger entries hang off a thin gilt spine on the left.
+  // The diamond's colour (and the card's edge) by what was bought.
+  &__tone {
+    &--booster { --timeline-tone: #{$color-accent}; }
+    &--upgrade { --timeline-tone: #{$color-primary-light}; }
+    &--card    { --timeline-tone: #{$color-arcane-light}; }
+  }
+
+  &__key {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: $spacing-1 $spacing-4;
+    list-style: none;
+    margin: (-$spacing-2) 0 (-$spacing-1);
+    padding: 0;
+  }
+
+  &__key-item {
+    display: inline-flex;
+    align-items: center;
+    gap: $spacing-2;
+    @include ui-label(0.6rem);
+    letter-spacing: 0.14em;
+    color: $color-text-muted;
+  }
+
+  &__key-mark {
+    width: 7px;
+    height: 7px;
+    background: var(--timeline-tone);
+    box-shadow: 0 0 8px 1px color-mix(in srgb, var(--timeline-tone) 40%, transparent);
+    transform: rotate(45deg);
+  }
+
+  // Ledger entries hang off a thin gilt spine; UITimelineDate sets a diamond on it for each.
   &__list {
     position: relative;
     display: flex;
@@ -341,48 +469,19 @@ watch(
     &::before {
       content: '';
       position: absolute;
-      top: 0;
+      top: $timeline-node-y;
       bottom: 0;
-      left: 2.75rem;
+      left: $timeline-spine-x;
       width: 1px;
-      background: linear-gradient(180deg, rgba($color-accent, 0.4), rgba($color-accent, 0.05));
+      background: linear-gradient(180deg, rgba($color-accent, 0.45), rgba($color-accent, 0.04));
     }
   }
 
   &__entry {
     position: relative;
     display: grid;
-    grid-template-columns: 5.5rem minmax(0, 1fr);
+    grid-template-columns: $timeline-date-width minmax(0, 1fr);
     gap: $spacing-4;
-  }
-
-  &__date {
-    position: relative;
-    z-index: 1;
-    align-self: start;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    padding: $spacing-2 0;
-    background: $color-bg;
-    line-height: 1.05;
-  }
-
-  &__date-day {
-    font-family: $font-family-display;
-    font-size: 1.6rem;
-    font-weight: $font-weight-semibold;
-    color: $color-accent;
-  }
-
-  &__date-month {
-    @include ui-label(0.66rem);
-    color: $color-text;
-  }
-
-  &__date-year {
-    font-size: $font-size-xs;
-    color: $color-text-muted;
   }
 
   &__body {
@@ -391,6 +490,7 @@ watch(
     gap: $spacing-3;
     min-width: 0;
     padding: $spacing-3 $spacing-4;
+    border-left: 2px solid color-mix(in srgb, var(--timeline-tone, #{$color-accent}) 60%, transparent);
     background: $color-bg-card;
   }
 
@@ -494,6 +594,53 @@ watch(
     box-shadow: 0 6px 16px -6px rgba(0, 0, 0, 0.9);
   }
 
+  &__return {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: $spacing-2 $spacing-3;
+    padding-top: $spacing-2;
+    border-top: 1px solid $border-color;
+  }
+
+  &__return-status {
+    margin: 0;
+    @include ui-label(0.62rem);
+
+    &--pending {
+      color: $color-warning;
+    }
+
+    &--denied {
+      color: $color-text-muted;
+    }
+  }
+
+  &__return-button {
+    margin-left: auto;
+    padding: 5px 12px;
+    border: 1px solid $border-color-strong;
+    background: transparent;
+    color: $color-text-muted;
+    font: inherit;
+    font-size: $font-size-xs;
+    cursor: pointer;
+    transition: color $transition-fast, border-color $transition-fast;
+
+    &:hover:not(:disabled),
+    &:focus-visible {
+      color: $color-accent;
+      border-color: rgba($color-accent, 0.6);
+      outline: none;
+    }
+
+    &:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+  }
+
   &__card-plate {
     display: flex;
     align-items: flex-end;
@@ -525,16 +672,9 @@ watch(
     gap: $spacing-1;
   }
 
-  .ledger__date {
-    flex-direction: row;
-    align-items: baseline;
-    gap: $spacing-2;
-    background: none;
-    padding: 0;
-  }
-
-  .ledger__date-day {
-    font-size: 1.1rem;
+  .ledger__key {
+    justify-content: flex-start;
+    margin-top: 0;
   }
 }
 </style>

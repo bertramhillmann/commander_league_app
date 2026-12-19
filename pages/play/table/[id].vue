@@ -6,6 +6,7 @@ import {
 } from '~/utils/play'
 import { fetchCardByName, getCardImageUrl } from '~/services/scryfallService'
 import { vDraggablePanel } from '~/composables/useDraggablePanel'
+import type { IntroFighter } from '~/components/games/PlayIntro.vue'
 
 const { displayName, withKnownDisplayNames } = usePlayerNames()
 
@@ -29,6 +30,11 @@ const { connected, send } = usePlaySocket({
     } else if (event.type === 'table') {
       if (state.value?.savedAt !== event.state.savedAt) savingTurn.value = false
       state.value = event.state
+      // A result put to the table, yours or someone else's, replaces the form.
+      if (event.state.finishVote && finishOpen.value) {
+        finishOpen.value = false
+        recording.value = false
+      }
     } else if (event.type === 'error') {
       message.value = withKnownDisplayNames(event.message)
       savingTurn.value = false
@@ -171,6 +177,9 @@ function openFinishForm() {
   finishOpen.value = true
 }
 
+// With other players at the table, the result waits for them to confirm it.
+const finishNeedsConfirm = computed(() => !spectating.value && players.value.some(player => player.key !== you.value && player.online))
+
 function finishGame(placements: PlayPlacement[]) {
   if (!connected.value || recording.value) return
   message.value = ''
@@ -218,6 +227,26 @@ function voteRestart(accept: boolean) {
   if (!connected.value || !self.value || self.value.conceded) return
   message.value = ''
   send({ type: 'action', action: { type: 'restartVote', accept } })
+}
+
+// ── Finish vote: every connected player confirms the result before it is recorded ──
+
+const finishVote = computed(() => state.value?.finishVote)
+const nameOfKey = (key: string) => displayName(players.value.find(player => player.key === key)?.name ?? '')
+const finishAsker = computed(() => nameOfKey(finishVote.value?.by ?? '') || 'A player')
+const finishVoting = computed(() => Boolean(finishVote.value?.required.includes(you.value) && !finishVote.value.accepted.includes(you.value)))
+const finishWaitingOn = computed(() => (finishVote.value?.required ?? [])
+  .filter(key => !finishVote.value?.accepted.includes(key))
+  .map(nameOfKey))
+// The proposed placements, best place first.
+const finishStandings = computed(() => [...finishVote.value?.placements ?? []]
+  .sort((a, b) => a.placement - b.placement)
+  .map(result => ({ ...result, name: nameOfKey(result.key), by: result.eliminatedBy ? nameOfKey(result.eliminatedBy) : '' })))
+// Conceded players confirm too: the result concerns them as much as anyone.
+function voteFinish(accept: boolean) {
+  if (!connected.value || !self.value) return
+  message.value = ''
+  send({ type: 'finishVote', accept })
 }
 
 // ── Table settings ──────────────────────────────────────────────────────────
@@ -411,6 +440,35 @@ onBeforeUnmount(() => {
 })
 // Moving the volume slider plays a swoosh at the new volume.
 watch(soundVolume, () => sound.draw())
+
+// ── Fight intro ─────────────────────────────────────────────────────────────
+
+// Shown once, when you first arrive at a fresh game: turn 1, nobody's hand kept by you, no
+// mulligan taken. This browser remembers it played, so a reload goes straight to the table.
+const INTRO_KEY = `lcl-intro:${String(route.params.id)}`
+const introFighters = ref<IntroFighter[]>()
+const introVolume = computed(() => (sounds.value ? soundVolume.value : 0))
+let introChecked = false
+watch(state, (view) => {
+  if (introChecked || !view) return
+  introChecked = true
+  const seat = view.players.find(player => player.key === view.you)
+  if (view.spectator || !seat || seat.conceded || view.kept || seat.mulligans || view.turnNumber !== 1 || view.players.length < 2) return
+  try {
+    if (localStorage.getItem(INTRO_KEY)) return
+    localStorage.setItem(INTRO_KEY, String(Date.now()))
+  } catch {
+    // Storage blocked: the intro still plays, maybe again after a reload.
+  }
+  // Seat order, starting with the player who goes first.
+  const first = Math.max(0, view.players.findIndex(player => player.key === view.turn))
+  introFighters.value = [...view.players.slice(first), ...view.players.slice(0, first)].map(player => ({
+    key: player.key,
+    name: displayName(player.name) || player.name,
+    you: player.key === view.you,
+    commanders: commanders.value.filter(commander => commander.ownerKey === player.key).map(({ name, image }) => ({ name, image })),
+  }))
+})
 
 // ── Turn announcement ───────────────────────────────────────────────────────
 
@@ -982,6 +1040,195 @@ function placeLand(card: TableCard, player: string, x: number, size: { w: number
   act({ type: 'move', id: card.id, zone: 'battlefield', controller: player, x: key, y: roundPercent(slots[index]!.y) })
 }
 
+// ── Shift+S: sort your battlefield ──────────────────────────────────────────
+
+// Kinds of permanent in the order they are laid out, nearest the opponents first. Kinds in one
+// band share its rows, each kind kept together; every band starts a row of its own.
+const SORT_KINDS = ['creature', 'planeswalker', 'battle', 'enchantment', 'artifact', 'other', 'land'] as const
+type SortKind = typeof SORT_KINDS[number]
+const SORT_BANDS: readonly SortKind[][] = [['creature'], ['planeswalker', 'battle', 'enchantment', 'artifact', 'other'], ['land']]
+// How wide a tapped card lies, against its upright width: turned a quarter and scaled to 0.87.
+const TAPPED_SPAN = 1.397 * 0.87
+
+function sortKind(card: TableCard): SortKind {
+  // The same lands as the automatic row: artifact lands too, but not land creatures.
+  if (isLandCard(card)) return 'land'
+  if (card.faceDown || !card.typeLine) return 'other'
+  const faces = card.typeLine.split(' // ')
+  const face = (card.transformed ? faces[1] : undefined) ?? faces[0]!
+  const kind = (['creature', 'planeswalker', 'battle', 'artifact', 'enchantment'] as const)
+    .find(type => new RegExp(`\\b${type}\\b`, 'i').test(face))
+  return kind ?? 'other'
+}
+
+// Copies of one card that look alike on the table lie in one stack; a face-down card lies alone.
+function stackKey(card: TableCard) {
+  if (card.faceDown) return `down:${card.id}`
+  return JSON.stringify([card.name, card.image, card.transformed, card.tapped, card.token, card.note ?? '', card.counters ?? []])
+}
+
+type SortStack = { kind: SortKind, cards: TableCard[], w: number, h: number, dx: number, dy: number, base: number }
+
+// One stack's footprint: each further copy lies a little lower and to the right of the one
+// before, so every copy's name stays readable; a tall stack draws its copies closer together.
+function sortStack(kind: SortKind, list: TableCard[], size: { w: number, h: number }): SortStack {
+  const extra = list.length - 1
+  const dx = extra ? Math.min(size.w * 0.07, size.w * 0.45 / extra) : 0
+  const dy = extra ? Math.min(size.h * 0.11, size.h * 0.5 / extra) : 0
+  const base = list[0]!.tapped ? size.w * TAPPED_SPAN : size.w
+  return { kind, cards: list, w: base + extra * dx, h: size.h + extra * dy, dx, dy, base }
+}
+
+// Packs the stacks into rows that fill the region's width, a band's kinds one after the other,
+// a little more room between two kinds than between two stacks. squeeze < 1 lets neighbours
+// overlap when the cards would not fit otherwise.
+function packRows(bands: SortStack[][], width: number, size: { w: number }, squeeze: number) {
+  const gap = squeeze < 1 ? 0 : size.w * 0.14
+  const kindGap = squeeze < 1 ? size.w * 0.05 : size.w * 0.3
+  const rows: Array<{ items: Array<{ stack: SortStack, x: number }>, width: number, height: number }> = []
+  for (const band of bands) {
+    let row: typeof rows[number] | undefined
+    let previous: SortKind | undefined
+    for (const stack of band) {
+      const last = row?.items.at(-1)
+      // Where this stack starts beside the one before it.
+      let x = last ? last.x + last.stack.w * squeeze + (previous === stack.kind ? gap : kindGap) : 0
+      if (!row || (last && x + stack.w > width)) {
+        row = { items: [], width: 0, height: 0 }
+        rows.push(row)
+        x = 0
+      }
+      row.items.push({ stack, x })
+      row.width = x + stack.w
+      row.height = Math.max(row.height, stack.h)
+      previous = stack.kind
+    }
+  }
+  return rows
+}
+
+// Where every card goes: the rows are centred across the region and spread evenly down it,
+// overlapping only when the region has no room for them all.
+function arrangeStacks(bands: SortStack[][], region: { left: number, top: number, width: number, height: number }, size: { w: number, h: number }) {
+  let rows = packRows(bands, region.width, size, 1)
+  for (const squeeze of [0.8, 0.62, 0.48, 0.36]) {
+    if (rows.reduce((sum, row) => sum + row.height, 0) <= region.height) break
+    rows = packRows(bands, region.width, size, squeeze)
+  }
+  const total = rows.reduce((sum, row) => sum + row.height, 0)
+  const spare = region.height - total
+  const gap = rows.length > 1 ? Math.min(size.h * 0.18, spare / (rows.length - 1)) : 0
+  let top = region.top + Math.max(0, (spare - gap * (rows.length - 1)) / 2)
+  const maxX = Math.max(0, 100 - size.w)
+  const maxY = Math.max(0, 100 - size.h)
+  const placed: Array<{ id: string, x: number, y: number }> = []
+  for (const row of rows) {
+    const left = region.left + (region.width - row.width) / 2
+    for (const { stack, x } of row.items) {
+      // A tapped card turns around its centre, so its upright box sits in the middle of its span.
+      const start = left + x + (stack.base - size.w) / 2
+      stack.cards.forEach((card, index) => placed.push({
+        id: card.id,
+        x: roundPercent(Math.min(maxX, Math.max(0, start + index * stack.dx))),
+        y: roundPercent(Math.min(maxY, Math.max(0, top + index * stack.dy))),
+      }))
+    }
+    top += row.height + gap
+  }
+  return placed
+}
+
+// Lays out your battlefield by kind: creatures nearest the opponents, then planeswalkers,
+// battles, enchantments, artifacts and the rest, then lands placed by hand. Copies of a card
+// are stacked. With cards selected, only those are sorted, around where they lie now; lands in
+// the automatic row keep the row, and are only put in order by name.
+function sortField() {
+  const player = you.value
+  const size = fieldCardSize(player)
+  const seat = players.value.find(entry => entry.key === player)
+  if (!size || !seat || !canPlay.value) return
+  const autoLands = !seat.manualLands
+  const field = cards.value.filter(card => card.zone === 'battlefield' && card.controller === player && mine(card))
+  const picked = field.filter(card => selected.value.has(card.id))
+  const sorting = selected.value.size ? picked : field
+  if (!sorting.length) return
+
+  const rowLands = autoLands ? sorting.filter(card => isLandCard(card)) : []
+  const loose = sorting.filter(card => !rowLands.includes(card))
+  const moves: Array<{ id: string, x: number, y: number }> = []
+
+  // The automatic row: alike lands side by side, sorted by name, in the row's own places.
+  if (rowLands.length) {
+    const row = landRow(player)
+    const order = new Map(row.map((card, index) => [card.id, index]))
+    const byName = (a: TableCard, b: TableCard) => (a.name ?? '').localeCompare(b.name ?? '') || order.get(a.id)! - order.get(b.id)!
+    const sortedLands = [...rowLands].sort(byName)
+    // A selection only trades places among its own lands.
+    const spots = rowLands.map(card => order.get(card.id)!).sort((a, b) => a - b)
+    const next = [...row]
+    sortedLands.forEach((card, index) => { next[spots[index]!] = card })
+    if (next.every(mine)) {
+      const slots = landSlots(next.length, size.w, size.h, landBottom(player))
+      next.forEach((card, index) => moves.push({ id: card.id, x: roundPercent(slots[index]!.x), y: roundPercent(slots[index]!.y) }))
+    }
+  }
+
+  if (loose.length) {
+    const stacks = new Map<string, TableCard[]>()
+    for (const card of loose) {
+      const key = `${sortKind(card)}\n${stackKey(card)}`
+      stacks.set(key, [...(stacks.get(key) ?? []), card])
+    }
+    const rank = (stack: SortStack) => stack.cards[0]!.commander ? 0 : stack.cards[0]!.token ? 2 : 1
+    const all = [...stacks].map(([key, list]) => sortStack(key.split('\n')[0] as SortKind, list, size))
+      .sort((a, b) => SORT_KINDS.indexOf(a.kind) - SORT_KINDS.indexOf(b.kind) || rank(a) - rank(b)
+        || (a.cards[0]!.name ?? '').localeCompare(b.cards[0]!.name ?? '') || Number(a.cards[0]!.tapped) - Number(b.cards[0]!.tapped))
+    const bands = SORT_BANDS.map(band => all.filter(stack => band.includes(stack.kind))).filter(band => band.length)
+
+    // The whole battlefield fills everything above the row of lands; a selection keeps to where
+    // it lies, grown around its middle as far as its cards need.
+    const floor = autoLands
+      ? Math.max(size.h, 100 - size.h - landBottom(player) - size.h * 0.12)
+      : 100 - Math.max(1, landBottom(player) - 1)
+    let region = { left: 1, top: 1, width: 98, height: floor - 1 }
+    if (selected.value.size) {
+      const spots = loose.map(card => card.x !== undefined && card.y !== undefined ? { x: card.x, y: card.y } : fieldPosition(card.id)).filter(spot => spot !== undefined)
+      if (spots.length) {
+        const left = Math.min(...spots.map(spot => spot.x))
+        const top = Math.min(...spots.map(spot => spot.y))
+        const right = Math.max(...spots.map(spot => spot.x)) + size.w
+        const bottom = Math.max(...spots.map(spot => spot.y)) + size.h
+        const oneRow = Math.max(...bands.map(band => packRows([band], Infinity, size, 1)[0]?.width ?? 0))
+        const width = Math.min(98, Math.max(right - left, oneRow))
+        const rows = packRows(bands, width, size, 1)
+        const needed = rows.reduce((sum, row) => sum + row.height, 0) + size.h * 0.18 * (rows.length - 1)
+        const height = Math.min(floor - 1, Math.max(bottom - top, needed))
+        const middle = { x: (left + right) / 2, y: (top + bottom) / 2 }
+        region = {
+          left: Math.min(99 - width, Math.max(1, middle.x - width / 2)),
+          top: Math.min(floor - height, Math.max(1, middle.y - height / 2)),
+          width, height,
+        }
+      }
+    }
+    // Lands placed by hand line up along your edge on a full sort, everything else above them.
+    const landBand = bands.find(band => band[0]!.kind === 'land')
+    if (!selected.value.size && landBand && bands.length > 1) {
+      const rows = packRows([landBand], region.width, size, 1)
+      const height = Math.min(region.height / 2, rows.reduce((sum, row) => sum + row.height, 0) + size.h * 0.18 * (rows.length - 1))
+      const above = { ...region, height: region.height - height - size.h * 0.15 }
+      moves.push(...arrangeStacks(bands.filter(band => band !== landBand), above, size))
+      moves.push(...arrangeStacks([landBand], { ...region, top: region.top + region.height - height, height }, size))
+    } else {
+      moves.push(...arrangeStacks(bands, region, size))
+    }
+  }
+
+  const now = new Map(field.map(card => [card.id, card]))
+  const changed = moves.filter(move => now.get(move.id)?.x !== move.x || now.get(move.id)?.y !== move.y)
+  if (changed.length) moveCards(changed, 'battlefield', { controller: player })
+}
+
 // Fan the hand out along a shallow arc: wider and steeper the more cards you hold.
 const fan = computed(() => {
   const count = hand.value.length
@@ -1466,6 +1713,7 @@ function onKey(event: KeyboardEvent) {
   if (key === 'd') act({ type: 'draw' })
   else if (key === 'u') act({ type: 'untap' })
   else if (key === '0') resetZoom()
+  else if (key === 's' && event.shiftKey) sortField()
   else if (key === 't' && selected.value.size && (!card || selected.value.has(card.id))) tapSelected()
   else if ((key === 'delete' || key === 'backspace') && selected.value.size && (!card || selected.value.has(card.id))) {
     for (const token of selectedCards.value.filter(entry => entry.token)) act({ type: 'delete', id: token.id })
@@ -1630,6 +1878,7 @@ onBeforeUnmount(() => {
             <p>Wheel to zoom · left-drag the table to pan · <kbd>0</kbd> reset</p>
             <p>Right-drag on empty battlefield to select cards · <kbd>Shift</kbd>/<kbd>Ctrl</kbd>+click adds one · <kbd>Ctrl</kbd>+<kbd>A</kbd> all</p>
             <p>Drag a selected card to move the whole selection · <kbd>Esc</kbd> clear</p>
+            <p><kbd>Shift</kbd>+<kbd>S</kbd> sort your battlefield by kind, stacking copies · only the selection, when cards are selected</p>
             <p>Hold the left button on your graveyard or exile to select the whole pile</p>
             <p>Click a graveyard, exile or your library to list it in order</p>
             <p>Click or right-click a card for actions</p>
@@ -1659,7 +1908,11 @@ onBeforeUnmount(() => {
             />
           </div>
         </div>
-        <button v-if="isAdmin" type="button" :disabled="!connected || savingTurn" @click.stop="openFinishForm">Finish game</button>
+        <button
+          v-if="!spectating || isAdmin" type="button" :disabled="!connected || savingTurn || Boolean(finishVote || restartVote)"
+          :title="finishVote ? 'A result is waiting for confirmation' : restartVote ? 'A restart vote is open' : 'Enter the final places; everyone at the table confirms them'"
+          @click.stop="openFinishForm"
+        >Finish game</button>
         <template v-if="!spectating">
           <button v-if="self?.conceded" type="button" class="tbtn--primary" :disabled="!connected" title="Come back into the game" @click="rejoin">Rejoin game</button>
           <button v-else type="button" class="tbtn--danger" :disabled="!canPlay" @click="concede">Concede</button>
@@ -1896,6 +2149,31 @@ onBeforeUnmount(() => {
         <button type="button" :disabled="!connected" @click="voteRestart(false)">{{ restartVote.by === you ? 'Withdraw' : 'Cancel restart' }}</button>
       </div>
 
+      <!-- Every connected player confirms the result before it is recorded. -->
+      <div v-if="finishVoting && finishVote" class="vote" @click.stop>
+        <section class="vote__panel" role="alertdialog" aria-labelledby="finish-vote-title" aria-describedby="finish-vote-body">
+          <p class="opening__eyebrow">Result proposed</p>
+          <h2 id="finish-vote-title">{{ finishAsker }} wants to finish the game</h2>
+          <ol class="vote__standings">
+            <li v-for="result in finishStandings" :key="result.key">
+              <strong>{{ result.placement }}.</strong> {{ result.name }}
+              <span v-if="result.by">eliminated by {{ result.by }}</span>
+            </li>
+          </ol>
+          <p id="finish-vote-body" class="opening__note">
+            The game is recorded with these places once every player at the table confirms them.
+          </p>
+          <div class="opening__actions">
+            <button type="button" class="tbtn--primary" :disabled="!connected" @click="voteFinish(true)">Confirm result</button>
+            <button type="button" :disabled="!connected" @click="voteFinish(false)">Reject</button>
+          </div>
+        </section>
+      </div>
+      <div v-else-if="finishVote && finishVote.required.includes(you)" class="vote-banner" role="status" @click.stop>
+        <span>Result: waiting for {{ finishWaitingOn.join(', ') }} to confirm</span>
+        <button type="button" :disabled="!connected" @click="voteFinish(false)">{{ finishVote.by === you ? 'Withdraw' : 'Reject result' }}</button>
+      </div>
+
       <aside v-if="pile" v-draggable-panel="'pile'" class="table-panel pile-panel" :aria-label="pile.title" @click.stop>
         <header>
           <h2>{{ pile.title }} <span>{{ pile.cards.length }}</span></h2>
@@ -1978,12 +2256,18 @@ onBeforeUnmount(() => {
 
       <GamesPlayFinishDialog
         v-if="finishOpen" :players="players" :cards="cards" :connected="connected" :recording="recording" :message="message"
+        :can-discard="isAdmin" :needs-confirm="finishNeedsConfirm"
         @cancel="finishOpen = false" @submit="finishGame" @discard="discardGame"
       />
 
       <GamesPlayCursors
         ref="cursorLayer" :players="players" :you="you" :cards="allVisibleCards" :viewport="viewport"
         @lifted="remoteLifted = $event"
+      />
+
+      <GamesPlayIntro
+        v-if="introFighters" :fighters="introFighters" :volume="introVolume" :prime="sound.prime" :stage="sound.stage"
+        @done="introFighters = undefined"
       />
 
       <Transition name="turn-banner">
@@ -3156,6 +3440,26 @@ kbd {
   h2 {
     font-size: $font-size-xl;
     letter-spacing: 0.08em;
+  }
+}
+
+.vote__standings {
+  display: grid;
+  gap: 4px;
+  margin: $spacing-1 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+
+  strong {
+    display: inline-block;
+    min-width: 1.6em;
+    color: $color-accent-light;
+  }
+
+  span {
+    color: $color-text-muted;
+    font-size: $font-size-sm;
   }
 }
 

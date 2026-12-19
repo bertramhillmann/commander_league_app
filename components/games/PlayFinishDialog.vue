@@ -9,6 +9,10 @@ const props = defineProps<{
   connected: boolean
   recording: boolean
   message: string
+  // Admins alone may end a game without a result.
+  canDiscard: boolean
+  // Other players at the table confirm the result before it is recorded.
+  needsConfirm: boolean
 }>()
 const emit = defineEmits<{ cancel: [], submit: [placements: PlayPlacement[]], discard: [] }>()
 
@@ -226,9 +230,12 @@ onMounted(() => form.value?.querySelector<HTMLInputElement>('input')?.focus())
 
       <p v-if="message" class="finish__error" role="alert">{{ message }}</p>
       <button type="submit" class="finish__submit" :disabled="!connected || recording">
-        {{ recording ? 'Saving result…' : 'Record result and finish' }}
+        {{ recording ? 'Sending result…' : needsConfirm ? 'Ask the table to confirm' : 'Record result and finish' }}
       </button>
-      <button type="button" class="finish__discard" :disabled="!connected || recording" @click="discard">
+      <p v-if="needsConfirm" class="finish__note finish__note--center">
+        The game is recorded once every player still at the table confirms these places.
+      </p>
+      <button v-if="canDiscard" type="button" class="finish__discard" :disabled="!connected || recording" @click="discard">
         End without recording
       </button>
     </form>
@@ -285,6 +292,8 @@ $card-radius: unquote("4.5% / 3.2%");
   line-height: 1.5;
 
   strong { color: $color-accent-light; font-weight: $font-weight-semibold; }
+
+  &--center { text-align: center; }
 }
 
 // ── Stage: the commanders in front, the lines drawn over and between them ───

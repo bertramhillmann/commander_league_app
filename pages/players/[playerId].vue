@@ -236,7 +236,6 @@
             <h2 class="player__section-title">Commanders</h2>
             <div v-if="showAverageCommanderMmrHighlight && averageCommanderMmrInsight" class="player__section-summary">
               <span :class="{ 'player__estimated-mmr': averageCommanderMmrInsight.fallbackSlots > 0 }">Avg Cmdr MMR: <strong>{{ formatCommanderMmr(averageCommanderMmrInsight.averageCommanderMmr) }}</strong></span>
-              <span>{{ averageCommanderMmrInsight.usePeakCommanderMmr ? 'Peak MMR' : 'Current MMR' }} source</span>
               <span>{{ averageCommanderMmrInsight.countedCommanders }}/{{ averageCommanderMmrInsight.topCount }} commander slots filled</span>
               <span v-if="averageCommanderMmrInsight.fallbackSlots > 0">
                 {{ averageCommanderMmrInsight.fallbackSlots }} fallback slot{{ averageCommanderMmrInsight.fallbackSlots === 1 ? '' : 's' }} @ {{ formatCommanderMmr(averageCommanderMmrInsight.fallbackMmr) }}
@@ -263,7 +262,7 @@
           v-if="playerColorCoverage"
           class="player__color-coverage"
           :coverage="playerColorCoverage"
-          :size="20"
+          :size="28"
           detailed
         />
 
@@ -421,6 +420,9 @@
                         :href="card.scryfallUrl || undefined"
                         target="_blank"
                         rel="noopener noreferrer"
+                        @mouseenter="onSlotCardHover($event, card)"
+                        @mousemove="onSlotCardHover($event, card)"
+                        @mouseleave="onSlotCardLeave"
                       >
                         <img v-if="card.imageUrl" :src="card.imageUrl" :alt="card.name" class="cmd-row__slot-card-image" loading="lazy" />
                         <span v-else class="cmd-row__slot-card-name">{{ card.name }}</span>
@@ -545,6 +547,8 @@
         role="tabpanel"
         :player-name="displayPlayerName"
         :purchases="playerShopHistory"
+        :can-return="isOwnProfile"
+        @changed="loadPlayerPurchases"
       />
     </template>
 
@@ -629,6 +633,16 @@
         class="card-preview__img"
       />
     </div>
+  </Teleport>
+
+  <Teleport to="body">
+    <img
+      v-if="slotCardAltHeld && slotCardPreview.url"
+      :src="slotCardPreview.url"
+      :alt="slotCardPreview.name"
+      class="slot-card-preview"
+      :style="{ left: `${slotCardPreview.x}px`, top: `${slotCardPreview.y}px` }"
+    />
   </Teleport>
 
   <Teleport to="body">
@@ -1170,6 +1184,8 @@ type CommanderDeckLinkRecord = {
 type CommanderSlotCard = {
   name: string
   imageUrl: string
+  /** Bigger image for the Alt + hover preview. */
+  hoverUrl: string
   scryfallUrl: string
 }
 
@@ -1279,7 +1295,7 @@ function getCommanderSlotValue(commanderName: string, slotIndex: number) {
 
 function getCommanderSlotCards(commanderName: string, slotIndex: number): CommanderSlotCard[] {
   return (getCommanderDeckEntry(commanderName)?.slotCards?.[slotIndex] ?? [])
-    .map((name) => commanderSlotCards.value[name] ?? { name, imageUrl: '', scryfallUrl: '' })
+    .map((name) => commanderSlotCards.value[name] ?? { name, imageUrl: '', hoverUrl: '', scryfallUrl: '' })
 }
 
 let slotCardsRequest = 0
@@ -1303,11 +1319,61 @@ async function hydrateCommanderSlotCards() {
     nextCards[name] = {
       name,
       imageUrl: getCardImageUrl(card, 'small') ?? getCardImageUrl(card, 'normal') ?? '',
+      hoverUrl: getCardImageUrl(card, 'normal') ?? getCardImageUrl(card, 'small') ?? '',
       scryfallUrl: card.scryfall_uri ?? '',
     }
   }
   commanderSlotCards.value = nextCards
 }
+
+// ── Slot cards: shown bigger beside the cursor while Alt is held, as in the cardpool ──
+
+const SLOT_PREVIEW_WIDTH = 280
+const SLOT_PREVIEW_HEIGHT = Math.round(SLOT_PREVIEW_WIDTH * 88 / 63)
+const SLOT_PREVIEW_GAP = 20
+const slotCardPreview = reactive({ url: '', name: '', x: 0, y: 0 })
+const slotCardAltHeld = ref(false)
+
+function onSlotCardHover(event: MouseEvent, card: CommanderSlotCard) {
+  slotCardAltHeld.value = event.altKey
+  slotCardPreview.url = card.hoverUrl
+  slotCardPreview.name = card.name
+  const right = event.clientX + SLOT_PREVIEW_GAP
+  slotCardPreview.x = right + SLOT_PREVIEW_WIDTH > window.innerWidth
+    ? Math.max(8, event.clientX - SLOT_PREVIEW_GAP - SLOT_PREVIEW_WIDTH)
+    : right
+  slotCardPreview.y = Math.min(
+    Math.max(event.clientY - SLOT_PREVIEW_HEIGHT / 2, 8),
+    Math.max(window.innerHeight - SLOT_PREVIEW_HEIGHT - 8, 8),
+  )
+}
+
+function onSlotCardLeave() {
+  slotCardPreview.url = ''
+}
+
+function onSlotCardAltKey(event: KeyboardEvent) {
+  if (event.key !== 'Alt') return
+  slotCardAltHeld.value = event.type === 'keydown'
+  // Alt on its own would focus the browser's menu (bar) while previewing.
+  if (slotCardPreview.url) event.preventDefault()
+}
+
+function onSlotCardWindowBlur() {
+  slotCardAltHeld.value = false
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', onSlotCardAltKey)
+  window.addEventListener('keyup', onSlotCardAltKey)
+  window.addEventListener('blur', onSlotCardWindowBlur)
+})
+onBeforeUnmount(() => {
+  if (!import.meta.client) return
+  window.removeEventListener('keydown', onSlotCardAltKey)
+  window.removeEventListener('keyup', onSlotCardAltKey)
+  window.removeEventListener('blur', onSlotCardWindowBlur)
+})
 
 function getCommanderSelectedTitleId(commanderName: string) {
   const deckEntry = getCommanderDeckEntry(commanderName)
@@ -3820,6 +3886,17 @@ $cmd-counting-color: #72d6a2;
   border-radius: 14px;
   display: block;
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+}
+
+// Game changer / combo slot card while Alt is held: fixed to the viewport next to the cursor.
+.slot-card-preview {
+  position: fixed;
+  z-index: 9999;
+  width: 280px;
+  aspect-ratio: 63 / 88;
+  border-radius: 14px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(0, 0, 0, 0.8);
+  pointer-events: none;
 }
 
 .prognosis-tooltip {

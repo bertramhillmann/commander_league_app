@@ -76,6 +76,18 @@ export const SHOP_ITEMS: ShopItem[] = [
   },
 ]
 
+/** What a stored purchase was: a Looster (also imported ones of any other type), an upgrade or a single card. */
+export function purchaseCategory(type: string | undefined): ShopItemCategory {
+  if (type?.startsWith('card:')) return 'card'
+  return SHOP_ITEMS.find((item) => item.purchaseType === type)?.category ?? 'booster'
+}
+
+export const PURCHASE_CATEGORY_LABELS: Record<ShopItemCategory, string> = {
+  booster: 'Looster',
+  upgrade: 'Commander slot',
+  card: 'Single card',
+}
+
 /** Game changer / combo slots of each of a player's decks: one for everyone, more from the shop. */
 export function deckSlotCapacity(purchases: Array<{ type?: string }> | undefined | null) {
   const owned = new Set((purchases ?? []).map((purchase) => purchase.type))

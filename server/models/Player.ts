@@ -14,8 +14,18 @@ export interface IPlayerPurchase {
   }[]
   date: Date
   priceEuro: number
+  /** The player asked to return it (see utils/shopReturns.ts). A confirmed return removes the purchase. */
+  returnRequest?: IPurchaseReturnRequest | null
   createdAt?: Date
   updatedAt?: Date
+}
+
+export interface IPurchaseReturnRequest {
+  status: 'pending' | 'denied'
+  requestedAt: Date
+  decidedAt?: Date
+  decidedBy?: string
+  note?: string
 }
 
 /** The booster display a player started the league with (see server/utils/cardSources.ts). */
@@ -72,6 +82,16 @@ const PlayerPurchaseSchema = new Schema<IPlayerPurchase>(
     },
     date: { type: Date, required: true, default: Date.now },
     priceEuro: { type: Number, required: true, default: 0 },
+    returnRequest: {
+      type: new Schema<IPurchaseReturnRequest>({
+        status: { type: String, enum: ['pending', 'denied'], required: true },
+        requestedAt: { type: Date, required: true },
+        decidedAt: { type: Date },
+        decidedBy: { type: String },
+        note: { type: String },
+      }, { _id: false }),
+      default: undefined,
+    },
   },
   { _id: true, timestamps: true }
 )

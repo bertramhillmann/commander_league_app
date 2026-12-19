@@ -4,8 +4,11 @@ export interface AppNotification {
    * admin.log: a player's cardpool change admins are told about (see the admin log).
    * cardpool.reviewed: an admin confirmed or declined one of the player's irregular cards.
    * date.reminder: a draft event or the end of a season comes up (daily, see server/utils/dateReminders).
+   * shop.return-requested: a player asks to return a shop purchase (to admins, see the admin page "Returns").
+   * shop.return-reviewed: an admin confirmed or denied the player's return.
    */
   type: 'trade.created' | 'trade.updated' | 'announcement' | 'admin.log' | 'cardpool.reviewed' | 'date.reminder'
+    | 'shop.return-requested' | 'shop.return-reviewed'
   title: string
   message: string
   createdAt: string

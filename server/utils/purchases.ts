@@ -1,8 +1,9 @@
 import { createError } from 'h3'
-import type { IPlayerPurchase } from '../models/Player'
+import type { IPlayerPurchase, IPurchaseReturnRequest } from '../models/Player'
 import { resolveCatalogCards } from './cardCatalog'
 import { normalizeCardNames } from './playerData'
 import { formatPurchaseDate, type LoosterCardPrinting, type LoosterPurchaseRecord } from '~/utils/loosterPurchases'
+import type { PurchaseReturnRequest } from '~/utils/shopReturns'
 
 export function parseCardListInput(cards: string[] | string | undefined) {
   if (Array.isArray(cards)) return cards
@@ -135,7 +136,19 @@ export function flattenPlayerPurchases(
         : [],
       date: formatPurchaseDate(purchase.date ?? purchase.createdAt ?? null),
       priceEuro: Number(purchase.priceEuro ?? 0),
+      ...(purchase.returnRequest?.status ? { returnRequest: formatReturnRequest(purchase.returnRequest) } : {}),
       createdAt: purchase.createdAt ? new Date(purchase.createdAt).toISOString() : undefined,
       updatedAt: purchase.updatedAt ? new Date(purchase.updatedAt).toISOString() : undefined,
     }))
+}
+
+function formatReturnRequest(request: IPurchaseReturnRequest): PurchaseReturnRequest {
+  const iso = (value: Date | string | undefined) => (value ? new Date(value).toISOString() : undefined)
+  return {
+    status: request.status,
+    requestedAt: iso(request.requestedAt) ?? '',
+    ...(request.decidedAt ? { decidedAt: iso(request.decidedAt) } : {}),
+    ...(request.decidedBy ? { decidedBy: request.decidedBy } : {}),
+    ...(request.note ? { note: request.note } : {}),
+  }
 }

@@ -125,6 +125,9 @@ export const MAX_AREAS = 20
 // Asked for by one player; the game restarts once every connected player agreed.
 export type RestartVote = { by: string, required: string[], accepted: string[] }
 
+// A result proposed by one player; it is recorded once every connected player confirmed it.
+export type FinishVote = { by: string, required: string[], accepted: string[], placements: PlayPlacement[] }
+
 // Each viewer picks the cloth under every battlefield for themselves.
 export const TABLE_FELTS = ['green', 'blue', 'slate', 'ember'] as const
 export type TableFelt = typeof TABLE_FELTS[number]
@@ -181,6 +184,7 @@ export type TableView = {
   log?: TableLogEntry[]
   areas?: TableArea[]
   restartVote?: RestartVote
+  finishVote?: FinishVote
 }
 
 export type TableAction =

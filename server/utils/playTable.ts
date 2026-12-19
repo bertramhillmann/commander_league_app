@@ -1,7 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto'
 import {
   AREA_TEXT_MAX, LIBRARY_TOP, MAX_AREAS, MAX_DIE_SIDES, PLAY_ZONES, canHandle, scryfallImage,
-  type LiveTable, type LogPart, type PlayZone, type RestartVote, type TableArea, type TableCard,
+  type FinishVote, type LiveTable, type LogPart, type PlayPlacement, type PlayZone, type RestartVote, type TableArea, type TableCard,
   type TableEvent, type TableLogEntry, type TablePlayer, type TableView,
 } from '../../utils/play'
 
@@ -71,6 +71,7 @@ export type PlayTable = {
   log?: LogRecord[]
   areas?: TableArea[]
   restartVote?: RestartVote
+  finishVote?: FinishVote
   // Older snapshots have none: tracking starts with their next action, marked partial.
   stats?: TableStats
 }
@@ -454,6 +455,41 @@ export function settleRestartVote(table: PlayTable, online: Set<string>) {
   return true
 }
 
+// Asking to finish puts the result to the table: every seated player who has it open,
+// conceded or not, confirms it. With nobody else there it stands at once. An admin
+// watching without a seat records it directly: nobody has to confirm.
+export function proposeFinish(table: PlayTable, byKey: string, placements: PlayPlacement[], online: Set<string>) {
+  if (table.finishVote || table.restartVote) return false
+  const seat = table.players.find(player => player.key === byKey)
+  const required = seat ? table.players.filter(player => player.key === byKey || online.has(player.key)).map(player => player.key) : []
+  table.finishVote = { by: byKey, required, accepted: seat ? [byKey] : [], placements }
+  if (seat && required.length > 1) logEvent(table, seat, 'asked to finish the game')
+  return true
+}
+
+// Declining, or withdrawing your own request, drops the result; the game goes on.
+export function voteFinish(table: PlayTable, key: string, accept: unknown) {
+  const vote = table.finishVote
+  const seat = table.players.find(player => player.key === key)
+  if (!vote || !seat || !vote.required.includes(key) || typeof accept !== 'boolean') return false
+  if (!accept) {
+    table.finishVote = undefined
+    logEvent(table, seat, vote.by === key ? 'withdrew the result' : 'rejected the result')
+    return true
+  }
+  if (!vote.accepted.includes(key)) vote.accepted.push(key)
+  return true
+}
+
+// The placements to record once every player still at the table confirmed them. Players
+// who left the table since the result was proposed are skipped.
+export function settleFinishVote(table: PlayTable, online: Set<string>): PlayPlacement[] | undefined {
+  const vote = table.finishVote
+  if (!vote) return undefined
+  vote.required = vote.required.filter(key => vote.accepted.includes(key) || online.has(key))
+  return vote.required.every(key => vote.accepted.includes(key)) ? vote.placements : undefined
+}
+
 // Anyone without a seat is a spectator: they see only public cards, never a hand,
 // the scry zone, a library or the face of a face-down card.
 export function viewPlayTable(
@@ -496,6 +532,7 @@ export function viewPlayTable(
     })),
     areas: table.areas ?? [],
     ...(table.restartVote ? { restartVote: table.restartVote } : {}),
+    ...(table.finishVote ? { finishVote: table.finishVote } : {}),
     stackOpen: Boolean(table.stackOpen),
     ...(seat?.searching ? { library: [...seat.library] } : {}),
   }
@@ -768,7 +805,7 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
     }
     case 'restart': {
       // Asking starts a vote; everyone at the table has to agree before anything is reset.
-      if (table.restartVote) return false
+      if (table.restartVote || table.finishVote) return false
       const required = table.players.filter(player => !player.conceded && (player.key === seat.key || online.has(player.key))).map(player => player.key)
       table.restartVote = { by: seat.key, required, accepted: [seat.key] }
       if (required.length > 1) logEvent(table, seat, 'asked to restart the game')

@@ -266,13 +266,25 @@
             </div>
           </div>
 
+          <ul class="ledger-key" aria-label="Diamond colours">
+            <li v-for="category in shownPurchaseCategories" :key="category" class="ledger-key__item" :class="`ledger-tone--${category}`">
+              <span class="ledger-key__mark" aria-hidden="true" />
+              {{ PURCHASE_CATEGORY_LABELS[category] }}
+            </li>
+          </ul>
+
           <ol class="ledger">
-            <li v-for="purchase in filteredPurchases" :key="purchase.id" class="ledger__entry">
-              <div class="ledger__date">
-                <span class="ledger__date-day">{{ dateParts(purchase.date).day }}</span>
-                <span class="ledger__date-month">{{ dateParts(purchase.date).month }}</span>
-                <span class="ledger__date-year">{{ dateParts(purchase.date).year }}</span>
-              </div>
+            <li
+              v-for="(purchase, index) in filteredPurchases"
+              :key="purchase.id"
+              class="ledger__entry"
+              :class="`ledger-tone--${purchaseCategory(purchase.type)}`"
+            >
+              <UITimelineDate
+                :date="purchase.date"
+                :repeat="index > 0 && filteredPurchases[index - 1]?.date === purchase.date"
+                :label="PURCHASE_CATEGORY_LABELS[purchaseCategory(purchase.type)]"
+              />
 
               <article class="purchase">
                 <header class="purchase__head">
@@ -345,7 +357,40 @@
                   </li>
                 </ul>
 
-                <footer v-if="isAdmin" class="purchase__actions">
+                <p
+                  v-if="purchase.returnRequest"
+                  class="purchase__return"
+                  :class="`purchase__return--${purchase.returnRequest.status}`"
+                >
+                  <template v-if="purchase.returnRequest.status === 'pending'">↩ Return requested · waiting for an admin</template>
+                  <template v-else>
+                    × Return denied<template v-if="purchase.returnRequest.decidedBy"> by {{ displayName(purchase.returnRequest.decidedBy) }}</template><template v-if="purchase.returnRequest.note">: “{{ purchase.returnRequest.note }}”</template>
+                  </template>
+                </p>
+
+                <footer v-if="isAdmin || isOwnPurchase(purchase)" class="purchase__actions">
+                  <template v-if="isOwnPurchase(purchase)">
+                    <button
+                      v-if="purchase.returnRequest?.status === 'pending'"
+                      type="button"
+                      class="shop-button shop-button--small"
+                      :disabled="returningPurchaseId === purchase.id"
+                      @click="withdrawReturn(purchase)"
+                    >
+                      {{ returningPurchaseId === purchase.id ? 'Withdrawing…' : 'Withdraw return' }}
+                    </button>
+                    <button
+                      v-else-if="!purchase.returnRequest"
+                      type="button"
+                      class="shop-button shop-button--small"
+                      :disabled="Boolean(purchaseReturnBlock(purchase)) || returningPurchaseId === purchase.id"
+                      :title="purchaseReturnBlock(purchase) || 'Ask an admin to take this purchase back and refund its L-Points'"
+                      @click="requestReturn(purchase)"
+                    >
+                      {{ returningPurchaseId === purchase.id ? 'Requesting…' : 'Request return' }}
+                    </button>
+                  </template>
+                  <template v-if="isAdmin">
                   <!-- The dialog only edits Loosters: saving an upgrade or single card there would turn it into one. -->
                   <button
                     v-if="!isOneTimePurchase(purchase)"
@@ -363,6 +408,7 @@
                   >
                     {{ deletingPurchaseId === purchase.id ? 'Deleting…' : 'Delete' }}
                   </button>
+                  </template>
                 </footer>
               </article>
             </li>
@@ -686,9 +732,10 @@ import type { ScannedCard, ScanSaveResult } from '~/utils/scanner/types'
 import { formatPlayerName } from '~/utils/playerNames'
 import type { LoosterCardPrinting, LoosterPurchaseRecord } from '~/utils/loosterPurchases'
 import type { ScryfallCard } from '~/services/scryfallService'
-import { getShopItemByType, getShopItems, isShopReleased, shopReleaseLabel, type ShopCards, type ShopItem } from '~/utils/shopOptions'
+import { getShopItemByType, getShopItems, isShopReleased, PURCHASE_CATEGORY_LABELS, purchaseCategory, shopReleaseLabel, type ShopCards, type ShopItem, type ShopItemCategory } from '~/utils/shopOptions'
 import { CARD_BACK_IMAGE } from '~/utils/play'
 import { isStandardSet, STANDARD_SETS } from '~/utils/standardSets'
+import { describeReturnEffect, purchaseReturnBlock } from '~/utils/shopReturns'
 
 const { displayName } = usePlayerNames()
 
@@ -764,7 +811,8 @@ const confirmPanel = ref<HTMLElement | null>(null)
 const purchasePanel = ref<HTMLElement | null>(null)
 
 useScrollLock(() => showModal.value || Boolean(confirmRequest.value))
-const viewMode = ref<'shop' | 'history'>('shop')
+// ?view=history opens the purchase history (a return's notification links there).
+const viewMode = ref<'shop' | 'history'>(useRoute().query.view === 'history' ? 'history' : 'shop')
 const purchases = ref<LoosterPurchaseRecord[]>([])
 const selectedHistoryPlayer = ref('')
 const selectedHistorySet = ref('')
@@ -1031,15 +1079,15 @@ watch(confirmRequest, (request) => {
   if (request) void nextTick(() => confirmPanel.value?.focus())
 })
 
-// ── History: dates and the card preview ──────────────────────────────────────
+// ── History: the diamonds' key and the card preview ──────────────────────────
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const PURCHASE_CATEGORY_ORDER: ShopItemCategory[] = ['booster', 'card', 'upgrade']
 
-function dateParts(value: string) {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value ?? '')
-  if (!match) return { day: '—', month: '', year: '' }
-  return { day: match[3], month: MONTHS[Number(match[2]) - 1] ?? '', year: match[1] }
-}
+/** The kinds of purchase in the list, for the key above it. */
+const shownPurchaseCategories = computed(() => {
+  const shown = new Set(filteredPurchases.value.map((purchase) => purchaseCategory(purchase.type)))
+  return PURCHASE_CATEGORY_ORDER.filter((category) => shown.has(category))
+})
 
 const cardPreview = reactive({ url: '', x: 0, y: 0 })
 const PREVIEW_WIDTH = 260
@@ -1726,6 +1774,55 @@ function cancelEditPurchase() {
   formCardPrintings.value = []
   cardEntryMode.value = 'list'
   resetManualCardEntries()
+}
+
+// ── Returns: a player asks an admin to take a purchase back ──────────────────
+
+const returningPurchaseId = ref('')
+
+function isOwnPurchase(purchase: LoosterPurchaseRecord) {
+  return Boolean(currentPlayerName.value) && purchase.playerName.toLowerCase() === currentPlayerName.value.toLowerCase()
+}
+
+async function requestReturn(purchase: LoosterPurchaseRecord) {
+  if (purchaseReturnBlock(purchase) || returningPurchaseId.value) return
+  const confirmed = await askConfirm({
+    eyebrow: 'Return a purchase',
+    title: `Return ${purchase.name}?`,
+    text: `An admin confirms or denies the return. If they confirm, ${describeReturnEffect(purchase)}`,
+    confirmLabel: 'Request return',
+  })
+  if (!confirmed) return
+
+  successMessage.value = ''
+  errorMessage.value = ''
+  returningPurchaseId.value = purchase.id
+  try {
+    await $fetch(`/api/players/${encodeURIComponent(purchase.playerName)}/purchases/${encodeURIComponent(purchase.id)}/return`, { method: 'POST' })
+    successMessage.value = `Return of ${purchase.name} requested. You are notified once an admin decides.`
+    await loadPurchases()
+  } catch (error: any) {
+    errorMessage.value = error?.data?.statusMessage ?? 'Failed to request the return.'
+  } finally {
+    returningPurchaseId.value = ''
+  }
+}
+
+async function withdrawReturn(purchase: LoosterPurchaseRecord) {
+  if (returningPurchaseId.value) return
+  successMessage.value = ''
+  errorMessage.value = ''
+  returningPurchaseId.value = purchase.id
+  try {
+    await $fetch(`/api/players/${encodeURIComponent(purchase.playerName)}/purchases/${encodeURIComponent(purchase.id)}/return`, { method: 'DELETE' })
+    successMessage.value = `Return of ${purchase.name} withdrawn.`
+    await loadPurchases()
+  } catch (error: any) {
+    errorMessage.value = error?.data?.statusMessage ?? 'Failed to withdraw the return.'
+    await loadPurchases()
+  } finally {
+    returningPurchaseId.value = ''
+  }
 }
 
 async function deletePurchase(purchase: LoosterPurchaseRecord) {
@@ -2629,51 +2726,56 @@ $faulty-color: #e0605a;
   gap: $spacing-3;
   list-style: none;
 
-  // Entries hang off a thin gilt spine on the left.
+  // Entries hang off a thin gilt spine; UITimelineDate sets a diamond on it for each.
   &::before {
     content: '';
     position: absolute;
-    top: 0;
+    top: $timeline-node-y;
     bottom: 0;
-    left: 2.75rem;
+    left: $timeline-spine-x;
     width: 1px;
-    background: linear-gradient(180deg, rgba($color-accent, 0.4), rgba($color-accent, 0.05));
+    background: linear-gradient(180deg, rgba($color-accent, 0.45), rgba($color-accent, 0.04));
   }
 
   &__entry {
     position: relative;
     display: grid;
-    grid-template-columns: 5.5rem minmax(0, 1fr);
+    grid-template-columns: $timeline-date-width minmax(0, 1fr);
     gap: $spacing-4;
   }
+}
 
-  &__date {
-    position: relative;
-    z-index: 1;
-    align-self: start;
-    display: flex;
-    flex-direction: column;
+// The diamond's colour (and the card's edge) by what was bought.
+.ledger-tone {
+  &--booster { --timeline-tone: #{$color-accent}; }
+  &--upgrade { --timeline-tone: #{$color-primary-light}; }
+  &--card    { --timeline-tone: #{$color-arcane-light}; }
+}
+
+.ledger-key {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: $spacing-1 $spacing-4;
+  list-style: none;
+  margin: 0 0 (-$spacing-1);
+  padding: 0;
+
+  &__item {
+    display: inline-flex;
     align-items: center;
-    padding: $spacing-2 0;
-    background: $color-bg;
-    line-height: 1.05;
-  }
-
-  &__date-day {
-    font-family: $font-family-display;
-    font-size: 1.6rem;
-    font-weight: $font-weight-semibold;
-    color: $color-accent;
-  }
-
-  &__date-month {
-    @include ui-label(0.66rem);
-    color: $color-text;
-  }
-
-  &__date-year {
-    font-size: $font-size-xs;
+    gap: $spacing-2;
+    @include ui-label(0.6rem);
+    letter-spacing: 0.14em;
     color: $color-text-muted;
+  }
+
+  &__mark {
+    width: 7px;
+    height: 7px;
+    background: var(--timeline-tone);
+    box-shadow: 0 0 8px 1px color-mix(in srgb, var(--timeline-tone) 40%, transparent);
+    transform: rotate(45deg);
   }
 }
 
@@ -2684,7 +2786,7 @@ $faulty-color: #e0605a;
   min-width: 0;
   padding: $spacing-3 $spacing-4;
   border: 1px solid $border-color;
-  border-left: 3px solid rgba($color-accent, 0.7);
+  border-left: 3px solid color-mix(in srgb, var(--timeline-tone, #{$color-accent}) 70%, transparent);
   background: #0b0908;
 
   &__head {
@@ -2840,6 +2942,19 @@ $faulty-color: #e0605a;
     gap: $spacing-2;
     padding-top: $spacing-3;
     border-top: 1px solid $border-color;
+  }
+
+  &__return {
+    margin: 0;
+    @include ui-label(0.62rem);
+
+    &--pending {
+      color: $color-warning;
+    }
+
+    &--denied {
+      color: $color-text-muted;
+    }
   }
 }
 
@@ -3482,16 +3597,8 @@ select.shop-field__input {
     gap: $spacing-1;
   }
 
-  .ledger__date {
-    flex-direction: row;
-    align-items: baseline;
-    gap: $spacing-2;
-    padding: 0;
-    background: none;
-  }
-
-  .ledger__date-day {
-    font-size: 1.1rem;
+  .ledger-key {
+    justify-content: flex-start;
   }
 
   .shop-dialog {

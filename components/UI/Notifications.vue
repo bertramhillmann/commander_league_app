@@ -90,6 +90,8 @@ async function dismissNotification(id: string) {
 /** Missives that lead to a page: the whole notice opens it, and is read then. */
 const PAGES: Partial<Record<AppNotification['type'], { path: string, label: string }>> = {
   'admin.log': { path: '/admin/log', label: 'Open cardpool log' },
+  'shop.return-requested': { path: '/admin/returns', label: 'Open returns' },
+  'shop.return-reviewed': { path: '/shop?view=history', label: 'Open shop history' },
   'date.reminder': { path: '/dates', label: 'Open dates' },
 }
 
@@ -110,7 +112,8 @@ async function dismissAll() {
 
 function tone(item: AppNotification) {
   if (item.type === 'announcement') return 'announcement'
-  if (item.type === 'admin.log') return 'admin'
+  if (item.type === 'admin.log' || item.type === 'shop.return-requested') return 'admin'
+  if (item.type === 'shop.return-reviewed') return /denied/i.test(item.title) ? 'muted' : 'done'
   if (item.type === 'date.reminder') return 'date'
   if (item.type === 'cardpool.reviewed') return /declined/i.test(item.title) ? 'muted' : 'done'
   if (/completed/i.test(item.title)) return 'done'
@@ -122,6 +125,8 @@ function icon(item: AppNotification) {
   if (item.type === 'announcement') return '✦'
   if (item.type === 'date.reminder') return / missing: /.test(item.message) ? '!' : '✦'
   if (item.type === 'admin.log') return /removed/i.test(item.title) ? '−' : '!'
+  if (item.type === 'shop.return-requested') return '↩'
+  if (item.type === 'shop.return-reviewed') return /denied/i.test(item.title) ? '×' : '↩'
   if (item.type === 'cardpool.reviewed') return /declined/i.test(item.title) ? '×' : '✓'
   if (/comment/i.test(item.title)) return '❝'
   if (/completed|confirmed|accepted/i.test(item.title)) return '✓'

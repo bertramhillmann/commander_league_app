@@ -115,6 +115,9 @@ export async function addSourcedCards(playerName: string, cards: SourcedCard[], 
     ? player.purchases.find((entry: any) => String(entry._id) === choice.purchaseId && entry.type === 'looster')
     : undefined
   if (choice.kind === 'looster' && !purchase) throw createError({ statusCode: 400, statusMessage: 'That Looster is not one of yours' })
+  if (choice.kind === 'looster' && purchase?.returnRequest?.status === 'pending') {
+    throw createError({ statusCode: 400, statusMessage: 'That Looster waits for an admin to confirm its return. Withdraw the return in your shop history to add its cards.' })
+  }
 
   // With the shop setting on, Loosters, drafts and starting sets only from sets that were
   // once Standard legal. The set is the one the source names: the Looster's, the starting

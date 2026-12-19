@@ -83,7 +83,7 @@ export async function findRecordedPlayGame(tableId: string) {
   return game?.gameId
 }
 
-function validatePlacements(table: PlayTable, input: unknown): PlayPlacement[] {
+export function validatePlacements(table: PlayTable, input: unknown): PlayPlacement[] {
   const count = table.players.length
   if (!Array.isArray(input) || input.length !== count) throw new PlayStateError('Enter a placement for every player.')
   const allowed = new Set(table.players.map(player => player.key))

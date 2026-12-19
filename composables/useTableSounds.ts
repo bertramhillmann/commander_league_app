@@ -348,5 +348,81 @@ export function useTableSounds({ enabled, volume }: TableSoundSettings) {
     TEARS[Math.floor(Math.random() * TEARS.length)]!(out, out.audio.currentTime)
   }
 
-  return { draw, shuffle, turn, graveyard, wound, heal, summon, flick, zoom, tear }
+  // Wakes the sound output without waiting for a click: some browsers allow it, others keep it
+  // asleep until the page is clicked. Says whether sound can be heard now.
+  async function prime(wait = 300) {
+    unlock()
+    if (!voice || !level()) return false
+    if (voice.audio.state !== 'running') {
+      await Promise.race([voice.audio.resume().catch(() => {}), new Promise(resolve => setTimeout(resolve, wait))])
+    }
+    return Boolean(ready())
+  }
+
+  // The sounds of the fight intro, on a line of their own so a skip silences everything
+  // still to come at once. Nothing while sound is off or not allowed yet.
+  function stage() {
+    const base = ready()
+    if (!base) return undefined
+    const bus = base.audio.createGain()
+    bus.connect(base.out)
+    const out: Voice = { ...base, out: bus }
+    const now = () => out.audio.currentTime + 0.005
+
+    return {
+      // Air cut by a fist on its way in.
+      whoosh() {
+        const at = now()
+        hiss(out, at, 0.22, 0.32, { type: 'bandpass', from: 500, to: 3400, q: 1.3 })
+      },
+      // A fist landing: a deep thump, a slap of noise and a crack on top. Heavy ones hit lower and longer.
+      punch(heavy = false) {
+        const at = now()
+        tone(out, at, heavy ? 150 : 200, heavy ? 0.42 : 0.24, heavy ? 1 : 0.75, 'sine', heavy ? 36 : 55)
+        tone(out, at, heavy ? 82 : 110, heavy ? 0.2 : 0.12, heavy ? 0.3 : 0.2, 'square', 38)
+        hiss(out, at, heavy ? 0.22 : 0.12, heavy ? 0.95 : 0.7, { type: 'lowpass', from: 2600, to: 380, q: 0.9 })
+        hiss(out, at, 0.03, heavy ? 0.7 : 0.5, { type: 'highpass', from: 2400, q: 0.7 })
+      },
+      // VS stamped down: a heavy hit on an anvil, its clang ringing out.
+      slam() {
+        const at = now()
+        tone(out, at, 120, 0.5, 0.9, 'sine', 40)
+        hiss(out, at, 0.16, 0.8, { type: 'bandpass', from: 1500, to: 500, q: 1 })
+        for (const [frequency, peak] of [[523, 0.09], [1347, 0.06], [2211, 0.04], [3170, 0.025]] as const) {
+          tone(out, at + 0.004, frequency, 0.9, peak, 'triangle', frequency * 0.985)
+        }
+      },
+      // FIGHT: an explosion under a distorted power chord.
+      fight() {
+        const at = now()
+        tone(out, at, 130, 1.1, 1.1, 'sine', 28)
+        hiss(out, at, 0.95, 1, { type: 'lowpass', from: 3600, to: 90, q: 0.7 })
+        hiss(out, at, 0.05, 0.8, { type: 'highpass', from: 2000, q: 0.7 })
+        for (const frequency of [82.41, 123.47, 164.81]) {
+          for (const detune of [0.995, 1.005]) tone(out, at + 0.02, frequency * detune, 1.3, 0.075, 'sawtooth')
+          tone(out, at + 0.02, frequency, 1.2, 0.05, 'square')
+        }
+      },
+      // The fire behind it all: a low rumble with crackling sparks, for this many seconds.
+      roar(seconds: number) {
+        const at = now()
+        for (let start = 0; start < seconds; start += 0.45) {
+          hiss(out, at + start, 0.9, 0.14, { type: 'lowpass', from: 420 + Math.random() * 160, to: 220, q: 0.6 })
+        }
+        const crackles = Math.round(seconds * 14)
+        for (let index = 0; index < crackles; index++) {
+          hiss(out, at + Math.random() * seconds, 0.006 + Math.random() * 0.01, 0.08 + Math.random() * 0.16, { type: 'highpass', from: 1800 + Math.random() * 2500, q: 0.7 })
+        }
+      },
+      // Fades out whatever is still to come.
+      stop() {
+        bus.gain.setTargetAtTime(0.0001, out.audio.currentTime, 0.06)
+        setTimeout(() => bus.disconnect(), 800)
+      },
+    }
+  }
+
+  return { draw, shuffle, turn, graveyard, wound, heal, summon, flick, zoom, tear, prime, stage }
 }
+
+export type IntroStage = NonNullable<ReturnType<ReturnType<typeof useTableSounds>['stage']>>
