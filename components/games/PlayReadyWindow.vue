@@ -20,6 +20,12 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ launch: [], toggleReady: [], pick: [commander: string], leave: [] }>()
 
+// Choosing a commander locks in with a sound, made in this tab, where the click happened.
+function pick(commander: string) {
+  if (self.value?.commander !== commander) playLockSound(props.target?.ownerDocument.defaultView)
+  emit('pick', commander)
+}
+
 // The ready check lives in its own tab, which starts out blank. Copy the
 // app's stylesheets and fonts into it so it looks like the rest of the app.
 watch(() => props.target, (target) => {
@@ -75,7 +81,7 @@ const status = computed(() => {
               type="button" role="option" class="ready__commander"
               :class="{ 'ready__commander--on': self.commander === commander }"
               :aria-selected="self.commander === commander" :disabled="locked"
-              @click="emit('pick', commander)"
+              @click="pick(commander)"
             >
               <img v-if="art[commander]" :src="art[commander]" alt="" loading="lazy">
               <span v-else class="ready__commander-blank" />

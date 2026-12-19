@@ -214,7 +214,7 @@ const expandedSeats = ref<string[]>([])
 // Sound effects: on unless you turn them off, at the volume you set.
 const sounds = ref(true)
 const soundVolume = ref(0.6)
-const VIEW_KEY = 'lcl-table-view'
+const VIEW_KEY = TABLE_VIEW_KEY
 onMounted(() => {
   try {
     const saved = JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}')

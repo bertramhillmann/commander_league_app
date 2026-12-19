@@ -18,19 +18,24 @@
           Every colour must appear among commanders with {{ coverage.minimumGames }}+ games by the end of the league.
         </span>
       </div>
+      <!-- The commanders behind a colour show only on hover (or focus / tap) of its symbol. -->
       <ul class="color-coverage__list">
         <li
           v-for="entry in coverage.colors"
           :key="entry.color"
           class="color-coverage__entry"
           :class="`color-coverage__entry--${entry.state}`"
+          tabindex="0"
         >
           <img :src="manaSymbolUrl(entry.color)" :alt="MAGIC_COLOR_NAMES[entry.color]" class="color-coverage__symbol" :style="symbolStyle" draggable="false" />
-          <span class="color-coverage__caption">
-            <template v-if="entry.state === 'missing'">not played yet</template>
+          <span class="color-coverage__popover" role="tooltip">
+            <span class="color-coverage__popover-title">{{ MAGIC_COLOR_NAMES[entry.color] }}</span>
+            <template v-if="entry.state === 'missing'">
+              <span class="color-coverage__popover-empty">not played yet</span>
+            </template>
             <template v-else>
-              <span v-for="(commander, index) in entry.commanders" :key="commander.name">
-                {{ index ? ' · ' : '' }}{{ commander.name }}<span v-if="!commander.counts" class="color-coverage__games" :title="`${commander.games} of ${coverage.minimumGames} games: does not count yet`">{{ commander.games }}/{{ coverage.minimumGames }}</span>
+              <span v-for="commander in entry.commanders" :key="commander.name" class="color-coverage__popover-commander">
+                {{ commander.name }}<span v-if="!commander.counts" class="color-coverage__games" :aria-label="`${commander.games} of ${coverage.minimumGames} games: does not count yet`">{{ commander.games }}/{{ coverage.minimumGames }}</span>
               </span>
             </template>
           </span>
@@ -130,8 +135,24 @@ const ariaLabel = computed(() => {
     background: rgba($color-bg-elevated, 0.6);
   }
 
+  // Not enough colours (yet, or for good): red. All five covered: green.
+  &--detailed#{&}--open,
   &--detailed#{&}--disqualified {
-    border-color: rgba($color-alert, 0.55);
+    border-color: rgba($color-alert, 0.6);
+    background: rgba($color-alert, 0.08);
+
+    .color-coverage__count {
+      color: $color-alert;
+    }
+  }
+
+  &--detailed#{&}--complete {
+    border-color: rgba($color-success, 0.6);
+    background: rgba($color-success, 0.08);
+
+    .color-coverage__count {
+      color: $color-success;
+    }
   }
 
   &--detailed &__badge {
@@ -163,21 +184,40 @@ const ariaLabel = computed(() => {
   }
 
   &__list {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
-    gap: $spacing-2 $spacing-4;
+    display: flex;
+    flex-wrap: wrap;
+    gap: $spacing-2;
     margin: 0;
     padding: 0;
     list-style: none;
   }
 
   &__entry {
+    position: relative;
     display: flex;
-    align-items: flex-start;
-    gap: $spacing-2;
-    min-width: 0;
+    border-radius: 50%;
     font-size: $font-size-xs;
     color: $color-text;
+    cursor: help;
+    outline: none;
+
+    &:focus-visible .color-coverage__symbol {
+      box-shadow: 0 0 0 2px rgba($color-accent, 0.9);
+    }
+
+    &:hover .color-coverage__popover,
+    &:focus .color-coverage__popover,
+    &:focus-within .color-coverage__popover {
+      visibility: visible;
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    // The last symbols open their popover leftwards, so it stays on narrow screens.
+    &:nth-child(n + 4) .color-coverage__popover {
+      left: auto;
+      right: 0;
+    }
 
     &--pending .color-coverage__symbol {
       opacity: 0.55;
@@ -194,10 +234,35 @@ const ariaLabel = computed(() => {
     }
   }
 
-  &__caption {
-    min-width: 0;
-    padding-top: 1px;
+  &__popover {
+    position: absolute;
+    top: calc(100% + #{$spacing-2});
+    left: 0;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: max-content;
+    max-width: 16rem;
+    padding: $spacing-2 $spacing-3;
+    border: 1px solid rgba($color-accent, 0.35);
+    background: $color-bg-elevated;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
     line-height: 1.35;
+    pointer-events: none;
+    visibility: hidden;
+    opacity: 0;
+    transform: translateY(-2px);
+    transition: opacity $transition-fast, transform $transition-fast, visibility $transition-fast;
+  }
+
+  &__popover-title {
+    font-weight: 600;
+    color: $color-accent;
+  }
+
+  &__popover-empty {
+    color: $color-text-muted;
   }
 
   &__games {

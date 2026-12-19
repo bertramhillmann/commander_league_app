@@ -24,6 +24,18 @@
         Rename
       </button>
 
+      <button
+        type="button"
+        class="deck-view__button"
+        :class="{ 'deck-view__button--active': deck.retired }"
+        :aria-pressed="Boolean(deck.retired)"
+        :disabled="retiring"
+        :title="deck.retired ? 'Bring this commander back: it can be played and matched again' : 'Retire this commander: it is no longer played or matched'"
+        @click="emit('retire', !deck.retired)"
+      >
+        {{ deck.retired ? 'Unretire' : 'Retire' }}
+      </button>
+
       <details ref="colorPicker" class="deck-view__color">
         <summary class="deck-view__color-toggle" title="Deck colour">
           <span class="deck-view__color-swatch" />
@@ -313,6 +325,8 @@ const props = defineProps<{
   view?: 'cards' | 'list'
   /** The panel's own actions on a card (switch printing, fix name, Scryfall), added to its right click menu. */
   cardActions?: (key: string) => CardMenuItem[]
+  /** A retire / unretire request is under way. */
+  retiring?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -325,6 +339,8 @@ const emit = defineEmits<{
   edit: []
   /** Give the deck its own name. */
   rename: []
+  /** Retire the deck's commander, or bring it back. */
+  retire: [retired: boolean]
   /** Download the deck as a comma separated list. */
   export: []
 }>()

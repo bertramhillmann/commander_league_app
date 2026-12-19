@@ -243,6 +243,8 @@
           @menu="onDeckMenu"
           @edit="startEditing(selectedDeck.commanderNameKey)"
           @rename="openDeckRename(selectedDeck.commanderNameKey)"
+          :retiring="deckRetiring === selectedDeck.commanderNameKey"
+          @retire="setDeckRetired(selectedDeck.commanderNameKey, $event)"
         />
       </template>
 
@@ -2685,6 +2687,30 @@ async function finishDeckImport(result: ExternalDeckResult | null) {
   if (result.dropped) parts.push(`${result.dropped} card${result.dropped === 1 ? '' : 's'} left out.`)
   showToast(parts.join(' '))
   emit('refresh')
+}
+
+// ── Retiring a deck's commander ─────────────────────────────────────────────
+
+const deckRetiring = ref<string | null>(null)
+
+/** A retired commander is no longer played or matched; the deck itself stays. */
+async function setDeckRetired(key: string, retired: boolean) {
+  const deck = decks.value.find((entry) => entry.commanderNameKey === key)
+  if (!deck || deckRetiring.value) return
+  deckRetiring.value = key
+  try {
+    await $fetch('/api/commander-retirement', {
+      method: 'PUT',
+      body: { playerName: props.playerName, commanderName: deck.commanderName, retired },
+    })
+    decks.value = decks.value.map((entry) => (entry.commanderNameKey === key ? { ...entry, retired } : entry))
+    showToast(retired ? `${deckDisplayName(deck)} is retired.` : `${deckDisplayName(deck)} is back in play.`)
+    props.deckSaved?.()
+  } catch (error: any) {
+    showToast(error?.data?.statusMessage ?? 'Could not update the retirement.')
+  } finally {
+    deckRetiring.value = null
+  }
 }
 
 // ── Renaming a deck (its own name, not its commander) ───────────────────────

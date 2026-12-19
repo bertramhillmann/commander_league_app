@@ -396,92 +396,11 @@
               <div class="cmd-row__slots">
                 <div class="cmd-row__slots-head">
                   <span class="cmd-row__section-label">Game Changer / Combo</span>
-                  <div class="cmd-row__actions">
-                    <button
-                      v-if="isOwnProfile || getCommanderDeckLink(cmd.name)"
-                      type="button"
-                      class="cmd-row__deck-trigger"
-                      :class="{
-                        'cmd-row__deck-trigger--linked': getCommanderDeckLink(cmd.name),
-                        'cmd-row__deck-trigger--open': deckPopoverOpen === cmd.name,
-                      }"
-                      @click.prevent="toggleDeckPopover(cmd.name)"
-                    >
-                      {{ getCommanderDeckLink(cmd.name) ? 'deck ↗' : '+ deck' }}
-                    </button>
-                    <button
-                      v-if="getCommanderDeckLink(cmd.name)"
-                      type="button"
-                      class="cmd-row__deck-trigger cmd-row__deck-trigger--view"
-                      @click.prevent="openCommanderDeck(cmd)"
-                    >
-                      View Deck
-                    </button>
-                    <button
-                      v-if="canEditCommanderSlots"
-                      type="button"
-                      class="cmd-row__deck-trigger"
-                      :class="{ 'cmd-row__deck-trigger--retired': isCommanderRetired(cmd.name) }"
-                      @click.prevent="setCommanderRetired(cmd.name, !isCommanderRetired(cmd.name))"
-                    >
-                      {{ isCommanderRetired(cmd.name) ? 'Unretire' : 'Retire' }}
-                    </button>
-                  </div>
                 </div>
 
-                <div v-if="deckPopoverOpen === cmd.name" class="cmd-row__deck-popover">
-                  <span v-if="titleErrors[cmd.name]" class="cmd-row__deck-error">
-                    {{ titleErrors[cmd.name] }}
-                  </span>
-                  <div v-if="isOwnProfile" class="cmd-row__deck-popover-row">
-                    <input
-                      v-model="commanderDeckInputs[cmd.name]"
-                      type="url"
-                      class="cmd-row__deck-input"
-                      placeholder="Paste Archidekt deck URL"
-                      @keydown.enter.prevent="saveCommanderDeckLink(cmd.name)"
-                    />
-                    <button
-                      type="button"
-                      class="cmd-row__deck-btn cmd-row__deck-btn--primary"
-                      :disabled="deckLinkSaving[cmd.name]"
-                      @click="saveCommanderDeckLink(cmd.name)"
-                    >
-                      {{ deckLinkSaving[cmd.name] ? 'Saving…' : getCommanderDeckLink(cmd.name) ? 'Update' : 'Save' }}
-                    </button>
-                    <button
-                      v-if="getCommanderDeckLink(cmd.name)"
-                      type="button"
-                      class="cmd-row__deck-btn"
-                      :disabled="deckLinkSaving[cmd.name]"
-                      @click="clearCommanderDeckLink(cmd.name)"
-                    >
-                      Remove
-                    </button>
-                  </div>
-
-                  <div v-if="getCommanderDeckLink(cmd.name)" class="cmd-row__deck-popover-actions">
-                    <button
-                      type="button"
-                      class="cmd-row__deck-btn cmd-row__deck-btn--primary"
-                      @click="openCommanderDeck(cmd)"
-                    >
-                      View Decklist
-                    </button>
-                    <a
-                      :href="getCommanderDeckLink(cmd.name)?.archidektUrl"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="cmd-row__deck-btn"
-                    >
-                      Open on Archidekt ↗
-                    </a>
-                  </div>
-
-                  <span v-if="deckLinkErrors[cmd.name]" class="cmd-row__deck-error">
-                    {{ deckLinkErrors[cmd.name] }}
-                  </span>
-                </div>
+                <span v-if="titleErrors[cmd.name]" class="cmd-row__deck-error">
+                  {{ titleErrors[cmd.name] }}
+                </span>
 
                 <div class="cmd-row__slot-list">
                   <div
@@ -831,7 +750,6 @@ import { podDiffSummary, POD_DIFF_TITLE, ratingFactorPoints } from '~/utils/rati
 import { compareGamesChronological, getPlayerCommanderPerformanceEdgeMetrics, getPlayerCommanderMetrics } from '~/composables/useLeagueState'
 import { useAuth } from '~/composables/useAuth'
 import { fetchCardsByName, fetchSetByCode, getCardImageUrl, type ScryfallCard } from '~/services/scryfallService'
-import { extractArchidektDeckId } from '~/utils/archidekt'
 import { buildCommanderMMRTimeline, buildCommanderPlacementTimeline, type CommanderMMRTimelinePoint, type PlacementTimelinePoint, type PlacementTimelineRange } from '~/utils/commanderTimeline'
 import { buildPlayerLeagueTimeline } from '~/utils/playerLeagueTimeline'
 import { buildAverageCommanderMmrTimeline } from '~/utils/averageCommanderMmrTimeline'
@@ -1295,11 +1213,7 @@ type DeckPanelData = {
 }
 
 const commanderDeckLinks = ref<Record<string, CommanderDeckLinkRecord>>({})
-const commanderDeckInputs = reactive<Record<string, string>>({})
-const deckLinkSaving = reactive<Record<string, boolean>>({})
 const titleSaving = reactive<Record<string, boolean>>({})
-const deckPopoverOpen = ref<string | null>(null)
-const deckLinkErrors = reactive<Record<string, string>>({})
 const titleErrors = reactive<Record<string, string>>({})
 const playerPurchases = ref<Array<LoosterPurchaseRecord & { cardPrintings?: LoosterCardPrinting[] }>>([])
 // Forwards the session cookie during SSR, so the purchases route sees the signed-in user.
@@ -1406,18 +1320,6 @@ function getCommanderSelectedTitleId(commanderName: string) {
 
 function getCommanderSelectedTitleValue(commander: CommanderRow) {
   return getCommanderSelectedTitleId(commander.name) ?? commander.currentTitle.id
-}
-
-function toggleDeckPopover(commanderName: string) {
-  if (deckPopoverOpen.value === commanderName) {
-    deckPopoverOpen.value = null
-    return
-  }
-
-  const savedLink = getCommanderDeckLink(commanderName)
-  commanderDeckInputs[commanderName] = savedLink?.archidektUrl ?? commanderDeckInputs[commanderName] ?? ''
-  deckLinkErrors[commanderName] = ''
-  deckPopoverOpen.value = commanderName
 }
 
 async function loadPlayerPurchases() {
@@ -1702,7 +1604,6 @@ function applyCommanderDeckLinks(links: CommanderDeckLinkRecord[]) {
   for (const link of links) {
     const commanderKey = link.commanderNameKey ?? normalizeDeckIdentityKey(link.commanderName)
     nextLinks[commanderKey] = link
-    if (isOwnProfile.value) commanderDeckInputs[link.commanderName] = link.archidektUrl
   }
 
   commanderDeckLinks.value = nextLinks
@@ -1713,25 +1614,6 @@ function isCommanderRetired(commanderName: string) {
   // Retirement entries may intentionally have no Archidekt link, so use the
   // deck entry lookup rather than the link-only helper.
   return Boolean(getCommanderDeckEntry(commanderName)?.retired)
-}
-
-async function setCommanderRetired(commanderName: string, retired: boolean) {
-  try {
-    await $fetch('/api/commander-retirement', {
-      method: 'PUT',
-      body: { playerName: displayPlayerName.value, commanderName, retired },
-    })
-    const key = normalizeDeckIdentityKey(commanderName)
-    const existing = commanderDeckLinks.value[key]
-    commanderDeckLinks.value = {
-      ...commanderDeckLinks.value,
-      [key]: existing
-        ? { ...existing, retired }
-        : { playerName: displayPlayerName.value, commanderName, commanderNameKey: key, archidektUrl: '', archidektDeckId: '', retired },
-    }
-  } catch (error: any) {
-    titleErrors[commanderName] = error?.data?.statusMessage ?? 'Could not update commander retirement.'
-  }
 }
 
 async function loadCommanderDeckLinks(playerName: string) {
@@ -1930,17 +1812,6 @@ function onDeckCardLeave() {
 const deckPanelCache = new Map<string, DeckPanelData>()
 let activeDeckLoadToken = 0
 
-watch(
-  isOwnProfile,
-  (value) => {
-    if (!value) return
-    for (const [commanderName, link] of Object.entries(commanderDeckLinks.value)) {
-      commanderDeckInputs[commanderName] = link.archidektUrl
-    }
-  },
-  { immediate: true },
-)
-
 useScrollLock(() => deckPanel.open)
 
 if (import.meta.client) {
@@ -1954,42 +1825,6 @@ if (import.meta.client) {
   onBeforeUnmount(() => {
     window.removeEventListener('keydown', onKeydown)
   })
-}
-
-async function saveCommanderDeckLink(commanderName: string) {
-  const archidektUrl = (commanderDeckInputs[commanderName] ?? '').trim()
-  deckLinkSaving[commanderName] = true
-  deckLinkErrors[commanderName] = ''
-
-  if (!extractArchidektDeckId(archidektUrl)) {
-    deckLinkErrors[commanderName] = 'Please enter a valid Archidekt deck URL.'
-    deckLinkSaving[commanderName] = false
-    return
-  }
-
-  try {
-    const result = await $fetch<{ ok: boolean; link: CommanderDeckLinkRecord }>('/api/deck-links', {
-      method: 'PUT',
-      body: {
-        playerName: displayPlayerName.value,
-        commanderName,
-        archidektUrl,
-      },
-    })
-
-    const commanderKey = result.link.commanderNameKey ?? normalizeDeckIdentityKey(commanderName)
-    commanderDeckLinks.value = {
-      ...commanderDeckLinks.value,
-      [commanderKey]: { ...result.link, slotCards: commanderDeckLinks.value[commanderKey]?.slotCards },
-    }
-    commanderDeckInputs[commanderName] = result.link.archidektUrl
-    // A deck without cards just got them from Archidekt, slots included.
-    void refreshCommanderDeckLinks()
-  } catch (error: any) {
-    deckLinkErrors[commanderName] = error?.data?.statusMessage ?? 'Could not save deck link.'
-  } finally {
-    deckLinkSaving[commanderName] = false
-  }
 }
 
 async function saveCommanderTitle(commander: CommanderRow, selectedTitle: CommanderTitleId) {
@@ -2057,35 +1892,6 @@ async function saveCommanderTitle(commander: CommanderRow, selectedTitle: Comman
 function onCommanderTitleChange(commander: CommanderRow, event: Event) {
   const selectedTitle = (event.target as HTMLSelectElement).value as CommanderTitleId
   void saveCommanderTitle(commander, selectedTitle)
-}
-
-async function clearCommanderDeckLink(commanderName: string) {
-  deckLinkSaving[commanderName] = true
-  deckLinkErrors[commanderName] = ''
-
-  try {
-    await $fetch('/api/deck-links', {
-      method: 'PUT',
-      body: {
-        playerName: displayPlayerName.value,
-        commanderName,
-        archidektUrl: '',
-      },
-    })
-
-    const nextLinks = { ...commanderDeckLinks.value }
-    delete nextLinks[normalizeDeckIdentityKey(commanderName)]
-    commanderDeckLinks.value = nextLinks
-    commanderDeckInputs[commanderName] = ''
-    // Only the link is gone: a deck built in the cardpool keeps its slots.
-    void refreshCommanderDeckLinks()
-
-    if (deckPanel.commanderName === commanderName) closeDeckPanel()
-  } catch (error: any) {
-    deckLinkErrors[commanderName] = error?.data?.statusMessage ?? 'Could not remove deck link.'
-  } finally {
-    deckLinkSaving[commanderName] = false
-  }
 }
 
 async function openCommanderDeck(commander: CommanderRow) {
@@ -3513,14 +3319,6 @@ $cmd-counting-color: #72d6a2;
     }
   }
 
-  &__actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 4px;
-    flex-shrink: 0;
-  }
-
   &__ratings {
     display: flex;
     align-items: center;
@@ -3548,104 +3346,6 @@ $cmd-counting-color: #72d6a2;
       img {
         filter: drop-shadow(0 0 6px rgba($cmd-counting-color, 0.8));
       }
-    }
-  }
-
-  &__deck-trigger {
-    appearance: none;
-    padding: 3px 8px;
-    white-space: nowrap;
-    border: 1px solid transparent;
-    background: transparent;
-    color: rgba($color-text-muted, 0.6);
-    @include ui-label(0.6rem);
-    cursor: pointer;
-    transition: color $transition-fast, border-color $transition-fast, background $transition-fast;
-
-    &:hover {
-      color: $color-text;
-      border-color: rgba($color-accent, 0.35);
-      background: rgba(5, 4, 4, 0.6);
-    }
-
-    &--linked,
-    &--view {
-      color: rgba($color-accent, 0.8);
-
-      &:hover {
-        color: $color-accent-light;
-      }
-    }
-
-    &--open {
-      color: $color-accent-light;
-      border-color: rgba($color-accent, 0.45);
-      background: rgba($color-accent, 0.08);
-    }
-  }
-
-  &__deck-popover {
-    display: flex;
-    flex-direction: column;
-    gap: $spacing-2;
-    padding: $spacing-3;
-    border: 1px solid rgba($color-accent, 0.18);
-    background: rgba(5, 4, 4, 0.75);
-  }
-
-  &__deck-popover-row,
-  &__deck-popover-actions {
-    display: flex;
-    align-items: center;
-    gap: $spacing-2;
-    flex-wrap: wrap;
-  }
-
-  &__deck-input {
-    flex: 1 1 260px;
-    min-width: 200px;
-    padding: $spacing-2 $spacing-3;
-    border: 1px solid $border-color;
-    background: rgba(0, 0, 0, 0.35);
-    color: $color-text;
-    font: inherit;
-
-    &::placeholder {
-      color: rgba($color-text-muted, 0.9);
-    }
-
-    &:focus {
-      outline: none;
-      border-color: rgba($color-accent, 0.6);
-    }
-  }
-
-  &__deck-btn {
-    appearance: none;
-    border: 1px solid $border-color;
-    background: rgba(0, 0, 0, 0.3);
-    color: $color-text;
-    font: inherit;
-    font-size: $font-size-xs;
-    padding: $spacing-2 $spacing-3;
-    cursor: pointer;
-    text-decoration: none;
-    transition: border-color $transition-fast, color $transition-fast;
-
-    &:hover:not(:disabled) {
-      border-color: rgba($color-accent, 0.5);
-      color: $color-accent-light;
-    }
-
-    &:disabled {
-      opacity: 0.7;
-      cursor: wait;
-    }
-
-    &--primary {
-      background: rgba($color-accent, 0.12);
-      border-color: rgba($color-accent, 0.45);
-      color: $color-accent-light;
     }
   }
 
@@ -3706,8 +3406,7 @@ $cmd-counting-color: #72d6a2;
     gap: $spacing-2;
   }
 
-  // Section label on the left, deck / retire actions on the right.
-  // Never wraps: the buttons stay pinned right and the label truncates if space runs out.
+  // The section label truncates if space runs out.
   &__slots-head {
     display: flex;
     flex-wrap: nowrap;
@@ -3721,12 +3420,6 @@ $cmd-counting-color: #72d6a2;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-    }
-
-    .cmd-row__actions {
-      flex: 0 0 auto;
-      flex-wrap: nowrap;
-      margin-left: auto;
     }
   }
 

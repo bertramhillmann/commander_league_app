@@ -1,33 +1,116 @@
-// Small sound effects for the online table, made in the browser with Web Audio: no sound files
-// to load. Browsers only let a page make sound once it was clicked or a key was pressed there,
-// so the sound starts with your first click at the table; anything before that stays silent.
+// Small sound effects for Play and the online table, made in the browser with Web Audio: no
+// sound files to load. Browsers only let a page make sound once it was clicked or a key was
+// pressed there, so anything before that stays silent.
+
+// Where the table keeps your own view settings, sound on or off and its volume among them.
+export const TABLE_VIEW_KEY = 'lcl-table-view'
+
+type Voice = { audio: AudioContext, out: GainNode, noise: AudioBuffer }
+
+// A sound output in a window: the Play tab, the table, or the waiting tab Play opens.
+// It belongs to that window, so a click there is what allows it to play.
+function createVoice(view: Window): Voice | undefined {
+  const scope = view as Window & { AudioContext?: typeof AudioContext, webkitAudioContext?: typeof AudioContext }
+  const Context = scope.AudioContext ?? scope.webkitAudioContext
+  if (!Context) return undefined
+  const audio = new Context()
+  const out = audio.createGain()
+  out.connect(audio.destination)
+  // One second of white noise: swooshes, riffles and clicks are filtered slices of it.
+  const noise = audio.createBuffer(1, audio.sampleRate, audio.sampleRate)
+  const samples = noise.getChannelData(0)
+  for (let index = 0; index < samples.length; index++) samples[index] = Math.random() * 2 - 1
+  return { audio, out, noise }
+}
+
+// A slice of filtered noise with a quick rise and a fall.
+function hiss({ audio, out, noise }: Voice, at: number, length: number, peak: number, filter: { type: BiquadFilterType, from: number, to?: number, q?: number }) {
+  const source = audio.createBufferSource()
+  source.buffer = noise
+  const band = audio.createBiquadFilter()
+  band.type = filter.type
+  band.Q.value = filter.q ?? 1
+  band.frequency.setValueAtTime(filter.from, at)
+  if (filter.to) band.frequency.exponentialRampToValueAtTime(filter.to, at + length * 0.8)
+  const gain = audio.createGain()
+  const rise = Math.min(0.04, length * 0.25)
+  gain.gain.setValueAtTime(0.0001, at)
+  gain.gain.exponentialRampToValueAtTime(peak, at + rise)
+  gain.gain.exponentialRampToValueAtTime(0.0001, at + length)
+  source.connect(band).connect(gain).connect(out)
+  source.start(at, Math.random() * (noise.duration - length - 0.01), length + 0.01)
+}
+
+// A plain note that rings out, sliding to another pitch if given one.
+function tone({ audio, out }: Voice, at: number, frequency: number, length: number, peak: number, type: OscillatorType = 'sine', to?: number) {
+  const oscillator = audio.createOscillator()
+  oscillator.type = type
+  oscillator.frequency.setValueAtTime(frequency, at)
+  if (to) oscillator.frequency.exponentialRampToValueAtTime(to, at + length * 0.7)
+  const gain = audio.createGain()
+  gain.gain.setValueAtTime(0.0001, at)
+  gain.gain.exponentialRampToValueAtTime(peak, at + 0.008)
+  gain.gain.exponentialRampToValueAtTime(0.0001, at + length)
+  oscillator.connect(gain).connect(out)
+  oscillator.start(at)
+  oscillator.stop(at + length + 0.02)
+}
+
+// Your sound settings from the table, which Play follows too: on at 60% unless you changed it.
+function savedLevel(view: Window) {
+  try {
+    const saved = JSON.parse(view.localStorage.getItem(TABLE_VIEW_KEY) ?? '{}')
+    if (saved.sounds === false) return 0
+    return typeof saved.soundVolume === 'number' ? Math.min(1, Math.max(0, saved.soundVolume)) : 0.6
+  } catch {
+    return 0.6
+  }
+}
+
+// ── Locking in a choice ─────────────────────────────────────────────────────
+
+const lockVoices = new WeakMap<Window, Voice>()
+
+// A latch snapping shut: a light click, then a heavier clunk with a short metal ring.
+// Call it from the click that made the choice, with the window that was clicked.
+export function playLockSound(view: Window | null | undefined = import.meta.client ? window : undefined) {
+  if (!view) return
+  const level = savedLevel(view)
+  if (!level) return
+  let voice = lockVoices.get(view)
+  if (!voice) {
+    voice = createVoice(view)
+    if (!voice) return
+    lockVoices.set(view, voice)
+  }
+  if (voice.audio.state === 'suspended') void voice.audio.resume().catch(() => {})
+  voice.out.gain.value = level
+  const now = voice.audio.currentTime + 0.01
+  hiss(voice, now, 0.014, 0.3, { type: 'highpass', from: 3200, q: 0.7 })
+  const shut = now + 0.05
+  tone(voice, shut, 190, 0.11, 0.55, 'sine', 70)
+  hiss(voice, shut, 0.03, 0.45, { type: 'bandpass', from: 2400, q: 2.5 })
+  tone(voice, shut, 2150, 0.09, 0.04, 'triangle')
+}
+
+// ── At the table ────────────────────────────────────────────────────────────
 
 export type TableSoundSettings = { enabled: Ref<boolean>, volume: Ref<number> }
 
 export function useTableSounds({ enabled, volume }: TableSoundSettings) {
-  let context: AudioContext | undefined
-  let output: GainNode | undefined
-  let noise: AudioBuffer | undefined
+  let voice: Voice | undefined
+  const level = () => (enabled.value ? Math.min(1, Math.max(0, volume.value)) : 0)
 
   function unlock() {
-    if (!context) {
-      const Context = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-      if (!Context) return
-      context = new Context()
-      output = context.createGain()
-      output.gain.value = level()
-      output.connect(context.destination)
-      // One second of white noise: swooshes and riffles are filtered slices of it.
-      noise = context.createBuffer(1, context.sampleRate, context.sampleRate)
-      const samples = noise.getChannelData(0)
-      for (let index = 0; index < samples.length; index++) samples[index] = Math.random() * 2 - 1
+    if (!voice) {
+      voice = createVoice(window)
+      if (!voice) return
+      voice.out.gain.value = level()
     }
-    if (context.state === 'suspended') void context.resume().catch(() => {})
+    if (voice.audio.state === 'suspended') void voice.audio.resume().catch(() => {})
   }
-
-  const level = () => (enabled.value ? Math.min(1, Math.max(0, volume.value)) : 0)
   watch([enabled, volume], () => {
-    if (output && context) output.gain.setTargetAtTime(level(), context.currentTime, 0.02)
+    if (voice) voice.out.gain.setTargetAtTime(level(), voice.audio.currentTime, 0.02)
   })
 
   const GESTURES = ['pointerdown', 'keydown'] as const
@@ -36,89 +119,53 @@ export function useTableSounds({ enabled, volume }: TableSoundSettings) {
   })
   onBeforeUnmount(() => {
     for (const type of GESTURES) window.removeEventListener(type, unlock, true)
-    void context?.close().catch(() => {})
-    context = undefined
+    void voice?.audio.close().catch(() => {})
+    voice = undefined
   })
 
-  // The audio clock, or nothing while sound is off or not allowed yet.
+  // The sound output, or nothing while sound is off or not allowed yet.
   function ready() {
-    if (!context || !output || !noise || context.state !== 'running' || !level()) return undefined
-    return { audio: context, out: output, buffer: noise }
-  }
-
-  // A slice of filtered noise with a quick rise and a fall.
-  function hiss(at: number, length: number, peak: number, filter: { type: BiquadFilterType, from: number, to?: number, q?: number }) {
-    const parts = ready()
-    if (!parts) return
-    const { audio, out, buffer } = parts
-    const source = audio.createBufferSource()
-    source.buffer = buffer
-    const band = audio.createBiquadFilter()
-    band.type = filter.type
-    band.Q.value = filter.q ?? 1
-    band.frequency.setValueAtTime(filter.from, at)
-    if (filter.to) band.frequency.exponentialRampToValueAtTime(filter.to, at + length * 0.8)
-    const gain = audio.createGain()
-    const rise = Math.min(0.04, length * 0.25)
-    gain.gain.setValueAtTime(0.0001, at)
-    gain.gain.exponentialRampToValueAtTime(peak, at + rise)
-    gain.gain.exponentialRampToValueAtTime(0.0001, at + length)
-    source.connect(band).connect(gain).connect(out)
-    source.start(at, Math.random() * (buffer.duration - length - 0.01), length + 0.01)
-  }
-
-  // A plain note that rings out.
-  function tone(at: number, frequency: number, length: number, peak: number, type: OscillatorType = 'sine') {
-    const parts = ready()
-    if (!parts) return
-    const { audio, out } = parts
-    const oscillator = audio.createOscillator()
-    oscillator.type = type
-    oscillator.frequency.value = frequency
-    const gain = audio.createGain()
-    gain.gain.setValueAtTime(0.0001, at)
-    gain.gain.exponentialRampToValueAtTime(peak, at + 0.012)
-    gain.gain.exponentialRampToValueAtTime(0.0001, at + length)
-    oscillator.connect(gain).connect(out)
-    oscillator.start(at)
-    oscillator.stop(at + length + 0.02)
+    return voice && voice.audio.state === 'running' && level() ? voice : undefined
   }
 
   // A card slides off the library: a short swoosh. Several cards at once swoosh a few times.
   function draw(count = 1, quiet = false) {
-    const now = ready()?.audio.currentTime
-    if (now === undefined) return
+    const out = ready()
+    if (!out) return
+    const now = out.audio.currentTime
     const times = Math.min(3, Math.max(1, count))
     for (let index = 0; index < times; index++) {
-      hiss(now + index * 0.09, 0.2, quiet ? 0.22 : 0.4, { type: 'bandpass', from: 700, to: 3800, q: 0.9 })
+      hiss(out, now + index * 0.09, 0.2, quiet ? 0.22 : 0.4, { type: 'bandpass', from: 700, to: 3800, q: 0.9 })
     }
   }
 
   // Two riffles, in time with the deck's riffle animation: the halves fall together card by
   // card, then the deck is tapped square.
   function shuffle() {
-    const now = ready()?.audio.currentTime
-    if (now === undefined) return
+    const out = ready()
+    if (!out) return
+    const now = out.audio.currentTime
     for (const start of [0.3, 0.92]) {
       const cards = 16
       for (let index = 0; index < cards; index++) {
         const at = now + start + 0.2 * Math.pow(index / cards, 0.85) + Math.random() * 0.006
-        hiss(at, 0.018, 0.12 + Math.random() * 0.12, { type: 'highpass', from: 2200, q: 0.7 })
+        hiss(out, at, 0.018, 0.12 + Math.random() * 0.12, { type: 'highpass', from: 2200, q: 0.7 })
       }
-      hiss(now + start + 0.23, 0.07, 0.3, { type: 'bandpass', from: 380, q: 1.4 })
+      hiss(out, now + start + 0.23, 0.07, 0.3, { type: 'bandpass', from: 380, q: 1.4 })
     }
   }
 
   // A new turn: a bright rising chime when it is yours, a softer two notes for anyone else's.
   function turn(yours: boolean) {
-    const now = ready()?.audio.currentTime
-    if (now === undefined) return
+    const out = ready()
+    if (!out) return
+    const now = out.audio.currentTime
     const notes = yours ? [659.25, 783.99, 1046.5] : [783.99, 587.33]
     notes.forEach((frequency, index) => {
       const at = now + index * (yours ? 0.11 : 0.14)
       const last = index === notes.length - 1
-      tone(at, frequency, last ? 0.9 : 0.45, yours ? 0.3 : 0.16)
-      tone(at, frequency * 2, last ? 0.5 : 0.25, yours ? 0.06 : 0.03, 'triangle')
+      tone(out, at, frequency, last ? 0.9 : 0.45, yours ? 0.3 : 0.16)
+      tone(out, at, frequency * 2, last ? 0.5 : 0.25, yours ? 0.06 : 0.03, 'triangle')
     })
   }
 

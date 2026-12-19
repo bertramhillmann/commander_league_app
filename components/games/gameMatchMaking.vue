@@ -144,6 +144,7 @@ function togglePlayer(playerName: string) {
 
   if (!canAddMorePlayers.value || !connected.value || !isPresent(playerName)) return
   selectedPlayers.value = [...selectedPlayers.value, playerName]
+  playLockSound()
 }
 
 function sendInvitations() {
@@ -354,6 +355,33 @@ function isReady(name: string) {
     <template v-else>
       <p v-if="error" class="mm__notice">League ratings are unavailable. You can still start a table with your cardpool decks.</p>
       <p v-if="deckError" class="mm__notice mm__notice--err" role="alert">Could not load cardpool decks.</p>
+
+      <!-- Above the cards, so sending the invitations never needs a scroll. -->
+      <div v-if="allowCreate && (selectedPlayers.length || deckError)" class="mm__create mm__create--invite">
+        <p class="mm__create-msg" aria-live="polite">
+          {{ !connected ? 'Connecting to Play…'
+            : pendingInvites.length ? `${pendingInvites.join(', ')} selected. Send the invitations when your pod is complete.`
+            : selectedPlayers.length < 2 ? 'Select online players, then send the invitations. Each one accepts and picks their own commander.'
+            : 'Invitations sent. Ready up once everyone has accepted.' }}
+        </p>
+        <!-- Burns like the Play button in the top menu. -->
+        <button
+          v-if="pendingInvites.length" type="button" class="mm__invite-btn"
+          :disabled="!connected || Boolean(pod?.starting)" @click="sendInvitations"
+        >
+          <UIPlayEmbers :speed="2" :max="30" />
+          <span class="mm__invite-label">Send {{ pendingInvites.length === 1 ? 'invitation' : `${pendingInvites.length} invitations` }}</span>
+        </button>
+        <template v-if="missingDecks.length && !deckError">
+          <p class="mm__create-msg">
+            <strong>{{ missingDecks.join(', ') }}</strong>
+            {{ missingDecks.length === 1 ? 'needs' : 'need' }} a saved Cardpool deck with a commander and main-deck cards.
+          </p>
+          <NuxtLink v-if="needsOwnDeck" :to="ownCardpool" class="mm__table-link">Open your Cardpool</NuxtLink>
+        </template>
+        <button v-if="missingDecks.length || deckError" type="button" class="mm__refresh-decks" @click="refreshPlayDecks()">Refresh decks</button>
+      </div>
+
       <div class="mm__picker" role="group" aria-label="Players">
         <button
           v-for="opt in playerCards"
@@ -409,29 +437,6 @@ function isReady(name: string) {
             </span>
           </span>
         </button>
-      </div>
-
-      <div v-if="allowCreate && (selectedPlayers.length || deckError)" class="mm__create">
-        <p class="mm__create-msg" aria-live="polite">
-          {{ !connected ? 'Connecting to Play…'
-            : pendingInvites.length ? `${pendingInvites.join(', ')} selected. Send the invitations when your pod is complete.`
-            : selectedPlayers.length < 2 ? 'Select online players, then send the invitations. Each one accepts and picks their own commander.'
-            : 'Invitations sent. Ready up once everyone has accepted.' }}
-        </p>
-        <button
-          v-if="pendingInvites.length" type="button" class="mm__create-btn mm__invite-btn"
-          :disabled="!connected || Boolean(pod?.starting)" @click="sendInvitations"
-        >
-          Send {{ pendingInvites.length === 1 ? 'invitation' : `${pendingInvites.length} invitations` }}
-        </button>
-        <template v-if="missingDecks.length && !deckError">
-          <p class="mm__create-msg">
-            <strong>{{ missingDecks.join(', ') }}</strong>
-            {{ missingDecks.length === 1 ? 'needs' : 'need' }} a saved Cardpool deck with a commander and main-deck cards.
-          </p>
-          <NuxtLink v-if="needsOwnDeck" :to="ownCardpool" class="mm__table-link">Open your Cardpool</NuxtLink>
-        </template>
-        <button v-if="missingDecks.length || deckError" type="button" class="mm__refresh-decks" @click="refreshPlayDecks()">Refresh decks</button>
       </div>
 
     </template>
@@ -841,6 +846,9 @@ function isReady(name: string) {
       letter-spacing: 0.18em;
       color: $color-accent;
     }
+
+    // The invitation panel keeps its place above the cards.
+    &--invite { order: 0; }
   }
 
   &__placement-grid {
@@ -1185,7 +1193,71 @@ function isReady(name: string) {
     @include button-major(0.72rem, 0.16em);
   }
 
-  &__invite-btn { align-self: flex-start; }
+  // The top menu's Play plate, scaled up: embers, a flame running round the border, a forge throb.
+  &__invite-btn {
+    position: relative;
+    isolation: isolate;
+    align-self: flex-start;
+    padding: 14px 34px;
+    border: 1px solid rgba($color-primary-light, 0.55);
+    background: linear-gradient(180deg, rgba($color-primary, 0.45), rgba($color-primary-dark, 0.55));
+    color: $color-accent-light;
+    @include ui-label(0.9rem);
+    letter-spacing: 0.2em;
+    cursor: pointer;
+    animation: invite-smoulder 2.4s ease-in-out infinite;
+    transition: color $transition-fast, background $transition-fast, border-color $transition-fast, transform $transition-fast;
+
+    &::before {
+      content: '';
+      position: absolute;
+      inset: -1px;
+      z-index: 2;
+      padding: 1px;
+      background: conic-gradient(
+        from var(--invite-fire-angle),
+        transparent 0deg,
+        transparent 160deg,
+        rgba($color-primary-dark, 0.6) 230deg,
+        rgba($color-primary, 0.9) 290deg,
+        $color-primary-light 330deg,
+        #f48034 352deg,
+        transparent 360deg
+      );
+      -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+      -webkit-mask-composite: xor;
+      mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+      animation: invite-fire-run 2.6s linear infinite;
+      pointer-events: none;
+    }
+
+    &:hover:not(:disabled),
+    &:focus-visible {
+      transform: translateY(-2px);
+      border-color: #f48034;
+      background: linear-gradient(180deg, rgba($color-primary-light, 0.55), rgba($color-primary, 0.55));
+      color: $color-text;
+    }
+
+    &:focus-visible {
+      outline: 1px solid $color-accent;
+      outline-offset: 3px;
+    }
+
+    &:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+      animation: none;
+
+      &::before { animation: none; }
+    }
+  }
+
+  &__invite-label {
+    position: relative;
+    z-index: 1;
+    text-shadow: 0 0 6px rgba(0, 0, 0, 0.8);
+  }
 
   &__create-msg {
     color: $color-text-muted;
@@ -1211,6 +1283,32 @@ function isReady(name: string) {
 
 @keyframes pcard-fire-run {
   to { --pcard-fire-angle: 360deg; }
+}
+
+@property --invite-fire-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes invite-fire-run {
+  to { --invite-fire-angle: 360deg; }
+}
+
+// The Play button's forge throb, a little hotter for a bigger plate.
+@keyframes invite-smoulder {
+  0%, 100% {
+    box-shadow: inset 0 0 8px rgba($color-primary-light, 0.25), 0 0 10px rgba($color-primary, 0.35);
+  }
+  30% {
+    box-shadow: inset 0 0 14px rgba($color-primary-light, 0.45), 0 0 22px rgba($color-primary-light, 0.5);
+  }
+  45% {
+    box-shadow: inset 0 0 10px rgba($color-primary-light, 0.3), 0 0 12px rgba($color-primary, 0.4);
+  }
+  70% {
+    box-shadow: inset 0 0 16px rgba(#f48034, 0.35), 0 0 26px rgba($color-primary-light, 0.55);
+  }
 }
 
 // The Play button's uneven forge throb, scaled up for a card.
@@ -1242,7 +1340,9 @@ function isReady(name: string) {
 
 @media (prefers-reduced-motion: reduce) {
   .mm__pcard--on,
-  .mm__pcard--on::after {
+  .mm__pcard--on::after,
+  .mm__invite-btn,
+  .mm__invite-btn::before {
     animation: none;
   }
 }
