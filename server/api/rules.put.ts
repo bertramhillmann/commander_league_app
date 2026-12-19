@@ -41,13 +41,28 @@ export default defineEventHandler(async (event) => {
   }
 })
 
+const ALLOWED_TAGS = new Set(['p', 'br', 'strong', 'b', 'em', 'i', 'h3', 'ul', 'ol', 'li'])
+
 function sanitizeRichText(value: string) {
   const withoutDangerousBlocks = value
     .replace(/<\s*(script|style)[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '')
-  const allowedTagsOnly = withoutDangerousBlocks
-    .replace(/<(?!\/?(?:p|br|strong|b|em|i|h3|ul|ol|li)\b)[^>]*>/gi, '')
 
-  return allowedTagsOnly
-    .replace(/<(p|br|strong|b|em|i|h3|ul|ol|li)(?:\s[^>]*)?>/gi, '<$1>')
+  // Spans are kept only when they link a setting (utils/ruleVariables): `<span data-setting="key">`.
+  // Other spans go, and so does the closing tag that belongs to them.
+  const openSpans: boolean[] = []
+  return withoutDangerousBlocks
+    .replace(/<(\/?)([a-z][a-z0-9]*)\b([^>]*)>/gi, (_tag, closing: string, rawName: string, attributes: string) => {
+      const name = rawName.toLowerCase()
+      if (name === 'span') {
+        if (closing) return openSpans.pop() ? '</span>' : ''
+        const key = /\bdata-setting\s*=\s*"([\w.-]+)"/i.exec(attributes)?.[1]
+        if (/\/\s*$/.test(attributes)) return ''
+        openSpans.push(Boolean(key))
+        return key ? `<span data-setting="${key}">` : ''
+      }
+      return ALLOWED_TAGS.has(name) ? `<${closing}${name}>` : ''
+    })
+    // Anything else in angle brackets (`<!-- -->`, `< /p>`, …).
+    .replace(/<(?!(?:\/?(?:p|br|strong|b|em|i|h3|ul|ol|li)|\/span|span data-setting="[\w.-]+")>)[^>]*>/gi, '')
     .trim()
 }

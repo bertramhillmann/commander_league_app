@@ -48,34 +48,36 @@ export function getMissedGameLoosterPoints(playerCount: number): number {
 }
 
 // ── Automatic Looster price ──────────────────────────────────────────────────
-// The price is chosen so that the L-Points a player gets for missed games over
-// the league buy about one Looster per week.
+// Every league game pays every player about the same L-Points, played or missed:
+// the placements of a pod average what missing it pays (50 / 60 / 55). So the
+// L-Points of a player grow with the games of the whole league, and those with
+// the number of players. The price keeps the Loosters per player of the 2026
+// league, which ran at 240 L-Points.
 
-/** Games an average player plays over the league. */
-export const AUTO_LOOSTER_GAMES_PER_PLAYER = 40
-/** Loosters an average player should afford from missed games alone: one a week. */
-export const AUTO_LOOSTER_LOOSTERS_PER_PLAYER = 50
-/** Pod size the estimate assumes. */
-export const AUTO_LOOSTER_POD_SIZE = 4
+/** The 2026 league: 7 players, 276 games, 14,720 L-Points per player (missed games and placements), Loosters at 240. */
+export const AUTO_LOOSTER_REFERENCE = { year: 2026, players: 7, games: 276, lPointsPerPlayer: 14720, cost: 240 }
+/** League games per player of the roster (2026: 276 games / 7 players). */
+export const AUTO_LOOSTER_GAMES_PER_PLAYER = AUTO_LOOSTER_REFERENCE.games / AUTO_LOOSTER_REFERENCE.players
+/** L-Points a player gets per league game, played or missed (2026: 3-, 4- and 5-player pods mixed). */
+export const AUTO_LOOSTER_LPOINTS_PER_GAME = AUTO_LOOSTER_REFERENCE.lPointsPerPlayer / AUTO_LOOSTER_REFERENCE.games
+/** Loosters a player could afford over the league (2026: 14,720 / 240). */
+export const AUTO_LOOSTER_LOOSTERS_PER_PLAYER = AUTO_LOOSTER_REFERENCE.lPointsPerPlayer / AUTO_LOOSTER_REFERENCE.cost
 
 export interface AutoLoosterCost {
   playerCount: number
-  /** Games of the whole league: every player's games, divided among the pods. */
+  /** Games of the whole league. */
   leagueGames: number
-  /** Games an average player is not part of. */
-  missedGames: number
-  /** L-Points an average player gets for those. */
-  missedLoosterPoints: number
-  /** Whole L-Points; null when nobody misses games (no more players than one pod). */
+  /** L-Points an average player gets over the league. */
+  lPointsPerPlayer: number
+  /** Whole L-Points; null without players. */
   cost: number | null
 }
 
 /** The Looster price for a league of `playerCount` players (see AUTO_LOOSTER_*). */
 export function calcAutoLoosterCost(playerCount: number): AutoLoosterCost {
   const players = Math.max(0, Math.floor(Number.isFinite(playerCount) ? playerCount : 0))
-  const leagueGames = (players * AUTO_LOOSTER_GAMES_PER_PLAYER) / AUTO_LOOSTER_POD_SIZE
-  const missedGames = Math.max(0, leagueGames - AUTO_LOOSTER_GAMES_PER_PLAYER)
-  const missedLoosterPoints = roundLoosterPoints(missedGames * getMissedGameLoosterPoints(AUTO_LOOSTER_POD_SIZE))
-  const cost = Math.round(missedLoosterPoints / AUTO_LOOSTER_LOOSTERS_PER_PLAYER)
-  return { playerCount: players, leagueGames, missedGames, missedLoosterPoints, cost: cost > 0 ? cost : null }
+  const leagueGames = players * AUTO_LOOSTER_GAMES_PER_PLAYER
+  const lPointsPerPlayer = leagueGames * AUTO_LOOSTER_LPOINTS_PER_GAME
+  const cost = Math.round(lPointsPerPlayer / AUTO_LOOSTER_LOOSTERS_PER_PLAYER)
+  return { playerCount: players, leagueGames, lPointsPerPlayer, cost: cost > 0 ? cost : null }
 }

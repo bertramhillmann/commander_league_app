@@ -40,7 +40,7 @@
               />
               <input v-else v-model.number="form.loosterCost" type="number" step="any" min="0" class="form-input" />
               <span v-if="form.autoLoosterCost && autoCost.cost === null" class="form-help form-help--error">
-                {{ autoCost.playerCount }} player{{ autoCost.playerCount === 1 ? '' : 's' }} fill no more than one {{ AUTO_LOOSTER_POD_SIZE }}-player pod, so nobody misses games: this price is used until more players join.
+                There are no players yet: this price is used until players join.
               </span>
             </label>
             <label class="form-field">
@@ -53,10 +53,11 @@
               <span class="toggle-field__copy">
                 <span class="toggle-field__label">Set the cost from the number of players</span>
                 <span class="toggle-field__hint">
-                  About {{ AUTO_LOOSTER_LOOSTERS_PER_PLAYER }} Loosters per player over the league (one a week) from missed games alone,
-                  if every player plays {{ AUTO_LOOSTER_GAMES_PER_PLAYER }} games in {{ AUTO_LOOSTER_POD_SIZE }}-player pods.
-                  Now: {{ autoCost.playerCount }} players → {{ fmt(autoCost.leagueGames) }} games, {{ fmt(autoCost.missedGames) }} missed per player
-                  × {{ missedPodPoints }} L-Points = {{ fmt(autoCost.missedLoosterPoints) }} L-Points ÷ {{ AUTO_LOOSTER_LOOSTERS_PER_PLAYER }}
+                  Every league game pays each player about {{ fmtWhole(AUTO_LOOSTER_LPOINTS_PER_GAME) }} L-Points, played or missed, so a player's L-Points grow with the number of players.
+                  The price keeps the {{ fmtWhole(AUTO_LOOSTER_LOOSTERS_PER_PLAYER) }} Loosters per player of the {{ AUTO_LOOSTER_REFERENCE.year }} league
+                  ({{ AUTO_LOOSTER_REFERENCE.players }} players, {{ AUTO_LOOSTER_REFERENCE.games }} games, {{ AUTO_LOOSTER_REFERENCE.cost }} L-Points).
+                  Now: {{ autoCost.playerCount }} players × {{ fmtWhole(AUTO_LOOSTER_GAMES_PER_PLAYER) }} = {{ fmtWhole(autoCost.leagueGames) }} games
+                  × {{ fmtWhole(AUTO_LOOSTER_LPOINTS_PER_GAME) }} = {{ fmtWhole(autoCost.lPointsPerPlayer) }} L-Points per player ÷ {{ fmtWhole(AUTO_LOOSTER_LOOSTERS_PER_PLAYER) }}
                   = <strong>{{ autoCost.cost ?? '–' }} L-Points</strong>.
                   The cost follows when players join; Loosters already bought keep their price.
                 </span>
@@ -171,10 +172,9 @@ import { STANDARD_SETS } from '~/utils/standardSets'
 import {
   AUTO_LOOSTER_GAMES_PER_PLAYER,
   AUTO_LOOSTER_LOOSTERS_PER_PLAYER,
-  AUTO_LOOSTER_POD_SIZE,
+  AUTO_LOOSTER_LPOINTS_PER_GAME,
+  AUTO_LOOSTER_REFERENCE,
   calcAutoLoosterCost,
-  formatLoosterPoints,
-  getMissedGameLoosterPoints,
 } from '~/utils/loosterPoints'
 
 definePageMeta({ middleware: [] })
@@ -229,8 +229,7 @@ function applySettings({ shop, cards, playerCount: players }: AdminShopSettings)
 // ── Automatic Looster cost ───────────────────────────────────────────────────
 
 const autoCost = computed(() => calcAutoLoosterCost(playerCount.value))
-const missedPodPoints = getMissedGameLoosterPoints(AUTO_LOOSTER_POD_SIZE)
-const fmt = (value: number) => formatLoosterPoints(value)
+const fmtWhole = (value: number) => Math.abs(value - Math.round(value)) < 0.05 ? String(Math.round(value)) : value.toFixed(1)
 
 // ── Seasons ──────────────────────────────────────────────────────────────────
 

@@ -14,11 +14,12 @@
         <UIRichTextEditor
           v-if="isAdmin"
           v-model="editableRules.subtitle"
+          :variables="ruleVariables"
           class="rules-page__subtitle"
           aria-label="Rulebook subtitle"
           @input="dirty = true"
         />
-        <div v-else class="rules-page__subtitle rules-page__rich-text" v-html="editableRules.subtitle" />
+        <div v-else class="rules-page__subtitle rules-page__rich-text" v-html="withValues(editableRules.subtitle)" />
         <div v-if="isAdmin" class="rules-page__admin-actions">
           <span>{{ dirty ? 'Unsaved changes' : 'Click any text to edit' }}</span>
           <button type="button" class="rules-page__save" :disabled="!dirty || saving" @click="saveRules">
@@ -41,12 +42,13 @@
           <UIRichTextEditor
             v-if="isAdmin"
             v-model="section.body"
+            :variables="ruleVariables"
             class="rules-section__body"
             :aria-label="`Rule ${index + 1} text`"
             @input="dirty = true"
           />
           <div v-else-if="section.body" class="rules-section__body">
-            <div class="rules-page__rich-text" v-html="section.body" />
+            <div class="rules-page__rich-text" v-html="withValues(section.body)" />
           </div>
         </article>
       </div>
@@ -56,6 +58,8 @@
 </template>
 
 <script setup lang="ts">
+import { listRuleVariables, renderRuleVariables } from '~/utils/ruleVariables'
+
 type RuleSection = { title: string; body: string }
 type LeagueRules = { title: string; subtitle: string; sections: RuleSection[] }
 
@@ -83,7 +87,17 @@ const defaultRules: LeagueRules = {
 
 const editableRules = reactive<LeagueRules>(toRichTextRules(defaultRules))
 
+// Values linked to the league settings (the editor's "Link setting" button) show the current setting.
+// Until the settings arrive, linked values keep the value stored with the rules.
+const { settings: leagueSettings, loaded: leagueSettingsLoaded, init: initLeagueSettings } = useLeagueSettings()
+const ruleVariables = computed(() => leagueSettingsLoaded.value ? listRuleVariables(leagueSettings.value) : [])
+
+function withValues(html: string) {
+  return renderRuleVariables(html, ruleVariables.value)
+}
+
 onMounted(async () => {
+  initLeagueSettings()
   try {
     const response = await $fetch<{ rules: LeagueRules | null }>('/api/rules')
     if (response.rules) Object.assign(editableRules, toRichTextRules(response.rules))
@@ -157,6 +171,8 @@ function escapeHtml(value: string) {
 .rules-page__rich-text :deep(strong), .rules-page__rich-text :deep(b),
 .rules-section__body :deep(strong), .rules-section__body :deep(b),
 .rules-page__subtitle :deep(strong), .rules-page__subtitle :deep(b) { color: $color-text; font-weight: $font-weight-semibold; }
+
+.rules-page__rich-text :deep(.rule-var) { white-space: nowrap; }
 
 .rules-section:nth-of-type(3n+1) .rules-page__rich-text :deep(h3) { color: $color-primary-light; }
 .rules-section:nth-of-type(3n+2) .rules-page__rich-text :deep(h3) { color: $color-secondary; }
