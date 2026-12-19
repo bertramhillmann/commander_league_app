@@ -196,8 +196,19 @@ onBeforeUnmount(() => {
         <img v-if="cursor.ghost.image" :src="cursor.ghost.image" alt="" draggable="false">
         <span v-else class="play-cursor__plate">{{ cursor.ghost.name }}</span>
       </span>
-      <svg class="play-cursor__arrow" viewBox="0 0 16 22" width="16" height="22">
-        <path d="M1 1 L1 17 L5.2 13.2 L8.2 20.4 L11 19.2 L8 12.2 L14 12.2 Z" />
+      <!-- Your own gem pointer, with the stone in this player's colour. -->
+      <svg class="play-cursor__arrow" viewBox="0 0 32 32" width="28" height="28">
+        <path class="play-cursor__rim" d="M2 2 L25 13.5 L14 30 L3 24.5 Z" />
+        <path fill="#b3a29b" d="M2 2 L25 13.5 L18.5 15.5 L8 9 Z" />
+        <path fill="#6e5d57" d="M25 13.5 L14 30 L13 24 L18.5 15.5 Z" />
+        <path fill="#4c3f3b" d="M14 30 L3 24.5 L8 21 L13 24 Z" />
+        <path fill="#8f7e78" d="M3 24.5 L2 2 L8 9 L8 21 Z" />
+        <path class="play-cursor__gem" d="M8 9 L18.5 15.5 L13 24 L8 21 Z" />
+        <path fill="#fff" opacity="0.35" d="M8 9 L18.5 15.5 L12 16.5 Z" />
+        <path fill="#000" opacity="0.15" d="M18.5 15.5 L13 24 L12 16.5 Z" />
+        <path fill="#000" opacity="0.35" d="M13 24 L8 21 L12 16.5 Z" />
+        <path fill="#fff" opacity="0.15" d="M8 21 L8 9 L12 16.5 Z" />
+        <path fill="#fff" opacity="0.75" d="M9.3 11.2 L12.6 13.2 L10 14.2 Z" />
       </svg>
       <span class="play-cursor__name">{{ displayName(cursor.name) }}</span>
     </div>
@@ -229,20 +240,29 @@ onBeforeUnmount(() => {
 .play-cursor__arrow {
   position: relative;
   display: block;
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.7));
+  // The tip sits on the spot, as the gem's hotspot does for your own pointer.
+  margin: -2px 0 0 -2px;
+  filter: drop-shadow(0.5px 1px 1px rgba(0, 0, 0, 0.6));
+}
 
-  path {
-    fill: var(--cursor);
-    stroke: #fff;
-    stroke-width: 1.3;
-    stroke-linejoin: round;
-  }
+.play-cursor__rim {
+  fill: #241a17;
+  stroke: #241a17;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+
+.play-cursor__gem {
+  fill: var(--cursor);
+  stroke: #241a17;
+  stroke-width: 0.8;
+  stroke-linejoin: round;
 }
 
 .play-cursor__name {
   position: absolute;
-  top: 18px;
-  left: 12px;
+  top: 22px;
+  left: 16px;
   padding: 1px 7px;
   border-radius: 999px;
   background: var(--cursor);

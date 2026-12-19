@@ -4,7 +4,6 @@
     v-if="coverage"
     class="color-coverage"
     :class="[`color-coverage--${coverage.status}`, { 'color-coverage--detailed': detailed }]"
-    :title="detailed ? undefined : tooltip"
     :aria-label="ariaLabel"
     role="group"
   >
@@ -71,7 +70,7 @@
 
 <script setup lang="ts">
 import { manaSymbolUrl } from '~/utils/cardpool'
-import { describeColorCoverage, MAGIC_COLOR_NAMES, type MagicColor, type PlayerColorCoverage } from '~/utils/commanderColors'
+import { MAGIC_COLOR_NAMES, type MagicColor, type PlayerColorCoverage } from '~/utils/commanderColors'
 
 const props = withDefaults(defineProps<{
   coverage?: PlayerColorCoverage | null
@@ -82,7 +81,6 @@ const props = withDefaults(defineProps<{
 }>(), { coverage: null, size: 16, detailed: false })
 
 const symbolStyle = computed(() => ({ width: `${props.size}px`, height: `${props.size}px` }))
-const tooltip = computed(() => (props.coverage ? describeColorCoverage(props.coverage) : ''))
 const ariaLabel = computed(() => {
   const coverage = props.coverage
   if (!coverage) return undefined

@@ -95,6 +95,15 @@
           >
             Cancel
           </button>
+          <button
+            v-if="isEditing"
+            type="button"
+            class="game-card__admin-btn game-card__admin-btn--danger"
+            :disabled="saving"
+            @click="confirmingDelete = true"
+          >
+            Delete
+          </button>
         </div>
       </div>
 
@@ -229,6 +238,30 @@
     </div>
   </Teleport>
 
+  <AdminDialog
+    v-if="canManageGame"
+    :id="`game-delete-${game.gameId}`"
+    :open="confirmingDelete"
+    eyebrow="Please confirm"
+    :title="`Delete game ${game.gameId}?`"
+    @close="deleting || (confirmingDelete = false)"
+  >
+    <p class="admin-dialog__note">
+      The game from {{ formattedDate }} with {{ sortedPlayers.map((player) => displayName(player.name)).join(', ') }}
+      is removed from the database for good. Points, ratings and statistics are recalculated without it.
+      This cannot be undone.
+    </p>
+    <p v-if="deleteError" class="game-card__error">{{ deleteError }}</p>
+    <template #actions>
+      <button type="button" class="game-card__admin-btn" :disabled="deleting" @click="confirmingDelete = false">
+        Cancel
+      </button>
+      <button type="button" class="game-card__admin-btn game-card__admin-btn--danger" :disabled="deleting" @click="deleteGame">
+        {{ deleting ? 'Deleting…' : 'Delete game' }}
+      </button>
+    </template>
+  </AdminDialog>
+
 </template>
 
 <script setup lang="ts">
@@ -271,6 +304,13 @@ const editorError = ref('')
 const draftDate = ref('')
 const draftPlayers = ref<EditableGamePlayer[]>([])
 const dragIndex = ref<number | null>(null)
+const confirmingDelete = ref(false)
+const deleting = ref(false)
+const deleteError = ref('')
+
+watch(confirmingDelete, (open) => {
+  if (open) deleteError.value = ''
+})
 
 const playerOptionsId = computed(() => `game-player-options-${props.game.gameId}`)
 const commanderOptionsId = computed(() => `game-commander-options-${props.game.gameId}`)
@@ -531,6 +571,24 @@ async function saveChanges() {
     editorError.value = error?.data?.statusMessage ?? 'Failed to save game.'
   } finally {
     saving.value = false
+  }
+}
+
+async function deleteGame() {
+  if (!props.adminRawGame || deleting.value) return
+
+  deleting.value = true
+  deleteError.value = ''
+
+  try {
+    await $fetch(`/api/games/${encodeURIComponent(props.game.gameId)}`, { method: 'DELETE' })
+    confirmingDelete.value = false
+    isEditing.value = false
+    emit('updated')
+  } catch (error: any) {
+    deleteError.value = error?.data?.statusMessage ?? 'Failed to delete game.'
+  } finally {
+    deleting.value = false
   }
 }
 
@@ -807,6 +865,18 @@ function fmt(n: number): string {
     &--primary {
       @include button-minor(0.6rem);
       padding: 5px 12px;
+    }
+
+    // Same red as the game list's "Clear all games" tool.
+    &--danger {
+      border-color: rgba($color-danger, 0.55);
+      color: #f18a8a;
+
+      &:hover:not(:disabled) {
+        color: #fff;
+        border-color: $color-danger;
+        background: rgba($color-danger, 0.2);
+      }
     }
   }
 

@@ -66,7 +66,7 @@ const tokenButtons = computed(() => props.card.faceDown ? [] : [...new Map((prop
   background: #0d0c0a;
   color: $color-text;
   font-family: $font-family-base;
-  cursor: pointer;
+  cursor: var(--cursor-pointer, pointer);
   box-shadow: 0 4px 10px -3px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(0, 0, 0, 0.6);
   transition: transform $transition-base, box-shadow $transition-fast;
 
@@ -230,7 +230,7 @@ const tokenButtons = computed(() => props.card.faceDown ? [] : [...new Map((prop
   font-weight: $font-weight-bold;
   line-height: 1;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.8), 0 0 8px -2px rgba($color-accent, 0.6);
-  cursor: pointer;
+  cursor: var(--cursor-pointer, pointer);
 
   &:hover,
   &:focus-visible {

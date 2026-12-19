@@ -123,7 +123,7 @@ function damageStep(commander: string, sign: 1 | -1) {
   gap: 6px;
   padding: 2px 6px;
   border: 1px solid transparent;
-  cursor: default;
+  cursor: var(--cursor-default, default);
   // A thin edge, brighter at the corners, over dark smoked glass; both run red with --danger.
   background:
     linear-gradient(
@@ -165,7 +165,7 @@ function damageStep(commander: string, sign: 1 | -1) {
     color: $color-text-muted;
     font-size: 1rem;
     letter-spacing: 0;
-    cursor: pointer;
+    cursor: var(--cursor-pointer, pointer);
 
     &:hover:not(:disabled) {
       border-color: rgba($color-accent, 0.45);
@@ -175,7 +175,7 @@ function damageStep(commander: string, sign: 1 | -1) {
 
     &:disabled {
       opacity: 0.4;
-      cursor: not-allowed;
+      cursor: var(--cursor-disabled, not-allowed);
     }
   }
 
@@ -270,7 +270,7 @@ function damageStep(commander: string, sign: 1 | -1) {
   letter-spacing: 0;
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.6);
   filter: grayscale(0.85) brightness(0.65);
-  cursor: pointer;
+  cursor: var(--cursor-pointer, pointer);
   transition: filter $transition-fast, border-color $transition-fast, box-shadow $transition-fast, transform $transition-fast;
 
   // Darkens the art so the number stays legible.
@@ -288,7 +288,7 @@ function damageStep(commander: string, sign: 1 | -1) {
     border-color: $color-accent;
   }
 
-  &:disabled { cursor: not-allowed; }
+  &:disabled { cursor: var(--cursor-disabled, not-allowed); }
 
   &--hit {
     filter: none;

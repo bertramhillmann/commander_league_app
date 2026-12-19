@@ -213,11 +213,6 @@ watch(
   { immediate: true },
 )
 
-// Your invitations are out and nobody has accepted yet: the lobby window is about to open on its own.
-const lobbyOpensSoon = computed(() => Boolean(isHost.value && pod.value && !waitingTarget.value &&
-  pod.value.members.some(member => member.key !== pod.value!.host) &&
-  !pod.value.members.some(member => member.key !== pod.value!.host && member.accepted)))
-
 function isReady(name: string) {
   return pod.value?.ready.includes(normalizeDeckIdentityKey(name))
 }
@@ -251,13 +246,13 @@ function isReady(name: string) {
           </li>
         </ul>
         <div class="mm__create-actions">
-          <!-- Ready is the next step until you are ready: it burns like Send invitation. -->
+          <!-- Open Lobby is the next step until you are ready: it burns like Send invitation. -->
           <button
             v-if="!locallyReady" type="button" class="mm__invite-btn"
             :disabled="!connected || pod.starting" @click="openLobby()"
           >
             <UIPlayEmbers :speed="2" :max="30" />
-            <span class="mm__invite-label">Ready</span>
+            <span class="mm__invite-label">Open Lobby</span>
           </button>
           <button v-else type="button" class="mm__create-btn" :disabled="!connected || pod.starting" @click="toggleReady()">
             Unready
@@ -267,11 +262,7 @@ function isReady(name: string) {
           </button>
           <button type="button" class="mm__ghost-btn" @click="act('leave')">{{ isHost ? 'Cancel pod' : 'Leave pod' }}</button>
         </div>
-        <p v-if="lobbyOpensSoon" class="mm__create-msg mm__create-msg--warn" role="status">
-          Heads up: your lobby window opens automatically in a new tab as soon as the first player accepts.
-          If your browser blocks pop-ups, allow them for this site or click Ready.
-        </p>
-        <p class="mm__create-msg">Ready opens the lobby window, where you choose your commander and then ready up.</p>
+        <p class="mm__create-msg">Open Lobby opens the lobby window, where you choose your commander and then ready up.</p>
       </template>
       <p v-if="readyNotice" class="mm__create-msg" role="status">{{ readyNotice }}</p>
       <p v-if="readyError" class="mm__create-msg mm__create-msg--error" role="alert">{{ readyError }}</p>

@@ -18,7 +18,7 @@
         />
       </UIEmberBar>
     </div>
-    <NuxtLink v-if="link" to="/dates" class="league-progress__link">All dates <span aria-hidden="true">→</span></NuxtLink>
+    <NuxtLink v-if="link" to="/dates" class="league-progress__link">All events <span aria-hidden="true">→</span></NuxtLink>
   </section>
 </template>
 

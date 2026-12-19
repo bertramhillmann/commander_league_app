@@ -783,7 +783,7 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
     color: $color-accent-light;
     font-size: 0.75rem;
     line-height: 1;
-    cursor: pointer;
+    cursor: var(--cursor-pointer, pointer);
 
     &:hover { border-color: $color-accent; }
   }
@@ -855,7 +855,7 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   color: $color-text-muted;
   @include ui-label(0.55rem);
   white-space: nowrap;
-  cursor: pointer;
+  cursor: var(--cursor-pointer, pointer);
   transition: border-color $transition-fast, color $transition-fast;
 
   span { font-size: 0.85rem; line-height: 1; }
@@ -970,7 +970,7 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   font: inherit;
   letter-spacing: inherit;
   text-transform: inherit;
-  cursor: pointer;
+  cursor: var(--cursor-pointer, pointer);
 
   &:hover { color: $color-accent-light; }
 }
@@ -1008,7 +1008,7 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   padding: 0;
   border: 0;
   background: none;
-  cursor: default;
+  cursor: var(--cursor-default, default);
 
   &:is(button) { cursor: grab; }
   &:is(button):hover { outline: 1px solid $color-accent; }

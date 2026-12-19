@@ -244,8 +244,8 @@ export function useTableSounds({ enabled, volume }: TableSoundSettings) {
     })
   }
 
-  // Into the graveyard: a stone lid grinding and a low, wavering moan sliding down.
-  // A board wipe moans once; moans closer together than a second are skipped.
+  // Into the graveyard, kept subtle: a soft low thud, a faint breath sinking away and a
+  // barely-there sigh underneath. Cards going in less than a second apart sound once.
   let lastMoan = -Infinity
   function graveyard() {
     const out = ready()
@@ -253,11 +253,9 @@ export function useTableSounds({ enabled, volume }: TableSoundSettings) {
     const now = out.audio.currentTime
     if (now - lastMoan < 1) return
     lastMoan = now
-    hiss(out, now, 0.9, 0.45, { type: 'lowpass', from: 320, to: 110, q: 0.8 })
-    const moan: VoiceShape = { formants: [[420, 1], [760, 0.55], [2400, 0.12]], attack: 0.4, release: 0.7, vibrato: [4.2, 3], q: 5 }
-    sing(out, now + 0.12, 98, 1.6, 1.3, { ...moan, to: 70 })
-    sing(out, now + 0.18, 99.6, 1.55, 0.8, { ...moan, to: 71.5, vibrato: [3.7, 4] })
-    hiss(out, now + 0.15, 1.3, 0.07, { type: 'bandpass', from: 650, to: 300, q: 1.5 })
+    tone(out, now, 110, 0.35, 0.16, 'sine', 58)
+    hiss(out, now + 0.02, 0.6, 0.07, { type: 'bandpass', from: 900, to: 260, q: 1.2 })
+    sing(out, now + 0.05, 82, 0.7, 0.35, { formants: [[380, 1], [700, 0.4]], attack: 0.15, release: 0.4, to: 70, vibrato: [4, 1.5], q: 5 })
   }
 
   // Life lost: a dull hit with a scrape. Bigger losses hit harder.

@@ -94,21 +94,3 @@ export function buildPlayerColorCoverage(
     unresolved: commanders.filter((commander) => commander.colors === null).map((commander) => commander.name),
   }
 }
-
-/** One line per colour, for a tooltip. */
-export function describeColorCoverage(coverage: PlayerColorCoverage) {
-  const lines = coverage.colors.map((entry) => {
-    const name = MAGIC_COLOR_NAMES[entry.color]
-    if (entry.state === 'missing') return `${name}: not played yet`
-    const list = entry.commanders
-      .map((commander) => commander.counts ? commander.name : `${commander.name} (${commander.games}/${coverage.minimumGames} games)`)
-      .join(' · ')
-    return `${name}: ${list}`
-  })
-  const head = coverage.status === 'complete'
-    ? 'All five colours covered'
-    : coverage.status === 'disqualified'
-      ? `Disqualified: ${coverage.missing.map((color) => MAGIC_COLOR_NAMES[color]).join(', ')} not covered`
-      : `${coverage.countedCount}/5 colours covered (commanders with ${coverage.minimumGames}+ games count)`
-  return [head, ...lines].join('\n')
-}

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The fight intro when a game starts: every player's commander art slams in across the whole
-// screen, their names drop onto it, VS stamps between them, then ROUND 1, FIGHT! and on to
+// screen, their names drop onto it, VS stamps between them, then FIGHT! and on to
 // the opening hand. Flames burn along the bottom and swallow the screen at the end.
 // Browsers keep sound asleep until the page is clicked; if it is asleep, a PRESS START
 // screen waits for that click first, so the punches can be heard.
@@ -28,7 +28,6 @@ const phase = ref<Phase>('loading')
 const entered = ref(0)
 const named = ref(0)
 const versus = ref(0)
-const round = ref(false)
 const fight = ref(false)
 
 const root = ref<HTMLElement>()
@@ -67,7 +66,7 @@ function play() {
   sounds = props.stage()
   const start = 200
   const end = start + count.value * PANEL_MS + 150
-  sounds?.roar((end + 2200) / 1000)
+  sounds?.roar((end + 1700) / 1000)
   props.fighters.forEach((fighter, index) => {
     const at = start + index * PANEL_MS
     later(at, () => { entered.value = index + 1; sounds?.whoosh() })
@@ -78,8 +77,7 @@ function play() {
     if (index < count.value - 1) later(at + 640, () => { versus.value = index + 1 })
     if (index < count.value - 1) later(at + 760, () => { sounds?.slam(); shake(12, 300) })
   })
-  later(end, () => { round.value = true; say('Round one') })
-  later(end + 800, () => {
+  later(end + 250, () => {
     fight.value = true
     surge = true
     sounds?.fight()
@@ -87,7 +85,7 @@ function play() {
     blink()
     say('Fight!')
   })
-  later(end + 2300, leave)
+  later(end + 1750, leave)
 }
 
 function leave() {
@@ -243,7 +241,7 @@ onBeforeUnmount(() => {
 <template>
   <Teleport to="body">
     <div
-      ref="root" class="intro" :class="[`intro--${phase}`, { 'intro--fight': fight }]" :style="{ '--count': count }"
+      ref="root" class="intro" :class="`intro--${phase}`" :style="{ '--count': count }"
       role="dialog" aria-modal="true" aria-label="Game intro" tabindex="-1"
       @click="phase === 'gate' && startFromGate()"
     >
@@ -278,9 +276,8 @@ onBeforeUnmount(() => {
 
       <canvas ref="fire" class="intro__fire" aria-hidden="true" />
       <!-- Above the flames, which climb the whole screen behind FIGHT! -->
-      <div v-if="round" ref="call" class="intro__call" aria-live="assertive">
-        <span class="intro__round">Round 1</span>
-        <strong v-if="fight" class="intro__fight">FIGHT!</strong>
+      <div v-if="fight" ref="call" class="intro__call" aria-live="assertive">
+        <strong class="intro__fight">FIGHT!</strong>
       </div>
       <div ref="flash" class="intro__flash" aria-hidden="true" />
 
@@ -489,7 +486,7 @@ $impact: 'Impact', 'Haettenschweiler', 'Arial Narrow Bold', 'Franklin Gothic Hea
   animation: stamp 0.2s cubic-bezier(0.6, 0, 1, 0.6) both;
 }
 
-// ── ROUND 1 / FIGHT! ────────────────────────────────────────────────────────
+// ── FIGHT! ────────────────────────────────────────────────────────────────
 
 .intro__call {
   position: absolute;
@@ -502,17 +499,6 @@ $impact: 'Impact', 'Haettenschweiler', 'Arial Narrow Bold', 'Franklin Gothic Hea
   background: radial-gradient(60% 45% at 50% 50%, rgba(0, 0, 0, 0.7), transparent 75%);
   pointer-events: none;
   animation: fade-in 0.2s ease-out;
-}
-
-.intro__round {
-  color: #fff;
-  font-family: $impact;
-  font-size: clamp(2rem, 8vh, 5rem);
-  font-style: italic;
-  letter-spacing: 0.08em;
-  text-shadow: 4px 4px 0 #000, 0 0 24px rgba(255, 120, 0, 0.9);
-  text-transform: uppercase;
-  animation: slide-in 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.3) both;
 }
 
 .intro__fight {
@@ -529,8 +515,6 @@ $impact: 'Impact', 'Haettenschweiler', 'Arial Narrow Bold', 'Franklin Gothic Hea
   -webkit-text-stroke: 4px #000;
   animation: fight-in 0.22s cubic-bezier(0.6, 0, 1, 0.6) both, fight-throb 0.5s 0.25s ease-in-out infinite alternate;
 }
-
-.intro--fight .intro__round { opacity: 0.85; }
 
 // ── Fire, flash and the start screen ────────────────────────────────────────
 
@@ -694,13 +678,6 @@ $impact: 'Impact', 'Haettenschweiler', 'Arial Narrow Bold', 'Franklin Gothic Hea
   from {
     opacity: 0;
     transform: translateY(-50%) rotate(-10deg) scale(4);
-  }
-}
-
-@keyframes slide-in {
-  from {
-    opacity: 0;
-    transform: translateX(-60vw) skewX(-20deg);
   }
 }
 

@@ -109,9 +109,6 @@
 
             <span class="roster__rating" role="cell">
               <span class="roster__rating-value"><IconsPlayerRatingIcon :size="18" />{{ Math.round(row.player.totalScore) }}</span>
-              <span class="roster__rating-bar" aria-hidden="true">
-                <span :style="{ width: `${row.ratingShare}%` }" />
-              </span>
             </span>
 
             <span class="roster__col--num" role="cell">{{ row.player.gamesPlayed }}</span>
@@ -396,8 +393,6 @@ const columns = computed((): RosterColumn[] => [
   { label: 'Top Commander' },
 ])
 
-const maxRating = computed(() => Math.max(1, ...standings.value.map((player) => player.totalScore)))
-
 function winRate(player: Pick<LeagueStanding, 'gamesPlayed' | 'baseWins'>): number {
   return player.gamesPlayed > 0 ? Math.round((player.baseWins / player.gamesPlayed) * 100) : 0
 }
@@ -421,7 +416,6 @@ const rows = computed(() => {
     topCommander: commanderStats.value.get(player.name)?.topCommander ?? null,
     averageMmr: commanderStats.value.get(player.name)?.averageMmr ?? { value: 0, estimated: false },
     colorCoverage: colorCoverage.value.get(player.name) ?? null,
-    ratingShare: Math.max(2, Math.round((player.totalScore / maxRating.value) * 100)),
   }))
 
   const direction = sortReversed.value ? -1 : 1
@@ -700,7 +694,7 @@ function onCommanderMove(event: MouseEvent) {
 
     display: grid;
     grid-template-columns:
-      calc(3rem + var(--roster-pad)) max-content minmax(8rem, 1fr) 4.5rem 4.5rem 6.5rem
+      calc(3rem + var(--roster-pad)) max-content 5.5rem 4.5rem 4.5rem 6.5rem
       repeat(var(--roster-averages), 4.5rem) 7.5rem minmax(calc(15rem + var(--roster-pad)), 1.6fr);
     column-gap: $spacing-3;
     min-width: min-content;
@@ -819,14 +813,17 @@ function onCommanderMove(event: MouseEvent) {
     min-width: 0;
   }
 
+  // Fills the column, so the line under a short name has the room of the longest.
   &__identity {
     display: flex;
+    flex: 1;
     flex-direction: column;
     min-width: 0;
   }
 
   // The name sets the column's width; a very long one is cut off.
   &__name {
+    align-self: flex-start;
     max-width: 14rem;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -871,18 +868,6 @@ function onCommanderMove(event: MouseEvent) {
     font-weight: $font-weight-semibold;
     color: $color-accent;
     font-variant-numeric: tabular-nums;
-  }
-
-  &__rating-bar {
-    flex: 1;
-    height: 4px;
-    background: rgba($color-accent, 0.1);
-
-    span {
-      display: block;
-      height: 100%;
-      background: linear-gradient(90deg, $color-accent-dark, $color-accent);
-    }
   }
 
   &__mmr {
@@ -964,13 +949,9 @@ function onCommanderMove(event: MouseEvent) {
 @media (max-width: $breakpoint-table) {
   .roster__table {
     grid-template-columns:
-      calc(2.5rem + var(--roster-pad)) max-content minmax(5.5rem, 0.8fr) 4rem 4rem 5.25rem
+      calc(2.5rem + var(--roster-pad)) max-content 5.5rem 4rem 4rem 5.25rem
       repeat(var(--roster-averages), 4rem) 6.75rem minmax(calc(13.5rem + var(--roster-pad)), 1.6fr);
     column-gap: $spacing-2;
-  }
-
-  .roster__rating-bar {
-    display: none;
   }
 }
 

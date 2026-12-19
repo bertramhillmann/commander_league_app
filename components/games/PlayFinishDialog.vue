@@ -324,7 +324,7 @@ $card-radius: unquote("4.5% / 3.2%");
 
 .finish__line {
   pointer-events: auto;
-  cursor: pointer;
+  cursor: var(--cursor-pointer, pointer);
 
   &:hover .finish__line-stroke { stroke: $color-primary-light; stroke-dasharray: 6 5; }
 
@@ -382,7 +382,7 @@ $card-radius: unquote("4.5% / 3.2%");
   transition: transform $transition-fast;
 
   &:hover:not(:disabled) { transform: translateY(-3px); }
-  &:disabled { cursor: not-allowed; }
+  &:disabled { cursor: var(--cursor-disabled, not-allowed); }
 
   &--source {
     cursor: grabbing;
@@ -536,10 +536,10 @@ $card-radius: unquote("4.5% / 3.2%");
   background: linear-gradient(180deg, #17140f, #0b0a08);
   color: $color-text;
   @include ui-label(0.64rem);
-  cursor: pointer;
+  cursor: var(--cursor-pointer, pointer);
 
   &:hover:not(:disabled) { border-color: $color-accent; color: $color-accent-light; }
-  &:disabled { opacity: 0.4; cursor: not-allowed; }
+  &:disabled { opacity: 0.4; cursor: var(--cursor-disabled, not-allowed); }
 }
 
 .finish__submit {
@@ -548,7 +548,7 @@ $card-radius: unquote("4.5% / 3.2%");
   min-height: 40px;
   @include button-major(0.74rem, 0.16em);
 
-  &:disabled { opacity: 0.45; cursor: not-allowed; }
+  &:disabled { opacity: 0.45; cursor: var(--cursor-disabled, not-allowed); }
 }
 
 .finish__discard {
@@ -559,10 +559,10 @@ $card-radius: unquote("4.5% / 3.2%");
   background: transparent;
   color: $color-danger;
   @include ui-label(0.62rem);
-  cursor: pointer;
+  cursor: var(--cursor-pointer, pointer);
 
   &:hover:not(:disabled) { background: rgba($color-danger, 0.12); border-color: $color-danger; color: $color-primary-light; }
-  &:disabled { opacity: 0.4; cursor: not-allowed; }
+  &:disabled { opacity: 0.4; cursor: var(--cursor-disabled, not-allowed); }
 }
 
 @keyframes finish-march {

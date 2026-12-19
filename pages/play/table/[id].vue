@@ -16,6 +16,16 @@ const state = shallowRef<TableView>()
 const message = ref('')
 const finishedGame = ref('')
 const deletedGame = ref(false)
+// A table opened in its own tab (from Play) can close itself once the game is recorded.
+const canCloseWindow = ref(false)
+watch(finishedGame, (gameId) => {
+  if (gameId && import.meta.client) canCloseWindow.value = window.history.length <= 1
+})
+function closeWindow() {
+  window.close()
+  // The browser refused: go to the game history instead.
+  setTimeout(() => navigateTo(`/gameList?highlight=${encodeURIComponent(finishedGame.value)}`), 300)
+}
 const savingTurn = ref(false)
 const finishOpen = ref(false)
 const recording = ref(false)
@@ -1049,10 +1059,15 @@ type SortKind = typeof SORT_KINDS[number]
 const SORT_BANDS: readonly SortKind[][] = [['creature'], ['planeswalker', 'battle', 'enchantment', 'artifact', 'other'], ['land']]
 // How wide a tapped card lies, against its upright width: turned a quarter and scaled to 0.87.
 const TAPPED_SPAN = 1.397 * 0.87
+// Tokens made by name have no type line: they count as creatures, but for these artifacts.
+const ARTIFACT_TOKENS = new Set(['treasure', 'clue', 'food', 'blood', 'map', 'powerstone', 'gold', 'junk', 'shard', 'incubator', 'lander', 'mutagen'])
 
 function sortKind(card: TableCard): SortKind {
   // The same lands as the automatic row: artifact lands too, but not land creatures.
   if (isLandCard(card)) return 'land'
+  if (card.token && !card.faceDown && !card.typeLine) {
+    return ARTIFACT_TOKENS.has((card.name ?? '').trim().toLowerCase()) ? 'artifact' : 'creature'
+  }
   if (card.faceDown || !card.typeLine) return 'other'
   const faces = card.typeLine.split(' // ')
   const face = (card.transformed ? faces[1] : undefined) ?? faces[0]!
@@ -1107,9 +1122,16 @@ function packRows(bands: SortStack[][], width: number, size: { w: number }, sque
   return rows
 }
 
-// Where every card goes: the rows are centred across the region and spread evenly down it,
-// overlapping only when the region has no room for them all.
-function arrangeStacks(bands: SortStack[][], region: { left: number, top: number, width: number, height: number }, size: { w: number, h: number }) {
+// How tall rows stand together, with the least room between them.
+function rowsHeight(rows: Array<{ height: number }>, size: { h: number }, gap = 0.05) {
+  return rows.reduce((sum, row) => sum + row.height, 0) + size.h * gap * Math.max(0, rows.length - 1)
+}
+
+// Where every card goes: the rows are centred across the region and spread evenly down it.
+// Layouts come roomiest first, every card on its own, then copies stacked: the first that fits
+// is used. When even the last does not, neighbours overlap until it does.
+function arrangeStacks(layouts: SortStack[][][], region: { left: number, top: number, width: number, height: number }, size: { w: number, h: number }) {
+  const bands = layouts.find(option => rowsHeight(packRows(option, region.width, size, 1), size) <= region.height) ?? layouts.at(-1)!
   let rows = packRows(bands, region.width, size, 1)
   for (const squeeze of [0.8, 0.62, 0.48, 0.36]) {
     if (rows.reduce((sum, row) => sum + row.height, 0) <= region.height) break
@@ -1140,8 +1162,8 @@ function arrangeStacks(bands: SortStack[][], region: { left: number, top: number
 
 // Lays out your battlefield by kind: creatures nearest the opponents, then planeswalkers,
 // battles, enchantments, artifacts and the rest, then lands placed by hand. Copies of a card
-// are stacked. With cards selected, only those are sorted, around where they lie now; lands in
-// the automatic row keep the row, and are only put in order by name.
+// lie side by side, stacked once room runs short. With cards selected, only those are sorted,
+// around where they lie now; lands in the automatic row keep the row, and are only put in order by name.
 function sortField() {
   const player = you.value
   const size = fieldCardSize(player)
@@ -1184,6 +1206,15 @@ function sortField() {
       .sort((a, b) => SORT_KINDS.indexOf(a.kind) - SORT_KINDS.indexOf(b.kind) || rank(a) - rank(b)
         || (a.cards[0]!.name ?? '').localeCompare(b.cards[0]!.name ?? '') || Number(a.cards[0]!.tapped) - Number(b.cards[0]!.tapped))
     const bands = SORT_BANDS.map(band => all.filter(stack => band.includes(stack.kind))).filter(band => band.length)
+    // Copies lie side by side while there is room. As it runs short they gather in small stacks,
+    // then bigger ones, each copy group split evenly, until one stack holds them all.
+    const piles = (most: number) => bands.map(band => band.flatMap((stack) => {
+      const count = Math.ceil(stack.cards.length / most)
+      if (count === 1) return [stack]
+      return Array.from({ length: count }, (_, index) => sortStack(stack.kind, stack.cards.filter((__, at) => at % count === index), size))
+    }))
+    const separate = piles(1)
+    const layouts = [separate, ...[2, 3, 4, 6, 10].map(piles), bands]
 
     // The whole battlefield fills everything above the row of lands; a selection keeps to where
     // it lies, grown around its middle as far as its cards need.
@@ -1198,10 +1229,10 @@ function sortField() {
         const top = Math.min(...spots.map(spot => spot.y))
         const right = Math.max(...spots.map(spot => spot.x)) + size.w
         const bottom = Math.max(...spots.map(spot => spot.y)) + size.h
-        const oneRow = Math.max(...bands.map(band => packRows([band], Infinity, size, 1)[0]?.width ?? 0))
+        const oneRow = Math.max(...separate.map(band => packRows([band], Infinity, size, 1)[0]?.width ?? 0))
         const width = Math.min(98, Math.max(right - left, oneRow))
-        const rows = packRows(bands, width, size, 1)
-        const needed = rows.reduce((sum, row) => sum + row.height, 0) + size.h * 0.18 * (rows.length - 1)
+        const rows = packRows(separate, width, size, 1)
+        const needed = rowsHeight(rows, size, 0.18)
         const height = Math.min(floor - 1, Math.max(bottom - top, needed))
         const middle = { x: (left + right) / 2, y: (top + bottom) / 2 }
         region = {
@@ -1212,15 +1243,19 @@ function sortField() {
       }
     }
     // Lands placed by hand line up along your edge on a full sort, everything else above them.
-    const landBand = bands.find(band => band[0]!.kind === 'land')
-    if (!selected.value.size && landBand && bands.length > 1) {
-      const rows = packRows([landBand], region.width, size, 1)
-      const height = Math.min(region.height / 2, rows.reduce((sum, row) => sum + row.height, 0) + size.h * 0.18 * (rows.length - 1))
+    const isLand = (band: SortStack[]) => band[0]!.kind === 'land'
+    if (!selected.value.size && bands.some(isLand) && bands.length > 1) {
+      // The lands take what they need, up to half the height: side by side if that fits.
+      const landLayouts = layouts.map(option => option.filter(isLand))
+      const half = region.height / 2
+      const landRows = landLayouts.map(option => packRows(option, region.width, size, 1))
+      const rows = landRows.find(option => rowsHeight(option, size, 0.18) <= half) ?? landRows.at(-1)!
+      const height = Math.min(half, rowsHeight(rows, size, 0.18))
       const above = { ...region, height: region.height - height - size.h * 0.15 }
-      moves.push(...arrangeStacks(bands.filter(band => band !== landBand), above, size))
-      moves.push(...arrangeStacks([landBand], { ...region, top: region.top + region.height - height, height }, size))
+      moves.push(...arrangeStacks(layouts.map(option => option.filter(band => !isLand(band))), above, size))
+      moves.push(...arrangeStacks(landLayouts, { ...region, top: region.top + region.height - height, height }, size))
     } else {
-      moves.push(...arrangeStacks(bands, region, size))
+      moves.push(...arrangeStacks(layouts, region, size))
     }
   }
 
@@ -1878,7 +1913,7 @@ onBeforeUnmount(() => {
             <p>Wheel to zoom · left-drag the table to pan · <kbd>0</kbd> reset</p>
             <p>Right-drag on empty battlefield to select cards · <kbd>Shift</kbd>/<kbd>Ctrl</kbd>+click adds one · <kbd>Ctrl</kbd>+<kbd>A</kbd> all</p>
             <p>Drag a selected card to move the whole selection · <kbd>Esc</kbd> clear</p>
-            <p><kbd>Shift</kbd>+<kbd>S</kbd> sort your battlefield by kind, stacking copies · only the selection, when cards are selected</p>
+            <p><kbd>Shift</kbd>+<kbd>S</kbd> sort your battlefield by kind, copies stacked when room runs short · only the selection, when cards are selected</p>
             <p>Hold the left button on your graveyard or exile to select the whole pile</p>
             <p>Click a graveyard, exile or your library to list it in order</p>
             <p>Click or right-click a card for actions</p>
@@ -1921,7 +1956,19 @@ onBeforeUnmount(() => {
     </header>
 
     <div v-if="finishedGame" class="table-loading">
-      <p>Game recorded as <strong>{{ finishedGame }}</strong>. <NuxtLink to="/gameList">Open game history</NuxtLink></p>
+      <section class="table-recorded" role="status">
+        <p class="table-recorded__eyebrow">Game over</p>
+        <h2>Game recorded</h2>
+        <p class="table-recorded__id">Saved as <strong>{{ finishedGame }}</strong></p>
+        <div class="table-recorded__actions">
+          <NuxtLink :to="`/gameList?highlight=${encodeURIComponent(finishedGame)}`" class="table-recorded__primary">
+            Go to game history
+          </NuxtLink>
+          <button v-if="canCloseWindow" type="button" class="table-recorded__secondary" @click="closeWindow">
+            Close window
+          </button>
+        </div>
+      </section>
     </div>
     <div v-else-if="deletedGame" class="table-loading">
       <p>An admin ended this game without recording a result. <NuxtLink to="/play">Back to Play</NuxtLink></p>
@@ -2398,6 +2445,14 @@ onBeforeUnmount(() => {
     radial-gradient(80% 40% at 50% 115%, rgba($color-primary, 0.14), transparent 70%),
     rgba(4, 4, 4, 0.72);
   overflow: hidden;
+  // Gem pointers: gold to point, blue over what can be clicked, empty where nothing can be.
+  // The table's parts read these, and keep the plain cursors wherever they are drawn outside it.
+  --cursor-default: url('/cursors/gem-gold.svg') 2 2, default;
+  --cursor-pointer: url('/cursors/gem-blue.svg') 2 2, pointer;
+  --cursor-disabled: url('/cursors/gem-empty.svg') 2 2, not-allowed;
+  cursor: var(--cursor-default);
+
+  a { cursor: var(--cursor-pointer); }
 }
 
 // ── Controls ────────────────────────────────────────────────────────────────
@@ -2415,7 +2470,7 @@ onBeforeUnmount(() => {
   color: $color-text;
   @include ui-label(0.64rem);
   white-space: nowrap;
-  cursor: pointer;
+  cursor: var(--cursor-pointer, pointer);
   transition: border-color $transition-fast, color $transition-fast, background $transition-fast;
 
   &:hover:not(:disabled) {
@@ -2425,7 +2480,7 @@ onBeforeUnmount(() => {
 
   &:disabled {
     opacity: 0.4;
-    cursor: not-allowed;
+    cursor: var(--cursor-disabled, not-allowed);
   }
 }
 
@@ -2563,7 +2618,7 @@ kbd {
   font-family: $font-family-base;
   font-size: 0.95rem;
   line-height: 1;
-  cursor: pointer;
+  cursor: var(--cursor-pointer, pointer);
 }
 
 // Popups that move by their title bar.
@@ -2761,6 +2816,56 @@ kbd {
   color: $color-text-muted;
   text-align: center;
 }
+
+.table-recorded {
+  display: grid;
+  justify-items: center;
+  gap: $spacing-3;
+  width: min(100%, 30rem);
+  padding: $spacing-6;
+  background: rgba(10, 9, 8, 0.7);
+  border: 1px solid rgba($color-accent, 0.35);
+  box-shadow: 0 2rem 5rem rgba(0, 0, 0, 0.7), inset 0 0 0 4px rgba(10, 9, 8, 0.6), inset 0 0 0 5px rgba($color-accent, 0.12);
+
+  h2 {
+    color: $color-text;
+    font-size: $font-size-xl;
+    letter-spacing: 0.12em;
+  }
+}
+
+.table-recorded__eyebrow {
+  @include ui-label(0.62rem);
+  color: $color-text-muted;
+  letter-spacing: 0.18em;
+}
+
+.table-recorded__id {
+  font-size: $font-size-sm;
+
+  strong { color: $color-accent-light; }
+}
+
+.table-recorded__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: $spacing-3;
+  margin-top: $spacing-2;
+}
+
+.table-recorded__primary,
+.table-recorded__secondary {
+  display: inline-grid;
+  place-items: center;
+  min-width: 12rem;
+  min-height: 44px;
+  padding: 0 $spacing-4;
+  text-decoration: none;
+}
+
+.table-recorded__primary { @include button-major(0.74rem, 0.16em); }
+.table-recorded__secondary { @include button-minor(0.7rem); }
 
 // ── Board: seats fill everything the top bar and hand leave over ─────────────
 

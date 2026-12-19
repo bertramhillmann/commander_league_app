@@ -174,7 +174,7 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
     color: $color-text;
     @include ui-label(0.62rem);
     white-space: nowrap;
-    cursor: pointer;
+    cursor: var(--cursor-pointer, pointer);
     transition: border-color $transition-fast, color $transition-fast;
 
     &:hover:not(:disabled) {
@@ -184,7 +184,7 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
 
     &:disabled {
       opacity: 0.4;
-      cursor: not-allowed;
+      cursor: var(--cursor-disabled, not-allowed);
     }
 
     &.tbtn--primary { @include button-major(0.62rem, 0.14em); }
@@ -359,7 +359,7 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
   gap: 8px;
   color: $color-text;
   font-size: $font-size-sm;
-  cursor: pointer;
+  cursor: var(--cursor-pointer, pointer);
 
   input { accent-color: $color-accent; }
 
