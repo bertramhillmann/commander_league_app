@@ -41,6 +41,11 @@ export function startRealtimeNotifications() {
   const { notifications, tradeRevision, cardpoolChange, onlinePlayers } = useRealtimeNotifications()
   const { setDisplayName, withDisplayNames } = usePlayerNames()
 
+  // Pings need sound already allowed in this tab: any click or key press here allows it.
+  for (const type of ['pointerdown', 'keydown'] as const) {
+    window.addEventListener(type, () => unlockSounds(), { capture: true, passive: true })
+  }
+
   watch(user, (username, _, onCleanup) => {
     notifications.value = []
     onlinePlayers.value = []
@@ -94,6 +99,8 @@ export function startRealtimeNotifications() {
             receive([message.data])
             if (!known && !stopped) {
               showSystemNotification(message.data, value => withDisplayNames(value, message.data.players))
+              // Admin log entries are for admins at work; they stay quiet.
+              if (message.data.type !== 'admin.log') playPingSound()
             }
           }
           if (message.version === 1 && message.type === 'player.renamed' && !stopped) {

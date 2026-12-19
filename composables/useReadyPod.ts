@@ -20,7 +20,6 @@ const lobby = {
 let sendToLobby: (payload: object) => boolean = () => false
 let waiting: Window | null = null
 let waitingFor: string | undefined
-let readyAfterPick = false
 
 function closeWaiting() {
   waiting?.close()
@@ -68,9 +67,38 @@ function openWaiting() {
   doc.addEventListener('visibilitychange', reportPresence)
 }
 
+// Has anyone other than the host accepted?
+const inviteeAccepted = (pod: ReadyPod | null) =>
+  Boolean(pod?.members.some(member => member.key !== pod.host && member.accepted))
+
+// The host's pod just got its first acceptance (not a reload of a pod that already had one).
+function firstAcceptance(before: ReadyPod | null, pod: ReadyPod | null, you: string) {
+  return Boolean(pod && you && pod.host === you && before?.id === pod.id &&
+    !inviteeAccepted(before) && inviteeAccepted(pod))
+}
+
+// You were just invited: a pod you had not been asked to join yet now waits for your answer.
+function newInvitation(before: ReadyPod | null, pod: ReadyPod | null, you: string) {
+  const asked = (entry: ReadyPod | null) => Boolean(entry?.members.some(member => member.key === you && !member.accepted))
+  return Boolean(you && pod && asked(pod) && !(before?.id === pod.id && asked(before)))
+}
+
+// The host is told in advance that this happens. It is not a click, so a strict
+// pop-up blocker may refuse it: then the host opens the lobby with Ready.
+function openForHost() {
+  if (waiting && !waiting.closed) return
+  openWaiting()
+  if (!waiting) {
+    lobby.notice.value = 'A player accepted, but your browser blocked the lobby window. Click Ready to open it.'
+    return
+  }
+  reportPresence()
+}
+
 export function startPlayLobby() {
   // Server messages name players by internal name.
   const { withKnownDisplayNames } = usePlayerNames()
+  const { user } = useAuth()
   const { connected, send } = usePlaySocket({
     heartbeat: reportPresence,
     disconnected() {
@@ -85,12 +113,14 @@ export function startPlayLobby() {
         if (previousPod && previousPod !== event.pod?.id) {
           closeWaiting()
           lobby.locallyReady.value = false
-          readyAfterPick = false
         }
+        const before = lobby.pod.value
         lobby.pod.value = event.pod
+        if (newInvitation(before, event.pod, normalizeDeckIdentityKey(user.value ?? ''))) playPingSound()
         lobby.active.value = event.active
         lobby.table.value = event.recent ?? ''
         lobby.tables.value = event.tables ?? []
+        if (firstAcceptance(before, event.pod, normalizeDeckIdentityKey(user.value ?? ''))) openForHost()
       } else if (event.type === 'launched') {
         lobby.table.value = event.table
         lobby.locallyReady.value = false
@@ -169,20 +199,25 @@ export function useReadyPod() {
     sendToLobby({ type: 'decline', id: pod.value.id })
   }
 
+  // Choosing a commander never readies you up: that is always its own click.
   function pick(commander: string) {
     if (!pod.value || !commander) return
     sendToLobby({ type: 'pick', id: pod.value.id, commander })
     locallyReady.value = false
-    // Ready was clicked before a commander was chosen: ready up with the first one picked.
-    if (readyAfterPick) {
-      readyAfterPick = false
-      locallyReady.value = sendToLobby({ type: 'ready', id: pod.value.id, commander })
-    }
   }
 
-  // Works from the Play tab and the waiting tab alike, and answers an open invitation too.
-  // commander: your pick on the Play tab, when you have not chosen one in the pod yet.
-  function toggleReady(commander?: unknown) {
+  // Ready on the Play tab: opens the lobby window (answering an open invitation),
+  // where you choose your commander and ready up. It never readies you itself.
+  function openLobby() {
+    if (!pod.value || !connected.value) return
+    clearMessages()
+    openWaiting()
+    reportPresence()
+    if (!self.value?.accepted) sendToLobby({ type: 'accept', id: pod.value.id })
+  }
+
+  // Ready / Unready in the lobby window, with the commander chosen there.
+  function toggleReady() {
     if (!pod.value || !connected.value) return
     clearMessages()
     if (locallyReady.value) {
@@ -191,16 +226,10 @@ export function useReadyPod() {
       reportPresence()
       return
     }
+    if (!self.value?.commander) return openLobby()
     openWaiting()
     reportPresence()
-    const chosen = self.value?.commander || (typeof commander === 'string' ? commander : '')
-    if (!chosen) {
-      // Accept now; the waiting tab suggests a commander, and pick() readies up with it.
-      sendToLobby({ type: 'accept', id: pod.value.id })
-      readyAfterPick = true
-      return
-    }
-    locallyReady.value = sendToLobby({ type: 'ready', id: pod.value.id, commander: chosen })
+    locallyReady.value = sendToLobby({ type: 'ready', id: pod.value.id, commander: self.value.commander })
   }
 
   function act(type: 'launch' | 'leave') {
@@ -218,6 +247,6 @@ export function useReadyPod() {
 
   return {
     ...lobby, you, self, isHost, invitation, canLaunch,
-    invite, uninvite, accept, decline, pick, toggleReady, act, openWaiting, deleteTable,
+    invite, uninvite, accept, decline, pick, openLobby, toggleReady, act, openWaiting, deleteTable,
   }
 }

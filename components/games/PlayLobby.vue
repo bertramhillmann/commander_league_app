@@ -8,7 +8,7 @@ const { displayName } = usePlayerNames()
 // incoming invitations and drives the waiting tab.
 startPlayLobby()
 const {
-  you, pod, active, connected, canLaunch, locallyReady, error, notice, waitingTarget, invitation, self, isHost,
+  you, pod, active, connected, canLaunch, locallyReady, error, notice, waitingTarget, invitation, isHost,
   accept, decline, pick, toggleReady, act,
 } = useReadyPod()
 const { preloadCommanderImages, getCachedCommanderImage } = useImageCache()
@@ -37,11 +37,6 @@ watch(() => pod.value?.id, async (id) => {
     return url ? [[name, url]] : []
   }))
 }, { immediate: true })
-
-// Invitees start with no commander: suggest the first one so Ready is one click away.
-watch([self, commanders], ([member, options]) => {
-  if (member?.accepted && !member.commander && options[0]) pick(options[0])
-})
 
 const hostMember = computed(() => invitation.value?.members.find(member => member.key === invitation.value?.host))
 const hostName = computed(() => (hostMember.value ? displayName(hostMember.value.name) : 'A player'))

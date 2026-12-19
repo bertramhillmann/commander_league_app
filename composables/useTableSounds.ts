@@ -67,30 +67,59 @@ function savedLevel(view: Window) {
   }
 }
 
-// ── Locking in a choice ─────────────────────────────────────────────────────
+// ── Sounds outside the table: one output per window ─────────────────────────
 
-const lockVoices = new WeakMap<Window, Voice>()
+const voices = new WeakMap<Window, Voice>()
+const here = () => (import.meta.client ? window : undefined)
+
+// Makes the window's sound output, or wakes it. Only works during a click or key press there.
+export function unlockSounds(view: Window | null | undefined = here()) {
+  if (!view) return undefined
+  let voice = voices.get(view)
+  if (!voice) {
+    voice = createVoice(view)
+    if (!voice) return undefined
+    voices.set(view, voice)
+  }
+  if (voice.audio.state === 'suspended') void voice.audio.resume().catch(() => {})
+  return voice
+}
+
+// The window's output at your saved volume, or nothing while sound is off.
+function voiceAt(voice: Voice | undefined, view: Window) {
+  const level = savedLevel(view)
+  if (!voice || !level) return undefined
+  voice.out.gain.value = level
+  return voice
+}
 
 // A latch snapping shut: a light click, then a heavier clunk with a short metal ring.
 // Call it from the click that made the choice, with the window that was clicked.
-export function playLockSound(view: Window | null | undefined = import.meta.client ? window : undefined) {
+export function playLockSound(view: Window | null | undefined = here()) {
   if (!view) return
-  const level = savedLevel(view)
-  if (!level) return
-  let voice = lockVoices.get(view)
-  if (!voice) {
-    voice = createVoice(view)
-    if (!voice) return
-    lockVoices.set(view, voice)
-  }
-  if (voice.audio.state === 'suspended') void voice.audio.resume().catch(() => {})
-  voice.out.gain.value = level
+  const voice = voiceAt(unlockSounds(view), view)
+  if (!voice) return
   const now = voice.audio.currentTime + 0.01
   hiss(voice, now, 0.014, 0.3, { type: 'highpass', from: 3200, q: 0.7 })
   const shut = now + 0.05
   tone(voice, shut, 190, 0.11, 0.55, 'sine', 70)
   hiss(voice, shut, 0.03, 0.45, { type: 'bandpass', from: 2400, q: 2.5 })
   tone(voice, shut, 2150, 0.09, 0.04, 'triangle')
+}
+
+// Something new for you: a small bell, two quick notes. It comes without a click, so it
+// only sounds once the page was clicked or typed in (see unlockSounds).
+export function playPingSound(view: Window | null | undefined = here()) {
+  if (!view) return
+  const voice = voiceAt(voices.get(view), view)
+  if (!voice || voice.audio.state !== 'running') return
+  const now = voice.audio.currentTime + 0.01
+  for (const [index, frequency] of [987.77, 1318.51].entries()) {
+    const at = now + index * 0.085
+    const last = index === 1
+    tone(voice, at, frequency, last ? 0.55 : 0.18, 0.16)
+    tone(voice, at, frequency * 2.76, last ? 0.2 : 0.08, 0.025)
+  }
 }
 
 // ── At the table ────────────────────────────────────────────────────────────

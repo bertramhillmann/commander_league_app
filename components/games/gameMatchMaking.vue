@@ -22,7 +22,7 @@ const { data: playDecks, error: deckError, refresh: refreshPlayDecks } = await u
 const { user, isAdmin } = useAuth()
 const {
   you, active, pod, table, tables: liveTables, error: readyError, notice: readyNotice, locallyReady, connected, canLaunch, isHost,
-  invite, uninvite, toggleReady, act, deleteTable,
+  waitingTarget, invite, uninvite, openLobby, toggleReady, act, deleteTable,
 } = useReadyPod()
 
 const portraitModules = import.meta.glob('../../assets/img/*.webp', { eager: true, import: 'default' }) as Record<string, string>
@@ -213,6 +213,11 @@ watch(
   { immediate: true },
 )
 
+// Your invitations are out and nobody has accepted yet: the lobby window is about to open on its own.
+const lobbyOpensSoon = computed(() => Boolean(isHost.value && pod.value && !waitingTarget.value &&
+  pod.value.members.some(member => member.key !== pod.value!.host) &&
+  !pod.value.members.some(member => member.key !== pod.value!.host && member.accepted)))
+
 function isReady(name: string) {
   return pod.value?.ready.includes(normalizeDeckIdentityKey(name))
 }
@@ -246,15 +251,27 @@ function isReady(name: string) {
           </li>
         </ul>
         <div class="mm__create-actions">
-          <button type="button" class="mm__create-btn" :disabled="!connected || pod.starting" @click="toggleReady()">
-            {{ locallyReady ? 'Unready' : isHost || pod.members.find(member => member.key === you)?.accepted ? 'Ready' : 'Accept and ready' }}
+          <!-- Ready is the next step until you are ready: it burns like Send invitation. -->
+          <button
+            v-if="!locallyReady" type="button" class="mm__invite-btn"
+            :disabled="!connected || pod.starting" @click="openLobby()"
+          >
+            <UIPlayEmbers :speed="2" :max="30" />
+            <span class="mm__invite-label">Ready</span>
+          </button>
+          <button v-else type="button" class="mm__create-btn" :disabled="!connected || pod.starting" @click="toggleReady()">
+            Unready
           </button>
           <button type="button" class="mm__create-btn" :disabled="!canLaunch" @click="act('launch')">
             {{ pod.starting ? 'Loading decks…' : 'Create Game' }}
           </button>
           <button type="button" class="mm__ghost-btn" @click="act('leave')">{{ isHost ? 'Cancel pod' : 'Leave pod' }}</button>
         </div>
-        <p class="mm__create-msg">Ready opens a waiting window, where you choose your commander.</p>
+        <p v-if="lobbyOpensSoon" class="mm__create-msg mm__create-msg--warn" role="status">
+          Heads up: your lobby window opens automatically in a new tab as soon as the first player accepts.
+          If your browser blocks pop-ups, allow them for this site or click Ready.
+        </p>
+        <p class="mm__create-msg">Ready opens the lobby window, where you choose your commander and then ready up.</p>
       </template>
       <p v-if="readyNotice" class="mm__create-msg" role="status">{{ readyNotice }}</p>
       <p v-if="readyError" class="mm__create-msg mm__create-msg--error" role="alert">{{ readyError }}</p>
@@ -357,7 +374,7 @@ function isReady(name: string) {
       <p v-if="deckError" class="mm__notice mm__notice--err" role="alert">Could not load cardpool decks.</p>
 
       <!-- Above the cards, so sending the invitations never needs a scroll. -->
-      <div v-if="allowCreate && (selectedPlayers.length || deckError)" class="mm__create mm__create--invite">
+      <div v-if="allowCreate && (selectedPlayers.length || deckError)" class="mm__create">
         <p class="mm__create-msg" aria-live="polite">
           {{ !connected ? 'Connecting to Play…'
             : pendingInvites.length ? `${pendingInvites.join(', ')} selected. Send the invitations when your pod is complete.`
@@ -822,8 +839,8 @@ function isReady(name: string) {
     }
   }
 
+  // Pod and invitation panels stay in document order, above the player cards.
   &__create {
-    order: 2;
     display: flex;
     flex-direction: column;
     gap: $spacing-3;
@@ -846,9 +863,6 @@ function isReady(name: string) {
       letter-spacing: 0.18em;
       color: $color-accent;
     }
-
-    // The invitation panel keeps its place above the cards.
-    &--invite { order: 0; }
   }
 
   &__placement-grid {
@@ -886,6 +900,8 @@ function isReady(name: string) {
     align-items: center;
     gap: $spacing-3;
     flex-wrap: wrap;
+
+    .mm__invite-btn { align-self: center; }
   }
 
   &__presence {
@@ -1264,6 +1280,7 @@ function isReady(name: string) {
     font-size: $font-size-sm;
 
     &--error { color: $color-danger; }
+    &--warn { color: $color-primary-light; }
   }
 
   &__notice {
