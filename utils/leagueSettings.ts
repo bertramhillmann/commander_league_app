@@ -8,6 +8,8 @@ import { normalizeStarterSets, type StarterSet } from '~/utils/starterSets'
 export const DEFAULT_LOOSTER_COST = 2.4
 export const DEFAULT_COMMANDER_SLOT_2_COST = 5
 export const DEFAULT_COMMANDER_SLOT_3_COST = 10
+/** Percent of the euro price of a bought Looster that the buyer owes the prize pool. */
+export const DEFAULT_LOOSTER_PRIZE_POOL_SHARE = 50
 
 /** When a shop item goes on sale: at the start of a season, or on a date (YYYY-MM-DD) when one is set. */
 export interface ShopRelease {
@@ -135,6 +137,8 @@ export interface LeagueSettingsDocument {
   }
   shop?: {
     loosterCost?: number
+    /** Percent (0–100) of a Looster's euro price that goes to the prize pool. */
+    loosterPrizePoolShare?: number
     commanderSlot2Cost?: number
     commanderSlot3Cost?: number
     commanderSlot2Release?: Partial<ShopRelease>
@@ -170,6 +174,7 @@ export interface ResolvedLeagueSettings {
   seasons: SeasonConfig
   shop: {
     loosterCost: number
+    loosterPrizePoolShare: number
     commanderSlot2Cost: number
     commanderSlot3Cost: number
     commanderSlot2Release: ShopRelease
@@ -267,6 +272,7 @@ export function getResolvedLeagueSettings(settings?: LeagueSettingsDocument | nu
     },
     shop: {
       loosterCost: toNumberOr(source?.shop?.loosterCost, DEFAULT_LOOSTER_COST),
+      loosterPrizePoolShare: Math.min(100, Math.max(0, toNumberOr(source?.shop?.loosterPrizePoolShare, DEFAULT_LOOSTER_PRIZE_POOL_SHARE))),
       commanderSlot2Cost: toNumberOr(source?.shop?.commanderSlot2Cost, DEFAULT_COMMANDER_SLOT_2_COST),
       commanderSlot3Cost: toNumberOr(source?.shop?.commanderSlot3Cost, DEFAULT_COMMANDER_SLOT_3_COST),
       commanderSlot2Release: normalizeShopRelease(source?.shop?.commanderSlot2Release, DEFAULT_COMMANDER_SLOT_2_RELEASE),

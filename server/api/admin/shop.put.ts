@@ -13,6 +13,7 @@ export default defineEventHandler(async (event): Promise<AdminShopSettings> => {
 
   const shop: AdminShopSettings['shop'] = {
     loosterCost: parseShopPrice(body?.shop?.loosterCost, 'a Looster'),
+    loosterPrizePoolShare: parsePercent(body?.shop?.loosterPrizePoolShare),
     commanderSlot2Cost: parseShopPrice(body?.shop?.commanderSlot2Cost, 'the second slot'),
     commanderSlot3Cost: parseShopPrice(body?.shop?.commanderSlot3Cost, 'the third slot'),
     commanderSlot2Release: parseRelease(body?.shop?.commanderSlot2Release, 'the second slot'),
@@ -27,6 +28,13 @@ export default defineEventHandler(async (event): Promise<AdminShopSettings> => {
   await Settings.updateOne({ key: 'league' }, { $set: { key: 'league', shop, shopCards: cards } }, { upsert: true })
   return { shop, cards }
 })
+
+function parsePercent(value: unknown) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 100) {
+    throw createError({ statusCode: 400, statusMessage: 'The prize pool share of a Looster must be between 0 and 100 %.' })
+  }
+  return Math.round(value * 100) / 100
+}
 
 function parseRelease(value: Partial<ShopRelease> | undefined, what: string): ShopRelease {
   const season = value?.season

@@ -1,5 +1,5 @@
 import mongoose, { Schema, type Model } from 'mongoose'
-import type { LiveTable, PlayPlacement } from '../../utils/play'
+import { MIN_RECORDED_PLAYERS, type LiveTable, type PlayPlacement } from '../../utils/play'
 import { formatPlayerName } from '../../utils/playerNames'
 import { Game } from '../models/Game'
 import { nextGameId } from './gameIds'
@@ -115,8 +115,16 @@ export function validatePlacements(table: PlayTable, input: unknown): PlayPlacem
   return results
 }
 
-export async function recordFinishedPlayTable(table: PlayTable, input: unknown) {
+// Records the result and removes the running table; the new game's ID comes back. A table of
+// fewer than MIN_RECORDED_PLAYERS only ends: no game is written, and none comes back.
+export async function recordFinishedPlayTable(table: PlayTable, input: unknown): Promise<string | undefined> {
   const results = new Map(validatePlacements(table, input).map(result => [result.key, result]))
+  if (table.players.length < MIN_RECORDED_PLAYERS) {
+    await connectToDatabase()
+    const removed = await RunningGameState.deleteOne({ _id: table.id, revision: table.revision })
+    if (!removed.deletedCount) throw new CheckpointConflictError('The table changed on another connection. Review the latest saved turn before finishing.')
+    return undefined
+  }
   const casts = new Map<string, number>()
   const cards = [...table.cards.values(), ...table.players.flatMap(player => player.library)]
   for (const card of cards) {

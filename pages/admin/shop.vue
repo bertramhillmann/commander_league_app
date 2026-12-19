@@ -33,6 +33,11 @@
               <span class="form-label">Looster Cost (L-Points)</span>
               <input v-model.number="form.loosterCost" type="number" step="any" min="0" class="form-input" />
             </label>
+            <label class="form-field">
+              <span class="form-label">Prize Pool Share (%)</span>
+              <input v-model.number="form.loosterPrizePoolShare" type="number" step="any" min="0" max="100" class="form-input" />
+              <span class="form-help">How much of the euro price of a bought Looster the buyer owes the prize pool.</span>
+            </label>
             <label class="toggle-field toggle-field--wide">
               <input v-model="form.standardSetsOnly" type="checkbox" class="toggle-field__input" />
               <span class="toggle-field__copy">
@@ -156,6 +161,7 @@ type CardRow = { id: number, name: string, cost: NumberField, season: number }
 
 const form = reactive({
   loosterCost: 0 as NumberField,
+  loosterPrizePoolShare: 50 as NumberField,
   standardSetsOnly: false,
   slots: [] as SlotRow[],
   cards: [] as CardRow[],
@@ -174,6 +180,7 @@ function applySettings({ shop, cards }: AdminShopSettings) {
   const slot = (label: string, cost: number, release: ShopRelease): SlotRow =>
     ({ label, cost, from: release.date ? 'date' : release.season, season: release.season, date: release.date })
   form.loosterCost = shop.loosterCost
+  form.loosterPrizePoolShare = shop.loosterPrizePoolShare
   form.standardSetsOnly = shop.standardSetsOnly
   form.slots = [
     slot('Second Slot', shop.commanderSlot2Cost, shop.commanderSlot2Release),
@@ -273,6 +280,7 @@ async function save() {
       body: {
         shop: {
           loosterCost: form.loosterCost,
+          loosterPrizePoolShare: form.loosterPrizePoolShare,
           standardSetsOnly: form.standardSetsOnly,
           commanderSlot2Cost: second!.cost,
           commanderSlot2Release: second!.release,

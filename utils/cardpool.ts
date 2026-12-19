@@ -793,6 +793,28 @@ export interface CardTileDecor {
 export type DeckCardData = Pick<CardpoolEntry, 'typeLine' | 'colorIdentity' | 'canBeCommander' | 'pairing'>
   & Partial<Pick<CardpoolEntry, 'quantity' | 'irregular' | 'unlimited' | 'gameChanger'>>
 
+const CARD_COLORS: CardpoolColor[] = ['W', 'U', 'B', 'R', 'G']
+
+/** Only the five colours, in the order given. */
+export function toCardpoolColors(values: string[] | undefined): CardpoolColor[] {
+  return (values ?? []).filter((color): color is CardpoolColor => CARD_COLORS.includes(color as CardpoolColor))
+}
+
+/**
+ * What the commander rules read from a card's catalog data. The front face
+ * decides whether it can lead: a legendary creature, or a card that says so.
+ * The Cardpool (validateDeck) and the play table's deck check share it.
+ */
+export function deckRuleData(card: { type_line?: string, oracle_text?: string, color_identity?: string[] }) {
+  const frontType = (card.type_line ?? '').split('//')[0] ?? ''
+  return {
+    typeLine: card.type_line,
+    colorIdentity: toCardpoolColors(card.color_identity),
+    canBeCommander: (/legendary/i.test(frontType) && /creature/i.test(frontType)) || /can be your commander/i.test(card.oracle_text ?? ''),
+    pairing: commanderPairing(card.type_line, card.oracle_text),
+  } satisfies DeckCardData
+}
+
 export interface DeckValidation {
   valid: boolean
   /** Human-readable problems, most important first. */

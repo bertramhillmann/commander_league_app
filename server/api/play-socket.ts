@@ -227,8 +227,8 @@ function closeTable(id: string, event: PlayEvent) {
   }
 }
 
-function finishedTable(id: string, gameId: string) {
-  closeTable(id, { type: 'finished', gameId })
+function finishedTable(id: string, gameId?: string) {
+  closeTable(id, gameId ? { type: 'finished', gameId } : { type: 'finished' })
 }
 
 async function deleteTable(state: PlayPeer, id: unknown) {

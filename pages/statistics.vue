@@ -1026,11 +1026,13 @@ const progressLabel = computed(() => {
 const currentPrizePool = computed(() =>
   prizePoolItems.value.reduce((sum, item) => sum + item.priceEuro, 0),
 )
+// The part of a purchase's euro price that the buyer owes the prize pool (admin page "Shop").
+const prizePoolShare = computed(() => settings.value.shop.loosterPrizePoolShare / 100)
+function owedToPrizePool(purchases: LoosterPurchaseRecord[]) {
+  return purchases.reduce((sum, purchase) => sum + Number(purchase.priceEuro ?? 0), 0) * prizePoolShare.value
+}
 const projectedPrizePool = computed(() =>
-  Math.abs(
-    currentPrizePool.value
-      - purchases.value.reduce((sum, purchase) => sum + Number(purchase.priceEuro ?? 0), 0),
-  ),
+  Math.abs(currentPrizePool.value - owedToPrizePool(purchases.value)),
 )
 const prizePoolPlayerOptions = computed(() => table.value.map((row) => row.name).sort((a, b) => a.localeCompare(b)))
 const loosterCost = computed(() => Number(settings.value.shop.loosterCost ?? 0))
@@ -1219,9 +1221,9 @@ const loosterTable = computed<LoosterTableRow[]>(() =>
       Math.max(0, totalLoosterPoints - gameLoosterPoints),
     )
     const currentLoosterPoints = roundLoosterPoints(totalLoosterPoints - spentLoosterPoints)
-    const purchasedEuro = playerPurchases.reduce((sum, purchase) => sum + Number(purchase.priceEuro ?? 0), 0)
+    const owedEuro = owedToPrizePool(playerPurchases)
     const contributedEuro = prizePoolValueByPlayer.value.get(playerName) ?? 0
-    const prizePoolBalance = Math.round((contributedEuro - purchasedEuro) * 100) / 100
+    const prizePoolBalance = Math.round((contributedEuro - owedEuro) * 100) / 100
     const availableLoosters = loosterCost.value > 0
       ? Math.max(0, Math.floor(currentLoosterPoints / loosterCost.value))
       : 0

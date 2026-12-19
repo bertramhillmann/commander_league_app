@@ -32,6 +32,8 @@ export interface ISettings extends Document {
   }
   shop?: {
     loosterCost?: number
+    /** Percent (0–100) of a Looster's euro price that goes to the prize pool. */
+    loosterPrizePoolShare?: number
     commanderSlot2Cost?: number
     commanderSlot3Cost?: number
     /** On sale from the start of `season`, or from `date` (YYYY-MM-DD) when one is set. */

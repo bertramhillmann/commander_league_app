@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { PlayPresence, ReadyPod } from '~/utils/play'
+import { MIN_RECORDED_PLAYERS, type PlayPresence, type ReadyPod } from '~/utils/play'
 
 const { displayName } = usePlayerNames()
 
@@ -46,6 +46,8 @@ const seats = computed(() => (props.pod?.members ?? []).map((member) => {
   const status = { ready: 'Ready', invited: 'Invited', present: 'Choosing', away: 'Away' }[state]
   return { ...member, ready, state, status }
 }))
+// A pod too small for the league still plays; its result is never recorded.
+const unrecorded = computed(() => seats.value.length > 1 && seats.value.length < MIN_RECORDED_PLAYERS)
 const readyCount = computed(() => seats.value.filter(seat => seat.ready).length)
 const busy = computed(() => !props.connected || !props.pod || props.pod.starting)
 const locked = computed(() => !props.connected || Boolean(props.pod?.starting))
@@ -73,7 +75,7 @@ const status = computed(() => {
       <section v-if="self" class="ready__pick" aria-label="Your commander">
         <p v-if="decksLoading && !commanders.length" class="ready__hint">Loading your decks…</p>
         <p v-else-if="!commanders.length" class="ready__hint ready__hint--warn">
-          You need a saved Cardpool deck with a commander and main-deck cards to play.
+          You need a legal Cardpool deck to play. Faulty decks can't be picked: fix them in your Cardpool first.
         </p>
         <ul v-else class="ready__commanders" role="listbox" aria-label="Your commanders">
           <li v-for="commander in commanders" :key="commander">
@@ -102,6 +104,7 @@ const status = computed(() => {
       </div>
 
       <p class="ready__status" role="status">{{ status }}</p>
+      <p v-if="unrecorded" class="ready__hint">Games with two players are not recorded in the game history.</p>
 
       <div v-if="seats.length" class="ready__meter" :aria-label="`${readyCount} of ${seats.length} players ready`">
         <span class="ready__meter-fill" :style="{ width: `${readyCount / seats.length * 100}%` }" />

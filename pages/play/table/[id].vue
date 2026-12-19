@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {
-  AREA_TEXT_MAX, CARD_BACK_IMAGE, TABLE_FELTS, LIBRARY_TOP, PLAY_ZONES, PT_COUNTERS, canHandle, formatCounter, isLandCard, landOrder, landSlots,
+  AREA_TEXT_MAX, CARD_BACK_IMAGE, MIN_RECORDED_PLAYERS, TABLE_FELTS, LIBRARY_TOP, PLAY_ZONES, PT_COUNTERS, canHandle, formatCounter, isLandCard, landOrder, landSlots,
   type CardToken, type LogPart, type PlayEvent, type PlayPlacement, type PlayZone, type TableAction, type TableArea, type TableCard,
   type TableEvent, type TableFelt, type TablePlayer, type TableView,
 } from '~/utils/play'
@@ -14,17 +14,19 @@ useHead({ title: 'Commander Table · LCL' })
 
 const state = shallowRef<TableView>()
 const message = ref('')
+const gameOver = ref(false)
+// The recorded game's ID; empty when the game ended without a record (two players).
 const finishedGame = ref('')
 const deletedGame = ref(false)
-// A table opened in its own tab (from Play) can close itself once the game is recorded.
+// A table opened in its own tab (from Play) can close itself once the game is over.
 const canCloseWindow = ref(false)
-watch(finishedGame, (gameId) => {
-  if (gameId && import.meta.client) canCloseWindow.value = window.history.length <= 1
+watch(gameOver, (over) => {
+  if (over && import.meta.client) canCloseWindow.value = window.history.length <= 1
 })
 function closeWindow() {
   window.close()
-  // The browser refused: go to the game history instead.
-  setTimeout(() => navigateTo(`/gameList?highlight=${encodeURIComponent(finishedGame.value)}`), 300)
+  // The browser refused: go to the game history (or back to Play) instead.
+  setTimeout(() => navigateTo(finishedGame.value ? `/gameList?highlight=${encodeURIComponent(finishedGame.value)}` : '/play'), 300)
 }
 const savingTurn = ref(false)
 const finishOpen = ref(false)
@@ -50,7 +52,8 @@ const { connected, send } = usePlaySocket({
       savingTurn.value = false
       recording.value = false
     } else if (event.type === 'finished') {
-      finishedGame.value = event.gameId
+      gameOver.value = true
+      finishedGame.value = event.gameId ?? ''
       state.value = undefined
       finishOpen.value = false
       message.value = ''
@@ -1890,7 +1893,7 @@ onBeforeUnmount(() => {
       <span v-if="spectating" class="table-bar__spectating">Spectating</span>
       <span v-if="state?.spectators" class="table-bar__eyebrow">{{ state.spectators }} watching</span>
 
-      <p v-if="!connected && !finishedGame && !deletedGame" class="table-status" role="status">Connecting to the table…</p>
+      <p v-if="!connected && !gameOver && !deletedGame" class="table-status" role="status">Connecting to the table…</p>
       <p v-else-if="message && !finishOpen" class="table-status" role="status">{{ message }}</p>
       <span v-else-if="savedTime" class="table-bar__eyebrow">Saved {{ savedTime }}</span>
 
@@ -1955,15 +1958,22 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <div v-if="finishedGame" class="table-loading">
+    <div v-if="gameOver" class="table-loading">
       <section class="table-recorded" role="status">
         <p class="table-recorded__eyebrow">Game over</p>
-        <h2>Game recorded</h2>
-        <p class="table-recorded__id">Saved as <strong>{{ finishedGame }}</strong></p>
+        <template v-if="finishedGame">
+          <h2>Game recorded</h2>
+          <p class="table-recorded__id">Saved as <strong>{{ finishedGame }}</strong></p>
+        </template>
+        <template v-else>
+          <h2>Game finished</h2>
+          <p class="table-recorded__id">Games with two players are not recorded in the game history.</p>
+        </template>
         <div class="table-recorded__actions">
-          <NuxtLink :to="`/gameList?highlight=${encodeURIComponent(finishedGame)}`" class="table-recorded__primary">
+          <NuxtLink v-if="finishedGame" :to="`/gameList?highlight=${encodeURIComponent(finishedGame)}`" class="table-recorded__primary">
             Go to game history
           </NuxtLink>
+          <NuxtLink v-else to="/play" class="table-recorded__primary">Back to Play</NuxtLink>
           <button v-if="canCloseWindow" type="button" class="table-recorded__secondary" @click="closeWindow">
             Close window
           </button>
@@ -2208,7 +2218,9 @@ onBeforeUnmount(() => {
             </li>
           </ol>
           <p id="finish-vote-body" class="opening__note">
-            The game is recorded with these places once every player at the table confirms them.
+            {{ players.length >= MIN_RECORDED_PLAYERS
+              ? 'The game is recorded with these places once every player at the table confirms them.'
+              : 'The game ends once every player at the table confirms. Games with two players are not recorded.' }}
           </p>
           <div class="opening__actions">
             <button type="button" class="tbtn--primary" :disabled="!connected" @click="voteFinish(true)">Confirm result</button>

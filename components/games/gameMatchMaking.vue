@@ -383,7 +383,7 @@ function isReady(name: string) {
         <template v-if="missingDecks.length && !deckError">
           <p class="mm__create-msg">
             <strong>{{ missingDecks.join(', ') }}</strong>
-            {{ missingDecks.length === 1 ? 'needs' : 'need' }} a saved Cardpool deck with a commander and main-deck cards.
+            {{ missingDecks.length === 1 ? 'needs' : 'need' }} a legal Cardpool deck. Faulty decks can't be picked.
           </p>
           <NuxtLink v-if="needsOwnDeck" :to="ownCardpool" class="mm__table-link">Open your Cardpool</NuxtLink>
         </template>

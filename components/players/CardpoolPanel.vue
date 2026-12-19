@@ -807,7 +807,8 @@ import {
   cardNameKey,
   COMMANDER_DECK_SIZE,
   COMMANDER_NAME_JOINER,
-  commanderPairing,
+  deckRuleData,
+  toCardpoolColors,
   DECK_COLOR_PALETTE,
   deckCardQuantity,
   deckCommanderName,
@@ -872,7 +873,6 @@ const emit = defineEmits<{
 }>()
 
 const RARITIES: CardpoolRarity[] = ['common', 'uncommon', 'rare', 'mythic', 'special']
-const COLORS: CardpoolColor[] = ['W', 'U', 'B', 'R', 'G']
 
 const query = ref('')
 const rarity = ref<CardpoolRarity | 'all'>('all')
@@ -971,11 +971,8 @@ watch(() => props.data?.cards, async (cards) => {
 function toEntry(card: CardpoolResponse['cards'][number]): CardpoolEntry {
   const key = cardNameKey(card.name)
   const scryfall = scryfallCards.value.get(key)
-  const toColors = (values: string[] | undefined) =>
-    (values ?? []).filter((color): color is CardpoolColor => COLORS.includes(color as CardpoolColor))
-  const colors = toColors(scryfall?.colors ?? scryfall?.color_identity)
-  // Front face only: a legendary creature, or a card that says it can lead a deck.
-  const frontType = (scryfall?.type_line ?? '').split('//')[0] ?? ''
+  const colors = toCardpoolColors(scryfall?.colors ?? scryfall?.color_identity)
+  const rules = scryfall ? deckRuleData(scryfall) : undefined
   return {
     id: key,
     name: card.name,
@@ -992,13 +989,11 @@ function toEntry(card: CardpoolResponse['cards'][number]): CardpoolEntry {
     typeLine: scryfall?.type_line,
     manaValue: scryfall?.cmc,
     colors,
-    colorIdentity: scryfall ? toColors(scryfall.color_identity) : undefined,
-    canBeCommander: scryfall
-      ? (/legendary/i.test(frontType) && /creature/i.test(frontType)) || /can be your commander/i.test(scryfall.oracle_text ?? '')
-      : undefined,
+    colorIdentity: rules?.colorIdentity,
+    canBeCommander: rules?.canBeCommander,
     manaCost: scryfall?.mana_cost,
     oracleText: scryfall?.oracle_text,
-    pairing: scryfall ? commanderPairing(scryfall.type_line, scryfall.oracle_text) : undefined,
+    pairing: rules?.pairing,
     rarity: RARITIES.includes(scryfall?.rarity as CardpoolRarity) ? scryfall?.rarity as CardpoolRarity : undefined,
     setCode: scryfall?.set,
     setName: scryfall?.set_name,

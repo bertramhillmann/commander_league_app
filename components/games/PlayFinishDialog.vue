@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { PlayPlacement, TableCard, TablePlayer } from '~/utils/play'
+import { MIN_RECORDED_PLAYERS, type PlayPlacement, type TableCard, type TablePlayer } from '~/utils/play'
 
 const { displayName } = usePlayerNames()
 
@@ -15,6 +15,9 @@ const props = defineProps<{
   needsConfirm: boolean
 }>()
 const emit = defineEmits<{ cancel: [], submit: [placements: PlayPlacement[]], discard: [] }>()
+
+// A two-player game ends like any other, but the game history never records it.
+const recorded = computed(() => props.players.length >= MIN_RECORDED_PLAYERS)
 
 // Shown only while open: the table behind stays put.
 useScrollLock(true)
@@ -167,12 +170,13 @@ onMounted(() => form.value?.querySelector<HTMLInputElement>('input')?.focus())
     >
       <header class="finish__head">
         <div>
-          <p class="finish__eyebrow">Record result</p>
+          <p class="finish__eyebrow">{{ recorded ? 'Record result' : 'Not recorded' }}</p>
           <h2 id="finish-game-title">Finish game</h2>
         </div>
         <button type="button" class="finish__cancel" :disabled="recording" @click="emit('cancel')">Cancel</button>
       </header>
       <p class="finish__note">
+        <template v-if="!recorded">Games with two players are not recorded in the game history. </template>
         Enter final places. Tied players share a place.
         <strong>Drag from one commander to another</strong> to record who eliminated whom. Click a line to remove it.
       </p>
@@ -230,12 +234,12 @@ onMounted(() => form.value?.querySelector<HTMLInputElement>('input')?.focus())
 
       <p v-if="message" class="finish__error" role="alert">{{ message }}</p>
       <button type="submit" class="finish__submit" :disabled="!connected || recording">
-        {{ recording ? 'Sending result…' : needsConfirm ? 'Ask the table to confirm' : 'Record result and finish' }}
+        {{ recording ? 'Sending result…' : needsConfirm ? 'Ask the table to confirm' : recorded ? 'Record result and finish' : 'Finish game' }}
       </button>
       <p v-if="needsConfirm" class="finish__note finish__note--center">
-        The game is recorded once every player still at the table confirms these places.
+        The game {{ recorded ? 'is recorded' : 'ends' }} once every player still at the table confirms these places.
       </p>
-      <button v-if="canDiscard" type="button" class="finish__discard" :disabled="!connected || recording" @click="discard">
+      <button v-if="canDiscard && recorded" type="button" class="finish__discard" :disabled="!connected || recording" @click="discard">
         End without recording
       </button>
     </form>

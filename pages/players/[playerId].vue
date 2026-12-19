@@ -349,6 +349,15 @@
                   {{ formatCommanderMmr(cmd.mmr) }}
                 </span>
                 <span
+                  class="cmd-row__rating cmd-row__rating--peak"
+                  :class="{ 'cmd-row__rating--sorted': sortKey === 'peakMmr' }"
+                  title="Peak commander MMR"
+                >
+                  <span class="cmd-row__rating-label">Peak</span>
+                  <IconsMmrIcon :size="16" />
+                  {{ formatCommanderMmr(cmd.peakMmr) }}
+                </span>
+                <span
                   v-if="isCommanderCounting(cmd.name)"
                   class="cmd-row__rating cmd-row__rating--counting"
                   :title="getCommanderCountingTooltip(cmd.name)"
@@ -2026,6 +2035,7 @@ const COMMANDER_TIER_SORT_ORDER: Record<CommanderMMRTier, number> = {
 
 const sortOptions = [
   { key: 'tier',      label: 'Tier' },
+  { key: 'peakMmr',   label: 'Peak MMR' },
   { key: 'plays',     label: 'Plays' },
   { key: 'avgPoints', label: 'Avg Game' },
   { key: 'winRate',   label: 'Win %' },
@@ -2042,6 +2052,12 @@ const sortedCommanders = computed(() => {
         (COMMANDER_TIER_SORT_ORDER[a.mmrTier] - COMMANDER_TIER_SORT_ORDER[b.mmrTier]) ||
         (b.mmr - a.mmr) ||
         (b.plays - a.plays) ||
+        a.name.localeCompare(b.name),
+      )
+    case 'peakMmr':
+      return rows.sort((a, b) =>
+        (b.peakMmr - a.peakMmr) ||
+        (b.mmr - a.mmr) ||
         a.name.localeCompare(b.name),
       )
     case 'avgPoints': return rows.sort((a, b) => b.avgPoints - a.avgPoints)
@@ -3413,6 +3429,26 @@ $cmd-counting-color: #72d6a2;
         filter: drop-shadow(0 0 6px rgba($cmd-counting-color, 0.8));
       }
     }
+
+    &--peak {
+      font-size: 1.05rem;
+      color: rgba($color-accent, 0.72);
+      text-shadow: none;
+    }
+
+    &--sorted {
+      color: $color-accent;
+      text-shadow: 0 0 18px rgba($color-accent, 0.2);
+    }
+  }
+
+  &__rating-label {
+    font-family: $font-family-base;
+    font-size: 0.68rem;
+    font-weight: $font-weight-semibold;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: $color-text-muted;
   }
 
   &__deck-error {

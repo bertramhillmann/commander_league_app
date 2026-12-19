@@ -27,6 +27,8 @@ export function formatCounter({ name, value }: { name: string, value: number }) 
   return `${name} ${value}`
 }
 export type PodPick = { name: string, commander: string }
+// A table this small can be played and finished, but its result is never recorded as a league game.
+export const MIN_RECORDED_PLAYERS = 3
 export type PlayPresence = { key: string, name: string }
 // Everyone the host invited. Each player accepts, then picks their own commander.
 export type PodMember = { key: string, name: string, commander: string, accepted: boolean }
@@ -219,7 +221,8 @@ export type PlayEvent =
   | { type: 'presence', active: PlayPresence[], pod: ReadyPod | null, recent?: string, tables?: LiveTable[] }
   | { type: 'launched', table: string }
   | { type: 'table', state: TableView }
-  | { type: 'finished', gameId: string }
+  // No gameId: the game ended without a record (fewer than MIN_RECORDED_PLAYERS players).
+  | { type: 'finished', gameId?: string }
   | { type: 'deleted' }
   | { type: 'error', message: string }
   | { type: 'notice', message: string }

@@ -1,35 +1,103 @@
 import { Decklist } from '../models/Decklist'
-import { decklistIdentity, loadCardpoolWithDecks } from './decklists'
+import { Player } from '../models/Player'
+import { decklistIdentity, loadCardpoolWithDecks, type CardpoolCopies } from './decklists'
 import { connectToDatabase } from './mongoose'
 import { resolveCatalogCards } from './cardCatalog'
-import { cardNameKey, deckCardQuantity, deckCommanderName, isCommanderCard, MAYBEBOARD_GROUP, type DeckCard } from '../../utils/cardpool'
+import {
+  cardNameKey, deckCardQuantity, deckCommanderName, deckRuleData, isCommanderCard, MAYBEBOARD_GROUP, validateDeck,
+  type CardpoolDeck, type DeckCard, type DeckCardData,
+} from '../../utils/cardpool'
 import { normalizeDeckIdentityKey } from '../../utils/deckLinks'
+import { deckSlotCapacity } from '../../utils/shopOptions'
 import type { ScryfallCard } from '../../services/scryfallService'
 import type { PodPick } from '../../utils/play'
 import type { ImportedCard } from './playTable'
 
+type PlayerDecks = { copies: Map<string, CardpoolCopies>, decks: CardpoolDeck[], slots: number }
+type RuleData = ReturnType<typeof deckRuleData>
+
+// Each player's cardpool, decks and game changer / combo slots.
+async function loadPlayerDecks(playerNameKeys: string[]) {
+  const keys = [...new Set(playerNameKeys)]
+  const [pools, players] = await Promise.all([
+    Promise.all(keys.map(key => loadCardpoolWithDecks(key))),
+    Player.find({ nameKey: { $in: keys } }).select('nameKey purchases.type').lean(),
+  ])
+  const purchases = new Map(players.map(player => [player.nameKey, player.purchases]))
+  return new Map<string, PlayerDecks>(keys.map((key, index) => [key, {
+    copies: new Map(pools[index]!.copies.map(card => [cardNameKey(card.name), card])),
+    decks: pools[index]!.decks,
+    slots: deckSlotCapacity(purchases.get(key)),
+  }]))
+}
+
+// Type line, colour identity and pairing of every card the decks play, from the catalog.
+async function loadRuleData(decks: CardpoolDeck[]) {
+  const names = new Map<string, string>()
+  for (const deck of decks) for (const card of deck.cards) names.set(cardNameKey(card.name), card.name)
+  const keys = [...names.keys()]
+  const catalog = await resolveCatalogCards(keys.map(key => ({ name: names.get(key)! })))
+  const rules = new Map<string, RuleData>()
+  keys.forEach((key, index) => {
+    const card = catalog.cards[index] as ScryfallCard | null | undefined
+    if (card) rules.set(key, deckRuleData(card))
+  })
+  return rules
+}
+
+/**
+ * Why a deck cannot be played, or undefined when it can: the Cardpool's own
+ * rules (validateDeck, the "Faulty" badge there), checked with the same data.
+ * Cards still missing from the catalog get the benefit of the doubt, as there.
+ */
+function deckFault(deck: CardpoolDeck, player: PlayerDecks, rules: Map<string, RuleData>) {
+  const cardData = new Map<string, DeckCardData>()
+  for (const card of deck.cards) {
+    const key = cardNameKey(card.name)
+    const copy = player.copies.get(key)
+    const rule = rules.get(key)
+    cardData.set(key, {
+      typeLine: rule?.typeLine, colorIdentity: rule?.colorIdentity, canBeCommander: rule?.canBeCommander, pairing: rule?.pairing,
+      quantity: copy?.quantity ?? 0, irregular: copy?.irregular, unlimited: copy?.unlimited, gameChanger: copy?.gameChanger,
+    })
+  }
+  const lost = deck.cards.find(card => card.group !== MAYBEBOARD_GROUP && !player.copies.has(cardNameKey(card.name)))
+  if (lost) return `${lost.name} is no longer in the cardpool`
+  const validation = validateDeck(deck, cardData, player.slots)
+  return validation.valid ? undefined : validation.issues[0]
+}
+
+// Decks that can go to a table: active, built, and not faulty.
 export async function listPlayDecks() {
   await connectToDatabase()
-  const decks = await Decklist.find({ retired: { $ne: true }, 'cards.0': { $exists: true } })
-    .select('playerName commanderName commander cards')
+  const stored = await Decklist.find({ retired: { $ne: true }, 'cards.0': { $exists: true } })
+    .select('playerName playerNameKey')
     .lean()
-  return decks.flatMap(deck => {
+  const names = new Map(stored.map(deck => [deck.playerNameKey, deck.playerName]))
+  const players = await loadPlayerDecks([...names.keys()])
+  const active = [...players.values()].flatMap(player => player.decks.filter(deck => !deck.retired && deck.cards.length))
+  const rules = await loadRuleData(active)
+  return [...players].flatMap(([key, player]) => player.decks.flatMap(deck => {
     const commander = deckCommanderName(deck)
-    const main: DeckCard[] = deck.cards?.filter((card: DeckCard) => card.group !== MAYBEBOARD_GROUP) ?? []
-    if (!main.some(card => isCommanderCard(card.name, commander)) ||
-        !main.some(card => !isCommanderCard(card.name, commander))) return []
-    return [{ name: deck.playerName, commander: deck.commanderName }]
-  })
+    const main: DeckCard[] = deck.cards.filter(card => card.group !== MAYBEBOARD_GROUP)
+    if (deck.retired || !main.some(card => isCommanderCard(card.name, commander)) ||
+        !main.some(card => !isCommanderCard(card.name, commander)) || deckFault(deck, player, rules)) return []
+    return [{ name: names.get(key)!, commander: deck.commanderName }]
+  }))
 }
 
 export async function importPlayDecks(picks: PodPick[]) {
   await connectToDatabase()
-  const decks = await Promise.all(picks.map(async pick => {
+  const players = await loadPlayerDecks(picks.map(pick => normalizeDeckIdentityKey(pick.name)))
+  const chosen = picks.map(pick => {
     const key = normalizeDeckIdentityKey(pick.name)
-    const pool = await loadCardpoolWithDecks(key)
-    const deck = pool.decks.find(entry => entry.commanderNameKey === decklistIdentity({ nameKey: key }, pick.commander).commanderNameKey)
+    const player = players.get(key)!
+    const deck = player.decks.find(entry => entry.commanderNameKey === decklistIdentity({ nameKey: key }, pick.commander).commanderNameKey)
     if (!deck || deck.retired) throw new Error(`${pick.name} needs an active cardpool deck for ${pick.commander}.`)
-    const poolCards = new Map(pool.copies.map(card => [cardNameKey(card.name), card]))
+    return { pick, key, player, deck }
+  })
+  const rules = await loadRuleData(chosen.map(({ deck }) => deck))
+  const decks = chosen.map(({ pick, key, player, deck }) => {
     const commanderName = deckCommanderName(deck)
     const main = deck.cards.filter(card => card.group !== MAYBEBOARD_GROUP)
     const configuredNames = commanderName.split(/\s*(?:\/\/|\/|&|\+)\s*/).map(cardNameKey)
@@ -38,7 +106,7 @@ export async function importPlayDecks(picks: PodPick[]) {
       throw new Error(`${pick.name} needs all selected commanders in the main deck.`)
     }
     const entries = main.map(card => {
-      const poolCard = poolCards.get(cardNameKey(card.name))
+      const poolCard = player.copies.get(cardNameKey(card.name))
       if (!poolCard) throw new Error(`${pick.name} needs to update the saved deck after changes to their cardpool.`)
       return {
         identifier: { name: card.name, id: poolCard.printing?.id, setCode: poolCard.printing?.set },
@@ -49,11 +117,14 @@ export async function importPlayDecks(picks: PodPick[]) {
     if (!entries.some(entry => entry.commander) || !entries.some(entry => !entry.commander)) {
       throw new Error(`${pick.name} needs a commander and main-deck cards in the cardpool.`)
     }
+    // A faulty deck never reaches a table, even when it was picked before it became faulty.
+    const fault = deckFault(deck, player, rules)
+    if (fault) throw new Error(`${pick.name} can't play the faulty ${pick.commander} deck: ${fault}.`)
     if (entries.reduce((total, entry) => total + entry.quantity, 0) > 250) {
       throw new Error(`${pick.name}'s saved deck exceeds the table's 250-card limit.`)
     }
     return { key, name: pick.name, commanderName: deck.commanderName, entries }
-  }))
+  })
 
   const identifiers = decks.flatMap(deck => deck.entries.map(entry => entry.identifier))
   const catalog = await resolveCatalogCards([...identifiers, ...identifiers.map(({ name }) => ({ name }))])
