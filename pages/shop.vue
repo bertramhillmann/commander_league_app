@@ -17,10 +17,6 @@
           </dd>
         </div>
         <div class="shop-purse__item">
-          <dt>Selected cost</dt>
-          <dd>{{ fmt(selectedShopItemCost) }} <small>L-Pts</small></dd>
-        </div>
-        <div class="shop-purse__item">
           <dt>Your purchases</dt>
           <dd>{{ ownPurchaseCount }}</dd>
         </div>

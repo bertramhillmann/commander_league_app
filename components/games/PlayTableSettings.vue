@@ -17,6 +17,8 @@ const props = defineProps<{
 }>()
 const felt = defineModel<TableFelt>('felt', { required: true })
 const showMats = defineModel<boolean>('showMats', { required: true })
+const sounds = defineModel<boolean>('sounds', { required: true })
+const soundVolume = defineModel<number>('soundVolume', { required: true })
 const emit = defineEmits<{ act: [action: TableAction], playmat: [url: string], tap: [left: boolean], lands: [auto: boolean] }>()
 
 const sides = ref(20)
@@ -93,6 +95,16 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
         <input v-model="showMats" type="checkbox">
         <span>Show other players' playing mats</span>
       </label>
+      <div class="settings__sound">
+        <label class="settings__check" title="A swoosh when cards are drawn, a riffle on shuffles and a chime when the turn changes">
+          <input v-model="sounds" type="checkbox">
+          <span>Sound effects</span>
+        </label>
+        <input
+          type="range" min="0" max="1" step="0.05" :value="soundVolume" :disabled="!sounds" aria-label="Sound volume"
+          @change="soundVolume = Number(($event.target as HTMLInputElement).value)"
+        >
+      </div>
     </section>
 
     <section v-if="seated" class="settings__group" aria-label="Tap direction">
@@ -336,6 +348,20 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
   cursor: pointer;
 
   input { accent-color: $color-accent; }
+}
+
+.settings__sound {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+
+  input[type='range'] {
+    flex: 1;
+    max-width: 160px;
+    accent-color: $color-accent;
+
+    &:disabled { opacity: 0.4; }
+  }
 }
 
 .settings__preview {

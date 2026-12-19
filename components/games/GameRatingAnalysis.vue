@@ -88,7 +88,7 @@ const analyses = computed<PlayerAnalysis[]>(() => {
         .map((key) => {
           const row = {
             key,
-            label: after.factors[key].label,
+            label: factorLabel(after, key),
             rawBefore: before.breakdown[key].rawValue,
             rawAfter: after.breakdown[key].rawValue,
             ratingContributionBefore: toRatingContribution(before, key),
@@ -185,6 +185,15 @@ const FACTOR_VALUES: Record<PlayerRatingBreakdownKey, string> = {
   commanderDiversity: 'How evenly games spread over different commanders (0–100).',
 }
 
+/** Shorter names for factors whose full label is too long for this view. */
+const FACTOR_LABELS: Partial<Record<PlayerRatingBreakdownKey, string>> = {
+  averageCommanderMMR: 'Avg C. MMR',
+}
+
+function factorLabel(snapshot: PlayerRatingSnapshot, key: PlayerRatingBreakdownKey) {
+  return FACTOR_LABELS[key] ?? snapshot.factors[key].label
+}
+
 function rawText(key: PlayerRatingBreakdownKey, value: number) {
   switch (key) {
     case 'winRate': return pct(value * 100)
@@ -225,7 +234,7 @@ function factorValueExplanation(
     const change = values.lastChange ?? 0
     return {
       eyebrow: who,
-      title: after.factors[key].label,
+      title: factorLabel(after, key),
       headline: formatPodDiff(change),
       headlineTone: toneOf(change),
       summary: FACTOR_VALUES[key],
@@ -246,7 +255,7 @@ function factorValueExplanation(
 
   return {
     eyebrow: who,
-    title: after.factors[key].label,
+    title: factorLabel(after, key),
     headline: shownChange,
     headlineTone: key === 'seasonPoints' || key === 'winRate' ? undefined : toneOf(rawAfter - rawBefore),
     summary: FACTOR_VALUES[key],
@@ -267,7 +276,7 @@ function factorRatingExplanation(
 
   return {
     eyebrow: who,
-    title: after.factors[key].label,
+    title: factorLabel(after, key),
     headline: signed(change),
     headlineTone: toneOf(change),
     summary: `${pct(share * 100)} of the player rating: up to ${num(share * ratingSpan.value, 0)} points.`,

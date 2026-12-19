@@ -211,19 +211,26 @@ const felt = ref<TableFelt>('green')
 const showMats = ref(true)
 // Zones start folded into a narrow column; these seats' zones you opened, by player key.
 const expandedSeats = ref<string[]>([])
+// Sound effects: on unless you turn them off, at the volume you set.
+const sounds = ref(true)
+const soundVolume = ref(0.6)
 const VIEW_KEY = 'lcl-table-view'
 onMounted(() => {
   try {
     const saved = JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}')
     if (saved.felt === 'ember' || saved.felt === 'green') felt.value = saved.felt
     if (typeof saved.showMats === 'boolean') showMats.value = saved.showMats
+    if (typeof saved.sounds === 'boolean') sounds.value = saved.sounds
+    if (typeof saved.soundVolume === 'number' && saved.soundVolume >= 0 && saved.soundVolume <= 1) soundVolume.value = saved.soundVolume
     if (Array.isArray(saved.expandedSeats)) expandedSeats.value = saved.expandedSeats.filter((key: unknown) => typeof key === 'string').slice(0, 50)
   } catch {
     // Unreadable settings fall back to the defaults.
   }
 })
-watch([felt, showMats, expandedSeats], () => {
-  localStorage.setItem(VIEW_KEY, JSON.stringify({ felt: felt.value, showMats: showMats.value, expandedSeats: expandedSeats.value }))
+watch([felt, showMats, expandedSeats, sounds, soundVolume], () => {
+  localStorage.setItem(VIEW_KEY, JSON.stringify({
+    felt: felt.value, showMats: showMats.value, expandedSeats: expandedSeats.value, sounds: sounds.value, soundVolume: soundVolume.value,
+  }))
 })
 function setCompact(player: TablePlayer, compact: boolean) {
   const others = expandedSeats.value.filter(key => key !== player.key)
@@ -272,6 +279,37 @@ function notify(text: string) {
   showToast({ id: `local-${++noteId}`, at: Date.now(), by: '', text })
 }
 
+// ── Sound effects ───────────────────────────────────────────────────────────
+
+const sound = useTableSounds({ enabled: sounds, volume: soundVolume })
+// A library getting smaller while that player's hand grows is a draw; a library's shuffle
+// count going up is a shuffle. Opening or reloading the table plays nothing.
+type Piles = { library: number, hand: number, shuffles: number }
+let piles: Map<string, Piles> | undefined
+watch(state, (view) => {
+  const now = new Map((view?.players ?? []).map(player => [player.key, { library: player.libraryCount, hand: player.handCount, shuffles: player.shuffles ?? 0 }]))
+  const before = piles
+  piles = view ? now : undefined
+  if (!before) return
+  let shuffled = false
+  let drawn = 0
+  let yoursDrawn = false
+  for (const [key, pile] of now) {
+    const old = before.get(key)
+    if (!old) continue
+    if (pile.shuffles !== old.shuffles) shuffled = true
+    const count = Math.min(old.library - pile.library, pile.hand - old.hand)
+    if (count > 0) {
+      drawn = Math.max(drawn, count)
+      if (key === you.value) yoursDrawn = true
+    }
+  }
+  if (shuffled) sound.shuffle()
+  if (drawn) sound.draw(drawn, !yoursDrawn)
+})
+// Moving the volume slider plays a swoosh at the new volume.
+watch(soundVolume, () => sound.draw())
+
 // ── Turn announcement ───────────────────────────────────────────────────────
 
 // A new turn, announced in the middle of the screen. Everyone else sees it for a second;
@@ -302,7 +340,9 @@ function showTurnBanner() {
 }
 // Only a change while you are at the table: opening or reloading it announces nothing.
 watch(() => state.value && `${state.value.turnNumber}:${state.value.turn}`, (turn, previous) => {
-  if (turn && previous && turn !== previous) showTurnBanner()
+  if (!turn || !previous || turn === previous) return
+  showTurnBanner()
+  sound.turn(yourTurn.value && !spectating.value)
 })
 onBeforeUnmount(hideTurnBanner)
 
@@ -1407,7 +1447,7 @@ onBeforeUnmount(() => {
           </button>
           <div v-if="settingsOpen" class="table-settings__body">
             <GamesPlayTableSettings
-              v-model:felt="felt" v-model:showMats="showMats"
+              v-model:felt="felt" v-model:showMats="showMats" v-model:sounds="sounds" v-model:soundVolume="soundVolume"
               :can-play="canPlay" :seated="!spectating" :turn-number="state.turnNumber"
               :events="state.events ?? []" :playmat="self?.playmat ?? ''" :tap-left="Boolean(self?.tapLeft)" :auto-lands="!self?.manualLands"
               @act="act" @playmat="savePlaymat" @tap="saveTapLeft" @lands="saveAutoLands"
