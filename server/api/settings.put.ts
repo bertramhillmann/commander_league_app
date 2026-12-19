@@ -2,6 +2,7 @@ import { connectToDatabase } from '../utils/mongoose'
 import { Settings } from '../models/Settings'
 import { getPlayerSession, isAdminUser } from '../utils/playerAuth'
 import { toPublicSettings } from '../utils/leagueSettingsDocument'
+import { withPlayerLoosterCost } from '../utils/loosterCost'
 import { resolveStarterSets } from '../utils/starterDisplay'
 import type { LeagueSettingsDocument } from '~/utils/leagueSettings'
 
@@ -47,7 +48,7 @@ export default defineEventHandler(async (event) => {
       { $unset: { points: 1, playerRating: 1, starter: 1, demo: 1, achievements: 1, level: 1, playerRankingSystem: 1 } },
       { new: true, strict: false },
     ).lean()
-    return { ok: true, settings: cleared ? toPublicSettings(cleared) : null }
+    return { ok: true, settings: await withPlayerLoosterCost(cleared ? toPublicSettings(cleared) : null) }
   }
 
   // $set replaces each top-level field as a whole, which also clears fields of retired systems.
@@ -68,7 +69,7 @@ export default defineEventHandler(async (event) => {
 
   return {
     ok: true,
-    settings: updated ? toPublicSettings(updated) : null,
+    settings: await withPlayerLoosterCost(updated ? toPublicSettings(updated) : null),
   }
 })
 

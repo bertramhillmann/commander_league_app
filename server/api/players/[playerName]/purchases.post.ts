@@ -9,8 +9,8 @@ import { normalizeCardNames } from '../../../utils/playerData'
 import { Settings } from '../../../models/Settings'
 import { getReleasedShopCard, storedShopCards } from '../../../utils/shopCards'
 import { assertStandardSet } from '../../../utils/standardSetRestriction'
+import { resolveLoosterCost } from '../../../utils/loosterCost'
 import { formatPlayerName } from '~/utils/playerNames'
-import { DEFAULT_LOOSTER_COST } from '~/utils/leagueSettings'
 import { getShopItemByType, getStartedSeasonCount, isShopReleased, shopReleaseMoment } from '~/utils/shopOptions'
 
 type PurchaseBody = {
@@ -54,9 +54,7 @@ export default defineEventHandler(async (event) => {
   await connectToDatabase()
   await ensurePlayerExists(playerName)
   const settingsDoc = await Settings.findOne({ key: 'league' }).lean()
-  const loosterCost = Number.isFinite(Number(settingsDoc?.shop?.loosterCost))
-    ? Number(settingsDoc?.shop?.loosterCost)
-    : DEFAULT_LOOSTER_COST
+  const loosterCost = await resolveLoosterCost(settingsDoc?.shop)
   const shopItem = getShopItemByType(type, settingsDoc, loosterCost) 
     ?? getReleasedShopCard(storedShopCards(settingsDoc), type, getStartedSeasonCount(settingsDoc))
 

@@ -41,6 +41,7 @@ const { connected, send } = usePlaySocket({
       cursorLayer.value?.receive(event)
     } else if (event.type === 'table') {
       if (state.value?.savedAt !== event.state.savedAt) savingTurn.value = false
+      settleMoves(event.state)
       state.value = event.state
       // A result put to the table, yours or someone else's, replaces the form.
       if (event.state.finishVote && finishOpen.value) {
@@ -49,6 +50,8 @@ const { connected, send } = usePlaySocket({
       }
     } else if (event.type === 'error') {
       message.value = withKnownDisplayNames(event.message)
+      // Refused: the cards go back to where the table has them.
+      forgetMoves()
       savingTurn.value = false
       recording.value = false
     } else if (event.type === 'finished') {
@@ -68,6 +71,7 @@ const { connected, send } = usePlaySocket({
     hoveredId.value = ''
     savingTurn.value = false
     recording.value = false
+    forgetMoves()
     closeMenu()
     // Whoever was pointing will point again once the table is back.
     cursorLayer.value?.clear()
@@ -75,7 +79,92 @@ const { connected, send } = usePlaySocket({
   },
 })
 
-const cards = computed(() => state.value?.cards ?? [])
+// ── Moves on their way to the table ─────────────────────────────────────────
+
+// A card you move shows in its new place right away. Until the table answers it would otherwise
+// jump back to where it was picked up for a moment, and then snap to where it was dropped.
+type PendingMove = { zone: PlayZone, controller?: string, x?: number, y?: number, faceDown: boolean, timer: ReturnType<typeof setTimeout> }
+const pendingMoves = shallowRef<ReadonlyMap<string, PendingMove>>(new Map())
+// Long enough for a slow connection; a move the table never answers gives the card back its place.
+const PENDING_MS = 3000
+
+function expectMoves(entries: ReadonlyArray<{ id: string, x?: number, y?: number }>, move: { zone: PlayZone, controller?: string, faceDown?: boolean }) {
+  const next = new Map(pendingMoves.value)
+  for (const entry of entries) {
+    if (entry.id === LIBRARY_TOP) continue
+    clearTimeout(next.get(entry.id)?.timer)
+    const battlefield = move.zone === 'battlefield'
+    next.set(entry.id, {
+      zone: move.zone,
+      controller: battlefield ? move.controller ?? you.value : move.zone === 'stack' ? you.value : undefined,
+      x: battlefield ? entry.x : undefined,
+      y: battlefield ? entry.y : undefined,
+      faceDown: move.faceDown === true && ['battlefield', 'exile', 'stack'].includes(move.zone),
+      timer: setTimeout(() => forgetMoves([entry.id]), PENDING_MS),
+    })
+  }
+  pendingMoves.value = next
+}
+
+function forgetMoves(ids?: Iterable<string>) {
+  if (!pendingMoves.value.size) return
+  const next = new Map(pendingMoves.value)
+  for (const id of ids ?? [...next.keys()]) {
+    clearTimeout(next.get(id)?.timer)
+    next.delete(id)
+  }
+  if (next.size !== pendingMoves.value.size) pendingMoves.value = next
+}
+
+// The table's answer: every move it now shows is done. A card that left your sight (into a
+// library, or a token taken off the battlefield) is done too.
+function settleMoves(view: TableView) {
+  if (!pendingMoves.value.size) return
+  const byId = new Map(view.cards.map(card => [card.id, card]))
+  const searched = new Set((view.library ?? []).map(card => card.id))
+  const close = (a?: number, b?: number) => a === b || (a !== undefined && b !== undefined && Math.abs(a - b) < 0.05)
+  forgetMoves([...pendingMoves.value].filter(([id, move]) => {
+    const card = byId.get(id)
+    if (!card) return move.zone === 'library' || !searched.has(id)
+    return (card.zone === move.zone && (move.zone !== 'battlefield' || (close(card.x, move.x) && close(card.y, move.y))))
+  }).map(([id]) => id))
+}
+
+// The table as the server sent it, with your unanswered moves already made, the way the server
+// makes them: a card that changes zones comes untapped and turned face up, at the end of its pile.
+const cards = computed(() => {
+  const list = state.value?.cards ?? []
+  const pending = pendingMoves.value
+  if (!pending.size) return list
+  const kept: TableCard[] = []
+  const moved: TableCard[] = []
+  const place = (card: TableCard, move: PendingMove) => {
+    if (move.zone === 'library' || (card.token && move.zone !== 'battlefield')) return
+    if (card.zone === 'battlefield' && move.zone === 'battlefield') {
+      kept.push({ ...card, controller: move.controller ?? card.controller, x: move.x, y: move.y })
+      return
+    }
+    if (card.zone === move.zone) {
+      kept.push(card)
+      return
+    }
+    moved.push({
+      ...card, zone: move.zone, controller: move.controller ?? card.owner, x: move.x, y: move.y,
+      tapped: false, faceDown: move.faceDown, transformed: false, counters: undefined,
+    })
+  }
+  for (const card of list) {
+    const move = pending.get(card.id)
+    if (move) place(card, move)
+    else kept.push(card)
+  }
+  // A card taken out of your library while you search it.
+  for (const card of state.value?.library ?? []) {
+    const move = pending.get(card.id)
+    if (move) place(card, move)
+  }
+  return [...kept, ...moved]
+})
 const players = computed(() => state.value?.players ?? [])
 const you = computed(() => state.value?.you ?? '')
 const self = computed(() => players.value.find(player => player.key === you.value))
@@ -176,7 +265,10 @@ function changeDamage(player: TablePlayer, commander: string, delta: number) {
 function act(action: TableAction) {
   if (!canPlay.value) return
   message.value = ''
-  if (send({ type: 'action', action }) && action.type === 'pass') savingTurn.value = true
+  if (!send({ type: 'action', action })) return
+  if (action.type === 'pass') savingTurn.value = true
+  else if (action.type === 'move') expectMoves([action], action)
+  else if (action.type === 'moveMany') expectMoves(action.cards, action)
 }
 
 // The stack stays open while anything is on it, so no spell can be hidden from the table.
@@ -1509,7 +1601,12 @@ const tokenOpen = ref(false)
 const tokenName = ref('')
 const tokenNote = ref('')
 const libraryFilter = ref('')
-const library = computed(() => state.value?.library)
+// While you search it; a card you just took out has left it already.
+const library = computed(() => {
+  const list = state.value?.library
+  const pending = pendingMoves.value
+  return list && pending.size ? list.filter(card => (pending.get(card.id)?.zone ?? 'library') === 'library') : list
+})
 
 // One panel lists a pile in order, top card first: your library while you search
 // it, or anyone's graveyard or exile.
@@ -1574,7 +1671,7 @@ function trackPointer(event: MouseEvent) {
   pointer.y = event.clientY
   if (event.type === 'mousemove') settling.value = false
 }
-const allVisibleCards = computed(() => [...cards.value, ...(state.value?.library ?? [])])
+const allVisibleCards = computed(() => [...cards.value, ...(library.value ?? [])])
 const menuCard = computed(() => allVisibleCards.value.find(card => card.id === menu.value.id))
 const hovered = computed(() => allVisibleCards.value.find(card => card.id === (hoveredId.value || menu.value.id)))
 // The commander damage chip under the pointer: Alt shows that commander's card.

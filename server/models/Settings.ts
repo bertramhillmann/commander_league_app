@@ -32,6 +32,8 @@ export interface ISettings extends Document {
   }
   shop?: {
     loosterCost?: number
+    /** The price follows the number of players (server/utils/loosterCost.ts). */
+    autoLoosterCost?: boolean
     /** Percent (0–100) of a Looster's euro price that goes to the prize pool. */
     loosterPrizePoolShare?: number
     commanderSlot2Cost?: number

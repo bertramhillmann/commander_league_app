@@ -31,12 +31,36 @@
           <div class="settings-subgrid">
             <label class="form-field">
               <span class="form-label">Looster Cost (L-Points)</span>
-              <input v-model.number="form.loosterCost" type="number" step="any" min="0" class="form-input" />
+              <input
+                v-if="autoCost.cost !== null && form.autoLoosterCost"
+                :value="autoCost.cost"
+                type="number"
+                class="form-input"
+                disabled
+              />
+              <input v-else v-model.number="form.loosterCost" type="number" step="any" min="0" class="form-input" />
+              <span v-if="form.autoLoosterCost && autoCost.cost === null" class="form-help form-help--error">
+                {{ autoCost.playerCount }} player{{ autoCost.playerCount === 1 ? '' : 's' }} fill no more than one {{ AUTO_LOOSTER_POD_SIZE }}-player pod, so nobody misses games: this price is used until more players join.
+              </span>
             </label>
             <label class="form-field">
               <span class="form-label">Prize Pool Share (%)</span>
               <input v-model.number="form.loosterPrizePoolShare" type="number" step="any" min="0" max="100" class="form-input" />
               <span class="form-help">How much of the euro price of a bought Looster the buyer owes the prize pool.</span>
+            </label>
+            <label class="toggle-field toggle-field--wide">
+              <input v-model="form.autoLoosterCost" type="checkbox" class="toggle-field__input" />
+              <span class="toggle-field__copy">
+                <span class="toggle-field__label">Set the cost from the number of players</span>
+                <span class="toggle-field__hint">
+                  About {{ AUTO_LOOSTER_LOOSTERS_PER_PLAYER }} Loosters per player over the league (one a week) from missed games alone,
+                  if every player plays {{ AUTO_LOOSTER_GAMES_PER_PLAYER }} games in {{ AUTO_LOOSTER_POD_SIZE }}-player pods.
+                  Now: {{ autoCost.playerCount }} players → {{ fmt(autoCost.leagueGames) }} games, {{ fmt(autoCost.missedGames) }} missed per player
+                  × {{ missedPodPoints }} L-Points = {{ fmt(autoCost.missedLoosterPoints) }} L-Points ÷ {{ AUTO_LOOSTER_LOOSTERS_PER_PLAYER }}
+                  = <strong>{{ autoCost.cost ?? '–' }} L-Points</strong>.
+                  The cost follows when players join; Loosters already bought keep their price.
+                </span>
+              </span>
             </label>
             <label class="toggle-field toggle-field--wide">
               <input v-model="form.standardSetsOnly" type="checkbox" class="toggle-field__input" />
@@ -144,6 +168,14 @@ import { computed, reactive, ref } from 'vue'
 import { buildLeagueSeasonRanges, hasActiveSeasons, type ShopRelease } from '~/utils/leagueSettings'
 import type { AdminShopSettings } from '~/utils/shopOptions'
 import { STANDARD_SETS } from '~/utils/standardSets'
+import {
+  AUTO_LOOSTER_GAMES_PER_PLAYER,
+  AUTO_LOOSTER_LOOSTERS_PER_PLAYER,
+  AUTO_LOOSTER_POD_SIZE,
+  calcAutoLoosterCost,
+  formatLoosterPoints,
+  getMissedGameLoosterPoints,
+} from '~/utils/loosterPoints'
 
 definePageMeta({ middleware: [] })
 
@@ -161,11 +193,13 @@ type CardRow = { id: number, name: string, cost: NumberField, season: number }
 
 const form = reactive({
   loosterCost: 0 as NumberField,
+  autoLoosterCost: false,
   loosterPrizePoolShare: 50 as NumberField,
   standardSetsOnly: false,
   slots: [] as SlotRow[],
   cards: [] as CardRow[],
 })
+const playerCount = ref(0)
 const loaded = ref(false)
 const saving = ref(false)
 const successMessage = ref('')
@@ -176,10 +210,12 @@ const { data, error: loadError } = await useFetch<AdminShopSettings>('/api/admin
 if (data.value) applySettings(data.value)
 else if (isAdmin.value) errorMessage.value = loadError.value?.data?.statusMessage ?? 'Failed to load the shop settings.'
 
-function applySettings({ shop, cards }: AdminShopSettings) {
+function applySettings({ shop, cards, playerCount: players }: AdminShopSettings) {
   const slot = (label: string, cost: number, release: ShopRelease): SlotRow =>
     ({ label, cost, from: release.date ? 'date' : release.season, season: release.season, date: release.date })
   form.loosterCost = shop.loosterCost
+  form.autoLoosterCost = shop.autoLoosterCost
+  playerCount.value = players
   form.loosterPrizePoolShare = shop.loosterPrizePoolShare
   form.standardSetsOnly = shop.standardSetsOnly
   form.slots = [
@@ -189,6 +225,12 @@ function applySettings({ shop, cards }: AdminShopSettings) {
   form.cards = cards.map((card) => ({ ...card, id: nextCardId++ }))
   loaded.value = true
 }
+
+// ── Automatic Looster cost ───────────────────────────────────────────────────
+
+const autoCost = computed(() => calcAutoLoosterCost(playerCount.value))
+const missedPodPoints = getMissedGameLoosterPoints(AUTO_LOOSTER_POD_SIZE)
+const fmt = (value: number) => formatLoosterPoints(value)
 
 // ── Seasons ──────────────────────────────────────────────────────────────────
 
@@ -280,6 +322,7 @@ async function save() {
       body: {
         shop: {
           loosterCost: form.loosterCost,
+          autoLoosterCost: form.autoLoosterCost,
           loosterPrizePoolShare: form.loosterPrizePoolShare,
           standardSetsOnly: form.standardSetsOnly,
           commanderSlot2Cost: second!.cost,

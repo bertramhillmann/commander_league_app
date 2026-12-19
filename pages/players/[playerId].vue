@@ -344,26 +344,28 @@
 
               <!-- Current MMR, plus the MMR counted toward the player rating -->
               <div class="cmd-row__ratings">
-                <span class="cmd-row__rating" title="Current commander MMR">
+                <span
+                  class="cmd-row__rating"
+                  :class="{ 'cmd-row__rating--counting': getCommanderCountedMmrSource(cmd.name) === 'current' }"
+                  :title="getCommanderCountedMmrSource(cmd.name) === 'current'
+                    ? getCommanderCountingTooltip(cmd.name)
+                    : 'Current commander MMR'"
+                >
                   <IconsMmrIcon :size="20" />
                   {{ formatCommanderMmr(cmd.mmr) }}
                 </span>
                 <span
                   class="cmd-row__rating cmd-row__rating--peak"
-                  :class="{ 'cmd-row__rating--sorted': sortKey === 'peakMmr' }"
-                  title="Peak commander MMR"
+                  :class="getCommanderCountedMmrSource(cmd.name) === 'peak'
+                    ? 'cmd-row__rating--counting'
+                    : { 'cmd-row__rating--sorted': sortKey === 'peakMmr' }"
+                  :title="getCommanderCountedMmrSource(cmd.name) === 'peak'
+                    ? getCommanderCountingTooltip(cmd.name)
+                    : 'Peak commander MMR'"
                 >
                   <span class="cmd-row__rating-label">Peak</span>
                   <IconsMmrIcon :size="16" />
                   {{ formatCommanderMmr(cmd.peakMmr) }}
-                </span>
-                <span
-                  v-if="isCommanderCounting(cmd.name)"
-                  class="cmd-row__rating cmd-row__rating--counting"
-                  :title="getCommanderCountingTooltip(cmd.name)"
-                >
-                  <IconsPlayerRatingIcon :size="20" />
-                  {{ formatCommanderMmr(getAverageCommanderMmrInsight(cmd.name)?.usedMmr ?? 0) }}
                 </span>
               </div>
 
@@ -1112,6 +1114,12 @@ function getAverageCommanderMmrInsightLabel(commanderName: string) {
 
 function isCommanderCounting(commanderName: string) {
   return getAverageCommanderMmrInsight(commanderName)?.status === 'counted'
+}
+
+// Which MMR chip (current or peak) feeds the player's Avg Cmdr MMR, for tribute commanders only.
+function getCommanderCountedMmrSource(commanderName: string): 'current' | 'peak' | null {
+  if (!isCommanderCounting(commanderName)) return null
+  return averageCommanderMmrInsight.value?.usePeakCommanderMmr ? 'peak' : 'current'
 }
 
 function getCommanderCountingTooltip(commanderName: string) {
@@ -3420,16 +3428,6 @@ $cmd-counting-color: #72d6a2;
     font-variant-numeric: tabular-nums;
     text-shadow: 0 0 18px rgba($color-accent, 0.2);
 
-    &--counting {
-      color: $cmd-counting-color;
-      text-shadow: 0 0 18px rgba($cmd-counting-color, 0.3);
-      cursor: help;
-
-      img {
-        filter: drop-shadow(0 0 6px rgba($cmd-counting-color, 0.8));
-      }
-    }
-
     &--peak {
       font-size: 1.05rem;
       color: rgba($color-accent, 0.72);
@@ -3439,6 +3437,17 @@ $cmd-counting-color: #72d6a2;
     &--sorted {
       color: $color-accent;
       text-shadow: 0 0 18px rgba($color-accent, 0.2);
+    }
+
+    // Last, so the tribute green wins over the peak chip's muted colour.
+    &--counting {
+      color: $cmd-counting-color;
+      text-shadow: 0 0 18px rgba($cmd-counting-color, 0.3);
+      cursor: help;
+
+      img {
+        filter: drop-shadow(0 0 6px rgba($cmd-counting-color, 0.8));
+      }
     }
   }
 

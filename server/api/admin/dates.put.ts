@@ -3,6 +3,7 @@ import { EventArtwork } from '../../models/EventArtwork'
 import { Settings } from '../../models/Settings'
 import { sendDateReminders } from '../../utils/dateReminders'
 import { toPublicSettings } from '../../utils/leagueSettingsDocument'
+import { withPlayerLoosterCost } from '../../utils/loosterCost'
 import { connectToDatabase } from '../../utils/mongoose'
 import { noStore, requireAdminSession } from '../../utils/playerAuth'
 import { cardCatalogDatabase } from '../../utils/cardCatalog'
@@ -38,7 +39,7 @@ export default defineEventHandler(async (event) => {
   // A date moved into (or out of) the coming week: players hear about it right away.
   await sendDateReminders().catch((error) => console.warn('[Dates] Could not send reminders', error?.message))
 
-  return { settings: toPublicSettings(updated!) }
+  return { settings: await withPlayerLoosterCost(toPublicSettings(updated!)) }
 })
 
 const SET_CODE = /^[a-z0-9]{2,6}$/

@@ -37,6 +37,8 @@ export interface ShopCardConfig {
 export interface AdminShopSettings {
   shop: ResolvedLeagueSettings['shop']
   cards: ShopCardConfig[]
+  /** Players the automatic Looster price counts (server/utils/loosterCost.ts). */
+  playerCount: number
 }
 
 /** The single cards as pages get them (/api/shop/cards): later seasons only as a number, their cards are a surprise. */

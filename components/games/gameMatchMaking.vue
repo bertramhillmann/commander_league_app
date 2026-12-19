@@ -380,14 +380,14 @@ function isReady(name: string) {
           <UIPlayEmbers :speed="2" :max="30" />
           <span class="mm__invite-label">Send {{ pendingInvites.length === 1 ? 'invitation' : `${pendingInvites.length} invitations` }}</span>
         </button>
-        <template v-if="missingDecks.length && !deckError">
-          <p class="mm__create-msg">
-            <strong>{{ missingDecks.join(', ') }}</strong>
-            {{ missingDecks.length === 1 ? 'needs' : 'need' }} a legal Cardpool deck. Faulty decks can't be picked.
-          </p>
-          <NuxtLink v-if="needsOwnDeck" :to="ownCardpool" class="mm__table-link">Open your Cardpool</NuxtLink>
-        </template>
-        <button v-if="missingDecks.length || deckError" type="button" class="mm__refresh-decks" @click="refreshPlayDecks()">Refresh decks</button>
+        <p v-if="missingDecks.length && !deckError" class="mm__create-msg mm__create-msg--warn">
+          <strong class="mm__deck-names">{{ missingDecks.join(', ') }}</strong>
+          {{ missingDecks.length === 1 ? 'needs' : 'need' }} a legal Cardpool deck. Faulty decks can't be picked.
+        </p>
+        <div v-if="missingDecks.length || deckError" class="mm__create-actions">
+          <NuxtLink v-if="needsOwnDeck && !deckError" :to="ownCardpool" class="mm__cardpool-btn">Open your Cardpool</NuxtLink>
+          <button type="button" class="mm__ghost-btn" @click="refreshPlayDecks()">Refresh decks</button>
+        </div>
       </div>
 
       <div class="mm__picker" role="group" aria-label="Players">
@@ -1188,11 +1188,14 @@ function isReady(name: string) {
     text-decoration: underline;
   }
 
-  &__refresh-decks {
-    align-self: flex-start;
-    color: $color-text-muted;
-    text-decoration: underline;
-    cursor: pointer;
+  &__cardpool-btn {
+    padding: 9px 16px;
+    @include button-minor(0.66rem);
+  }
+
+  &__deck-names {
+    color: $color-accent-light;
+    font-weight: $font-weight-semibold;
   }
 
   &__create-btn {

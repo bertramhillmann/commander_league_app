@@ -137,6 +137,8 @@ export interface LeagueSettingsDocument {
   }
   shop?: {
     loosterCost?: number
+    /** Set `loosterCost` from the number of players (utils/loosterPoints: calcAutoLoosterCost). */
+    autoLoosterCost?: boolean
     /** Percent (0–100) of a Looster's euro price that goes to the prize pool. */
     loosterPrizePoolShare?: number
     commanderSlot2Cost?: number
@@ -174,6 +176,7 @@ export interface ResolvedLeagueSettings {
   seasons: SeasonConfig
   shop: {
     loosterCost: number
+    autoLoosterCost: boolean
     loosterPrizePoolShare: number
     commanderSlot2Cost: number
     commanderSlot3Cost: number
@@ -272,6 +275,7 @@ export function getResolvedLeagueSettings(settings?: LeagueSettingsDocument | nu
     },
     shop: {
       loosterCost: toNumberOr(source?.shop?.loosterCost, DEFAULT_LOOSTER_COST),
+      autoLoosterCost: source?.shop?.autoLoosterCost === true,
       loosterPrizePoolShare: Math.min(100, Math.max(0, toNumberOr(source?.shop?.loosterPrizePoolShare, DEFAULT_LOOSTER_PRIZE_POOL_SHARE))),
       commanderSlot2Cost: toNumberOr(source?.shop?.commanderSlot2Cost, DEFAULT_COMMANDER_SLOT_2_COST),
       commanderSlot3Cost: toNumberOr(source?.shop?.commanderSlot3Cost, DEFAULT_COMMANDER_SLOT_3_COST),

@@ -7,8 +7,8 @@ import { loosterCardPrinting, syncPurchaseCards } from '../../utils/cardpoolCard
 import { getPlayerSession, isAdminUser } from '../../utils/playerAuth'
 import { normalizeEuroPrice, parsePurchaseDate, validateAndCanonicalizeOptionalCards } from '../../utils/purchases'
 import { formatPlayerName } from '~/utils/playerNames'
-import { DEFAULT_LOOSTER_COST } from '~/utils/leagueSettings'
 import { assertStandardSet } from '../../utils/standardSetRestriction'
+import { resolveLoosterCost } from '../../utils/loosterCost'
 
 type PurchaseImportEntry = {
   player?: string
@@ -43,9 +43,7 @@ export default defineEventHandler(async (event) => {
   await connectToDatabase()
 
   const settingsDoc = await Settings.findOne({ key: 'league' }).lean()
-  const loosterCost = Number.isFinite(Number(settingsDoc?.shop?.loosterCost))
-    ? Number(settingsDoc?.shop?.loosterCost)
-    : DEFAULT_LOOSTER_COST
+  const loosterCost = await resolveLoosterCost(settingsDoc?.shop)
 
   const onlyStandardSets = settingsDoc?.shop?.standardSetsOnly === true
   if (onlyStandardSets) {
