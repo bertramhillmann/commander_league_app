@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {
-  AREA_TEXT_MAX, CARD_BACK_IMAGE, LIBRARY_TOP, PLAY_ZONES, PT_COUNTERS, canHandle, formatCounter, isLandCard, landOrder, landSlots,
+  AREA_TEXT_MAX, CARD_BACK_IMAGE, TABLE_FELTS, LIBRARY_TOP, PLAY_ZONES, PT_COUNTERS, canHandle, formatCounter, isLandCard, landOrder, landSlots,
   type CardToken, type LogPart, type PlayEvent, type PlayPlacement, type PlayZone, type TableAction, type TableArea, type TableCard,
   type TableEvent, type TableFelt, type TablePlayer, type TableView,
 } from '~/utils/play'
@@ -231,22 +231,28 @@ const expandedSeats = ref<string[]>([])
 // Sound effects: on unless you turn them off, at the volume you set.
 const sounds = ref(true)
 const soundVolume = ref(0.6)
+// The soundtrack, once there is one: on unless you turn it off, at its own volume.
+const music = ref(true)
+const musicVolume = ref(0.4)
 const VIEW_KEY = TABLE_VIEW_KEY
 onMounted(() => {
   try {
     const saved = JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}')
-    if (saved.felt === 'ember' || saved.felt === 'green') felt.value = saved.felt
+    if (TABLE_FELTS.includes(saved.felt)) felt.value = saved.felt
     if (typeof saved.showMats === 'boolean') showMats.value = saved.showMats
     if (typeof saved.sounds === 'boolean') sounds.value = saved.sounds
     if (typeof saved.soundVolume === 'number' && saved.soundVolume >= 0 && saved.soundVolume <= 1) soundVolume.value = saved.soundVolume
+    if (typeof saved.music === 'boolean') music.value = saved.music
+    if (typeof saved.musicVolume === 'number' && saved.musicVolume >= 0 && saved.musicVolume <= 1) musicVolume.value = saved.musicVolume
     if (Array.isArray(saved.expandedSeats)) expandedSeats.value = saved.expandedSeats.filter((key: unknown) => typeof key === 'string').slice(0, 50)
   } catch {
     // Unreadable settings fall back to the defaults.
   }
 })
-watch([felt, showMats, expandedSeats, sounds, soundVolume], () => {
+watch([felt, showMats, expandedSeats, sounds, soundVolume, music, musicVolume], () => {
   localStorage.setItem(VIEW_KEY, JSON.stringify({
     felt: felt.value, showMats: showMats.value, expandedSeats: expandedSeats.value, sounds: sounds.value, soundVolume: soundVolume.value,
+    music: music.value, musicVolume: musicVolume.value,
   }))
 })
 function setCompact(player: TablePlayer, compact: boolean) {
@@ -310,13 +316,14 @@ const sound = useTableSounds({ enabled: sounds, volume: soundVolume })
 // - A permanent put onto the battlefield from a hand, or resolving from the stack, flicks.
 //   Other players' hands are hidden, so their card counts as from their hand when it was not
 //   on the table before and their hand just got smaller.
-// - Moritz's cards tear instead, whenever he puts one down or moves one.
+// - Cards of players listed in TEARING_PLAYERS tear instead, whenever they are put down or moved.
 type Piles = { library: number, hand: number, shuffles: number, life: number }
 type Spot = { zone: PlayZone, x?: number, y?: number }
 let piles: Map<string, Piles> | undefined
 let spots: Map<string, Spot> | undefined
 const NOT_PERMANENT = /\b(Instant|Sorcery)\b/
-const TEARING_PLAYERS = new Set(['moritz'])
+// Players whose cards tear, by lowercase name. Off for now; Moritz was the first: 'moritz'.
+const TEARING_PLAYERS = new Set<string>()
 const tears = (key: string) => {
   const player = players.value.find(entry => entry.key === key)
   return [key, player?.name, displayName(player?.name)].some(name => Boolean(name) && TEARING_PLAYERS.has(String(name).trim().toLowerCase()))
@@ -1645,7 +1652,7 @@ onBeforeUnmount(() => {
           </button>
           <div v-if="settingsOpen" class="table-settings__body">
             <GamesPlayTableSettings
-              v-model:felt="felt" v-model:showMats="showMats" v-model:sounds="sounds" v-model:soundVolume="soundVolume"
+              v-model:felt="felt" v-model:showMats="showMats" v-model:sounds="sounds" v-model:soundVolume="soundVolume" v-model:music="music" v-model:musicVolume="musicVolume"
               :can-play="canPlay" :seated="!spectating" :turn-number="state.turnNumber"
               :events="state.events ?? []" :playmat="self?.playmat ?? ''" :tap-left="Boolean(self?.tapLeft)" :auto-lands="!self?.manualLands"
               @act="act" @playmat="savePlaymat" @tap="saveTapLeft" @lands="saveAutoLands"

@@ -126,7 +126,9 @@ export const MAX_AREAS = 20
 export type RestartVote = { by: string, required: string[], accepted: string[] }
 
 // Each viewer picks the cloth under every battlefield for themselves.
-export type TableFelt = 'green' | 'ember'
+export const TABLE_FELTS = ['green', 'blue', 'slate', 'ember'] as const
+export type TableFelt = typeof TABLE_FELTS[number]
+export const TABLE_FELT_LABELS: Record<TableFelt, string> = { green: 'Green felt', blue: 'Blue felt', slate: 'Slate', ember: 'Ember' }
 
 export const PLAYMAT_MAX_LENGTH = 500
 export const MAX_DIE_SIDES = 1000

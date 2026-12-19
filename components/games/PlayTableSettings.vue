@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { MAX_DIE_SIDES, PLAYMAT_MAX_LENGTH, normalizePlaymat, type TableAction, type TableEvent, type TableFelt } from '~/utils/play'
+import { MAX_DIE_SIDES, PLAYMAT_MAX_LENGTH, TABLE_FELTS, TABLE_FELT_LABELS, normalizePlaymat, type TableAction, type TableEvent, type TableFelt } from '~/utils/play'
 
 const { withKnownDisplayNames } = usePlayerNames()
 
@@ -19,6 +19,8 @@ const felt = defineModel<TableFelt>('felt', { required: true })
 const showMats = defineModel<boolean>('showMats', { required: true })
 const sounds = defineModel<boolean>('sounds', { required: true })
 const soundVolume = defineModel<number>('soundVolume', { required: true })
+const music = defineModel<boolean>('music', { required: true })
+const musicVolume = defineModel<number>('musicVolume', { required: true })
 const emit = defineEmits<{ act: [action: TableAction], playmat: [url: string], tap: [left: boolean], lands: [auto: boolean] }>()
 
 const sides = ref(20)
@@ -84,11 +86,11 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
       <h3>Your view <small>Only you see these</small></h3>
       <div class="settings__felt" role="radiogroup" aria-label="Battlefield style">
         <button
-          v-for="option in (['green', 'ember'] as const)" :key="option" type="button" role="radio"
+          v-for="option in TABLE_FELTS" :key="option" type="button" role="radio"
           class="settings__swatch" :class="[`settings__swatch--${option}`, { 'settings__swatch--on': felt === option }]"
           :aria-checked="felt === option" @click="felt = option"
         >
-          <i aria-hidden="true" />{{ option === 'green' ? 'Green felt' : 'Ember' }}
+          <i aria-hidden="true" />{{ TABLE_FELT_LABELS[option] }}
         </button>
       </div>
       <label class="settings__check">
@@ -103,6 +105,16 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
         <input
           type="range" min="0" max="1" step="0.05" :value="soundVolume" :disabled="!sounds" aria-label="Sound volume"
           @change="soundVolume = Number(($event.target as HTMLInputElement).value)"
+        >
+      </div>
+      <div class="settings__sound">
+        <label class="settings__check" title="Background music at the table (coming soon)">
+          <input v-model="music" type="checkbox">
+          <span>Soundtrack <small>coming soon</small></span>
+        </label>
+        <input
+          type="range" min="0" max="1" step="0.05" :value="musicVolume" :disabled="!music" aria-label="Soundtrack volume"
+          @change="musicVolume = Number(($event.target as HTMLInputElement).value)"
         >
       </div>
     </section>
@@ -307,6 +319,8 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
   }
 
   &--green i { background: radial-gradient(circle at 50% 45%, #34503f, #1c2c23); }
+  &--blue i { background: radial-gradient(circle at 50% 45%, #33506f, #1b2b40); }
+  &--slate i { background: radial-gradient(circle at 50% 45%, #34363a, #111213); }
   &--ember i { background: radial-gradient(circle at 50% 45%, #4a1a14, #1a0c0a 70%); }
 
   &--on {
@@ -348,6 +362,11 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
   cursor: pointer;
 
   input { accent-color: $color-accent; }
+
+  small {
+    color: $color-text-muted;
+    font-size: 0.68rem;
+  }
 }
 
 .settings__sound {

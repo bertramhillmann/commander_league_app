@@ -218,7 +218,7 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
 <template>
   <section
     class="seat" :data-seat="player.key"
-    :class="{ 'seat--top': top, 'seat--headless': headless, 'seat--zones-left': zones === 'left', 'seat--current': current, 'seat--out': player.conceded, 'seat--self': mine, 'seat--ember': felt === 'ember', 'seat--compact': compact }"
+    :class="{ 'seat--top': top, 'seat--headless': headless, 'seat--zones-left': zones === 'left', 'seat--current': current, 'seat--out': player.conceded, 'seat--self': mine, 'seat--blue': felt === 'blue', 'seat--slate': felt === 'slate', 'seat--ember': felt === 'ember', 'seat--compact': compact }"
   >
     <header v-if="!headless" class="seat__head">
       <PlayersPlayerPortrait
@@ -405,17 +405,76 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
     &.seat--zones-left { grid-template-areas: 'zones field'; }
   }
 
+  // On turn: a blood-red frame that smoulders, with a tongue of fire running round it,
+  // like the "Play a game" button.
   &--current {
-    border-color: rgba($color-accent, 0.75);
-    box-shadow:
-      inset 0 0 0 3px rgba(8, 7, 6, 0.9),
-      inset 0 0 0 4px rgba($color-accent, 0.2),
-      0 0 26px -6px rgba($color-accent, 0.45);
+    border-color: rgba($color-primary-light, 0.6);
+    animation: seat-smoulder 2.4s ease-in-out infinite;
+
+    &::before {
+      content: '';
+      position: absolute;
+      inset: -1px;
+      z-index: 4;
+      padding: 2px;
+      background: conic-gradient(
+        from var(--seat-flame-angle),
+        transparent 0deg,
+        transparent 160deg,
+        rgba($color-primary-dark, 0.6) 230deg,
+        rgba($color-primary, 0.9) 290deg,
+        $color-primary-light 330deg,
+        #f48034 352deg,
+        transparent 360deg
+      );
+      -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+      -webkit-mask-composite: xor;
+      mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+      animation: seat-flame 3.4s linear infinite;
+      pointer-events: none;
+    }
   }
 
   &--out {
     opacity: 0.5;
     filter: grayscale(0.7);
+  }
+}
+
+@property --seat-flame-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes seat-flame {
+  to { --seat-flame-angle: 360deg; }
+}
+
+// The red glow throbs unevenly, like a forge; the dark inner rings stay put.
+@keyframes seat-smoulder {
+  0%, 100% {
+    box-shadow: inset 0 0 0 3px rgba(8, 7, 6, 0.9), inset 0 0 0 4px rgba($color-primary-light, 0.2), 0 0 10px rgba($color-primary, 0.35);
+  }
+  30% {
+    box-shadow: inset 0 0 0 3px rgba(8, 7, 6, 0.9), inset 0 0 0 4px rgba($color-primary-light, 0.4), 0 0 24px rgba($color-primary-light, 0.5);
+  }
+  45% {
+    box-shadow: inset 0 0 0 3px rgba(8, 7, 6, 0.9), inset 0 0 0 4px rgba($color-primary-light, 0.25), 0 0 14px rgba($color-primary, 0.4);
+  }
+  70% {
+    box-shadow: inset 0 0 0 3px rgba(8, 7, 6, 0.9), inset 0 0 0 4px rgba(#f48034, 0.35), 0 0 28px rgba($color-primary-light, 0.55);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seat--current,
+  .seat--current::before {
+    animation: none;
+  }
+
+  .seat--current {
+    box-shadow: inset 0 0 0 3px rgba(8, 7, 6, 0.9), inset 0 0 0 4px rgba($color-primary-light, 0.3), 0 0 18px rgba($color-primary, 0.45);
   }
 }
 
@@ -552,6 +611,25 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   outline-offset: -1px;
   // Dims the felt outside the play area.
   box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.22);
+}
+
+// Blue felt: the green cloth's light and grain, dyed a deep navy.
+.seat--blue .seat__field {
+  background:
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.08  0 0 0 0 0.12  0 0 0 0 0.2  0 0 0 0.35 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"),
+    radial-gradient(ellipse at 50% 50%, #33506f, #253c56 62%, #1b2b40);
+
+  .seat__mark { color: rgba(#e4ecf6, 0.06); }
+}
+
+// Slate: a dark grey cloth fading to black at the rim, with no tint at all.
+.seat--slate .seat__field {
+  background:
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.14  0 0 0 0 0.14  0 0 0 0 0.15  0 0 0 0.35 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"),
+    radial-gradient(ellipse at 50% 50%, #34363a, #222326 62%, #111213);
+  box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.7), inset 0 0 0 1px rgba($color-accent, 0.08);
+
+  .seat__mark { color: rgba(#ffffff, 0.05); }
 }
 
 // Embers and ash: a charcoal cloth with a dim red glow, for players who prefer it to the felt.
