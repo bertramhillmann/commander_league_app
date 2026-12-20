@@ -57,7 +57,8 @@ export async function sendDateReminders(now = new Date()) {
   const reminders = doc ? dueDateReminders(getResolvedLeagueSettings(toPublicSettings(doc)), today) : []
 
   const current: string[] = []
-  const players = reminders.length ? await Player.find({}).select('nameKey').lean() : []
+  // Dormant players are not in the current league: no draft or season reminders for them.
+  const players = reminders.length ? await Player.find({ dormant: { $ne: true } }).select('nameKey').lean() : []
   for (const reminder of reminders) {
     const subject = reminder.kind === 'draft'
       ? `draft:${reminder.draft.id}:${reminder.draft.kind}:${reminder.draft.set}:${reminder.draft.date}`

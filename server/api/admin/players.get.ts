@@ -8,7 +8,7 @@ export default defineEventHandler(async (event) => {
   noStore(event)
   requireAdminSession(event)
   const [players, credentials] = await Promise.all([
-    Player.find({}).select('name nameKey displayName').sort({ name: 1 }).lean(),
+    Player.find({}).select('name nameKey displayName dormant dormantSince').sort({ name: 1 }).lean(),
     PlayerCredential.find({}).select('nameKey mustChangePassword passwordChangedAt').lean(),
   ])
   const byKey = new Map(credentials.map(credential => [credential.nameKey, credential]))
@@ -19,6 +19,8 @@ export default defineEventHandler(async (event) => {
     return {
       name: player.name,
       displayName: player.displayName ?? '',
+      dormant: Boolean(player.dormant),
+      dormantSince: player.dormantSince?.toISOString() ?? null,
       hasDatabasePassword: Boolean(credential),
       hasSharedPassword: envKeys.has(player.nameKey),
       mustChangePassword: Boolean(credential?.mustChangePassword),

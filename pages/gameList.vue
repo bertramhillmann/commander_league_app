@@ -798,10 +798,11 @@ function sampleGames<T>(items: T[], count: number) {
     }
   }
 
+  // Pinned below the sticky top menu (its height comes from TopMenu.vue).
   &__sidebar {
     position: sticky;
-    top: $spacing-6;
-    max-height: calc(100vh - #{$spacing-6} * 2);
+    top: calc(var(--top-menu-height, 0px) + #{$spacing-6});
+    max-height: calc(100vh - var(--top-menu-height, 0px) - #{$spacing-6} * 2);
     overflow-y: auto;
     scrollbar-width: thin;
     scrollbar-color: $border-color-strong transparent;

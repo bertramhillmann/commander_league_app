@@ -1,5 +1,5 @@
 <template>
-  <nav class="top-menu" aria-label="Primary">
+  <nav ref="menuEl" class="top-menu" aria-label="Primary">
     <NuxtLink to="/dashboard" class="top-menu__brand" aria-label="LCL 2027 dashboard">
       <span class="top-menu__brand-mark">LCL</span>
       <span class="top-menu__brand-season">
@@ -376,6 +376,29 @@ onMounted(() => {
 onBeforeUnmount(() => {
   clearTimeout(settleTimer)
   desktopQuery?.removeEventListener('change', closeOnDesktop)
+})
+
+// The menu is sticky and wraps on narrower screens: its measured height goes to
+// --top-menu-height on <html>, so sticky page parts can sit below it.
+const menuEl = ref<HTMLElement | null>(null)
+let menuObserver: ResizeObserver | null = null
+
+function publishMenuHeight() {
+  if (!menuEl.value) return
+  document.documentElement.style.setProperty('--top-menu-height', `${Math.ceil(menuEl.value.getBoundingClientRect().height)}px`)
+}
+
+onMounted(() => {
+  publishMenuHeight()
+  if (typeof ResizeObserver === 'undefined' || !menuEl.value) return
+  menuObserver = new ResizeObserver(publishMenuHeight)
+  menuObserver.observe(menuEl.value)
+})
+onBeforeUnmount(() => {
+  menuObserver?.disconnect()
+  // Admin pages bring their own menu: during navigation the next one may already be up.
+  const otherMenu = [...document.querySelectorAll('.top-menu')].some((element) => element !== menuEl.value)
+  if (!otherMenu) document.documentElement.style.removeProperty('--top-menu-height')
 })
 
 async function signOut() {

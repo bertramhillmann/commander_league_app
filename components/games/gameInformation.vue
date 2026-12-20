@@ -103,19 +103,20 @@ const props = defineProps<{
   gameId: string
 }>()
 
-const { players, gameRecords, standings } = useLeagueState()
+const { players, gameRecords, allStandings } = useLeagueState()
 const showDetailedHoverContent = false
 
 const record = computed(() => gameRecords.value[props.playerName]?.[props.gameId])
 
 const playerState = computed(() => players.value[props.playerName])
-const playerStanding = computed(() => standings.value.find((entry) => entry.name === props.playerName) ?? null)
+// allStandings: dormant players keep their rating here (rank 0, shown as —).
+const playerStanding = computed(() => allStandings.value.find((entry) => entry.name === props.playerName) ?? null)
 const rankingValueLabel = 'Rating'
 
 const currentRating = computed(() => playerStanding.value?.totalScore ?? 0)
 const currentRank = computed(() => {
   if (!playerState.value) return 0
-  return standings.value.find((entry) => entry.name === props.playerName)?.rank ?? 0
+  return playerStanding.value?.rank ?? 0
 })
 
 const avgRating = computed(() => {

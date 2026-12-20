@@ -11,6 +11,8 @@
         <p class="players-hero__subtitle">
           Login names never change. Reset a password to give a player a temporary one they must replace at their next sign-in;
           it is shown here once. The shared password from <code>playerLogins</code> keeps working alongside it.
+          A dormant player is not part of the current league: their games and cards are kept, but they leave the standings,
+          tables and player lists until you reactivate them.
         </p>
       </header>
 
@@ -52,16 +54,23 @@
             <tr>
               <th scope="col">Login name</th>
               <th scope="col">Display name</th>
+              <th scope="col">League</th>
               <th scope="col">Password</th>
               <th scope="col"><span class="visually-hidden">Actions</span></th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="player in players" :key="player.name">
+            <tr v-for="player in players" :key="player.name" :class="{ 'players-table__row--dormant': player.dormant }">
               <th scope="row" class="players-table__login">{{ player.name }}</th>
               <td>
                 <span v-if="player.displayName" class="players-table__display">{{ player.displayName }}</span>
                 <span v-else class="players-table__muted">—</span>
+              </td>
+              <td>
+                <span v-if="player.dormant" class="chip" :title="player.dormantSince ? `Dormant since ${formatDate(player.dormantSince)}` : undefined">
+                  Dormant
+                </span>
+                <span v-else class="chip chip--ok">Active</span>
               </td>
               <td>
                 <span class="players-table__chips">
@@ -81,6 +90,14 @@
                 >
                   Clear display name
                 </button>
+                <button
+                  type="button"
+                  class="btn btn--muted"
+                  :disabled="busy"
+                  @click="confirm = { kind: 'dormant', player: player.name, dormant: !player.dormant }"
+                >
+                  {{ player.dormant ? 'Reactivate' : 'Set dormant' }}
+                </button>
                 <button type="button" class="btn btn--ghost" :disabled="busy" @click="confirm = { kind: 'reset', player: player.name }">
                   Reset password
                 </button>
@@ -95,12 +112,20 @@
       id="admin-players-confirm"
       :open="Boolean(confirm)"
       eyebrow="Please confirm"
-      :title="confirm?.kind === 'reset' ? `Reset ${confirm.player}'s password?` : `Clear ${confirm?.player}'s display name?`"
+      :title="confirmTitle"
       @close="confirm = null"
     >
       <p v-if="confirm?.kind === 'reset'" class="admin-dialog__note">
         {{ confirm.player }} is signed out on every device and gets a temporary password, which you will see once.
         They have to choose a new password when they next sign in.
+      </p>
+      <p v-else-if="confirm?.kind === 'dormant' && confirm.dormant" class="admin-dialog__note">
+        {{ confirm.player }} leaves the current league: they are no longer shown in the standings, tables and player lists,
+        and cannot be picked for new games, trades or the shop. Their games, cards and purchases are kept,
+        and you can reactivate them at any time.
+      </p>
+      <p v-else-if="confirm?.kind === 'dormant'" class="admin-dialog__note">
+        {{ confirm.player }} rejoins the current league and is shown in the standings, tables and player lists again.
       </p>
       <p v-else-if="confirm" class="admin-dialog__note">
         “{{ confirm.displayName }}” is removed and {{ confirm.player }} is shown by their login name again. They can pick a new display name.
@@ -108,7 +133,7 @@
       <template #actions>
         <button type="button" class="btn btn--muted" :disabled="busy" @click="confirm = null">Cancel</button>
         <button type="button" class="btn btn--primary" :disabled="busy" @click="runConfirmed">
-          {{ busy ? 'Working…' : confirm?.kind === 'reset' ? 'Reset password' : 'Clear display name' }}
+          {{ busy ? 'Working…' : confirmAction }}
         </button>
       </template>
     </AdminDialog>
@@ -136,12 +161,17 @@
 type AdminPlayer = {
   name: string
   displayName: string
+  dormant: boolean
+  dormantSince: string | null
   hasDatabasePassword: boolean
   hasSharedPassword: boolean
   mustChangePassword: boolean
   passwordChangedAt: string | null
 }
-type Confirm = { kind: 'reset', player: string } | { kind: 'clear', player: string, displayName: string }
+type Confirm =
+  | { kind: 'reset', player: string }
+  | { kind: 'clear', player: string, displayName: string }
+  | { kind: 'dormant', player: string, dormant: boolean }
 
 definePageMeta({ middleware: [] })
 useHead({ title: 'Players · Admin' })
@@ -151,6 +181,7 @@ await refreshSession()
 if (!isAdmin.value) await navigateTo('/login')
 
 const { data: players, error, refresh } = await useFetch<AdminPlayer[]>('/api/admin/players', { key: 'admin-players' })
+const leagueState = useLeagueState()
 
 const confirm = ref<Confirm | null>(null)
 const issued = ref<{ player: string, password: string } | null>(null)
@@ -159,6 +190,25 @@ const copied = ref(false)
 const message = ref<{ tone: 'success' | 'error', text: string } | null>(null)
 const newName = ref('')
 const adding = ref(false)
+
+const confirmTitle = computed(() => {
+  const action = confirm.value
+  if (!action) return ''
+  if (action.kind === 'reset') return `Reset ${action.player}'s password?`
+  if (action.kind === 'dormant') return action.dormant ? `Set ${action.player} dormant?` : `Reactivate ${action.player}?`
+  return `Clear ${action.player}'s display name?`
+})
+
+const confirmAction = computed(() => {
+  const action = confirm.value
+  if (action?.kind === 'reset') return 'Reset password'
+  if (action?.kind === 'dormant') return action.dormant ? 'Set dormant' : 'Reactivate'
+  return 'Clear display name'
+})
+
+function formatDate(iso: string) {
+  return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })
+}
 
 function playerPath(name: string) {
   return `/api/admin/players/${encodeURIComponent(name)}`
@@ -198,6 +248,16 @@ async function runConfirmed() {
       const result = await $fetch<{ temporaryPassword: string }>(`${playerPath(action.player)}/reset-password`, { method: 'POST' })
       issued.value = { player: action.player, password: result.temporaryPassword }
       copied.value = false
+    } else if (action.kind === 'dormant') {
+      await $fetch(`${playerPath(action.player)}/dormant`, { method: 'PUT', body: { dormant: action.dormant } })
+      // Standings and tables leave out dormant players: recompute them if this tab has them loaded.
+      if (leagueState.loaded.value) void leagueState.refresh()
+      message.value = {
+        tone: 'success',
+        text: action.dormant
+          ? `${action.player} is dormant: kept with all their games, but no longer in the current league.`
+          : `${action.player} is back in the current league.`,
+      }
     } else {
       await $fetch(`${playerPath(action.player)}/display-name`, { method: 'DELETE' })
       usePlayerNames().setDisplayName(action.player, null)
@@ -368,6 +428,11 @@ function closeIssued() {
   }
 
   &__muted {
+    color: $color-text-muted;
+  }
+
+  &__row--dormant &__login,
+  &__row--dormant &__display {
     color: $color-text-muted;
   }
 

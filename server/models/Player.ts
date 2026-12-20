@@ -59,6 +59,10 @@ export interface IPlayer extends Document {
   // Places their lands by hand at the Commander table instead of in a row along the near edge.
   manualLands?: boolean
   initialSet?: IPlayerInitialSet
+  // Not in the current league: kept with all their games and cards, but left out of
+  // standings, tables and player pickers. Set by an admin (see /admin/players).
+  dormant?: boolean
+  dormantSince?: Date | null
   createdAt: Date
   updatedAt: Date
 }
@@ -106,6 +110,8 @@ const PlayerSchema = new Schema<IPlayer>(
     playmat: { type: String, default: '' },
     tapLeft: { type: Boolean, default: false },
     manualLands: { type: Boolean, default: false },
+    dormant: { type: Boolean, default: false },
+    dormantSince: { type: Date, default: null },
     initialSet: {
       type: new Schema<IPlayerInitialSet>({
         set: { type: String, default: '' },

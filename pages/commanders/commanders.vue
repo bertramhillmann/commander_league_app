@@ -188,7 +188,7 @@ interface CommanderRow {
   leaders: LeaderRow[]
 }
 
-const { commanders, gameRecords } = useLeagueState()
+const { commanders, gameRecords, isDormant } = useLeagueState()
 const { preloadCommanderImages, getCachedCommanderImage } = useImageCache()
 
 const sortOptions: Array<{ key: SortKey; label: string }> = [
@@ -206,7 +206,8 @@ const globalCommanderBaseline = computed(() =>
 
 const commanderRows = computed((): CommanderRow[] => {
   return Object.values(commanders.value)
-    .filter((commander) => commander.gamesPlayed > 0)
+    // Decks of dormant players stay in their games, but not in the current league's list.
+    .filter((commander) => commander.gamesPlayed > 0 && !isDormant(commander.playerName))
     .map((commander) => {
       const avgPoints = commander.gamesPlayed > 0
         ? round3(commander.totalBasePoints / commander.gamesPlayed)

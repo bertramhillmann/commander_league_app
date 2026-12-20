@@ -200,7 +200,7 @@ import { formatPlayerName } from '~/utils/playerNames'
 
 const { displayName } = usePlayerNames()
 
-const { gameRecords } = useLeagueState()
+const { gameRecords, isDormant } = useLeagueState()
 const { user } = useAuth()
 const { preloadCommanderImages, getCachedCommanderImage } = useImageCache()
 const loggedInPlayerName = computed(() => (user.value ? formatPlayerName(user.value) : ''))
@@ -224,6 +224,7 @@ const commanderArtUrls = ref(new Map<string, string>())
 
 const availablePlayers = computed(() =>
   Object.keys(gameRecords.value)
+    .filter((playerName) => !isDormant(playerName))
     .sort((a, b) => a.localeCompare(b)),
 )
 
@@ -250,6 +251,7 @@ function playerCommanderTier(playerName: string, commanderName: string): Command
 const pairingTable = computed(() => {
   const rows = Object.entries(gameRecords.value).flatMap(([playerName, recordsMap]) => {
     if (selectedPlayerFilter.value && playerName !== selectedPlayerFilter.value) return []
+    if (isDormant(playerName)) return []
     const byCommander = new Set(Object.values(recordsMap).map((record) => record.commander))
 
     return Array.from(byCommander).flatMap((commanderName) => {

@@ -6,13 +6,13 @@ import { normalizeStoredCards } from '../utils/cardpoolCards'
 import { chosenDisplay } from '../utils/starterDisplay'
 import type { InitialSetSummary } from '~/utils/cardSourceOptions'
 
-/** Every player with the starting set they scanned (if any), for the dashboard before the first games. */
+/** Every active player with the starting set they scanned (if any), for the dashboard before the first games. */
 export default defineEventHandler(async (event): Promise<{ players: InitialSetSummary[] }> => {
   if (!getPlayerSession(event)) throw createError({ statusCode: 401, statusMessage: 'Authentication required' })
 
   await connectToDatabase()
   const [players, pools] = await Promise.all([
-    Player.find({}).select('name nameKey initialSet').lean(),
+    Player.find({ dormant: { $ne: true } }).select('name nameKey initialSet').lean(),
     Cardpool.find({ 'cards.source': 'initial' }).select('playerNameKey cards').lean(),
   ])
   const initialCopies = new Map(pools.map((pool) => [

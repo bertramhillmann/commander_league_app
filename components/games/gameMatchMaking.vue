@@ -14,7 +14,7 @@ const props = withDefaults(defineProps<{
   showHeader: true,
 })
 
-const { games, gameRecords, players, standings, loading, error } = useLeagueState()
+const { games, gameRecords, players, standings, isDormant, loading, error } = useLeagueState()
 const commanderStats = usePlayerCommanderStats()
 const { preloadCommanderImages, getCachedCommanderImage } = useImageCache()
 const { data: retiredCommanderEntries } = await useFetch<Array<{ playerName: string; commanderName: string }>>('/api/retired-commanders')
@@ -70,7 +70,8 @@ const playerOptions = computed(() => {
     const key = normalizeDeckIdentityKey(name)
     if (!options.has(key)) options.set(key, { name, gamesPlayed: 0, overallMMR: 0, commanderCount: 0 })
   }
-  return [...options.values()]
+  // Dormant players are not in the current league: no pods with them.
+  return [...options.values()].filter(option => !isDormant(option.name))
 })
 // League standing per player, for the cards: rating, average and peak commander MMR, and top commander.
 const leagueStats = computed(() => new Map(standings.value.map(player => [normalizeDeckIdentityKey(player.name), {

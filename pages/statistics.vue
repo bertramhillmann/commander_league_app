@@ -917,7 +917,7 @@ import type { PrizePoolItemRecord } from '~/utils/prizePoolItems'
 
 const { displayName, withKnownDisplayNames } = usePlayerNames()
 
-const { gameRecords, games, leagueSnapshots, players, standings, loading, loaded, progress, checkNewGames } = useLeagueState()
+const { gameRecords, games, leagueSnapshots, players, standings, isDormant, loading, loaded, progress, checkNewGames } = useLeagueState()
 const { settings } = useLeagueSettings()
 const { user, isAdmin, ensureSession } = useAuth()
 const simulationMode = ref(false)
@@ -1506,7 +1506,8 @@ function averageCommanderMmr(playerName: string) {
 // ── Table rows ────────────────────────────────────────────────────────────────
 
 const table = computed(() => {
-  const playerSummaries = Object.values(players.value).map((player) => {
+  // Dormant players keep their games, but are not in the current league's table.
+  const playerSummaries = Object.values(players.value).filter((player) => !isDormant(player.name)).map((player) => {
     const records = Object.values(gameRecords.value[player.name] ?? {})
     const totalPoints = r3(records.reduce((sum, record) => sum + record.finalPoints, 0))
     const gamesPlayed = records.length
@@ -2127,10 +2128,12 @@ const commandersByPlayer = computed(() => {
 
 const filteredCommanderMmrSeries = computed(() => {
   const { series } = commanderMmrChartData.value
-  if (commanderHiddenPlayers.value.size === 0) return series
+  // Dormant players count as hidden: commanders only they played drop out of the chart.
+  const anyDormant = [...commandersByPlayer.value.keys()].some((playerName) => isDormant(playerName))
+  if (commanderHiddenPlayers.value.size === 0 && !anyDormant) return series
   const visibleCommanders = new Set<string>()
   for (const [playerName, commanders] of commandersByPlayer.value.entries()) {
-    if (!commanderHiddenPlayers.value.has(playerName)) {
+    if (!commanderHiddenPlayers.value.has(playerName) && !isDormant(playerName)) {
       for (const commander of commanders) visibleCommanders.add(commander)
     }
   }

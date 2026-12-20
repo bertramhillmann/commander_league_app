@@ -19,17 +19,23 @@
                 class="player-hero__portrait-img"
               />
               <span v-else class="player-hero__portrait-fallback">{{ shownPlayerName.slice(0, 2).toUpperCase() }}</span>
-              <span class="player-hero__rank-seal" :class="currentLeagueRank <= 3 ? `player-hero__rank-seal--${currentLeagueRank}` : ''">
+              <span
+                v-if="!playerIsDormant"
+                class="player-hero__rank-seal"
+                :class="currentLeagueRank <= 3 ? `player-hero__rank-seal--${currentLeagueRank}` : ''"
+              >
                 {{ currentLeagueRank }}
               </span>
             </div>
 
             <div class="player-hero__identity">
               <p class="player-hero__eyebrow">
-                Rank {{ currentLeagueRank }} of {{ standings.length }} · Season 2027
+                <template v-if="playerIsDormant">Not in the current league · Season 2027</template>
+                <template v-else>Rank {{ currentLeagueRank }} of {{ standings.length }} · Season 2027</template>
               </p>
               <h1 class="player-hero__name">{{ shownPlayerName }}</h1>
               <div class="player-hero__tags">
+                <span v-if="playerIsDormant" class="player-hero__tag">Dormant</span>
                 <span v-if="playerStanding?.provisional" class="player-hero__tag player-hero__tag--warn">Provisional rating</span>
                 <NuxtLink
                   v-if="signatureCommander"
@@ -835,7 +841,7 @@ function closeGameModal() {
   openGameModalId.value = null
 }
 
-const { games, commanders, players, gameRecords, leagueSnapshots, commanderTitleSelections, standings } = useLeagueState()
+const { games, commanders, players, gameRecords, leagueSnapshots, commanderTitleSelections, standings, allStandings, isDormant } = useLeagueState()
 const colorCoverage = usePlayerColorCoverage()
 const playerColorCoverage = computed(() => colorCoverage.value.get(playerId.value) ?? null)
 const { preloadCommanderImages, getCachedCommanderImage } = useImageCache()
@@ -850,7 +856,9 @@ function commanderAnchorId(commanderName: string) {
   return 'commander-' + normalizeDeckIdentityKey(commanderName)
 }
 
-const playerStanding = computed(() => standings.value.find((entry) => entry.name === playerId.value) ?? null)
+// A dormant player's profile stays reachable from their old games, with their rating but no rank.
+const playerIsDormant = computed(() => isDormant(playerId.value))
+const playerStanding = computed(() => allStandings.value.find((entry) => entry.name === playerId.value) ?? null)
 const chronologicalGames = computed(() => [...games.value].sort(compareGamesChronological))
 const leagueTimeline = computed(() =>
   buildPlayerLeagueTimeline(chronologicalGames.value, gameRecords.value, leagueSnapshots.value, playerId.value),
