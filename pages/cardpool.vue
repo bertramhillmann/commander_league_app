@@ -111,15 +111,29 @@
       </div>
 
       <!-- The players: each one's colour, and a way into their own cardpool. -->
-      <nav class="pool__aside" aria-label="Players' cardpools">
-        <p class="pool__aside-title">Players</p>
-        <ul class="pool-players">
-          <li v-for="player in players" :key="player.key">
-            <NuxtLink
-              class="pool-player"
-              :style="{ '--player-color': player.color }"
-              :to="{ path: `/players/${encodeURIComponent(player.playerName)}`, query: { tab: 'cardpool' } }"
-              :title="`Open ${player.shownName}'s cardpool`"
+      <!-- The players: a click shows only their cards (several at once); none picked shows everyone's.
+           Hovering a player offers the way into their own cardpool. -->
+      <nav class="pool__aside" aria-label="Filter by player">
+        <div class="pool__aside-head">
+          <p class="pool__aside-title">Players</p>
+          <button v-if="selectedPlayers.size" type="button" class="pool__aside-reset" @click="selectedPlayers = new Set()">
+            Show all
+          </button>
+        </div>
+        <ul class="pool-players" :class="{ 'pool-players--filtered': selectedPlayers.size > 0 }">
+          <li
+            v-for="player in players"
+            :key="player.key"
+            class="pool-player"
+            :class="{ 'pool-player--selected': selectedPlayers.has(player.key) }"
+            :style="{ '--player-color': player.color }"
+          >
+            <button
+              type="button"
+              class="pool-player__toggle"
+              :aria-pressed="selectedPlayers.has(player.key)"
+              :title="selectedPlayers.has(player.key) ? `Hide ${player.shownName}'s cards again` : `Show only ${player.shownName}'s cards (click more players to add them)`"
+              @click="togglePlayer(player.key)"
             >
               <span class="pool-player__swatch" aria-hidden="true" />
               <PlayersPlayerPortrait :name="player.playerName" :size="32" />
@@ -127,7 +141,14 @@
                 <span class="pool-player__name">{{ player.shownName }}<template v-if="player.isSelf"> (you)</template></span>
                 <small class="pool-player__meta">{{ player.unique }} cards · {{ player.inDeck }} in decks</small>
               </span>
-              <span class="pool-player__arrow" aria-hidden="true">→</span>
+              <span class="pool-player__check" aria-hidden="true">✓</span>
+            </button>
+            <NuxtLink
+              class="pool-player__link"
+              :to="{ path: `/players/${encodeURIComponent(player.playerName)}`, query: { tab: 'cardpool' } }"
+              :aria-label="`${player.shownName}'s cardpool`"
+            >
+              Cardpool →
             </NuxtLink>
           </li>
         </ul>
@@ -229,6 +250,34 @@ const players = computed<PoolPlayer[]>(() => {
 
 const playerByKey = computed(() => new Map(players.value.map((player) => [player.key, player])))
 
+// ── Player filter: none picked shows everyone; kept in the URL (?players=a,b) ─
+
+const route = useRoute()
+const router = useRouter()
+const selectedPlayers = ref(new Set(
+  String(route.query.players ?? '').split(',').map((key) => normalizeDeckIdentityKey(key)).filter(Boolean),
+))
+
+function togglePlayer(key: string) {
+  const next = new Set(selectedPlayers.value)
+  if (!next.delete(key)) next.add(key)
+  selectedPlayers.value = next
+}
+
+watch(selectedPlayers, (selected) => {
+  const players = selected.size ? [...selected].join(',') : undefined
+  if (players === route.query.players) return
+  void router.replace({ query: { ...route.query, players } })
+})
+
+// Players who left the list (dormant meanwhile) drop out of the filter.
+watch(players, (list) => {
+  if (!list.length) return
+  const known = new Set(list.map((player) => player.key))
+  const kept = [...selectedPlayers.value].filter((key) => known.has(key))
+  if (kept.length !== selectedPlayers.value.size) selectedPlayers.value = new Set(kept)
+})
+
 // ── The cards, one tile per card name, with who owns how many ────────────────
 
 interface CardOwner {
@@ -276,6 +325,17 @@ const poolCards = computed(() => {
 
 const { progress: cardDataProgress, toEntry } = useCardpoolCardData(() => [...poolCards.value.values()])
 
+/** The cards on screen: with players picked, only theirs, and only their copies counted. */
+const shownPoolCards = computed(() => {
+  if (selectedPlayers.value.size === 0) return poolCards.value
+  const shown = new Map<string, PoolCard>()
+  for (const [key, card] of poolCards.value) {
+    const owners = card.owners.filter((owner) => selectedPlayers.value.has(owner.key))
+    if (owners.length) shown.set(key, { ...card, owners })
+  }
+  return shown
+})
+
 function poolEntry(card: PoolCard): CardpoolEntry {
   return toEntry({
     name: card.name,
@@ -288,11 +348,11 @@ function poolEntry(card: PoolCard): CardpoolEntry {
   })
 }
 
-const allEntries = computed(() => [...poolCards.value.values()].map(poolEntry))
+const allEntries = computed(() => [...shownPoolCards.value.values()].map(poolEntry))
 const isEmpty = computed(() => allEntries.value.length === 0)
 
 const summaryItems = computed(() => [
-  { label: 'Players', value: players.value.length },
+  { label: 'Players', value: selectedPlayers.value.size || players.value.length },
   { label: 'Unique', value: allEntries.value.length },
   { label: 'Copies', value: allEntries.value.reduce((sum, entry) => sum + entry.quantity, 0) },
   { label: 'In decks', value: allEntries.value.filter((entry) => entry.inDeck).length },
@@ -314,7 +374,7 @@ function cardSearchTags(entry: CardpoolEntry): string[] {
   if (entry.reserved) tags.push('reserved', 'maybeboard')
   if (entry.irregular) tags.push('irregular')
   if (wantlist.has(entry.name)) tags.push('wanted', 'wantlist')
-  for (const owner of poolCards.value.get(entry.id)?.owners ?? []) {
+  for (const owner of shownPoolCards.value.get(entry.id)?.owners ?? []) {
     const player = playerByKey.value.get(owner.key)
     if (player) tags.push(player.shownName.toLowerCase(), player.playerName.toLowerCase())
   }
@@ -374,7 +434,7 @@ provide('cardpool-list-preview', computed(() =>
  * dot per owner tells whose it is. "In deck" when any owner's deck plays it.
  */
 function decorateCard(entry: CardpoolEntry): CardTileDecor {
-  const owners = poolCards.value.get(entry.id)?.owners ?? []
+  const owners = shownPoolCards.value.get(entry.id)?.owners ?? []
   const dots = owners.map((owner) => {
     const player = playerByKey.value.get(owner.key)
     return { color: player?.color ?? DECK_COLOR_PALETTE[0]!, label: player?.shownName ?? owner.key }
@@ -572,6 +632,26 @@ $sticky-top: calc(#{$menu-bottom} + #{$spacing-3});
     overflow-y: auto;
   }
 
+  &__aside-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: $spacing-2;
+  }
+
+  &__aside-reset {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: $color-accent;
+    @include ui-label(0.6rem);
+    cursor: pointer;
+
+    &:hover {
+      color: $color-accent-light;
+    }
+  }
+
   &__aside-title {
     @include ui-label(0.68rem);
     letter-spacing: 0.24em;
@@ -588,23 +668,41 @@ $sticky-top: calc(#{$menu-bottom} + #{$spacing-3});
 }
 
 .pool-player {
-  display: flex;
-  align-items: center;
-  gap: $spacing-3;
-  padding: $spacing-2 $spacing-3 $spacing-2 0;
+  position: relative;
   background: $color-bg-card;
-  color: $color-text;
-  text-decoration: none;
-  transition: background $transition-fast;
 
-  &:hover,
-  &:focus-visible {
+  &__toggle {
+    display: flex;
+    align-items: center;
+    gap: $spacing-3;
+    width: 100%;
+    padding: $spacing-2 $spacing-3 $spacing-2 0;
+    border: 0;
+    background: transparent;
+    color: $color-text;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background $transition-fast, opacity $transition-fast;
+  }
+
+  &:hover &__toggle,
+  &__toggle:focus-visible {
     background: color-mix(in srgb, var(--player-color) 12%, #{$color-bg-card});
+  }
 
-    .pool-player__arrow {
-      opacity: 1;
-      transform: none;
-    }
+  // Players picked: the others fade, the picked ones are tinted in their colour.
+  .pool-players--filtered &:not(.pool-player--selected) &__toggle {
+    opacity: 0.45;
+  }
+
+  .pool-players--filtered &:not(.pool-player--selected):hover &__toggle {
+    opacity: 0.8;
+  }
+
+  &--selected &__toggle {
+    background: color-mix(in srgb, var(--player-color) 20%, #{$color-bg-card});
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--player-color) 60%, transparent);
   }
 
   &__swatch {
@@ -630,15 +728,75 @@ $sticky-top: calc(#{$menu-bottom} + #{$spacing-3});
   }
 
   &__meta {
+    overflow: hidden;
     color: $color-text-muted;
     font-size: $font-size-xs;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
-  &__arrow {
+  // Room for the "Cardpool →" button while it shows: the text shortens instead of hiding under it.
+  &:hover &__text,
+  &:focus-within &__text {
+    padding-right: 92px;
+  }
+
+  &__check {
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border: 1px solid color-mix(in srgb, var(--player-color) 70%, transparent);
+    border-radius: 50%;
+    color: transparent;
+    font-size: 0.7rem;
+    transition: background $transition-fast, color $transition-fast;
+  }
+
+  &--selected &__check {
+    background: var(--player-color);
+    color: #0a0908;
+  }
+
+  // Into the player's own cardpool: shows while the row is hovered (or focused).
+  &__link {
+    position: absolute;
+    top: 50%;
+    right: 38px;
+    padding: 4px 10px;
+    border: 1px solid var(--player-color);
+    background: #0a0908;
     color: var(--player-color);
+    @include ui-label(0.6rem);
+    letter-spacing: 0.12em;
+    text-decoration: none;
+    white-space: nowrap;
     opacity: 0;
-    transform: translateX(-4px);
-    transition: opacity $transition-fast, transform $transition-fast;
+    pointer-events: none;
+    transform: translate(4px, -50%);
+    transition: opacity $transition-fast, transform $transition-fast, background $transition-fast;
+
+    &:hover,
+    &:focus-visible {
+      background: color-mix(in srgb, var(--player-color) 18%, #0a0908);
+    }
+  }
+
+  &:hover &__link,
+  &:focus-within &__link {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translate(0, -50%);
+  }
+
+  // No hover on touch screens: the way into the cardpool stays visible.
+  @media (hover: none) {
+    &__link {
+      opacity: 1;
+      pointer-events: auto;
+      transform: translate(0, -50%);
+    }
   }
 }
 
@@ -802,12 +960,33 @@ $sticky-top: calc(#{$menu-bottom} + #{$spacing-3});
   .pool-player {
     flex-shrink: 0;
 
+    &__toggle {
+      padding-right: $spacing-3;
+    }
+
+    &:hover .pool-player__text,
+    &:focus-within .pool-player__text {
+      padding-right: 0;
+    }
+
     &__meta {
       white-space: nowrap;
     }
 
-    &__arrow {
-      display: none;
+    // In the sideways row: below the name instead of over it.
+    &__link {
+      position: static;
+      display: block;
+      margin: 0 $spacing-2 $spacing-2;
+      text-align: center;
+      opacity: 1;
+      pointer-events: auto;
+      transform: none;
+    }
+
+    &:hover &__link,
+    &:focus-within &__link {
+      transform: none;
     }
   }
 }
