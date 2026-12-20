@@ -2,7 +2,7 @@
 import {
   AREA_TEXT_MAX, CARD_BACK_IMAGE, MIN_RECORDED_PLAYERS, TABLE_FELTS, LIBRARY_TOP, PLAY_ZONES, PT_COUNTERS, canHandle, formatCounter, isLandCard, landOrder, landSlots,
   type CardToken, type LogPart, type PlayEvent, type PlayPlacement, type PlayZone, type TableAction, type TableArea, type TableCard,
-  type TableEvent, type TableFelt, type TablePlayer, type TableView,
+  type TableEvent, type TableFelt, type TablePlayer, type TableSleeve, type TableView,
 } from '~/utils/play'
 import { fetchCardByName, getCardImageUrl } from '~/services/scryfallService'
 import { vDraggablePanel } from '~/composables/useDraggablePanel'
@@ -169,6 +169,8 @@ const cards = computed(() => {
 const players = computed(() => state.value?.players ?? [])
 const you = computed(() => state.value?.you ?? '')
 const self = computed(() => players.value.find(player => player.key === you.value))
+// Every card back at the table shows its owner's sleeve.
+const sleeveOf = provideSleeves(players)
 const canPlay = computed(() => connected.value && !savingTurn.value && !finishOpen.value && Boolean(self.value && !self.value.conceded))
 // Your own cards wherever they are, and anything on your battlefield.
 const mine = (card: TableCard) => canHandle(card, you.value)
@@ -409,6 +411,10 @@ function playmatOf(player: TablePlayer) {
 function savePlaymat(url: string) {
   message.value = ''
   send({ type: 'playmat', url })
+}
+function saveSleeve(sleeve: TableSleeve | null) {
+  message.value = ''
+  send({ type: 'sleeve', sleeve })
 }
 function saveTapLeft(left: boolean) {
   message.value = ''
@@ -1920,20 +1926,31 @@ function createToken() {
 
 // ── Draws fly from the library to the hand ──────────────────────────────────
 
-function flyCards(from: Element, to: Element, count: number, scale: number) {
+// owner: whose library the cards leave, so they fly in that player's sleeve.
+function flyCards(from: Element, to: Element, count: number, scale: number, owner: string) {
   const a = from.getBoundingClientRect()
   const b = to.getBoundingClientRect()
   if (!a.width || !b.width) return
   const dx = b.left + b.width / 2 - (a.left + a.width / 2)
   const dy = b.top + b.height / 2 - (a.top + a.height / 2)
+  const sleeve = sleeveOf(owner)
   for (let index = 0; index < Math.min(count, 7); index++) {
-    // Created outside Vue, so styled inline.
-    const card = document.createElement('img')
-    card.src = CARD_BACK_IMAGE
-    card.alt = ''
+    // Created outside Vue, so styled inline. A sleeve is its art inside a square black or white border.
+    const card = document.createElement(sleeve ? 'span' : 'img')
+    if (sleeve) {
+      const art = document.createElement('img')
+      art.src = sleeve.image
+      art.alt = ''
+      art.referrerPolicy = 'no-referrer'
+      Object.assign(art.style, { display: 'block', width: '100%', height: '100%', objectFit: 'cover' })
+      card.append(art)
+    } else {
+      Object.assign(card, { src: CARD_BACK_IMAGE, alt: '' })
+    }
     Object.assign(card.style, {
       position: 'fixed', left: `${a.left}px`, top: `${a.top}px`, width: `${a.width}px`, height: `${a.height}px`,
-      zIndex: '60', borderRadius: '5%', pointerEvents: 'none', boxShadow: '0 10px 24px rgba(0,0,0,0.85)',
+      zIndex: '60', borderRadius: sleeve ? '0' : '5%', pointerEvents: 'none', boxShadow: '0 10px 24px rgba(0,0,0,0.85)',
+      ...(sleeve ? { display: 'block', boxSizing: 'border-box', padding: `${a.width * 0.045}px`, background: sleeve.border === 'white' ? '#f3f1ec' : '#050505' } : {}),
     })
     document.body.append(card)
     card.animate([
@@ -1960,11 +1977,11 @@ watch(state, async (next, previous) => {
   const libraryOf = (key: string) => viewport.value?.querySelector(`[data-library="${CSS.escape(key)}"]`)
   const ownLibrary = libraryOf(next.you)
   const fanEl = document.querySelector('.hand-fan__cards')
-  if (drawn && ownLibrary && fanEl) flyCards(ownLibrary, fanEl, drawn, 1.3)
+  if (drawn && ownLibrary && fanEl) flyCards(ownLibrary, fanEl, drawn, 1.3, next.you)
   for (const { key, count } of others) {
     const from = libraryOf(key)
     const to = viewport.value?.querySelector(`[data-hand="${CSS.escape(key)}"]`)
-    if (from && to) flyCards(from, to, count, 0.4)
+    if (from && to) flyCards(from, to, count, 0.4, key)
   }
 })
 
@@ -2054,7 +2071,8 @@ onBeforeUnmount(() => {
               v-model:felt="felt" v-model:showMats="showMats" v-model:sounds="sounds" v-model:soundVolume="soundVolume" v-model:music="music" v-model:musicVolume="musicVolume"
               :can-play="canPlay" :seated="!spectating" :turn-number="state.turnNumber"
               :events="state.events ?? []" :playmat="self?.playmat ?? ''" :tap-left="Boolean(self?.tapLeft)" :auto-lands="!self?.manualLands"
-              @act="act" @playmat="savePlaymat" @tap="saveTapLeft" @lands="saveAutoLands"
+              :sleeve="self?.sleeve" :commander="(self?.commanders ?? []).map(commander => commander.name).join(' / ')"
+              @act="act" @playmat="savePlaymat" @tap="saveTapLeft" @lands="saveAutoLands" @sleeve="saveSleeve"
             />
           </div>
         </div>

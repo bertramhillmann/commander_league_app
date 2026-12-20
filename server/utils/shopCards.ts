@@ -4,10 +4,9 @@ import { formatCardName } from './playerData'
 import { cardNameCatalog } from './scryfallCatalog.mjs'
 import type { ShopCardConfig, ShopCards, ShopItem } from '~/utils/shopOptions'
 
-// The single cards in the shop, edited on the admin page "Shop". They stay on the
-// server: which cards a later season brings is a surprise, so pages get the released
-// cards from /api/shop/cards, and no more than a count for the others. Only admins
-// can read the whole list (/api/admin/shop).
+// The single cards in the shop, edited on the admin page "Shop". Pages get them from
+// /api/shop/cards: the released ones on sale, and those of later seasons to look at
+// until their season starts. Only admins can read and edit the list (/api/admin/shop).
 
 const DEFAULT_SHOP_CARD_COST = 120
 const MAX_SHOP_CARDS = 500
@@ -56,11 +55,11 @@ export function getShopCards(cards: ShopCardConfig[], startedSeasons: number): S
       .map(([season, list]) => ({ season, items: list.map(shopCardItem) })),
     upcoming: seasons
       .filter(([season]) => season > startedSeasons)
-      .map(([season, list]) => ({ season, count: list.length })),
+      .map(([season, list]) => ({ season, items: list.map(shopCardItem) })),
   }
 }
 
-/** A card on sale now. One of a later season is as unknown as one the shop never has. */
+/** A card on sale now. One of a later season cannot be bought yet, like one the shop never has. */
 export function getReleasedShopCard(cards: ShopCardConfig[], purchaseType: string, startedSeasons: number) {
   return getShopCards(cards, startedSeasons).released
     .flatMap(({ items }) => items)

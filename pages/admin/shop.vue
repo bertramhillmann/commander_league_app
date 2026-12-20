@@ -102,7 +102,7 @@
           <div class="settings-card__header">
             <h2 class="settings-card__title">Single Cards <small class="shop-cards__total">{{ form.cards.length }}</small></h2>
             <p class="settings-card__subtitle">
-              Every player can buy each card once. Cards of a later season appear face down in the shop: players see how many come, not which.
+              Every player can buy each card once. Cards of a later season are shown in the shop already and can be bought once their season starts.
             </p>
           </div>
 

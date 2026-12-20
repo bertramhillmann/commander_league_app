@@ -2,10 +2,10 @@ import { randomInt, randomUUID } from 'node:crypto'
 import {
   AREA_TEXT_MAX, LIBRARY_TOP, MAX_AREAS, MAX_DIE_SIDES, PLAY_ZONES, canHandle, scryfallImage,
   type FinishVote, type LiveTable, type LogPart, type PlayPlacement, type PlayZone, type RestartVote, type TableArea, type TableCard,
-  type TableEvent, type TableLogEntry, type TablePlayer, type TableView,
+  type TableEvent, type TableLogEntry, type TablePlayer, type TableSleeve, type TableView,
 } from '../../utils/play'
 
-export type TablePrefs = { playmat: string, tapLeft: boolean, manualLands: boolean }
+export type TablePrefs = { playmat: string, tapLeft: boolean, manualLands: boolean, sleeve?: TableSleeve }
 export type ImportedCard = Pick<TableCard, 'name' | 'image' | 'backImage' | 'text' | 'typeLine' | 'tokens' | 'commander'> & { name: string }
 export type LiveCard = TableCard & { name: string }
 type Seat = Omit<TablePlayer, 'handCount' | 'libraryCount'> & {
@@ -340,10 +340,13 @@ export function applyTablePrefs(table: PlayTable, prefs: Map<string, TablePrefs>
     const playmat = prefs.get(seat.key)?.playmat || undefined
     const tapLeft = prefs.get(seat.key)?.tapLeft || undefined
     const manualLands = prefs.get(seat.key)?.manualLands || undefined
-    if (seat.playmat !== playmat || seat.tapLeft !== tapLeft || seat.manualLands !== manualLands) {
+    const sleeve = prefs.get(seat.key)?.sleeve
+    const sameSleeve = seat.sleeve?.image === sleeve?.image && seat.sleeve?.border === sleeve?.border
+    if (seat.playmat !== playmat || seat.tapLeft !== tapLeft || seat.manualLands !== manualLands || !sameSleeve) {
       seat.playmat = playmat
       seat.tapLeft = tapLeft
       seat.manualLands = manualLands
+      seat.sleeve = sleeve
       changed = true
     }
   }
@@ -514,6 +517,7 @@ export function viewPlayTable(
       playmat: player.playmat,
       tapLeft: player.tapLeft,
       manualLands: player.manualLands,
+      sleeve: player.sleeve,
       lifeLocked: player.lifeLocked,
       shuffles: player.shuffles ?? 0,
       libraryCount: player.library.length,

@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { CARD_BACK_IMAGE, type CursorDrag, type CursorSpot, type TableCard, type TablePlayer } from '~/utils/play'
+import type { CursorDrag, CursorSpot, TableCard, TablePlayer } from '~/utils/play'
 
 const { displayName } = usePlayerNames()
+const sleeveOf = useSleeveOf()
 
 // The other players' pointers, and the cards they drag, drawn over the table.
 const props = defineProps<{
@@ -43,7 +44,10 @@ const shown = computed(() => drawn.value.flatMap(({ key, dragId, dragging }) => 
     key,
     name: player.name,
     color: COLORS[index % COLORS.length],
-    ghost: dragging ? { image: face || (open?.name ? undefined : CARD_BACK_IMAGE), name: open?.name } : undefined,
+    // A hidden card shows its back, in its owner's sleeve: the dragging player's when it is unknown.
+    ghost: dragging
+      ? { image: face || undefined, name: open?.name, back: !face && !open?.name, sleeve: sleeveOf(card?.owner ?? key) }
+      : undefined,
   }]
 }))
 
@@ -192,8 +196,9 @@ onBeforeUnmount(() => {
       v-for="cursor in shown" :key="cursor.key" :ref="el => bind(cursor.key, el)"
       class="play-cursor" :style="{ '--cursor': cursor.color }"
     >
-      <span v-if="cursor.ghost" class="play-cursor__card">
+      <span v-if="cursor.ghost" class="play-cursor__card" :class="{ 'play-cursor__card--sleeved': cursor.ghost.back && cursor.ghost.sleeve }">
         <img v-if="cursor.ghost.image" :src="cursor.ghost.image" alt="" draggable="false">
+        <GamesPlaySleeve v-else-if="cursor.ghost.back" :sleeve="cursor.ghost.sleeve" />
         <span v-else class="play-cursor__plate">{{ cursor.ghost.name }}</span>
       </span>
       <!-- Your own gem pointer, with the stone in this player's colour. -->
@@ -287,6 +292,8 @@ onBeforeUnmount(() => {
   box-shadow: 0 0 0 2px var(--cursor), 0 14px 24px -6px rgba(0, 0, 0, 0.85);
   transform: scale(1.04);
   transition: width 0.15s ease, height 0.15s ease, top 0.15s ease, left 0.15s ease;
+
+  &--sleeved { border-radius: 0; }
 
   img {
     display: block;

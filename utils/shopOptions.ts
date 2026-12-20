@@ -41,10 +41,10 @@ export interface AdminShopSettings {
   playerCount: number
 }
 
-/** The single cards as pages get them (/api/shop/cards): later seasons only as a number, their cards are a surprise. */
+/** The single cards as pages get them (/api/shop/cards): on sale, and shown already for later seasons. */
 export interface ShopCards {
   released: Array<{ season: number, items: ShopItem[] }>
-  upcoming: Array<{ season: number, count: number }>
+  upcoming: Array<{ season: number, items: ShopItem[] }>
 }
 
 /** Boosters and upgrades. The single cards are in server/utils/shopCards.ts. */

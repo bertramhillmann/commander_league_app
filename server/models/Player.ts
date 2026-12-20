@@ -58,6 +58,9 @@ export interface IPlayer extends Document {
   tapLeft?: boolean
   // Places their lands by hand at the Commander table instead of in a row along the near edge.
   manualLands?: boolean
+  // Card sleeves at the Commander table, one per commander: commander is the deck's
+  // normalizeDeckIdentityKey, image the art on the card backs, border 'black' or 'white'.
+  sleeves?: Array<{ commander: string, image: string, border: string }>
   initialSet?: IPlayerInitialSet
   // Not in the current league: kept with all their games and cards, but left out of
   // standings, tables and player pickers. Set by an admin (see /admin/players).
@@ -110,6 +113,14 @@ const PlayerSchema = new Schema<IPlayer>(
     playmat: { type: String, default: '' },
     tapLeft: { type: Boolean, default: false },
     manualLands: { type: Boolean, default: false },
+    sleeves: {
+      type: [new Schema({
+        commander: { type: String, required: true },
+        image: { type: String, required: true },
+        border: { type: String, enum: ['black', 'white'], default: 'black' },
+      }, { _id: false })],
+      default: undefined,
+    },
     dormant: { type: Boolean, default: false },
     dormantSince: { type: Date, default: null },
     initialSet: {

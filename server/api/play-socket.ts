@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import type { Peer } from 'crossws'
 import { normalizeDeckIdentityKey } from '../../utils/deckLinks'
-import { normalizeCursor, normalizePlaymat, type LiveTable, type PlayEvent, type PlayPresence, type PodMember, type PodPick } from '../../utils/play'
+import { normalizeCursor, normalizePlaymat, normalizeSleeve, type LiveTable, type PlayEvent, type PlayPresence, type PodMember, type PodPick } from '../../utils/play'
 import { importPlayDecks } from '../utils/playDecks'
 import {
   applyTableAction, applyTablePrefs, createPlayTable, isPlayTableRunning, notePlayActivity, proposeFinish, settleFinishVote,
   settleRestartVote, summarizePlayTable, viewPlayTable, voteFinish, type PlayTable,
 } from '../utils/playTable'
-import { loadTablePrefs, saveManualLands, savePlaymat, saveTapLeft } from '../utils/playmats'
+import { loadTablePrefs, saveManualLands, savePlaymat, saveSleeve, saveTapLeft, sleeveKey } from '../utils/playmats'
 import { authenticateRealtimeMessage, authorizeRealtime, clearRealtimeAuthTimer, hasRealtimeSession, startRealtimeAuthTimer } from '../utils/realtime'
 import { isAdminUser } from '../utils/playerAuth'
 import {
@@ -310,7 +310,7 @@ async function checkpointAction(
 // Mats are cosmetic: a table still opens when they cannot be read.
 async function refreshTablePrefs(table: PlayTable) {
   try {
-    return applyTablePrefs(table, await loadTablePrefs(table.players.map(player => player.key)))
+    return applyTablePrefs(table, await loadTablePrefs(table.players))
   } catch (error) {
     console.error('Could not load table preferences', error)
     return false
@@ -349,6 +349,28 @@ async function setTapLeft(state: PlayPeer, value: unknown) {
     if (!seat) continue
     seat.tapLeft = value || undefined
     broadcastTable(table)
+  }
+}
+
+// The sleeve goes with the commander you play at this table, not with every deck you own.
+async function setSleeve(state: PlayPeer, table: PlayTable, value: unknown) {
+  const sleeve = normalizeSleeve(value)
+  if (sleeve === null) return send(state.peer, { type: 'error', message: 'Use an http or https image link of at most 500 characters.' })
+  const commanderName = table.players.find(player => player.key === state.key)?.commanderName ?? ''
+  const commander = sleeveKey(commanderName)
+  if (!commander) return send(state.peer, { type: 'error', message: 'That action is unavailable.' })
+  try {
+    await saveSleeve(state.name, commanderName, sleeve)
+  } catch (error) {
+    console.error('Could not save card sleeve', error)
+    return send(state.peer, { type: 'error', message: 'Could not save your card sleeve. Try again.' })
+  }
+  // Every open table where you play this commander shows the new sleeve right away.
+  for (const room of tables.values()) {
+    const seat = room.players.find(player => player.key === state.key)
+    if (!seat || sleeveKey(seat.commanderName) !== commander) continue
+    seat.sleeve = sleeve
+    broadcastTable(room)
   }
 }
 
@@ -634,6 +656,7 @@ export default defineWebSocketHandler({
     if (payload.type === 'playmat') return await setPlaymat(state, payload.url)
     if (payload.type === 'tap') return await setTapLeft(state, payload.left)
     if (payload.type === 'lands') return await setManualLands(state, payload.manual)
+    if (payload.type === 'sleeve') return await setSleeve(state, table, payload.sleeve)
     const action = payload.action as Record<string, unknown> | undefined
     if (payload.type === 'action' && typeof action?.type === 'string' && CHECKPOINTED.has(action.type)) {
       return await checkpointAction(state, table, (next, online) => applyTableAction(next, state.key, action, online))

@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { CARD_BACK_IMAGE, formatCounter, type CardToken, type TableCard } from '~/utils/play'
+import { formatCounter, type CardToken, type TableCard } from '~/utils/play'
 
 // tapLeft: the controller taps a quarter turn left (-90°) instead of right.
 // tokens: what this card can make; each gets a small button on the card's right edge while hovered.
 const props = defineProps<{ card: TableCard, movable: boolean, tapLeft?: boolean, tokens?: CardToken[] }>()
 const emit = defineEmits<{ token: [token: CardToken] }>()
 const face = computed(() => props.card.transformed ? props.card.backImage : props.card.image)
+// Face down, the card shows its owner's sleeve, if they put one on.
+const sleeveOf = useSleeveOf()
+const sleeve = computed(() => props.card.faceDown ? sleeveOf(props.card.owner) : undefined)
 // The same token can be listed more than once (one per printing); one button per name.
 const tokenButtons = computed(() => props.card.faceDown ? [] : [...new Map((props.tokens ?? []).map(token => [token.name, token])).values()].slice(0, 4))
 </script>
@@ -18,13 +21,15 @@ const tokenButtons = computed(() => props.card.faceDown ? [] : [...new Map((prop
       'table-card--tapped': card.tapped,
       'table-card--tapped-left': card.tapped && tapLeft,
       'table-card--back': card.faceDown,
+      'table-card--sleeved': Boolean(sleeve),
       'table-card--plate': !card.faceDown && !face,
       'table-card--commander': card.commander,
     }"
     :draggable="movable"
     :aria-label="card.faceDown ? (card.name ? `Face down, ${card.name}` : 'Face-down card') : card.name"
   >
-    <img v-if="card.faceDown || face" class="table-card__art" :src="card.faceDown ? CARD_BACK_IMAGE : face" alt="" draggable="false">
+    <GamesPlaySleeve v-if="card.faceDown" :sleeve="sleeve" />
+    <img v-else-if="face" class="table-card__art" :src="face" alt="" draggable="false">
     <span v-else class="table-card__plate">
       <strong>{{ card.name }}</strong>
       <small v-if="card.note">{{ card.note }}</small>
@@ -86,6 +91,9 @@ const tokenButtons = computed(() => props.card.faceDown ? [] : [...new Map((prop
 
   &--tapped { transform: rotate(90deg) scale(0.87); }
   &--tapped-left { transform: rotate(-90deg) scale(0.87); }
+
+  // A sleeved back has the square corners of the sleeve.
+  &--sleeved { border-radius: 0; }
 
   &--commander { box-shadow: 0 0 0 1px rgba($color-accent, 0.55), 0 4px 10px -3px rgba(0, 0, 0, 0.9); }
 }

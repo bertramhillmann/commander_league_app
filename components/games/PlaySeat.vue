@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CARD_BACK_IMAGE, PLAY_ZONES, canHandle, isLandCard, landOrder, landSlots, type CardToken, type PlayZone, type TableArea, type TableCard, type TableFelt, type TablePlayer } from '~/utils/play'
+import { PLAY_ZONES, canHandle, isLandCard, landOrder, landSlots, type CardToken, type PlayZone, type TableArea, type TableCard, type TableFelt, type TablePlayer } from '~/utils/play'
 
 const { displayName } = usePlayerNames()
 
@@ -89,6 +89,9 @@ const matFailed = ref(false)
 watch(() => props.playmat, () => { matFailed.value = false })
 
 const mine = computed(() => props.player.key === props.you)
+// The backs of this player's hand and library show their sleeve, if they put one on.
+const sleeveOf = useSleeveOf()
+const sleeve = computed(() => sleeveOf(props.player.key))
 const field = computed(() => props.cards.filter(card => card.zone === 'battlefield' && card.controller === props.player.key))
 const ZONE_ORDER = ['command', 'graveyard', 'exile'] as const
 const SHORT: Record<PlayZone, string> = { ...PLAY_ZONES, command: 'Command', graveyard: 'Graveyard' }
@@ -240,8 +243,8 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
       <slot name="life" />
 
       <div class="seat__hand" :data-hand="player.key" data-zone="hand" :title="`${player.handCount} card(s) in hand`">
-        <span class="seat__hand-backs" aria-hidden="true">
-          <i v-for="n in Math.min(player.handCount, 7)" :key="n" :style="{ backgroundImage: `url(${CARD_BACK_IMAGE})` }" />
+        <span class="seat__hand-backs" :class="{ 'seat__hand-backs--sleeved': sleeve }" aria-hidden="true">
+          <i v-for="n in Math.min(player.handCount, 7)" :key="n"><GamesPlaySleeve :sleeve="sleeve" /></i>
         </span>
         <span class="seat__stat-label">Hand</span>
         <strong>{{ player.handCount }}</strong>
@@ -339,17 +342,17 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
             v-if="player.libraryCount"
             :type="mine && canPlay ? 'button' : undefined"
             class="zone__deck" :data-library="player.key"
-            :class="{ 'zone__deck--thin': player.libraryCount < 10, 'zone__deck--shuffling': shuffling }"
+            :class="{ 'zone__deck--thin': player.libraryCount < 10, 'zone__deck--shuffling': shuffling, 'zone__deck--sleeved': sleeve }"
             :draggable="mine && canPlay ? 'true' : undefined"
             :aria-label="mine && canPlay ? 'Your library: click to list it in order, or drag the top card anywhere' : undefined"
             :title="mine && canPlay ? 'Click to list your library · drag to move the top card' : undefined"
             @click.stop="mine && canPlay && emit('view', 'library', player.key)"
             @dragstart="mine && canPlay && emit('dragTop', $event)"
           >
-            <img :src="CARD_BACK_IMAGE" alt="" draggable="false">
+            <GamesPlaySleeve :sleeve="sleeve" />
             <template v-if="shuffling">
-              <img class="zone__riffle zone__riffle--left" :src="CARD_BACK_IMAGE" alt="" draggable="false">
-              <img class="zone__riffle zone__riffle--right" :src="CARD_BACK_IMAGE" alt="" draggable="false">
+              <span class="zone__riffle zone__riffle--left"><GamesPlaySleeve :sleeve="sleeve" /></span>
+              <span class="zone__riffle zone__riffle--right"><GamesPlaySleeve :sleeve="sleeve" /></span>
             </template>
           </component>
           <span v-else class="zone__empty" :data-library="player.key" />
@@ -577,11 +580,13 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
     width: 11px;
     height: 15px;
     border-radius: 1px;
-    background-size: cover;
+    overflow: hidden;
     box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.8);
 
     & + i { margin-left: -6px; }
   }
+
+  &--sleeved i { border-radius: 0; }
 }
 
 // ── Battlefield ─────────────────────────────────────────────────────────────
@@ -1021,12 +1026,8 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
 
   &--thin { box-shadow: 1px 1px 0 #1a1612, 2px 2px 0 #0b0a08, 2px 4px 8px rgba(0, 0, 0, 0.8); }
 
-  img {
-    display: block;
-    width: 100%;
-    height: 100%;
-    border-radius: inherit;
-  }
+  // A sleeved deck has the square corners of its sleeves.
+  &--sleeved { border-radius: 0; }
 
   // A riffle shuffle: the deck splits into two halves that fan out, then interleave back.
   &--shuffling {
@@ -1038,6 +1039,8 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
 .zone__riffle {
   position: absolute;
   inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
   box-shadow: 0 4px 10px rgba(0, 0, 0, 0.75);
   pointer-events: none;
 

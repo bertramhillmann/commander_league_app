@@ -735,15 +735,17 @@ $sticky-top: calc(#{$menu-bottom} + #{$spacing-3});
     white-space: nowrap;
   }
 
-  // Room for the "Cardpool →" button while it shows: the text shortens instead of hiding under it.
-  &:hover &__text,
-  &:focus-within &__text {
-    padding-right: 92px;
+  // Room for the "Cardpool →" button in the bottom corner: the second line shortens instead of hiding under it.
+  &:hover &__meta,
+  &:focus-within &__meta {
+    padding-right: 56px;
   }
 
+  // Top right, so the "Cardpool →" button fits in the corner below it.
   &__check {
     display: grid;
     flex-shrink: 0;
+    align-self: flex-start;
     place-items: center;
     width: 20px;
     height: 20px;
@@ -762,9 +764,9 @@ $sticky-top: calc(#{$menu-bottom} + #{$spacing-3});
   // Into the player's own cardpool: shows while the row is hovered (or focused).
   &__link {
     position: absolute;
-    top: 50%;
-    right: 38px;
-    padding: 4px 10px;
+    right: 6px;
+    bottom: 6px;
+    padding: 2px 8px;
     border: 1px solid var(--player-color);
     background: #0a0908;
     color: var(--player-color);
@@ -774,7 +776,7 @@ $sticky-top: calc(#{$menu-bottom} + #{$spacing-3});
     white-space: nowrap;
     opacity: 0;
     pointer-events: none;
-    transform: translate(4px, -50%);
+    transform: translateX(4px);
     transition: opacity $transition-fast, transform $transition-fast, background $transition-fast;
 
     &:hover,
@@ -787,7 +789,7 @@ $sticky-top: calc(#{$menu-bottom} + #{$spacing-3});
   &:focus-within &__link {
     opacity: 1;
     pointer-events: auto;
-    transform: translate(0, -50%);
+    transform: none;
   }
 
   // No hover on touch screens: the way into the cardpool stays visible.
@@ -795,7 +797,11 @@ $sticky-top: calc(#{$menu-bottom} + #{$spacing-3});
     &__link {
       opacity: 1;
       pointer-events: auto;
-      transform: translate(0, -50%);
+      transform: none;
+    }
+
+    &__meta {
+      padding-right: 56px;
     }
   }
 }
@@ -964,12 +970,14 @@ $sticky-top: calc(#{$menu-bottom} + #{$spacing-3});
       padding-right: $spacing-3;
     }
 
-    &:hover .pool-player__text,
-    &:focus-within .pool-player__text {
+    &:hover .pool-player__meta,
+    &:focus-within .pool-player__meta {
       padding-right: 0;
     }
 
+    // The button sits below the chip's text here: no room to keep free.
     &__meta {
+      padding-right: 0;
       white-space: nowrap;
     }
 

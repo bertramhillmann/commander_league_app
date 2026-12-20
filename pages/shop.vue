@@ -123,9 +123,9 @@
         </div>
       </section>
 
-      <!-- ─── Single cards: once per player, later seasons' cards only as a teaser ─── -->
+      <!-- ─── Single cards: once per player, later seasons' cards shown before they go on sale ─── -->
       <section
-        v-if="viewMode === 'shop' && purchasesLoaded && (cardsBySeason.length || shopCards.upcoming.length)"
+        v-if="viewMode === 'shop' && purchasesLoaded && cardsBySeason.length"
         class="shop-section"
         aria-labelledby="shop-cards-title"
       >
@@ -138,7 +138,7 @@
         </header>
 
         <ul v-for="group in cardsBySeason" :key="group.season" class="shop-cards">
-          <li v-for="item in group.items" :key="item.id" class="shop-card">
+          <li v-for="item in group.items" :key="item.id" class="shop-card" :class="{ 'shop-card--upcoming': group.upcoming }">
             <div
               class="shop-card__art"
               @pointermove="onShopCardMove($event, shopCardImages[item.name])"
@@ -162,7 +162,10 @@
               <span class="shop-item__price-amount">{{ fmt(item.cost) }}</span>
               <span class="shop-item__price-unit">L-Pts</span>
             </p>
+            <!-- Later seasons: on view, on sale once their season starts. -->
+            <p v-if="group.upcoming" class="shop-card__teaser">Coming in Season {{ group.season }}</p>
             <button
+              v-else
               type="button"
               class="shop-item__buy shop-card__buy"
               :disabled="isShopItemActionDisabled(item) || savingPurchase"
@@ -171,23 +174,6 @@
             >
               {{ getShopItemButtonLabel(item) }}
             </button>
-          </li>
-        </ul>
-
-        <!-- Later seasons: face down, the server does not say which cards they are. -->
-        <ul v-for="group in shopCards.upcoming" :key="group.season" class="shop-cards">
-          <li v-for="index in group.count" :key="index" class="shop-card">
-            <div
-              class="shop-card__art"
-              @pointermove="tiltShopCard"
-              @pointerleave="resetShopCardTilt"
-            >
-              <div class="shop-card__tilt">
-                <img :src="CARD_BACK_IMAGE" alt="Face-down card" class="shop-card__img" loading="lazy" decoding="async">
-                <span class="shop-card__glow" aria-hidden="true" />
-              </div>
-            </div>
-            <p class="shop-card__teaser">Coming in Season {{ group.season }}</p>
           </li>
         </ul>
       </section>
@@ -734,7 +720,6 @@ import { formatPlayerName } from '~/utils/playerNames'
 import type { LoosterCardPrinting, LoosterPurchaseRecord } from '~/utils/loosterPurchases'
 import type { ScryfallCard } from '~/services/scryfallService'
 import { getShopItemByType, getShopItems, isShopReleased, PURCHASE_CATEGORY_LABELS, purchaseCategory, shopReleaseLabel, type ShopCards, type ShopItem, type ShopItemCategory } from '~/utils/shopOptions'
-import { CARD_BACK_IMAGE } from '~/utils/play'
 import { isStandardSet, STANDARD_SETS } from '~/utils/standardSets'
 import { draftLockedSets, draftLockMessage, findDraftLockedSet } from '~/utils/leagueEvents'
 import { describeReturnEffect, purchaseReturnBlock } from '~/utils/shopReturns'
@@ -824,7 +809,7 @@ const purchaseSetImages = ref<Record<string, PurchaseSetImage>>({})
 const loadingPurchases = ref(false)
 /** Until then it is unknown which single cards the player owns, so none are offered. */
 const purchasesLoaded = ref(false)
-/** Single cards on sale, and how many each later season brings. */
+/** Single cards on sale, and those later seasons bring. */
 const shopCards = ref<ShopCards>({ released: [], upcoming: [] })
 /** Single cards' art by card name. */
 const shopCardImages = ref<Record<string, string>>({})
@@ -932,8 +917,11 @@ const lockedSets = computed(() => draftLockedSets(settings.value.dates, leagueCl
 const formSetLock = computed(() => findDraftLockedSet(lockedSets.value, form.set))
 const openStandardSets = computed(() => STANDARD_SETS.filter((set) => !findDraftLockedSet(lockedSets.value, set.code)))
 const shopItems = computed(() => getShopItems(settings.value, loosterCost.value))
-/** Single cards the player has not bought yet, by season. */
-const cardsBySeason = computed(() => shopCards.value.released
+/** Single cards the player has not bought yet, by season, then those of later seasons. */
+const cardsBySeason = computed(() => [
+  ...shopCards.value.released.map((group) => ({ ...group, upcoming: false })),
+  ...shopCards.value.upcoming.map((group) => ({ ...group, upcoming: true })),
+]
   .map((group) => ({ ...group, items: group.items.filter((item) => !isShopItemOwned(item)) }))
   .filter((group) => group.items.length))
 const selectedShopItem = computed<ShopItem | null>(() =>
@@ -1330,7 +1318,7 @@ async function loadShopCards() {
 }
 
 async function loadShopCardImages() {
-  let missing = shopCards.value.released.flatMap((group) => group.items.map((item) => item.name))
+  let missing = [...shopCards.value.released, ...shopCards.value.upcoming].flatMap((group) => group.items.map((item) => item.name))
   // Cards the catalog has not seen yet are queued by the first lookup and there a little later.
   for (let attempt = 0; attempt < 4 && missing.length; attempt++) {
     if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 2000 * attempt))

@@ -97,6 +97,8 @@ export type TablePlayer = {
   playmat?: string
   // The player taps their cards a quarter turn left (-90°) instead of right (90°).
   tapLeft?: boolean
+  // The sleeve on the backs of this player's cards, saved for the commander they play here.
+  sleeve?: TableSleeve
   // The player places their lands by hand. Otherwise their lands line up along the near
   // edge of their battlefield, and dragging one only changes their order.
   manualLands?: boolean
@@ -155,6 +157,23 @@ export function normalizePlaymat(value: unknown): string | null {
   } catch {
     return null
   }
+}
+
+// A card sleeve: art on the back of a player's cards instead of the Magic card back, framed
+// by a black or white border. Saved per player and commander.
+export const SLEEVE_BORDERS = ['black', 'white'] as const
+export type SleeveBorder = typeof SLEEVE_BORDERS[number]
+export type TableSleeve = { image: string, border: SleeveBorder }
+
+// A sleeve from a browser, checked; undefined clears the sleeve, null means it is invalid.
+export function normalizeSleeve(value: unknown): TableSleeve | undefined | null {
+  if (value === null || value === undefined) return undefined
+  if (typeof value !== 'object') return null
+  const { image, border } = value as Record<string, unknown>
+  const url = normalizePlaymat(image)
+  if (url === null) return null
+  if (!url) return undefined
+  return { image: url, border: border === 'white' ? 'white' : 'black' }
 }
 
 // A running game as the Play page lists it, for rejoining or watching.

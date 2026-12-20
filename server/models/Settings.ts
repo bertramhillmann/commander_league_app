@@ -44,8 +44,8 @@ export interface ISettings extends Document {
     standardSetsOnly?: boolean
   }
   /**
-   * The shop's single cards (server/utils/shopCards.ts). Outside of `shop`, which
-   * everyone can read: the cards of later seasons are a secret.
+   * The shop's single cards (server/utils/shopCards.ts). Outside of `shop`: pages
+   * get them from /api/shop/cards, which needs a signed-in player.
    */
   shopCards?: Array<{ name: string, cost: number, season: number }>
   /** Starting booster displays: see utils/starterSets.ts. */

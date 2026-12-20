@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { MAX_DIE_SIDES, PLAYMAT_MAX_LENGTH, TABLE_FELTS, TABLE_FELT_LABELS, normalizePlaymat, type TableAction, type TableEvent, type TableFelt } from '~/utils/play'
+import { MAX_DIE_SIDES, PLAYMAT_MAX_LENGTH, SLEEVE_BORDERS, TABLE_FELTS, TABLE_FELT_LABELS, normalizePlaymat, type SleeveBorder, type TableAction, type TableEvent, type TableFelt, type TableSleeve } from '~/utils/play'
 
 const { withKnownDisplayNames } = usePlayerNames()
 
@@ -14,6 +14,9 @@ const props = defineProps<{
   tapLeft: boolean
   // Whether your lands line up by themselves along the near edge; saved with your player profile.
   autoLands: boolean
+  // The sleeve on your card backs, saved for the commander you play here (named by commander).
+  sleeve?: TableSleeve
+  commander: string
 }>()
 const felt = defineModel<TableFelt>('felt', { required: true })
 const showMats = defineModel<boolean>('showMats', { required: true })
@@ -21,7 +24,7 @@ const sounds = defineModel<boolean>('sounds', { required: true })
 const soundVolume = defineModel<number>('soundVolume', { required: true })
 const music = defineModel<boolean>('music', { required: true })
 const musicVolume = defineModel<number>('musicVolume', { required: true })
-const emit = defineEmits<{ act: [action: TableAction], playmat: [url: string], tap: [left: boolean], lands: [auto: boolean] }>()
+const emit = defineEmits<{ act: [action: TableAction], playmat: [url: string], tap: [left: boolean], lands: [auto: boolean], sleeve: [sleeve: TableSleeve | null] }>()
 
 const sides = ref(20)
 const dieSides = computed(() => Math.min(MAX_DIE_SIDES, Math.max(2, Math.floor(Number(sides.value)) || 20)))
@@ -33,6 +36,39 @@ const matChanged = computed(() => (normalizePlaymat(matInput.value) ?? matInput.
 const matPreview = computed(() => matValid.value ? normalizePlaymat(matInput.value) : '')
 const previewFailed = ref(false)
 watch(matPreview, () => { previewFailed.value = false })
+
+// The sleeve's border follows its art; when the image cannot be measured, you pick it yourself.
+const sleeveInput = ref(props.sleeve?.image ?? '')
+const sleeveBorder = ref<SleeveBorder>(props.sleeve?.border ?? 'black')
+watch(() => props.sleeve, (value) => {
+  sleeveInput.value = value?.image ?? ''
+  sleeveBorder.value = value?.border ?? 'black'
+})
+const sleeveUrl = computed(() => normalizePlaymat(sleeveInput.value))
+const sleeveValid = computed(() => sleeveUrl.value !== null)
+const sleeveChanged = computed(() => (sleeveUrl.value ?? sleeveInput.value) !== (props.sleeve?.image ?? '') ||
+  (Boolean(sleeveUrl.value) && sleeveBorder.value !== props.sleeve?.border))
+const sleevePreview = computed<TableSleeve | undefined>(() => sleeveUrl.value ? { image: sleeveUrl.value, border: sleeveBorder.value } : undefined)
+const sleevePreviewFailed = ref(false)
+// 'auto' once the border was read from the art, 'manual' when the art could not be read.
+const sleeveDetection = ref<'auto' | 'manual' | 'checking'>()
+let detecting = 0
+watch(sleeveUrl, async (url) => {
+  sleevePreviewFailed.value = false
+  sleeveDetection.value = undefined
+  // The saved sleeve keeps the border it was saved with.
+  if (!url || url === props.sleeve?.image) return
+  const run = ++detecting
+  sleeveDetection.value = 'checking'
+  const border = await detectSleeveBorder(url)
+  if (run !== detecting) return
+  if (border) sleeveBorder.value = border
+  sleeveDetection.value = border ? 'auto' : 'manual'
+})
+function saveSleeve() {
+  if (!sleeveValid.value) return
+  emit('sleeve', sleeveUrl.value ? { image: sleeveUrl.value, border: sleeveBorder.value } : null)
+}
 
 // Wipes the game for everyone: it asks first, then every connected player has to confirm too.
 const { askConfirm } = useConfirmDialog()
@@ -151,6 +187,37 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
       <div class="settings__row">
         <button type="submit" class="tbtn--primary" :disabled="!matValid || !matChanged">Save mat</button>
         <button v-if="playmat" type="button" @click="matInput = ''; emit('playmat', '')">Remove mat</button>
+      </div>
+    </form>
+
+    <form v-if="seated && commander" class="settings__group" aria-label="Your card sleeves" @submit.prevent="saveSleeve">
+      <h3>Card sleeves <small>Only for {{ commander }} · everyone sees them</small></h3>
+      <input v-model="sleeveInput" type="url" :maxlength="PLAYMAT_MAX_LENGTH" placeholder="https://… sleeve art link" aria-label="Card sleeve image link">
+      <div v-if="sleevePreview" class="settings__sleeve">
+        <span class="settings__sleeve-card">
+          <GamesPlaySleeve v-if="!sleevePreviewFailed" :sleeve="sleevePreview" standalone @error="sleevePreviewFailed = true" />
+          <em v-else>This link does not load as an image.</em>
+        </span>
+        <div class="settings__sleeve-border">
+          <span>Border</span>
+          <div class="settings__row" role="radiogroup" aria-label="Sleeve border colour">
+            <button
+              v-for="option in SLEEVE_BORDERS" :key="option" type="button" role="radio"
+              class="settings__swatch" :class="[`settings__swatch--${option}`, { 'settings__swatch--on': sleeveBorder === option }]"
+              :aria-checked="sleeveBorder === option" @click="sleeveBorder = option"
+            >
+              <i aria-hidden="true" />{{ option === 'black' ? 'Black' : 'White' }}
+            </button>
+          </div>
+          <small v-if="sleeveDetection === 'checking'">Reading the art…</small>
+          <small v-else-if="sleeveDetection === 'auto'">Picked to match the art.</small>
+          <small v-else-if="sleeveDetection === 'manual'">This image can't be read here: pick the border that suits it.</small>
+        </div>
+      </div>
+      <p v-if="!sleeveValid" class="settings__warn">Use an http or https link to an image.</p>
+      <div class="settings__row">
+        <button type="submit" class="tbtn--primary" :disabled="!sleeveValid || !sleeveChanged">Save sleeves</button>
+        <button v-if="sleeve" type="button" @click="sleeveInput = ''; emit('sleeve', null)">Remove sleeves</button>
       </div>
     </form>
   </div>
@@ -322,6 +389,8 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
   &--blue i { background: radial-gradient(circle at 50% 45%, #33506f, #1b2b40); }
   &--slate i { background: radial-gradient(circle at 50% 45%, #34363a, #111213); }
   &--ember i { background: radial-gradient(circle at 50% 45%, #4a1a14, #1a0c0a 70%); }
+  &--black i { background: #050505; box-shadow: 0 0 0 1px rgba($color-accent, 0.4); }
+  &--white i { background: #f3f1ec; }
 
   &--on {
     border-color: $color-accent;
@@ -402,6 +471,52 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
     height: 100%;
     color: $color-primary-light;
     font-size: 0.75rem;
+  }
+}
+
+.settings__sleeve {
+  display: flex;
+  align-items: flex-start;
+  gap: $spacing-3;
+}
+
+// A card-sized preview of the sleeved back, with the sleeve's square corners.
+.settings__sleeve-card {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: calc(72px * 1.397);
+  background: $color-bg-sunken;
+  box-shadow: 0 4px 10px -3px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(0, 0, 0, 0.6);
+
+  em {
+    padding: 4px;
+    color: $color-primary-light;
+    font-size: 0.68rem;
+    font-style: normal;
+    text-align: center;
+  }
+}
+
+.settings__sleeve-border {
+  display: grid;
+  gap: 6px;
+
+  > span {
+    @include ui-label(0.52rem);
+    color: $color-text-muted;
+  }
+
+  small {
+    color: $color-text-muted;
+    font-size: 0.68rem;
+  }
+
+  .settings__swatch i {
+    width: 14px;
+    height: 14px;
+    border-radius: 2px;
   }
 }
 
