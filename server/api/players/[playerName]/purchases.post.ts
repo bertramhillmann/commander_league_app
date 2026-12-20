@@ -8,7 +8,8 @@ import { flattenPlayerPurchases, normalizeCardPrintings, normalizeEuroPrice, par
 import { normalizeCardNames } from '../../../utils/playerData'
 import { Settings } from '../../../models/Settings'
 import { getReleasedShopCard, storedShopCards } from '../../../utils/shopCards'
-import { assertStandardSet } from '../../../utils/standardSetRestriction'
+import { assertNotDraftLocked, assertStandardSet } from '../../../utils/standardSetRestriction'
+import { draftLockedSets, normalizeLeagueEvents } from '~/utils/leagueEvents'
 import { resolveLoosterCost } from '../../../utils/loosterCost'
 import { formatPlayerName } from '~/utils/playerNames'
 import { getShopItemByType, getStartedSeasonCount, isShopReleased, shopReleaseMoment } from '~/utils/shopOptions'
@@ -76,6 +77,11 @@ export default defineEventHandler(async (event) => {
   // With the shop setting on, a Looster has to name a set that was once Standard legal.
   if (shopItem.purchaseType === 'looster' && settingsDoc?.shop?.standardSetsOnly === true) {
     assertStandardSet(set, 'Looster')
+  }
+
+  // A new set opens with the league's draft of it, not with its release: no Loosters of it before.
+  if (shopItem.purchaseType === 'looster') {
+    assertNotDraftLocked(set, draftLockedSets(normalizeLeagueEvents(settingsDoc?.dates)))
   }
 
   // A Looster can be registered before its cards (or even its set) are known.

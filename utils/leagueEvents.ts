@@ -95,3 +95,52 @@ export function eventArtworkUrl(artwork: string) {
 export function draftKindLabel(kind: DraftEventKind) {
   return kind === 'sealed' ? 'Sealed event' : 'Draft'
 }
+
+/** A set a draft or sealed event of the league is about, while that event is still to come. */
+export interface DraftLockedSet {
+  set: string
+  setName: string
+  kind: DraftEventKind
+  /** The day of the event the set opens with; empty while it is not decided. */
+  date: string
+}
+
+/**
+ * Sets whose cards are not legal in the league yet. A new set opens with the
+ * league's draft (or sealed event) of it, not with its release: Nauctis may be
+ * in the shops in February, but if the league drafts it in March, no Looster,
+ * draft or starting set of it counts before that day. A set is locked while an
+ * event names it and none of the events naming it has begun (days begin at
+ * midnight UTC). Sets no event names are not affected.
+ */
+export function draftLockedSets(events: Partial<LeagueEvents> | null | undefined, now = Date.now()): DraftLockedSet[] {
+  const bySet = new Map<string, DraftEvent[]>()
+  for (const event of events?.drafts ?? []) {
+    if (event.set) bySet.set(event.set, [...(bySet.get(event.set) ?? []), event])
+  }
+  return [...bySet.entries()].flatMap(([set, list]) => {
+    if (list.some((event) => event.date && Date.parse(`${event.date}T00:00:00Z`) <= now)) return []
+    // The earliest decided day; undecided days come last.
+    const next = [...list].sort((left, right) => (left.date || '9').localeCompare(right.date || '9'))[0]!
+    return [{ set, setName: list.find((event) => event.setName)?.setName ?? '', kind: next.kind, date: next.date }]
+  })
+}
+
+/** The locked set with this code, if it is one. */
+export function findDraftLockedSet(locked: DraftLockedSet[], code: string | null | undefined) {
+  const key = (code ?? '').trim().toLowerCase()
+  return key ? locked.find((entry) => entry.set === key) ?? null : null
+}
+
+/** "Nauctis (NAU) is not open yet: its cards are legal from the league's draft on 13 Mar 2027." */
+export function draftLockMessage(locked: DraftLockedSet) {
+  const code = locked.set.toUpperCase()
+  const name = locked.setName ? `${locked.setName} (${code})` : code
+  const event = locked.kind === 'sealed' ? 'sealed event' : 'draft'
+  const day = locked.date
+    ? new Date(`${locked.date}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+    : ''
+  return day
+    ? `${name} is not open yet: its cards are legal from the league's ${event} on ${day}.`
+    : `${name} is not open yet: its cards are legal from the league's ${event} of it (its day is not set yet).`
+}

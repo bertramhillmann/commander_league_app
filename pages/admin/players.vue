@@ -81,26 +81,28 @@
                 </span>
               </td>
               <td class="players-table__actions">
-                <button
-                  v-if="player.displayName"
-                  type="button"
-                  class="btn btn--muted"
-                  :disabled="busy"
-                  @click="confirm = { kind: 'clear', player: player.name, displayName: player.displayName }"
-                >
-                  Clear display name
-                </button>
-                <button
-                  type="button"
-                  class="btn btn--muted"
-                  :disabled="busy"
-                  @click="confirm = { kind: 'dormant', player: player.name, dormant: !player.dormant }"
-                >
-                  {{ player.dormant ? 'Reactivate' : 'Set dormant' }}
-                </button>
-                <button type="button" class="btn btn--ghost" :disabled="busy" @click="confirm = { kind: 'reset', player: player.name }">
-                  Reset password
-                </button>
+                <span class="players-table__buttons">
+                  <button
+                    v-if="player.displayName"
+                    type="button"
+                    class="btn btn--muted"
+                    :disabled="busy"
+                    @click="confirm = { kind: 'clear', player: player.name, displayName: player.displayName }"
+                  >
+                    Clear display name
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn--muted"
+                    :disabled="busy"
+                    @click="confirm = { kind: 'dormant', player: player.name, dormant: !player.dormant }"
+                  >
+                    {{ player.dormant ? 'Reactivate' : 'Set dormant' }}
+                  </button>
+                  <button type="button" class="btn btn--ghost" :disabled="busy" @click="confirm = { kind: 'reset', player: player.name }">
+                    Reset password
+                  </button>
+                </span>
               </td>
             </tr>
           </tbody>
@@ -442,9 +444,14 @@ function closeIssued() {
     gap: 6px;
   }
 
+  // As narrow as its buttons, all on one line: the other columns take the rest.
   &__actions {
+    width: 1%;
+    white-space: nowrap;
+  }
+
+  &__buttons {
     display: flex;
-    flex-wrap: wrap;
     justify-content: flex-end;
     gap: $spacing-2;
   }

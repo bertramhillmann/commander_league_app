@@ -109,7 +109,10 @@ export async function importPlayDecks(picks: PodPick[]) {
       const poolCard = player.copies.get(cardNameKey(card.name))
       if (!poolCard) throw new Error(`${pick.name} needs to update the saved deck after changes to their cardpool.`)
       return {
-        identifier: { name: card.name, id: poolCard.printing?.id, setCode: poolCard.printing?.set },
+        // A skin shows the card in another printing, for everyone at the table.
+        identifier: card.skin
+          ? { name: card.name, id: card.skin }
+          : { name: card.name, id: poolCard.printing?.id, setCode: poolCard.printing?.set },
         commander: isCommanderCard(card.name, commanderName),
         quantity: deckCardQuantity(card),
       }

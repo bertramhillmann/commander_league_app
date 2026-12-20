@@ -495,8 +495,9 @@
                           :required="standardSetsOnly && !editingPurchaseId"
                         />
                         <datalist v-if="standardSetsOnly" id="shop-standard-sets">
-                          <option v-for="set in STANDARD_SETS" :key="set.code" :value="set.code.toUpperCase()">{{ set.name }}</option>
+                          <option v-for="set in openStandardSets" :key="set.code" :value="set.code.toUpperCase()">{{ set.name }}</option>
                         </datalist>
+                        <span v-if="formSetLock && !editingPurchaseId" class="shop-field__error" role="alert">{{ draftLockMessage(formSetLock) }}</span>
                       </label>
 
                       <label class="shop-field">
@@ -735,6 +736,7 @@ import type { ScryfallCard } from '~/services/scryfallService'
 import { getShopItemByType, getShopItems, isShopReleased, PURCHASE_CATEGORY_LABELS, purchaseCategory, shopReleaseLabel, type ShopCards, type ShopItem, type ShopItemCategory } from '~/utils/shopOptions'
 import { CARD_BACK_IMAGE } from '~/utils/play'
 import { isStandardSet, STANDARD_SETS } from '~/utils/standardSets'
+import { draftLockedSets, draftLockMessage, findDraftLockedSet } from '~/utils/leagueEvents'
 import { describeReturnEffect, purchaseReturnBlock } from '~/utils/shopReturns'
 
 const { displayName } = usePlayerNames()
@@ -924,6 +926,11 @@ watch(purchaseSetOptions, (options) => {
 const loosterCost = computed(() => settings.value.shop.loosterCost)
 /** Admin setting: Loosters only from sets that were once Standard legal. */
 const standardSetsOnly = computed(() => settings.value.shop.standardSetsOnly)
+/** Sets whose league draft is still to come: no Loosters of them yet (the server checks too). */
+const leagueClock = useLeagueClock()
+const lockedSets = computed(() => draftLockedSets(settings.value.dates, leagueClock.value))
+const formSetLock = computed(() => findDraftLockedSet(lockedSets.value, form.set))
+const openStandardSets = computed(() => STANDARD_SETS.filter((set) => !findDraftLockedSet(lockedSets.value, set.code)))
 const shopItems = computed(() => getShopItems(settings.value, loosterCost.value))
 /** Single cards the player has not bought yet, by season. */
 const cardsBySeason = computed(() => shopCards.value.released
@@ -1708,6 +1715,12 @@ async function submitPurchase() {
     errorMessage.value = form.set.trim()
       ? `${form.set.trim().toUpperCase()} was never Standard legal: a Looster has to come from a core set or Standard expansion.`
       : 'Name the set of the Looster: only sets that were once Standard legal are allowed.'
+    return
+  }
+
+  // A new set opens with the league's draft of it. Admins editing a saved Looster are not held.
+  if (formSetLock.value && !editingPurchaseId.value) {
+    errorMessage.value = draftLockMessage(formSetLock.value)
     return
   }
 
@@ -3425,6 +3438,12 @@ select.shop-field__input {
 
 .shop-dialog__error {
   margin-top: $spacing-3;
+  font-size: $font-size-sm;
+  color: $faulty-color;
+}
+
+// A set the league has not drafted yet, under the set code.
+.shop-field__error {
   font-size: $font-size-sm;
   color: $faulty-color;
 }

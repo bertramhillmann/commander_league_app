@@ -65,6 +65,9 @@ export type TableCard = {
   tokens?: CardToken[]
   commander?: boolean
   token?: boolean
+  // An entry put on the stack by name, like "Death trigger #1": it only exists on the stack
+  // and is gone once it leaves it. Always a token too.
+  ability?: boolean
   // Times this commander was cast from the command zone; its tax is 2 per cast.
   casts?: number
   tapped: boolean
@@ -200,7 +203,8 @@ export type TableAction =
   | { type: 'tax', id: string, delta: number }
   | { type: 'note', id: string, note: string }
   | { type: 'token', name: string, note: string, scryfallId?: string, x?: number, y?: number }
-  | { type: 'clone', id: string, x?: number, y?: number }
+  | { type: 'clone', id: string, x?: number, y?: number, zone?: 'battlefield' | 'stack' }
+  | { type: 'stackItem', name: string }
   | { type: 'lockLife', locked: boolean }
   | { type: 'restartVote', accept: boolean }
   | { type: 'area', x: number, y: number, w: number, h: number, text: string }

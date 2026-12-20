@@ -139,7 +139,8 @@ const cards = computed(() => {
   const kept: TableCard[] = []
   const moved: TableCard[] = []
   const place = (card: TableCard, move: PendingMove) => {
-    if (move.zone === 'library' || (card.token && move.zone !== 'battlefield')) return
+    // As on the table: a token lives on the battlefield or the stack, a stack entry only on the stack.
+    if (move.zone === 'library' || (card.token && (card.ability ? move.zone !== 'stack' : move.zone !== 'battlefield' && move.zone !== 'stack'))) return
     if (card.zone === 'battlefield' && move.zone === 'battlefield') {
       kept.push({ ...card, controller: move.controller ?? card.controller, x: move.x, y: move.y })
       return
@@ -275,6 +276,14 @@ function act(action: TableAction) {
 const stackLocked = computed(() => Boolean(state.value?.stackOpen) && stack.value.length > 0)
 function toggleStack() {
   if (state.value && !stackLocked.value) act({ type: 'stack', open: !state.value.stackOpen })
+}
+// Something that uses the stack without a card, typed by name: a trigger, an ability.
+const stackItemName = ref('')
+function addStackItem() {
+  const name = stackItemName.value.trim()
+  if (!name) return
+  act({ type: 'stackItem', name })
+  stackItemName.value = ''
 }
 
 function openFinishForm() {
@@ -1792,7 +1801,8 @@ function createTokenFrom(card: TableCard, token: CardToken) {
   })
 }
 
-// Ctrl+C on a card, Ctrl+V for another copy on your battlefield (as a token).
+// Ctrl+C on a card, Ctrl+V for another copy on your battlefield (as a token), or on the
+// stack with the pointer over it. A copied stack entry is always copied onto the stack.
 const clipboard = ref<{ id: string, name: string }>()
 function copyCard(card: TableCard) {
   if (!card.name) return
@@ -1801,6 +1811,11 @@ function copyCard(card: TableCard) {
 }
 function pasteCard(at?: { clientX: number, clientY: number }) {
   if (!clipboard.value) return
+  const overStack = at && document.elementFromPoint(at.clientX, at.clientY)?.closest('.stack-rail')
+  if (overStack || allVisibleCards.value.find(card => card.id === clipboard.value?.id)?.ability) {
+    act({ type: 'clone', id: clipboard.value.id, zone: 'stack' })
+    return
+  }
   const point = at ? ownAreaPoint(at.clientX, at.clientY) : undefined
   const place = point
     ? {
@@ -2140,6 +2155,12 @@ onBeforeUnmount(() => {
             <p v-if="!stack.length" class="stack-rail__empty">Drop spells here</p>
           </div>
           <small v-if="stack.length > 1" class="stack-rail__hint">Top of stack last{{ canPlay ? ' · drag to reorder' : '' }}</small>
+          <form v-if="canPlay" class="stack-rail__add" @submit.prevent="addStackItem">
+            <input
+              v-model="stackItemName" maxlength="100" placeholder="Add, e.g. Death trigger"
+              aria-label="Put a trigger or ability on the stack by name" title="Put a trigger or ability on the stack by name · Enter"
+            >
+          </form>
         </section>
       </div>
 
@@ -2472,6 +2493,9 @@ onBeforeUnmount(() => {
             Show {{ handBack.has(menuCard.id) ? 'front' : 'back' }} · F
           </button>
         </div>
+        <div v-if="canPlay && menuCard.zone === 'stack' && menuCard.name" class="card-menu__actions">
+          <button type="button" @click="act({ type: 'clone', id: menuCard.id, zone: 'stack' }); closeMenu()">Copy onto the stack</button>
+        </div>
         <div v-if="canPlay && menuCard.zone === 'stack' && stack.length > 1" class="card-menu__actions">
           <button
             type="button" :disabled="stack.at(-1)?.id === menuCard.id"
@@ -2487,13 +2511,13 @@ onBeforeUnmount(() => {
             <button v-if="menuCard.zone === 'battlefield'" type="button" @click="cardAction('tap')">{{ menuCard.tapped ? 'Untap' : 'Tap' }} · T</button>
             <button v-if="['battlefield', 'exile', 'stack'].includes(menuCard.zone)" type="button" @click="cardAction('flip')">Flip {{ menuCard.faceDown ? 'up' : 'down' }} · F</button>
             <button v-if="menuCard.backImage && !menuCard.faceDown && ['battlefield', 'stack'].includes(menuCard.zone)" type="button" @click="cardAction('transform')">Transform · Shift+F</button>
-            <button v-if="menuCard.token" type="button" class="tbtn--danger" @click="act({ type: 'delete', id: menuCard.id }); closeMenu()">Delete token · Del</button>
+            <button v-if="menuCard.token" type="button" class="tbtn--danger" @click="act({ type: 'delete', id: menuCard.id }); closeMenu()">{{ menuCard.ability ? 'Remove from the stack' : 'Delete token' }} · Del</button>
             <button
               v-for="token in tokensOf(menuCard)" :key="token.id" type="button"
               @click="createTokenFrom(menuCard, token); closeMenu()"
             >+ {{ token.name }} token</button>
           </div>
-          <details>
+          <details v-if="!menuCard.ability">
             <summary>Move card</summary>
             <div class="card-menu__actions">
               <button
@@ -3096,6 +3120,13 @@ kbd {
   color: $color-text-muted;
   font-size: 0.6rem;
   text-align: center;
+}
+
+.stack-rail__add input {
+  width: 100%;
+  min-width: 0;
+  padding: 3px 5px;
+  font-size: 0.65rem;
 }
 
 // ── Hand: a fan of cards with the controls beneath it ───────────────────────

@@ -626,7 +626,12 @@ function moveCard(table: PlayTable, actor: Seat, card: LiveCard, action: Record<
   card.zone = zone
   card.x = zone === 'battlefield' ? percent(action.x, FIELD_MAX_X) : undefined
   card.y = zone === 'battlefield' ? percent(action.y, FIELD_MAX_Y) : undefined
-  if (card.token && zone !== 'battlefield') return true
+  // A token lives on the battlefield or the stack (a copied spell); anywhere else it is gone.
+  // An entry put on the stack by name lives only on the stack.
+  if (card.token && (card.ability ? zone !== 'stack' : zone !== 'battlefield' && zone !== 'stack')) {
+    if (card.ability) addLog(table, actor, ['took ', cardPart(card), ' off the stack'])
+    return true
+  }
   if (zone === 'library') {
     if (action.bottom === true) owner.library.push(card)
     else owner.library.unshift(card)
@@ -863,15 +868,38 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
       addLog(table, seat, ['created a token: ', cardPart(token)])
       return true
     }
+    case 'stackItem': {
+      // Anything that uses the stack without a card for it, a trigger or an ability, by name.
+      const name = typeof action.name === 'string' ? action.name.trim().slice(0, 100) : ''
+      if (!name || tokenCount(table, seat) >= MAX_TOKENS) return false
+      const item = makeCard(seat.key, { name }, 'stack')
+      item.token = true
+      item.ability = true
+      table.cards.set(item.id, item)
+      table.stackOpen = true
+      addLog(table, seat, ['put ', cardPart(item), ' on the stack'])
+      return true
+    }
     case 'clone': {
-      // A copy of any card you can see lands on your own battlefield as a token.
+      // A copy of any card you can see lands on your own battlefield as a token, or on top of
+      // the stack, as a copied spell does.
       const source = table.cards.get(typeof action.id === 'string' ? action.id : '')
       if (!source || !visibleTo(source, seat.key) || tokenCount(table, seat) >= MAX_TOKENS) return false
-      const { name, image, backImage, text, typeLine, tokens } = source
-      const copy = makeCard(seat.key, { name, image, backImage, text, typeLine, tokens }, 'battlefield')
+      const { name, image, backImage, text, typeLine, tokens, ability } = source
+      const onStack = action.zone === 'stack'
+      const copy = makeCard(seat.key, { name, image, backImage, text, typeLine, tokens }, onStack ? 'stack' : 'battlefield')
       copy.token = true
       copy.transformed = Boolean(source.transformed && backImage)
       if (source.note) copy.note = source.note
+      if (onStack) {
+        // A copied trigger is still a trigger; it cannot be made onto the battlefield.
+        if (ability) copy.ability = true
+        table.cards.set(copy.id, copy)
+        table.stackOpen = true
+        addLog(table, seat, ['put a copy of ', source.faceDown ? 'a face-down card' : cardPart(source), ' on the stack'])
+        return true
+      }
+      if (ability) return false
       const beside = source.zone === 'battlefield' && source.controller === seat.key
       placeNew(
         table, seat, copy,

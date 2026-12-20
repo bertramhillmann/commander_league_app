@@ -1,6 +1,19 @@
 import { createError } from 'h3'
 import { Settings } from '../models/Settings'
 import { isStandardSet } from '~/utils/standardSets'
+import { draftLockedSets, draftLockMessage, findDraftLockedSet, normalizeLeagueEvents, type DraftLockedSet } from '~/utils/leagueEvents'
+
+/** Sets that wait for the league's draft of them (utils/leagueEvents: draftLockedSets). */
+export async function loadDraftLockedSets(now = Date.now()) {
+  const doc = await Settings.findOne({ key: 'league' }).select('dates').lean()
+  return draftLockedSets(normalizeLeagueEvents(doc?.dates), now)
+}
+
+/** Throws if `code` names a set whose draft the league has not played yet. */
+export function assertNotDraftLocked(code: string | null | undefined, locked: DraftLockedSet[]) {
+  const hit = findDraftLockedSet(locked, code)
+  if (hit) throw createError({ statusCode: 400, statusMessage: draftLockMessage(hit) })
+}
 
 /** The shop setting: Loosters, drafts and starting sets only from sets that were once Standard legal. */
 export async function standardSetsOnly() {

@@ -16,6 +16,7 @@ import {
   MAX_DECK_NAME_LENGTH,
   normalizeDeckCombos,
   normalizeDeckGroups,
+  normalizeDeckSkin,
   splitCommanderNames,
   type CardPrinting,
   type CardpoolDeck,
@@ -78,12 +79,18 @@ type StoredCardpoolDeck = {
   commanderNameKey: string
   archidektDeckId?: string
   retired?: boolean
-  cards?: Array<{ name: string, group?: string, quantity?: number, combo?: number }>
+  cards?: Array<{ name: string, group?: string, quantity?: number, combo?: number, skin?: string }>
   groups?: string[]
   sortKey?: string
   color?: string
   commander?: string
   name?: string
+}
+
+/** A deck card's skin, spread into the card; nothing when it is not a printing id. */
+export function skinField(value: unknown): { skin?: string } {
+  const skin = normalizeDeckSkin(value)
+  return skin ? { skin } : {}
 }
 
 const DECK_SORT_KEYS: DeckSortKey[] = ['name', 'manaValue', 'manual']
@@ -103,6 +110,7 @@ export function formatCardpoolDeck(deck: StoredCardpoolDeck): CardpoolDeck {
       group: card.group ?? '',
       ...(isBasicLand(card.name) ? { quantity: deckCardQuantity(card) } : {}),
       ...(card.combo ? { combo: card.combo } : {}),
+      ...skinField(card.skin),
     }))),
     groups: normalizeDeckGroups(deck.groups),
     sortKey: normalizeDeckSortKey(deck.sortKey),
@@ -140,7 +148,7 @@ export type CardpoolCopies = { name: string, quantity: number, printing?: CardPr
 
 /**
  * Copies per card name, with the printing of the first copy (stored cards may
- * still be plain names). The five basic lands are always there, as many as
+ * still be plain names). The basic lands (snow-covered too) are always there, as many as
  * needed (unlimited; quantity counts the copies actually owned).
  */
 export function countCardpoolCopies(cards: unknown) {
@@ -177,7 +185,7 @@ export function sanitizeDeckCards(
   groups: string[],
 ) {
   const seen = new Set<string>()
-  const result: Array<{ name: string, group: string, quantity: number, combo?: number }> = []
+  const result: Array<{ name: string, group: string, quantity: number, combo?: number, skin?: string }> = []
   for (const raw of Array.isArray(cards) ? cards : []) {
     const key = cardNameKey(String(raw?.name ?? ''))
     const poolCard = poolCopies.get(key)
@@ -189,6 +197,7 @@ export function sanitizeDeckCards(
       group: groups.includes(group) ? group : '',
       quantity: deckCardQuantity({ name: poolCard.name, quantity: Number(raw?.quantity ?? 1) }),
       ...(raw?.combo ? { combo: Number(raw.combo) } : {}),
+      ...skinField(raw?.skin),
     })
   }
   return normalizeDeckCombos(result)
@@ -249,6 +258,35 @@ export async function loadCardpoolWithDecks(playerNameKey: string) {
 }
 
 /**
+ * The public cardpools of several players at once (the all-players cardpool):
+ * two queries in all instead of two per player.
+ */
+export async function loadPublicCardpools(playerNameKeys: string[]) {
+  const [pools, storedDecks, changers] = await Promise.all([
+    Cardpool.find({ playerNameKey: { $in: playerNameKeys } }).select('playerNameKey cards').lean(),
+    Decklist.find({ playerNameKey: { $in: playerNameKeys } })
+      .select('playerNameKey commanderName commanderNameKey archidektDeckId retired cards groups sortKey color commander name')
+      .lean(),
+    gameChangers(),
+  ])
+  const poolByKey = new Map(pools.map((pool) => [pool.playerNameKey, pool]))
+  const decksByKey = new Map<string, CardpoolDeck[]>()
+  for (const deck of storedDecks) {
+    const list = decksByKey.get(deck.playerNameKey) ?? []
+    list.push(formatCardpoolDeck(deck))
+    decksByKey.set(deck.playerNameKey, list)
+  }
+  return new Map(playerNameKeys.map((key) => [
+    key,
+    publicCardpoolCards(
+      [...countCardpoolCopies(poolByKey.get(key)?.cards).values()]
+        .map((card) => (changers.has(cardNameKey(card.name)) ? { ...card, gameChanger: true } : card)),
+      decksByKey.get(key) ?? [],
+    ),
+  ]))
+}
+
+/**
  * What other players see: every card, flagged when a deck plays it (inDeck) or
  * only a Maybeboard holds it (reserved). Which deck stays private, and so do
  * the decks themselves.
@@ -266,6 +304,8 @@ export function publicCardpoolCards(copies: CardpoolCopies[], decks: CardpoolDec
       ...(card.unlimited ? { unlimited: true } : {}),
       ...(card.irregular ? { irregular: card.irregular } : {}),
       ...(card.printing ? { printing: card.printing } : {}),
+      // Public catalog data: everyone sees which cards are game changers.
+      ...(card.gameChanger ? { gameChanger: true } : {}),
     }
   })
 }

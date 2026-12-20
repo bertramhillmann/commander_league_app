@@ -7,6 +7,7 @@ import { getPlayerSession } from './playerAuth'
 import { normalizeStoredCards } from './cardpoolCards'
 import { findOneWayTradesToday, findPaperHalf, giverField, joinPaperHalf, matchPaperCards } from './paperTrades'
 import { formatCardpoolDeck } from './decklists'
+import { removeReceivedFromWantlist } from './wantlist'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import type { CardpoolCardRecord, TradeCard, TradeRecord } from '~/utils/cardpool'
 import { deckRemovalImpact, planPaperTransfer, planTradeTransfer, TradeTransferError, type DeckState, type TradeSideState } from './tradeTransfer'
@@ -113,7 +114,7 @@ async function loadSide(name: string, nameKey: string, session: ClientSession | 
         commanderName: formatted.commanderName,
         commander: formatted.commander ?? '',
         name: formatted.name ?? '',
-        cards: formatted.cards.map((card) => ({ name: card.name, group: card.group, quantity: card.quantity ?? 1, ...(card.combo ? { combo: card.combo } : {}) })),
+        cards: formatted.cards.map((card) => ({ name: card.name, group: card.group, quantity: card.quantity ?? 1, ...(card.combo ? { combo: card.combo } : {}), ...(card.skin ? { skin: card.skin } : {}) })),
       }
     }),
   }
@@ -194,6 +195,7 @@ export async function sendPaperTrade(
       await savePool(giver, giverSide.pool, giverSide.state.cards, session)
       await savePool(receiver, receiverSide.pool, receiverSide.state.cards, session)
       await saveDecks(changedDecks, session)
+      await removeReceivedFromWantlist(receiver.nameKey, moved.map((card) => card.name), session)
 
       const now = new Date()
       const today = await findOneWayTradesToday(giver.nameKey, receiver.nameKey, now, session)
@@ -274,6 +276,9 @@ export async function settleTrade(tradeId: unknown, actor: { name: string, nameK
       await savePool(requester, requesterSide.pool, requesterSide.state.cards, session)
       await savePool(owner, ownerSide.pool, ownerSide.state.cards, session)
       await saveDecks(changedDecks, session)
+      // Cards each player received leave their wantlist.
+      await removeReceivedFromWantlist(requester.nameKey, (trade.requestedCards ?? []).map((card) => card.name), session)
+      await removeReceivedFromWantlist(owner.nameKey, (trade.offeredCards ?? []).map((card) => card.name), session)
 
       // One player's cards only, and the other handed theirs over in person that day: one Paper Trade.
       const half = await findPaperHalf(trade, session)

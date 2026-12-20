@@ -1,6 +1,6 @@
 <template>
-  <aside class="deck-list" aria-label="Commander decks">
-    <button type="button" class="deck-list__new" @click="emit('new-deck')">
+  <aside class="deck-list" :aria-label="owner ? 'Commander decks' : 'Cardpool and wantlist'">
+    <button v-if="owner" type="button" class="deck-list__new" @click="emit('new-deck')">
       <span aria-hidden="true" class="deck-list__new-plus">+</span>
       New deck
     </button>
@@ -8,8 +8,8 @@
     <button
       type="button"
       class="deck-list__total"
-      :class="{ 'deck-list__total--active': selectedKey === null }"
-      :aria-pressed="selectedKey === null"
+      :class="{ 'deck-list__total--active': selectedKey === null && !wantlistActive }"
+      :aria-pressed="selectedKey === null && !wantlistActive"
       @click="emit('select', null)"
     >
       <svg viewBox="0 0 32 32" aria-hidden="true" class="deck-list__total-icon">
@@ -21,7 +21,28 @@
       </span>
     </button>
 
-    <template v-for="section in sections" :key="section.label">
+    <!-- Own: the cards you want. Someone else's: the cards on theirs you could offer. -->
+    <button
+      type="button"
+      class="deck-list__item deck-list__item--wantlist"
+      :class="{ 'deck-list__item--active': wantlistActive }"
+      :aria-pressed="wantlistActive"
+      @click="emit('wantlist')"
+    >
+      <svg viewBox="0 0 32 32" aria-hidden="true" class="deck-list__wantlist-icon">
+        <path d="M16 4 L19.4 12.4 L28.4 13.1 L21.5 18.9 L23.7 27.6 L16 22.8 L8.3 27.6 L10.5 18.9 L3.6 13.1 L12.6 12.4 Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+      </svg>
+      <span class="deck-list__body">
+        <span class="deck-list__name">Wantlist</span>
+        <span class="deck-list__meta">
+          <template v-if="wantlistCount === null">…</template>
+          <template v-else-if="owner">{{ wantlistCount }} {{ wantlistCount === 1 ? 'card' : 'cards' }} wanted</template>
+          <template v-else>{{ wantlistCount }} {{ wantlistCount === 1 ? 'card' : 'cards' }} you could offer</template>
+        </span>
+      </span>
+    </button>
+
+    <template v-for="section in owner ? sections : []" :key="section.label">
       <p v-if="section.decks.length || section.label === 'Decks'" class="deck-list__heading">{{ section.label }}</p>
       <p v-if="section.label === 'Decks' && section.decks.length === 0" class="deck-list__empty">No decks yet.</p>
       <button
@@ -71,7 +92,7 @@
 <script setup lang="ts">
 import { COMMANDER_DECK_SIZE, deckCommanderName, deckDisplayName, MAYBEBOARD_GROUP, splitCommanderNames, type CardpoolDeck, type DeckValidation } from '~/utils/cardpool'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   decks: CardpoolDeck[]
   /** Deck colour by commanderNameKey. */
   colors: Map<string, string>
@@ -81,10 +102,21 @@ const props = defineProps<{
   savingState: Record<string, 'saving' | 'saved' | 'error' | undefined>
   /** Decks holding the card under the cursor: in the deck, or only on its Maybeboard. */
   highlighted?: ReadonlyMap<string, 'deck' | 'maybe'>
-}>()
+  /** Your own cardpool: decks and New deck. Someone else's: the total and their wantlist only. */
+  owner?: boolean
+  wantlistActive?: boolean
+  /** Cards on the wantlist (someone else's: those you own); null while loading. */
+  wantlistCount?: number | null
+}>(), {
+  highlighted: undefined,
+  owner: true,
+  wantlistActive: false,
+  wantlistCount: null,
+})
 
 const emit = defineEmits<{
   select: [commanderNameKey: string | null]
+  wantlist: []
   'new-deck': []
   /** Right click on a deck: its key and the cursor position. */
   menu: [commanderNameKey: string, x: number, y: number]
@@ -207,6 +239,13 @@ function isFaulty(deck: CardpoolDeck) {
       outline: 1px solid $color-accent-light;
       outline-offset: 3px;
     }
+  }
+
+  &__wantlist-icon {
+    flex: none;
+    width: 30px;
+    height: 30px;
+    color: $color-accent;
   }
 
   &__total-icon {

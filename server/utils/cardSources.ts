@@ -4,7 +4,7 @@ import { cardCatalogDatabase, enqueueCardNames } from './cardCatalog'
 import { mutateCardpool, pinCardpoolPrintings } from './cardpoolCards'
 import { ensurePlayerExists, formatCardName } from './playerData'
 import { countLogCards, recordAdminLog } from './adminLog'
-import { assertStandardSet, standardSetsOnly } from './standardSetRestriction'
+import { assertNotDraftLocked, assertStandardSet, loadDraftLockedSets, standardSetsOnly } from './standardSetRestriction'
 import { chosenDisplay, loadStarterSettings } from './starterDisplay'
 import type { AdminLogVia } from '~/utils/adminLog'
 import {
@@ -119,16 +119,22 @@ export async function addSourcedCards(playerName: string, cards: SourcedCard[], 
     throw createError({ statusCode: 400, statusMessage: 'That Looster waits for an admin to confirm its return. Withdraw the return in your shop history to add its cards.' })
   }
 
-  // With the shop setting on, Loosters, drafts and starting sets only from sets that were
-  // once Standard legal. The set is the one the source names: the Looster's, the starting
-  // set's, the one typed for a draft; else the one most of the cards are printed in.
-  if (copies.length && choice.kind !== 'irregular' && await standardSetsOnly()) {
+  // The set is the one the source names: the Looster's, the starting set's, the one typed
+  // for a draft; else the one most of the cards are printed in. Irregular cards name none:
+  // an admin confirms them.
+  if (copies.length && choice.kind !== 'irregular') {
     const set = choice.kind === 'looster'
       ? purchase?.set
       : choice.kind === 'initial'
         ? player.initialSet?.set || choice.set || mostCommonSet(copies)
         : choice.set || mostCommonSet(copies)
-    assertStandardSet(set, choice.kind === 'looster' ? 'Looster' : choice.kind === 'initial' ? 'starting set' : 'draft')
+    // A new set opens with the league's draft of it, not with its release. A Looster bought
+    // without a set is judged by its cards.
+    assertNotDraftLocked(set || mostCommonSet(copies), await loadDraftLockedSets())
+    // With the shop setting on, Loosters, drafts and starting sets only from sets that were once Standard legal.
+    if (await standardSetsOnly()) {
+      assertStandardSet(set, choice.kind === 'looster' ? 'Looster' : choice.kind === 'initial' ? 'starting set' : 'draft')
+    }
   }
 
   if (choice.kind === 'looster' && purchase) {

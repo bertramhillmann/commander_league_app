@@ -24,6 +24,8 @@ function describeTradeEvent(lastEvent: unknown, counterpart: string): { title: s
   switch (kind) {
     case 'created': return { title: 'New trade request', message: `${who} asks you for ${detail ?? 'a card'}.` }
     case 'card-added': return { title: 'Card requested', message: `${who} added ${detail ?? 'a card'} to your trade.` }
+    case 'offered': return { title: 'New trade offer', message: `${who} offers you ${detail ?? 'a card'}.` }
+    case 'card-offered': return { title: 'Card offered', message: `${who} offers you ${detail ?? 'a card'} in your trade.` }
     case 'card-removed': return { title: 'Card taken out', message: `${who} took ${detail ?? 'a card'} out of your trade.` }
     case 'comment': return { title: `${who} commented`, message: excerpt ? `“${excerpt}”` : 'New comment on your trade.' }
     case 'confirmed': return { title: `${who} accepted the conditions`, message: `${who} confirmed your trade. Confirm it too to complete it.` }

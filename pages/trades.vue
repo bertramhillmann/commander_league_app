@@ -55,7 +55,9 @@
                 <header class="trade__head">
                   <p class="trade__title">
                     <span v-if="trade.paper" class="trade__direction" title="Done in person">⇄</span>
-                    <span v-else class="trade__direction" :title="isOutgoing(trade, section.viewer) ? `${who(section.viewer)} asked for cards` : `${who(section.viewer)} got asked for cards`">
+                    <span v-else class="trade__direction" :title="tradeOpenedWithOffer(trade)
+                      ? (isOutgoing(trade, section.viewer) ? `${who(section.viewer)} offered cards` : `${who(section.viewer)} got offered cards`)
+                      : (isOutgoing(trade, section.viewer) ? `${who(section.viewer)} asked for cards` : `${who(section.viewer)} got asked for cards`)">
                       {{ isOutgoing(trade, section.viewer) ? '→' : '←' }}
                     </span>
                     <template v-if="isMe(trade.requester)">You</template>
@@ -314,6 +316,11 @@ function isParticipant(trade: TradeRecord) {
 
 function isOutgoing(trade: TradeRecord, viewer: string) {
   return sameName(trade.requester, viewer)
+}
+
+/** Opened with an offer (e.g. from a wantlist): so far the opener only gives cards. */
+function tradeOpenedWithOffer(trade: TradeRecord) {
+  return trade.requestedCards.length === 0 && trade.offeredCards.length > 0
 }
 
 function counterpart(trade: TradeRecord, viewer: string) {

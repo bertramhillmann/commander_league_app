@@ -6,6 +6,9 @@ import type { TradeCard, TradeOutcome, TradeStatus } from '~/utils/cardpool'
 export type TradeEventKind =
   | 'created'
   | 'card-added'
+  /** Own cards put into the trade for the other player (see api/trades/offer). */
+  | 'offered'
+  | 'card-offered'
   | 'card-removed'
   | 'comment'
   | 'confirmed'

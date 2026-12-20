@@ -47,6 +47,7 @@
 
       <span v-if="label" class="card-tile__label">{{ label }}</span>
       <span v-if="selected" class="card-tile__check" aria-hidden="true">✓</span>
+      <span v-if="wanted" class="card-tile__wanted" title="On your wantlist">★</span>
       <span v-if="slotMark" class="card-tile__slot" :class="{ 'card-tile__slot--top': !label }" :title="slotMark.title">{{ slotMark.label }}</span>
       <span v-if="trade" class="card-tile__trade" :class="{ 'card-tile__trade--low': slotMark }" :title="title">⇄ {{ trade }}</span>
       <span v-if="entry.setCode && !$slots.actions" class="card-tile__set">{{ entry.setCode.toUpperCase() }}</span>
@@ -88,6 +89,8 @@ const props = withDefaults(defineProps<{
   trade?: string
   /** Picked (another player's cardpool: to request for trade). */
   selected?: boolean
+  /** On the viewer's wantlist. */
+  wanted?: boolean
   /** Game changer or combo piece of the deck on screen. */
   slotMark?: DeckSlotMark
   /** Greyed out: it cannot go into the deck (no slot left). */
@@ -101,6 +104,7 @@ const props = withDefaults(defineProps<{
   showQuantity: true,
   trade: '',
   selected: false,
+  wanted: false,
   slotMark: undefined,
   blocked: false,
 })
@@ -163,6 +167,11 @@ $card-radius: unquote("4.5% / 3.2%");
     outline-color: color-mix(in srgb, var(--deck-color) 80%, transparent);
   }
 
+  // All-players Cardpool: the owner's colour, quieter than a card in a deck.
+  .card-tile--owner & {
+    outline-color: color-mix(in srgb, var(--deck-color) 55%, transparent);
+  }
+
   .card-tile--maybe &,
   .card-tile--reserved & {
     outline: 2px dashed rgba($maybe-color, 0.9);
@@ -211,6 +220,30 @@ $card-radius: unquote("4.5% / 3.2%");
   font-weight: $font-weight-bold;
   box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.8), 0 4px 10px rgba(0, 0, 0, 0.7);
   pointer-events: none;
+}
+
+// On your wantlist: a gilt star in the corner (below the tick of a picked card).
+.card-tile__wanted {
+  position: absolute;
+  top: 8%;
+  right: 6%;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid rgba($color-accent-light, 0.8);
+  border-radius: 50%;
+  background: rgba(20, 15, 8, 0.92);
+  color: $color-accent-light;
+  font-size: 0.8rem;
+  line-height: 1;
+  box-shadow: 0 0 10px -2px rgba($color-accent, 0.6);
+  pointer-events: none;
+
+  .card-tile--selected & {
+    top: calc(8% + 32px);
+  }
 }
 
 .card-tile--blocked {

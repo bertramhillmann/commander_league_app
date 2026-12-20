@@ -210,12 +210,12 @@ interface NavItem {
 }
 
 const items: readonly NavItem[] = [
-  { label: 'Dashboard', to: '/dashboard', match: ['/dashboard'], icon: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z' },
   { label: 'Play a game', to: '/play', match: ['/play', '/mmr-pod-finder'], icon: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM10 8.5l5.5 3.5-5.5 3.5z' },
   { label: 'Games', to: '/gameList', match: ['/games', '/gameList'], icon: 'M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01' },
   { label: 'Players', to: '/players', match: ['/players'], icon: 'M9 11a3.5 3.5 0 1 0 0-7a3.5 3.5 0 1 0 0 7zM2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 4.5a3.3 3.3 0 0 1 0 6.3M18 14.4c2 .8 3.5 2.8 3.5 5.6' },
   { label: 'Statistics', to: '/statistics', match: ['/statistics', '/commanders'], icon: 'M4 20h16M7 16v-5M12 16V6M17 16v-8' },
   { label: 'Events', to: '/dates', match: ['/dates'], icon: 'M4 6h16v14H4zM4 10h16M8 3.5v4M16 3.5v4M8 14h3v3H8z' },
+  { label: 'Cardpool', to: '/cardpool', match: ['/cardpool'], icon: 'M8 3.5h11v15H8zM5 6.5v14h11' },
   { label: 'Shop', to: '/shop', match: ['/shop'], icon: 'M5 8h14l-1 12H6zM9 8V6.5a3 3 0 0 1 6 0V8' },
   { label: 'Trades', to: '/trades', match: ['/trades'], icon: 'M4 8h14l-3.5-3.5M20 16H6l3.5 3.5' },
 ]

@@ -383,6 +383,26 @@ export interface DeckCard {
   quantity?: number
   /** Part of a 2-card combo: the two cards with the same number belong together. */
   combo?: number
+  /**
+   * Skin: the Scryfall id of a printing this deck shows the card in, whatever
+   * printing the cardpool holds. Only a look: the owner sees it in the deck,
+   * every player at a table sees it there.
+   */
+  skin?: string
+}
+
+const SCRYFALL_ID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i
+
+/** A skin as stored: a Scryfall printing id (lower case), or undefined. */
+export function normalizeDeckSkin(value: unknown): string | undefined {
+  const id = String(value ?? '').trim()
+  return SCRYFALL_ID.test(id) ? id.toLowerCase() : undefined
+}
+
+/** The front image of a skin; Scryfall builds it from the printing's id. */
+export function deckSkinImageUrl(skin: string | undefined) {
+  const id = normalizeDeckSkin(skin)
+  return id ? `https://cards.scryfall.io/normal/front/${id[0]}/${id[1]}/${id}.jpg` : undefined
 }
 
 /** Commander decks are 99 cards plus the commander. */
@@ -395,7 +415,10 @@ const BASIC_LAND_NAMES = new Set(
 )
 
 /** Every cardpool holds these, as many as a deck needs. They cannot be traded. */
-export const FREE_BASIC_LANDS = ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest'] as const
+export const FREE_BASIC_LANDS = [
+  'Plains', 'Island', 'Swamp', 'Mountain', 'Forest', 'Wastes',
+  'Snow-Covered Plains', 'Snow-Covered Island', 'Snow-Covered Swamp', 'Snow-Covered Mountain', 'Snow-Covered Forest', 'Snow-Covered Wastes',
+] as const
 
 export function isFreeBasicLand(name: string) {
   return FREE_BASIC_LANDS.some((land) => cardNameKey(land) === cardNameKey(name))
@@ -507,6 +530,14 @@ export interface CardpoolResponse {
   decks?: CardpoolDeck[]
   /** Owner only: game changers and 2-card combos each deck may hold (one, plus those bought in the shop). */
   deckSlots?: number
+}
+
+/** Every active player's cardpool as other players see it, for the all-players Cardpool page. */
+export interface CardpoolOverviewResponse {
+  players: Array<{
+    playerName: string
+    cards: CardpoolResponse['cards']
+  }>
 }
 
 /**
@@ -716,6 +747,17 @@ export interface DeckSlotUse {
   openCombo?: string
 }
 
+const GAME_CHANGER_MARK: DeckSlotMark = { kind: 'game-changer', label: 'Game changer', short: 'GC', title: 'Game changer: takes a slot' }
+
+/**
+ * A game changer outside deck building gets the same mark as one in a deck's
+ * slot, so the cardpool shows them at a glance. A mark already there stays.
+ */
+export function withGameChangerMark(entry: Pick<CardpoolEntry, 'gameChanger'>, decor: CardTileDecor): CardTileDecor {
+  if (!entry.gameChanger || decor.slotMark) return decor
+  return { ...decor, slotMark: { ...GAME_CHANGER_MARK, title: 'Game changer: takes a slot in a deck' }, title: `${decor.title}\nGame changer: takes a slot in a deck` }
+}
+
 export function deckSlotUse(
   deck: Pick<CardpoolDeck, 'cards'>,
   cardData: Map<string, Pick<CardpoolEntry, 'gameChanger'>>,
@@ -730,7 +772,7 @@ export function deckSlotUse(
     if (cardData.get(key)?.gameChanger) {
       changers.add(key)
       slots.push([card.name])
-      marks.set(key, { kind: 'game-changer', label: 'Game changer', short: 'GC', title: 'Game changer: takes a slot' })
+      marks.set(key, GAME_CHANGER_MARK)
     }
     if (card.combo) combos.set(card.combo, [...(combos.get(card.combo) ?? []), card.name])
   }
@@ -769,7 +811,8 @@ export interface CardTileDot {
  * in-deck: the owner plays it in a deck. maybe: Maybeboard only. reserved: what others see for a Maybeboard card.
  * irregular: every copy waits for an admin's confirmation.
  */
-export type CardTileHighlight = 'in-deck' | 'maybe' | 'reserved' | 'faulty' | 'irregular' | null
+/** owner: the all-players Cardpool, edged in its owner's colour (accentColor). */
+export type CardTileHighlight = 'in-deck' | 'owner' | 'maybe' | 'reserved' | 'faulty' | 'irregular' | null
 
 export interface CardTileDecor {
   highlight: CardTileHighlight
@@ -782,6 +825,8 @@ export interface CardTileDecor {
   trade?: string
   /** Picked by the viewer (another player's cardpool: to request for trade). */
   selected?: boolean
+  /** On the viewer's wantlist. */
+  wanted?: boolean
   /** The card is a game changer or combo piece of the deck on screen. */
   slotMark?: DeckSlotMark
   /** Greyed out: it cannot go into the deck being built (no slot left). */

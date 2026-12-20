@@ -3,7 +3,7 @@ import { Player } from '../../../../models/Player'
 import { getPlayerSession } from '../../../../utils/playerAuth'
 import { ensurePlayerExists } from '../../../../utils/playerData'
 import { chosenDisplay, countInitialCopies, loadStarterSettings, starterStatus } from '../../../../utils/starterDisplay'
-import { assertStandardSet, standardSetsOnly } from '../../../../utils/standardSetRestriction'
+import { assertNotDraftLocked, assertStandardSet, loadDraftLockedSets, standardSetsOnly } from '../../../../utils/standardSetRestriction'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 
 /**
@@ -28,6 +28,7 @@ export default defineEventHandler(async (event) => {
   const starter = settings.sets.find((set) => set.set === code)
   if (!starter) throw createError({ statusCode: 400, statusMessage: 'That set is not one of the allowed starting displays' })
   if (await standardSetsOnly()) assertStandardSet(starter.set, 'starting set')
+  assertNotDraftLocked(starter.set, await loadDraftLockedSets())
 
   const player = await ensurePlayerExists(playerName)
   const cards = await countInitialCopies(player.nameKey)

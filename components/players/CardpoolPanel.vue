@@ -1,8 +1,7 @@
 <template>
   <!-- Hover previews cover the cards and the deck building list beside them. -->
   <section
-    class="cardpool"
-    :class="{ 'cardpool--with-decks': isOwner }"
+    class="cardpool cardpool--with-decks"
     :style="sectionStyle"
     aria-labelledby="cardpool-title"
     @mouseover="onPreviewOver"
@@ -15,12 +14,14 @@
       <header class="cardpool__header">
         <div>
           <p class="cardpool__eyebrow">
-            <template v-if="building">Deck building · {{ shownPlayerName }}</template>
+            <template v-if="wantlistOpen">{{ isOwner ? 'Cards you want' : `${shownPlayerName}'s wantlist · cards you own` }}</template>
+            <template v-else-if="building">Deck building · {{ shownPlayerName }}</template>
             <template v-else-if="selectedDeck">Deck · {{ shownPlayerName }}<template v-if="selectedDeck.name"> · {{ deckCommanderName(selectedDeck) }}</template></template>
             <template v-else>{{ shownPlayerName }}'s collection</template>
           </p>
           <h2 id="cardpool-title" class="cardpool__title">
-            <template v-if="building?.step === 'commander'">New deck</template>
+            <template v-if="wantlistOpen">Wantlist</template>
+            <template v-else-if="building?.step === 'commander'">New deck</template>
             <template v-else>{{ selectedDeck ? deckDisplayName(selectedDeck) : 'Cardpool' }}</template>
           </h2>
         </div>
@@ -53,13 +54,13 @@
         v-model:rarity="rarity"
         v-model:sort-key="sortKey"
         v-model:card-type="cardType"
-        :show-sort="!selectedDeck || Boolean(building)"
-        :disabled="isEmpty"
+        :show-sort="wantlistOpen || !selectedDeck || Boolean(building)"
+        :disabled="wantlistOpen ? !wantlistCounts.total : isEmpty"
         :compact="toolbarStuck"
-        :match-count="filterMatchCount"
-        :total-count="filterTotalCount"
+        :match-count="wantlistOpen ? wantlistCounts.match : filterMatchCount"
+        :total-count="wantlistOpen ? wantlistCounts.total : filterTotalCount"
         :slots="slotSummary"
-        :search-placeholder="selectedDeck && !building ? 'Search this deck…' : undefined"
+        :search-placeholder="wantlistOpen ? 'Search the wantlist…' : selectedDeck && !building ? 'Search this deck…' : undefined"
       >
         <template #actions>
           <!-- Card size: smaller or bigger tiles, always filling whole rows. Double-click resets it. -->
@@ -194,7 +195,22 @@
         Loading card data… {{ cardDataProgress.loaded }} / {{ cardDataProgress.total }}
       </p>
 
-      <div v-if="isEmpty" class="cardpool__empty">
+      <PlayersCardpoolWantlist
+        v-if="wantlistOpen"
+        :player-name="playerName"
+        :data="wantlistData"
+        :loading="wantlistLoading"
+        :query="query"
+        :colors="activeColors"
+        :mana-values="activeManaValues"
+        :rarity="rarity"
+        :card-type="cardType"
+        :sort-key="sortKey"
+        :view-mode="viewMode"
+        @counts="(match, total) => (wantlistCounts = { match, total })"
+      />
+
+      <div v-else-if="isEmpty" class="cardpool__empty">
         <svg viewBox="0 0 120 120" class="cardpool__empty-sigil" aria-hidden="true">
           <g fill="none" stroke="currentColor" stroke-width="1.2">
             <rect x="34" y="26" width="44" height="62" transform="rotate(-10 56 57)" opacity="0.45" />
@@ -253,7 +269,7 @@
         </p>
         <PlayersCardpoolDeckView
           :deck="selectedDeck"
-          :entries="entriesByKey"
+          :entries="shownEntriesByKey"
           :visible-keys="visibleKeys"
           :decorate="decorateDeckCard"
           :deck-color="deckColors.get(selectedDeck.commanderNameKey) ?? DECK_COLOR_PALETTE[0]!"
@@ -300,14 +316,12 @@
 
     <!-- Narrow screens: the deck list is a drawer off the right edge, opened by a tab. -->
     <div
-      v-if="isOwner"
       class="cardpool__aside-backdrop"
       :class="{ 'cardpool__aside-backdrop--open': asideOpen }"
       aria-hidden="true"
       @click="asideOpen = false"
     />
     <button
-      v-if="isOwner"
       type="button"
       class="cardpool-aside-toggle"
       :class="{ 'cardpool-aside-toggle--open': asideOpen }"
@@ -317,10 +331,9 @@
       @click="asideOpen = !asideOpen"
     >
       <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 4.5 L7 10 L12.5 15.5" fill="none" stroke="currentColor" stroke-width="2" /></svg>
-      <span class="cardpool-aside-toggle__label">{{ building ? 'Deck' : 'Decks' }}</span>
+      <span class="cardpool-aside-toggle__label">{{ building ? 'Deck' : isOwner ? 'Decks' : 'Wantlist' }}</span>
     </button>
     <div
-      v-if="isOwner"
       id="cardpool-aside"
       class="cardpool__aside"
       :class="{ 'cardpool__aside--open': asideOpen }"
@@ -330,7 +343,7 @@
         v-if="building"
         :deck="buildingDeck"
         :pending-commanders="commanderPicks"
-        :entries="entriesByKey"
+        :entries="shownEntriesByKey"
         :validation="buildingDeck ? deckValidations.get(buildingDeck.commanderNameKey) ?? null : null"
         :deck-color="buildingDeck ? deckColors.get(buildingDeck.commanderNameKey) ?? DECK_COLOR_PALETTE[0]! : DECK_COLOR_PALETTE[0]!"
         :identity="buildIdentity"
@@ -356,7 +369,11 @@
         :total-cards="allEntries.length"
         :saving-state="saveState"
         :highlighted="hoveredDecks"
-        @select="selectedKey = $event"
+        :owner="isOwner"
+        :wantlist-active="wantlistOpen"
+        :wantlist-count="wantlistData ? wantlistData.cards.length : null"
+        @select="selectDeck"
+        @wantlist="openWantlist"
         @new-deck="openNewDeckChooser"
         @menu="openDeckListMenu"
       />
@@ -390,6 +407,16 @@
       :error="printingPicker.error"
       @select="switchPrinting"
       @close="printingPicker.key = null"
+    />
+
+    <PlayersCardpoolPrintingPicker
+      skin
+      :card-name="skinPicker.key ? entriesByKey.get(skinPicker.key)?.name ?? null : null"
+      :current-id="skinPicker.key ? deckSkins.get(skinPicker.key) ?? scryfallCards.get(skinPicker.key)?.id : undefined"
+      :has-skin="Boolean(skinPicker.key && deckSkins.has(skinPicker.key))"
+      @select="chooseSkin"
+      @clear="setSkin(skinPicker.key, undefined)"
+      @close="skinPicker.key = null"
     />
 
     <Teleport to="body">
@@ -798,6 +825,7 @@ import {
   type ScryfallCardIdentifier,
 } from '~/services/scryfallService'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
+import type { WantlistResponse } from '~/utils/wantlist'
 import type { ExternalDeckCheck, ExternalDeckResult } from '~/utils/cardSourceOptions'
 import {
   addToCombo,
@@ -813,6 +841,7 @@ import {
   deckCardQuantity,
   deckCommanderName,
   deckDisplayName,
+  deckSkinImageUrl,
   deckSlotUse,
   MAX_DECK_NAME_LENGTH,
   DEFAULT_CARDPOOL_SORT,
@@ -843,6 +872,7 @@ import {
   type CardMenuItem,
   type CardPrinting,
   type CardTileDecor,
+  withGameChangerMark,
   type TradeRecord,
   type CardTileDot,
   type DeckCard,
@@ -1078,6 +1108,63 @@ watch(() => props.commanderNames, () => {
 const selectedDeck = computed(() =>
   decks.value.find((deck) => deck.commanderNameKey === selectedKey.value) ?? null,
 )
+
+// ── Skins: the printing a deck shows a card in (only a look) ────────────────
+
+/** Skins of the deck on screen (also while it is being built), by card key. */
+const deckSkins = computed(() => new Map(
+  (selectedDeck.value?.cards ?? []).flatMap((card) => (card.skin ? [[cardNameKey(card.name), card.skin] as const] : [])),
+))
+
+/** A card as the deck on screen shows it: in its skin, when it has one. */
+function withSkin(entry: CardpoolEntry): CardpoolEntry {
+  const skin = deckSkins.value.get(entry.id)
+  return skin ? { ...entry, imageUrl: deckSkinImageUrl(skin) ?? entry.imageUrl } : entry
+}
+
+/** Cards by key, in the skins of the deck on screen. Only for showing them: rules read entriesByKey. */
+const shownEntriesByKey = computed(() => (deckSkins.value.size
+  ? new Map([...entriesByKey.value].map(([key, entry]) => [key, withSkin(entry)]))
+  : entriesByKey.value))
+
+const skinPicker = reactive({ key: null as string | null })
+
+/** Owner only, for a card of the deck on screen (Maybeboard included). */
+function skinMenuItem(entry: CardpoolEntry): CardMenuItem | null {
+  const deck = selectedDeck.value
+  if (!deck || !isOwner.value || !deck.cards.some((card) => cardNameKey(card.name) === entry.id)) return null
+  const skinned = deckSkins.value.has(entry.id)
+  return {
+    key: 'skin',
+    label: skinned ? 'Change skin…' : 'Choose a skin…',
+    icon: '✦',
+    hint: skinned ? 'Shown in this deck and at the table' : 'Another printing, only as a look',
+    disabled: entry.missing,
+  }
+}
+
+function chooseSkin(card: ScryfallCard) {
+  const key = skinPicker.key
+  // The printing the cardpool holds needs no skin.
+  setSkin(key, key && scryfallCards.value.get(key)?.id === card.id ? undefined : card.id)
+}
+
+function setSkin(key: string | null, skin: string | undefined) {
+  const deck = selectedDeck.value
+  const entry = key ? entriesByKey.value.get(key) : undefined
+  skinPicker.key = null
+  if (!deck || !key || !entry) return
+  updateDeck({
+    ...deck,
+    cards: deck.cards.map((card) => {
+      if (cardNameKey(card.name) !== key) return card
+      const { skin: _old, ...rest } = card
+      return skin ? { ...rest, skin } : rest
+    }),
+  })
+  showToast(skin ? `${entry.name} wears its new skin in ${deckDisplayName(deck)}.` : `${entry.name} shows its own printing again.`)
+}
+
 const usage = computed(() => buildCardDeckUsage(decks.value))
 const deckColors = computed(() => resolveDeckColors(decks.value))
 const deckColorByName = computed(() =>
@@ -1117,7 +1204,7 @@ function isSlotBlocked(card: CardpoolEntry) {
 
 /** What a card has to do with the deck's slots, on top of its usual decoration. */
 function decorateDeckCard(card: CardpoolEntry): CardTileDecor {
-  const base = decorateCard(card)
+  const base = decorateBaseCard(card)
   const slotMark = slotUse.value?.marks.get(card.id)
   if (slotMark) return { ...base, title: `${base.title}\n${slotMark.title}`, slotMark }
   if (isSlotBlocked(card)) return { ...base, title: `${base.title}\nGame changer: this deck has no slot left for it`, blocked: true }
@@ -1169,6 +1256,9 @@ function toggleCombo(entry: CardpoolEntry) {
 }
 
 const summaryItems = computed(() => {
+  if (wantlistOpen.value) {
+    return [{ label: isOwner.value ? 'Wanted' : 'You own', value: wantlistCounts.value.total }]
+  }
   if (selectedDeck.value) {
     const maybe = selectedDeck.value.cards.filter((card) => card.group === MAYBEBOARD_GROUP).length
     return [
@@ -1185,13 +1275,18 @@ const summaryItems = computed(() => {
   ]
 })
 
+/** A card tile in the cardpool (not deck building): game changers carry their mark. */
+function decorateCard(card: CardpoolEntry): CardTileDecor {
+  return withGameChangerMark(card, decorateBaseCard(card))
+}
+
 /**
  * Highlight, label, tooltip and deck dots of a card tile. Others learn that a
  * deck plays a card, never which one.
  */
-function decorateCard(card: CardpoolEntry): CardTileDecor {
+function decorateBaseCard(card: CardpoolEntry): CardTileDecor {
   if (!isOwner.value) {
-    return { ...decorateOthersCard(card), selected: tradeSelection.value.has(card.id) }
+    return { ...decorateOthersCard(card), selected: tradeSelection.value.has(card.id), wanted: myWantlist.has(card.name) }
   }
   return decorateOwnCard(card)
 }
@@ -1302,6 +1397,7 @@ function cardSearchTags(card: CardpoolEntry): string[] {
     if (card.inDeck) tags.push('in deck', 'in decks')
     if (card.reserved) tags.push('reserved', 'maybeboard')
     if (requestedKeys.value.has(card.id)) tags.push('requested', 'in trade')
+    if (myWantlist.has(card.name)) tags.push('wanted', 'wantlist')
   }
   return tags
 }
@@ -1325,7 +1421,7 @@ const PREVIEW_HEIGHT = Math.round(PREVIEW_WIDTH * 88 / 63)
 const PREVIEW_GAP = 20
 const previewKey = ref<string | null>(null)
 const preview = reactive({ x: 0, y: 0 })
-const previewEntry = computed(() => (previewKey.value ? entriesByKey.value.get(previewKey.value) ?? null : null))
+const previewEntry = computed(() => (previewKey.value ? shownEntriesByKey.value.get(previewKey.value) ?? null : null))
 
 /** List view: the card shown beside the list stays until another one is hovered. */
 const listPreviewKey = ref<string | null>(null)
@@ -1333,7 +1429,7 @@ watch(previewKey, (key) => {
   if (key) listPreviewKey.value = key
 })
 const listPreviewEntry = computed(() =>
-  (listPreviewKey.value ? entriesByKey.value.get(listPreviewKey.value) : undefined) ?? visibleCards.value[0] ?? null,
+  (listPreviewKey.value ? shownEntriesByKey.value.get(listPreviewKey.value) : undefined) ?? visibleCards.value[0] ?? null,
 )
 // Read by CardpoolListPreview directly, so a hover re-renders that card and not the whole list.
 provide('cardpool-list-preview', listPreviewEntry)
@@ -1494,11 +1590,14 @@ function deckCardMenuItems(key: string): CardMenuItem[] {
   const entry = entriesByKey.value.get(key)
   if (!entry || !isOwner.value) return []
   const combo = comboMenuItem(entry)
-  return [...(combo ? [combo] : []), ...ownCardMenuItems(entry)]
+  const skin = skinMenuItem(entry)
+  return [...(combo ? [combo] : []), ...(skin ? [skin] : []), ...ownCardMenuItems(entry)]
 }
 
 function onOwnCardAction(action: string, entry: CardpoolEntry) {
-  if (action === 'printing') {
+  if (action === 'skin') {
+    skinPicker.key = entry.id
+  } else if (action === 'printing') {
     printingPicker.key = entry.id
     printingPicker.error = ''
   } else if (action === 'rename') {
@@ -1551,6 +1650,7 @@ const cardMenuItems = computed<CardMenuItem[]>(() => {
     const inDeck = buildingDeckCards.value.get(entry.id)
     const basic = isBasicLand(entry.name)
     const combo = comboMenuItem(entry)
+    const skin = skinMenuItem(entry)
     return [
       inDeck && inDeck.group !== MAYBEBOARD_GROUP && !basic
         ? { key: 'add-deck', label: 'In the deck', icon: '✓', done: true, disabled: true }
@@ -1561,6 +1661,7 @@ const cardMenuItems = computed<CardMenuItem[]>(() => {
         ? { key: 'remove-deck', label: 'Remove from deck', icon: '×', danger: true }
         : { key: 'add-maybe', label: 'Add to Maybeboard', icon: '◇' },
       ...(combo ? [combo] : []),
+      ...(skin ? [skin] : []),
       ...own,
     ]
   }
@@ -1579,6 +1680,9 @@ const cardMenuItems = computed<CardMenuItem[]>(() => {
           hint: entry.inDeck ? `In one of ${shownPlayerName.value}'s decks; it would leave it` : `Ask ${shownPlayerName.value} for this card`,
           disabled: requestingKey.value !== null,
         },
+    myWantlist.has(entry.name)
+      ? { key: 'unwant', label: 'Remove from wantlist', icon: '☆', danger: true, disabled: myWantlist.busy.value !== null }
+      : { key: 'want', label: 'Add to wantlist', icon: '★', hint: 'Players who own it can offer it to you', disabled: myWantlist.busy.value !== null },
     scryfall,
   ]
 })
@@ -1596,6 +1700,8 @@ function onCardMenuSelect(action: string) {
     toggleCombo(entry)
   } else if (action === 'trade') {
     void requestTrade(entry)
+  } else if (action === 'want' || action === 'unwant') {
+    void toggleWanted(entry, action === 'want')
   } else if (action === 'confirm-legality') {
     void confirmLegality(entry)
   } else {
@@ -1703,6 +1809,75 @@ const myTradeCards = computed(() => {
 })
 
 const { tradeRevision } = useRealtimeNotifications()
+
+// ── Wantlist ─────────────────────────────────────────────────────────────────
+// Own cardpool: the cards you want, and who has them. Someone else's: the cards
+// on their wantlist you own, to offer them. Opened from the list beside the cards.
+
+const myWantlist = useWantlist()
+onMounted(() => void myWantlist.ensure())
+
+const wantlistOpen = ref(false)
+const wantlistData = ref<WantlistResponse | null>(null)
+const wantlistLoading = ref(false)
+const wantlistCounts = ref({ match: 0, total: 0 })
+let wantlistRequest = 0
+
+async function loadWantlist() {
+  if (!import.meta.client) return
+  const request = ++wantlistRequest
+  wantlistLoading.value = true
+  try {
+    const result = await $fetch<WantlistResponse>(`/api/players/${encodeURIComponent(props.playerName)}/wantlist`)
+    if (request === wantlistRequest) wantlistData.value = result
+  } catch {
+    // The count stays unknown; opening the wantlist tries again.
+  } finally {
+    if (request === wantlistRequest) wantlistLoading.value = false
+  }
+}
+
+watch(() => props.playerName, () => {
+  wantlistOpen.value = false
+  wantlistData.value = null
+  void loadWantlist()
+}, { immediate: true })
+// Your wantlist changed, a cardpool changed (who owns what), or a trade moved cards.
+const { cardpoolChange } = useRealtimeNotifications()
+let wantlistReload: ReturnType<typeof setTimeout> | undefined
+watch([() => myWantlist.revision.value, () => cardpoolChange.value.seq, tradeRevision, () => props.data], () => {
+  clearTimeout(wantlistReload)
+  wantlistReload = setTimeout(() => void loadWantlist(), 300)
+})
+onBeforeUnmount(() => clearTimeout(wantlistReload))
+
+function openWantlist() {
+  selectedKey.value = null
+  wantlistOpen.value = true
+  if (asideDrawer.value) asideOpen.value = false
+  void loadWantlist()
+}
+
+function selectDeck(key: string | null) {
+  wantlistOpen.value = false
+  selectedKey.value = key
+  if (asideDrawer.value) asideOpen.value = false
+}
+
+// Deck building has its own list beside the cards: the wantlist closes.
+watch(() => Boolean(building.value), (active) => {
+  if (active) wantlistOpen.value = false
+})
+
+async function toggleWanted(entry: CardpoolEntry, add: boolean) {
+  try {
+    if (add) await myWantlist.add(entry.name)
+    else await myWantlist.remove(entry.name)
+    showToast(add ? `${entry.name} is on your wantlist now.` : `${entry.name} is off your wantlist.`)
+  } catch (error: any) {
+    showToast(error?.data?.statusMessage ?? 'Could not change your wantlist.')
+  }
+}
 watch(() => [props.data?.isOwner, props.playerName, tradeRevision.value] as const, async ([owner]) => {
   requestedKeys.value = new Set()
   tradeWithPlayer.value = null
@@ -2065,7 +2240,7 @@ function onCommanderGridClick(event: MouseEvent) {
 }
 
 function decorateCommanderChoice(card: CardpoolEntry): CardTileDecor {
-  const base = decorateCard(card)
+  const base = decorateBaseCard(card)
   const picked = commanderPicks.value.some((entry) => entry.id === card.id)
   return picked
     ? { ...base, highlight: 'in-deck', label: 'Commander', accentColor: undefined }
@@ -2188,7 +2363,7 @@ const buildIdentityNote = computed(() => {
   return 'The commander is not in your cardpool, so every colour is shown.'
 })
 
-const buildPoolCards = computed(() => visibleCards.value.filter(withinIdentity))
+const buildPoolCards = computed(() => visibleCards.value.filter(withinIdentity).map(withSkin))
 const buildSearchPool = computed(() => allEntries.value.filter(withinIdentity))
 
 /** Copies the deck on screen plays, commander included, its Maybeboard not: the size it has in "x / y". */

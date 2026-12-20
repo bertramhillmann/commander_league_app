@@ -57,7 +57,7 @@
           <span>Looster</span>
           <select v-model="purchaseId" class="source-prompt__input">
             <option v-for="looster in options.loosters" :key="looster.id" :value="looster.id" :disabled="!loosterAllowed(looster)">
-              {{ looster.setName || looster.set.toUpperCase() || 'Looster' }}{{ looster.date ? ` · ${looster.date}` : '' }} · {{ looster.cards }} card{{ looster.cards === 1 ? '' : 's' }} so far{{ loosterAllowed(looster) ? '' : ' · not a Standard set' }}
+              {{ looster.setName || looster.set.toUpperCase() || 'Looster' }}{{ looster.date ? ` · ${looster.date}` : '' }} · {{ looster.cards }} card{{ looster.cards === 1 ? '' : 's' }} so far{{ loosterBlockedLabel(looster) }}
             </option>
           </select>
         </label>
@@ -79,9 +79,12 @@
             :required="restricted"
           />
           <datalist v-if="restricted" id="source-prompt-standard-sets">
-            <option v-for="set in STANDARD_SETS" :key="set.code" :value="set.code.toUpperCase()">{{ set.name }}</option>
+            <option v-for="set in openStandardSets" :key="set.code" :value="set.code.toUpperCase()">{{ set.name }}</option>
           </datalist>
         </label>
+        <p v-if="kind === 'draft' && draftSetLock" class="source-prompt__error" role="alert">
+          {{ draftLockMessage(draftSetLock) }}
+        </p>
         <p v-if="kind === 'draft' && restricted && draftSetCode && !isStandardSet(draftSetCode)" class="source-prompt__error" role="alert">
           {{ draftSetCode.toUpperCase() }} was never Standard legal: drafts have to be from a core set or Standard expansion.
         </p>
@@ -116,6 +119,7 @@
 import type { CardSource } from '~/utils/cardpool'
 import type { CardSourceOptions } from '~/utils/cardSourceOptions'
 import { isStandardSet, STANDARD_SETS } from '~/utils/standardSets'
+import { draftLockMessage, findDraftLockedSet } from '~/utils/leagueEvents'
 
 const { question } = useCardSourcePrompt()
 useScrollLock(() => Boolean(question.value))
@@ -152,8 +156,18 @@ const restricted = computed(() => options.value?.standardSetsOnly === true)
 const askDraftSet = computed(() => Boolean(question.value?.askSet) || restricted.value)
 const draftSetCode = computed(() => draftSet.value.trim().toLowerCase())
 
+/** Sets whose league draft is still to come: no cards of them count yet. */
+const lockedSets = computed(() => options.value?.draftLockedSets ?? [])
+const draftSetLock = computed(() => findDraftLockedSet(lockedSets.value, draftSetCode.value))
+const openStandardSets = computed(() => STANDARD_SETS.filter((set) => !findDraftLockedSet(lockedSets.value, set.code)))
+
 function loosterAllowed(looster: { set: string }) {
-  return !restricted.value || isStandardSet(looster.set)
+  return (!restricted.value || isStandardSet(looster.set)) && !findDraftLockedSet(lockedSets.value, looster.set)
+}
+
+function loosterBlockedLabel(looster: { set: string }) {
+  if (findDraftLockedSet(lockedSets.value, looster.set)) return ' · its set waits for the league draft'
+  return loosterAllowed(looster) ? '' : ' · not a Standard set'
 }
 
 const visibleOptions = computed(() => {
@@ -167,7 +181,7 @@ const visibleOptions = computed(() => {
       text: loosters
         ? 'Opened from a Looster you bought in the shop.'
         : options.value?.loosters.length
-          ? 'None of your Loosters is from a set that was once Standard legal.'
+          ? (restricted.value ? 'None of your Loosters is from an open set that was once Standard legal.' : 'None of your Loosters is from a set whose league draft has been played.')
           : 'You have no Looster yet: buy one in the shop first.',
       disabled: !loosters,
     },
@@ -208,6 +222,7 @@ function boostersLeftText(display: { boosters: number, boostersAdded: number }) 
 
 const canConfirm = computed(() => {
   if (!kind.value || loading.value) return false
+  if (kind.value === 'draft' && draftSetLock.value) return false
   if (kind.value === 'draft' && restricted.value) return isStandardSet(draftSetCode.value)
   return kind.value !== 'looster' || Boolean(purchaseId.value)
 })

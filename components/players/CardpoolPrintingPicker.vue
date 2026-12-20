@@ -1,15 +1,26 @@
 <template>
   <Teleport to="body">
-    <div v-if="cardName" class="printing-picker" role="dialog" aria-modal="true" :aria-label="`Choose a printing of ${cardName}`" @keydown.esc="emit('close')">
+    <div v-if="cardName" class="printing-picker" role="dialog" aria-modal="true" :aria-label="skin ? `Choose a skin for ${cardName}` : `Choose a printing of ${cardName}`" @keydown.esc="emit('close')">
       <div class="printing-picker__backdrop" @click="emit('close')" />
       <section class="printing-picker__panel">
         <header class="printing-picker__head">
           <div>
-            <p class="printing-picker__eyebrow">Switch card printing</p>
+            <p class="printing-picker__eyebrow">{{ skin ? 'Choose a skin' : 'Switch card printing' }}</p>
             <h2 class="printing-picker__title">{{ cardName }}</h2>
           </div>
           <button ref="closeButton" type="button" class="printing-picker__close" aria-label="Close" @click="emit('close')">✕</button>
         </header>
+
+        <!-- Skins: only a look, the cardpool keeps the printing it holds. -->
+        <div v-if="skin" class="printing-picker__skin-note">
+          <p>
+            Only a look: this deck shows the card in the printing you pick. You see it in the deck,
+            and every player sees it at the table. Your cardpool keeps its own printing.
+          </p>
+          <button v-if="hasSkin" type="button" class="printing-picker__retry" :disabled="saving" @click="emit('clear')">
+            Remove skin
+          </button>
+        </div>
 
         <p v-if="loading && !waiting" class="printing-picker__note">Loading printings…</p>
         <p v-else-if="waiting" class="printing-picker__note" role="status">
@@ -42,7 +53,7 @@
                   {{ printing.set.toUpperCase() }}<template v-if="printing.collector_number"> · #{{ printing.collector_number }}</template>
                 </span>
               </span>
-              <span v-if="isCurrent(printing)" class="printing-picker__badge">Current</span>
+              <span v-if="isCurrent(printing)" class="printing-picker__badge">{{ skin && hasSkin ? 'Skin' : 'Current' }}</span>
             </button>
           </li>
         </ul>
@@ -67,10 +78,16 @@ const props = defineProps<{
   currentId?: string
   saving?: boolean
   error?: string
+  /** Picking a deck card's skin instead of switching the owned printing. */
+  skin?: boolean
+  /** The card has a skin already: offers taking it off. */
+  hasSkin?: boolean
 }>()
 
 const emit = defineEmits<{
   select: [card: PrintingCard]
+  /** Skin mode: take the skin off. */
+  clear: []
   close: []
 }>()
 
@@ -193,6 +210,23 @@ function isCurrent(printing: PrintingCard) {
   &:focus-visible {
     border-color: $color-accent;
     color: $color-accent;
+  }
+}
+
+.printing-picker__skin-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $spacing-4;
+  padding: 10px 14px;
+  border-left: 2px solid rgba($color-accent, 0.6);
+  background: rgba($color-accent, 0.06);
+  font-size: $font-size-sm;
+  color: $color-text-muted;
+
+  .printing-picker__retry {
+    flex-shrink: 0;
+    margin-top: 0;
   }
 }
 

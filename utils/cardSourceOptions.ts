@@ -1,4 +1,5 @@
 import type { CardPrinting, CardSource, CardpoolDeck } from '~/utils/cardpool'
+import type { DraftLockedSet } from '~/utils/leagueEvents'
 
 /** The source a player picked for cards they add (scanner, pasted list). */
 export interface CardSourceChoice {
@@ -26,6 +27,8 @@ export interface CardSourceOptions {
   }
   /** The shop setting: Loosters, drafts and starting sets only from sets that were once Standard legal. */
   standardSetsOnly?: boolean
+  /** Sets whose league draft is still to come: no cards of them count yet (utils/leagueEvents). */
+  draftLockedSets?: DraftLockedSet[]
 }
 
 /** A player's starting set, as the dashboard lists it before the first games. */

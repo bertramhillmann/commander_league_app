@@ -780,7 +780,7 @@ import { RATING_FACTOR_COLORS } from '~/utils/ratingFactorColors'
 import { podDiffSummary, POD_DIFF_TITLE, ratingFactorPoints } from '~/utils/ratingFactorPoints'
 import { compareGamesChronological, getPlayerCommanderPerformanceEdgeMetrics, getPlayerCommanderMetrics } from '~/composables/useLeagueState'
 import { useAuth } from '~/composables/useAuth'
-import { fetchCardsByName, fetchSetByCode, getCardImageUrl, type ScryfallCard } from '~/services/scryfallService'
+import { cardIdentifierKey, fetchCardsByIdentifiers, fetchCardsByName, fetchSetByCode, getCardImageUrl, type ScryfallCard, type ScryfallCardIdentifier } from '~/services/scryfallService'
 import { buildCommanderMMRTimeline, buildCommanderPlacementTimeline, type CommanderMMRTimelinePoint, type PlacementTimelinePoint, type PlacementTimelineRange } from '~/utils/commanderTimeline'
 import { buildPlayerLeagueTimeline } from '~/utils/playerLeagueTimeline'
 import { buildAverageCommanderMmrTimeline } from '~/utils/averageCommanderMmrTimeline'
@@ -794,7 +794,7 @@ import { formatPlayerName } from '~/utils/playerNames'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { formatAveragePoints } from '~/utils/averagePoints'
 import { buildLeagueSeasonRanges, getResolvedLeagueSettings } from '~/utils/leagueSettings'
-import type { CardpoolResponse } from '~/utils/cardpool'
+import type { CardpoolResponse, CardPrinting } from '~/utils/cardpool'
 import { deckSlotCapacity } from '~/utils/shopOptions'
 import type { LoosterCardPrinting, LoosterPurchaseRecord } from '~/utils/loosterPurchases'
 import type { CommanderTitleId } from '~/utils/titles'
@@ -1202,6 +1202,8 @@ type CommanderDeckLinkRecord = {
   selectedTitle?: CommanderTitleId
   /** Cards in the deck's game changer / combo slots, one entry per slot. */
   slotCards?: string[][]
+  /** The cardpool's printing of each slot card, by card name. */
+  slotPrintings?: Record<string, CardPrinting>
   retired?: boolean
   updatedAt?: string
 }
@@ -1331,23 +1333,34 @@ async function hydrateCommanderSlotCards() {
   const request = ++slotCardsRequest
   const links = Object.values(commanderDeckLinks.value)
   const names = [...new Set(links.flatMap((link) => (link.slotCards ?? []).flat()))]
-  const scryfallCards = names.length
-    ? await fetchCardsByName(names).catch(() => new Map<string, ScryfallCard | null>())
-    : new Map<string, ScryfallCard | null>()
+  const printings = Object.assign({}, ...links.map((link) => link.slotPrintings ?? {})) as Record<string, CardPrinting>
+  // The printing the cardpool shows (its Scryfall id, else its set); a printing
+  // the catalog does not know falls back to the card's default printing.
+  const identifierFor = (name: string): ScryfallCardIdentifier => {
+    const printing = printings[name]
+    if (printing?.id) return { name, id: printing.id }
+    if (printing?.set) return { name, setCode: printing.set }
+    return { name }
+  }
+  const empty = new Map<string, ScryfallCard | null>()
+  const identifiers = names.map(identifierFor)
+  const scryfallCards = names.length ? await fetchCardsByIdentifiers(identifiers).catch(() => empty) : empty
+  const missing = names.filter((name, index) => !scryfallCards.get(cardIdentifierKey(identifiers[index]!)) && (printings[name]?.id || printings[name]?.set))
+  const fallback = missing.length ? await fetchCardsByName(missing).catch(() => empty) : empty
   // The decks changed meanwhile: the newer request fills the slots.
   if (request !== slotCardsRequest) return
 
   const nextCards: Record<string, CommanderSlotCard> = {}
-  for (const name of names) {
-    const card = scryfallCards.get(name)
-    if (!card) continue
+  names.forEach((name, index) => {
+    const card = scryfallCards.get(cardIdentifierKey(identifiers[index]!)) ?? fallback.get(name)
+    if (!card) return
     nextCards[name] = {
       name,
       imageUrl: getCardImageUrl(card, 'small') ?? getCardImageUrl(card, 'normal') ?? '',
       hoverUrl: getCardImageUrl(card, 'normal') ?? getCardImageUrl(card, 'small') ?? '',
       scryfallUrl: card.scryfall_uri ?? '',
     }
-  }
+  })
   commanderSlotCards.value = nextCards
 }
 
@@ -1954,6 +1967,8 @@ async function saveCommanderTitle(commander: CommanderRow, selectedTitle: Comman
     commanderDeckLinks.value = {
       ...commanderDeckLinks.value,
       [commanderKey]: {
+        // Keeps the rest of the entry (its slots and their printings) as it was.
+        ...existingEntry,
         playerName: displayPlayerName.value,
         playerNameKey: result.selection.playerNameKey,
         commanderName: result.selection.commanderName,

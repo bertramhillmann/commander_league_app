@@ -13,7 +13,7 @@ interface IDecklist {
   gameChangerSlots?: string[]
   retired?: boolean
   /** Cardpool cards in this deck. group '' = automatic (by card type). */
-  cards?: Array<{ name: string, group: string, quantity?: number, combo?: number }>
+  cards?: Array<{ name: string, group: string, quantity?: number, combo?: number, skin?: string }>
   /** Group order for this deck; see normalizeDeckGroups. */
   groups?: string[]
   sortKey?: DeckSortKey
@@ -34,6 +34,8 @@ const DeckCardSchema = new Schema(
     quantity: { type: Number, default: 1 },
     // Two cards with the same number are a 2-card combo.
     combo: { type: Number },
+    // Scryfall id of the printing the deck shows the card in (a skin); see DeckCard.
+    skin: { type: String },
   },
   { _id: false },
 )
