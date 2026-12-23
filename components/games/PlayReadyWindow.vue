@@ -17,8 +17,16 @@ const props = defineProps<{
   commanders: string[]
   art: Record<string, string>
   decksLoading: boolean
+  // Asked to join a pod, still waiting for the server to let you in.
+  joining: boolean
+  // Online players you can invite: not in this pod or any other. Empty when you cannot invite.
+  invitable: PlayPresence[]
+  // Members whose invitation, or place, you can take back.
+  withdrawable: string[]
 }>()
-const emit = defineEmits<{ launch: [], toggleReady: [], pick: [commander: string], leave: [] }>()
+const emit = defineEmits<{
+  launch: [], toggleReady: [], pick: [commander: string], leave: [], invite: [name: string], uninvite: [name: string]
+}>()
 
 // Choosing a commander locks in with a sound, made in this tab, where the click happened.
 function pick(commander: string) {
@@ -48,14 +56,31 @@ const seats = computed(() => (props.pod?.members ?? []).map((member) => {
 }))
 // A pod too small for the league still plays; its result is never recorded.
 const unrecorded = computed(() => seats.value.length > 1 && seats.value.length < MIN_RECORDED_PLAYERS)
+const full = computed(() => seats.value.length >= 5)
+// Someone left: anyone in the pod can ask another player in, until the game starts.
+const showInvites = computed(() => Boolean(self.value?.accepted && props.pod && !props.pod.starting && (props.invitable.length || full.value)))
 const readyCount = computed(() => seats.value.filter(seat => seat.ready).length)
 const busy = computed(() => !props.connected || !props.pod || props.pod.starting)
 const locked = computed(() => !props.connected || Boolean(props.pod?.starting))
+// The main button: Ready / Unready while the pod settles, Start Game once everyone is ready.
+// Picking another commander unreadies you, so Start Game never traps anyone in their pick.
+const main = computed(() => {
+  if (!props.pod) return null
+  if (props.pod.starting) return { label: 'Loading decks…', disabled: true, run: () => {} }
+  if (props.canLaunch) return { label: 'Start Game', disabled: false, run: () => emit('launch') }
+  if (!self.value) return null
+  const commander = self.value.commander
+  return {
+    label: props.locallyReady ? 'Unready' : commander ? `Ready with ${commander}` : 'Ready',
+    disabled: locked.value || !commander,
+    run: () => emit('toggleReady'),
+  }
+})
 const status = computed(() => {
   if (!props.connected) return 'Reconnecting to Play…'
-  if (!props.pod) return 'This invitation has ended.'
+  if (!props.pod) return props.joining ? 'Joining the pod…' : 'This invitation has ended.'
   if (props.pod.starting) return 'Importing cardpool decks and opening the table…'
-  if (props.canLaunch) return 'Everyone is ready. Click Create Game to open the table for the whole pod.'
+  if (props.canLaunch) return 'Everyone is ready. Click Start Game to open the table for the whole pod.'
   if (seats.value.some(seat => seat.state === 'invited')) return 'Waiting for invited players to accept.'
   return 'Waiting for every player to choose a commander and ready up.'
 })
@@ -71,7 +96,7 @@ const status = computed(() => {
       <p class="ready__eyebrow">Commander table</p>
       <h1 class="ready__title">{{ self && !locallyReady ? 'Choose your commander' : 'Ready check' }}</h1>
 
-      <!-- Your own pick comes first; Ready sits right under it. -->
+      <!-- Your own pick comes first; Ready / Unready is the main button at the bottom. -->
       <section v-if="self" class="ready__pick" aria-label="Your commander">
         <p v-if="decksLoading && !commanders.length" class="ready__hint">Loading your decks…</p>
         <p v-else-if="!commanders.length" class="ready__hint ready__hint--warn">
@@ -91,10 +116,6 @@ const status = computed(() => {
             </button>
           </li>
         </ul>
-        <button
-          type="button" class="ready__btn ready__btn--primary ready__btn--wide"
-          :disabled="locked || !self.commander" @click="emit('toggleReady')"
-        >{{ locallyReady ? 'Unready' : self.commander ? `Ready with ${self.commander}` : 'Ready' }}</button>
       </section>
 
       <div class="ready__sigil" aria-hidden="true">
@@ -118,14 +139,36 @@ const status = computed(() => {
             <span>{{ seat.commander || (seat.accepted ? 'Choosing a commander…' : 'Has not answered yet') }}</span>
           </div>
           <span class="ready__state">{{ seat.status }}</span>
+          <button
+            v-if="withdrawable.includes(seat.key)" type="button" class="ready__mini" :disabled="locked"
+            :aria-label="`${seat.accepted ? 'Take' : 'Withdraw the invitation of'} ${displayName(seat.name)}${seat.accepted ? ' out of the pod' : ''}`"
+            @click="emit('uninvite', seat.name)"
+          >{{ seat.accepted ? 'Remove' : 'Withdraw' }}</button>
         </li>
       </ul>
+
+      <section v-if="showInvites" class="ready__invite" aria-labelledby="ready-invite-title">
+        <h2 id="ready-invite-title" class="ready__invite-title">Invite a player</h2>
+        <p v-if="full" class="ready__hint">The pod is full.</p>
+        <ul v-else class="ready__invite-list">
+          <li v-for="player in invitable" :key="player.key">
+            <button type="button" class="ready__mini ready__mini--invite" :disabled="locked" @click="emit('invite', player.name)">
+              + {{ displayName(player.name) }}
+            </button>
+          </li>
+        </ul>
+      </section>
 
       <p v-if="error" class="ready__error" role="alert">{{ error }}</p>
 
       <div v-if="pod" class="ready__actions">
-        <button type="button" class="ready__btn ready__btn--primary" :disabled="!canLaunch" @click="emit('launch')">
-          {{ pod.starting ? 'Loading decks…' : 'Create Game' }}
+        <!-- One main action: Ready with… → Unready → Start Game once the whole pod is ready. -->
+        <button
+          v-if="main" type="button" class="ready__btn ready__btn--primary ready__btn--fire"
+          :disabled="main.disabled" @click="main.run()"
+        >
+          <UIPlayEmbers v-if="!main.disabled" />
+          <span class="ready__btn-label">{{ main.label }}</span>
         </button>
         <button type="button" class="ready__btn" :disabled="locked" @click="emit('leave')">
           {{ isHost ? 'Cancel pod' : 'Leave pod' }}
@@ -400,6 +443,56 @@ const status = computed(() => {
   .ready__state { border-color: rgba($color-secondary, 0.5); background: rgba($color-secondary, 0.08); color: $color-secondary; }
 }
 
+.ready__mini {
+  flex: none;
+  padding: 3px 10px;
+  border: 1px solid rgba($color-accent, 0.35);
+  border-radius: 0;
+  background: linear-gradient(180deg, #17140f, #0b0a08);
+  color: $color-text-muted;
+  @include ui-label(0.62rem);
+  cursor: pointer;
+  transition: border-color $transition-fast, color $transition-fast;
+
+  &:hover:not(:disabled) {
+    border-color: $color-accent;
+    color: $color-accent-light;
+  }
+
+  &--invite {
+    padding: 6px 12px;
+    color: $color-text;
+    font-size: 0.68rem;
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+}
+
+.ready__invite {
+  display: grid;
+  gap: $spacing-2;
+  margin: 0 0 $spacing-4;
+  text-align: left;
+}
+
+.ready__invite-title {
+  @include ui-label(0.68rem);
+  color: $color-accent;
+  letter-spacing: 0.18em;
+}
+
+.ready__invite-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-2;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .ready__error {
   margin-bottom: $spacing-3;
   padding: $spacing-2 $spacing-3;
@@ -436,16 +529,87 @@ const status = computed(() => {
     @include button-major(0.72rem);
   }
 
-  &--wide {
-    width: 100%;
-    padding: 11px 18px;
-    font-size: 0.78rem;
-  }
-
   &:disabled {
     opacity: 0.45;
     cursor: not-allowed;
     box-shadow: none;
+  }
+}
+
+// The main button burns like the "Play a game" button: embers rising inside,
+// a smouldering glow and a tongue of fire running round the border.
+.ready__btn--fire {
+  position: relative;
+  max-width: 100%;
+  border-color: rgba($color-primary-light, 0.55);
+  color: $color-accent-light;
+
+  &:not(:disabled) {
+    animation: ready-smoulder 2.4s ease-in-out infinite;
+    will-change: transform;
+
+    &::before {
+      content: '';
+      position: absolute;
+      inset: -1px;
+      z-index: 2;
+      padding: 1px;
+      background: conic-gradient(
+        from var(--ready-flame-angle),
+        transparent 0deg,
+        transparent 160deg,
+        rgba($color-primary-dark, 0.6) 230deg,
+        rgba($color-primary, 0.9) 290deg,
+        $color-primary-light 330deg,
+        #f48034 352deg,
+        transparent 360deg
+      );
+      -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+      -webkit-mask-composite: xor;
+      mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+      animation: ready-flame 2.6s linear infinite;
+      pointer-events: none;
+    }
+  }
+
+  &:hover:not(:disabled) {
+    border-color: #f48034;
+    color: $color-text;
+  }
+}
+
+.ready__btn-label {
+  position: relative;
+  z-index: 1;
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-shadow: 0 0 6px rgba(0, 0, 0, 0.8);
+}
+
+@property --ready-flame-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes ready-flame {
+  to { --ready-flame-angle: 360deg; }
+}
+
+@keyframes ready-smoulder {
+  0%, 100% {
+    box-shadow: inset 0 0 6px rgba($color-primary-light, 0.25), 0 0 6px rgba($color-primary, 0.3);
+  }
+  30% {
+    box-shadow: inset 0 0 10px rgba($color-primary-light, 0.45), 0 0 14px rgba($color-primary-light, 0.45);
+  }
+  45% {
+    box-shadow: inset 0 0 7px rgba($color-primary-light, 0.3), 0 0 8px rgba($color-primary, 0.35);
+  }
+  70% {
+    box-shadow: inset 0 0 12px rgba(#f48034, 0.35), 0 0 16px rgba($color-primary-light, 0.5);
   }
 }
 
@@ -467,7 +631,9 @@ const status = computed(() => {
 @media (prefers-reduced-motion: reduce) {
   .ready__ring--outer,
   .ready__ring--inner,
-  .ready__core {
+  .ready__core,
+  .ready__btn--fire,
+  .ready__btn--fire::before {
     animation: none !important;
   }
 }

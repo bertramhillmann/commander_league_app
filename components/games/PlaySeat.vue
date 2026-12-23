@@ -14,6 +14,8 @@ const props = defineProps<{
   headless?: boolean
   // Seats across the table: their battlefield is turned to face yours, so their front row is nearest you.
   mirrored?: boolean
+  // The viewer's choice: this seat's cards face their owner, upside down from where you sit, as in paper.
+  turned?: boolean
   // Which edge of the seat holds the graveyard, exile, library and command zone.
   zones?: 'left' | 'right'
   canPlay: boolean
@@ -45,6 +47,8 @@ const emit = defineEmits<{
   drop: [event: DragEvent, zone: PlayZone, player: string]
   view: [zone: 'graveyard' | 'exile' | 'library', player: string]
   dragTop: [event: DragEvent]
+  // Right-clicking your own library: shuffle, scry, surveil, search for a basic land.
+  libraryMenu: [event: MouseEvent]
   compact: [value: boolean]
   token: [card: TableCard, token: CardToken]
   areaEdit: [area: TableArea]
@@ -105,6 +109,20 @@ const commanderLine = computed(() => props.player.commanders.map((commander) => 
   const card = props.cards.find(entry => entry.commander && entry.owner === props.player.key && entry.name === commander.name)
   return card?.casts ? `${commander.name} (tax +${card.casts * 2})` : commander.name
 }).join(' / '))
+
+// The card backs in the name plate fan along a shallow arc, like your own hand: up to seven
+// backs, wider and steeper the more cards are held.
+const handBacks = computed(() => {
+  const count = Math.min(props.player.handCount, 7)
+  const spread = Math.min(14, count * 2.5)
+  return Array.from({ length: count }, (_, index) => {
+    const t = count > 1 ? (index - (count - 1) / 2) / ((count - 1) / 2) : 0
+    return {
+      '--angle': `${(t * spread).toFixed(2)}deg`,
+      '--drop': `${(t * t * spread * 0.12).toFixed(2)}px`,
+    }
+  })
+})
 
 // Positions are percentages of the play area. A mirrored seat measures from the bottom edge
 // instead of the top, so the card nearest its owner is nearest you.
@@ -244,7 +262,7 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
 
       <div class="seat__hand" :data-hand="player.key" data-zone="hand" :title="`${player.handCount} card(s) in hand`">
         <span class="seat__hand-backs" :class="{ 'seat__hand-backs--sleeved': sleeve }" aria-hidden="true">
-          <i v-for="n in Math.min(player.handCount, 7)" :key="n"><GamesPlaySleeve :sleeve="sleeve" /></i>
+          <i v-for="(style, n) in handBacks" :key="n" :style="style"><GamesPlaySleeve :sleeve="sleeve" /></i>
         </span>
         <span class="seat__stat-label">Hand</span>
         <strong>{{ player.handCount }}</strong>
@@ -287,7 +305,7 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
           :style="cardStyle(card, index)"
         >
           <GamesPlayCard
-            :card="card" :movable="canHandle(card, you)" :tap-left="player.tapLeft"
+            :card="card" :movable="canHandle(card, you)" :tap-left="player.tapLeft" :turned="turned"
             :tokens="canPlay && canHandle(card, you) ? tokensOf?.(card) : undefined"
             @contextmenu.prevent.stop="emit('menu', card, $event)" @click.stop="emit('menu', card, $event)"
             @mouseenter="emit('hover', card)" @mouseleave="emit('hover', null)"
@@ -317,7 +335,7 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
         </h3>
         <div class="zone__cards">
           <GamesPlayCard
-            v-for="(card, index) in pile.shown" :key="card.id" :card="card" :movable="canHandle(card, you)"
+            v-for="(card, index) in pile.shown" :key="card.id" :card="card" :movable="canHandle(card, you)" :turned="turned"
             :class="{ 'table-card--dragging': draggingId === card.id || lifted?.has(card.id) }"
             :style="{ '--z': pile.shown.length - index }"
             :tokens="canPlay && pile.zone === 'command' && canHandle(card, you) ? tokensOf?.(card) : undefined"
@@ -329,7 +347,11 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
           <span v-if="!pile.cards.length" class="zone__empty" />
         </div>
       </section>
-      <section class="zone zone--library" data-zone="library" @dragover.prevent @drop.prevent.stop="emit('drop', $event, 'library', player.key)">
+      <section
+        class="zone zone--library" data-zone="library"
+        @dragover.prevent @drop.prevent.stop="emit('drop', $event, 'library', player.key)"
+        @contextmenu.prevent.stop="mine && canPlay && emit('libraryMenu', $event)"
+      >
         <h3 v-if="!mine || !canPlay">Library <span>{{ player.libraryCount }}</span></h3>
         <h3 v-else>
           <button type="button" class="zone__open" title="Show your library in order" @click.stop="emit('view', 'library', player.key)">
@@ -342,10 +364,10 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
             v-if="player.libraryCount"
             :type="mine && canPlay ? 'button' : undefined"
             class="zone__deck" :data-library="player.key"
-            :class="{ 'zone__deck--thin': player.libraryCount < 10, 'zone__deck--shuffling': shuffling, 'zone__deck--sleeved': sleeve }"
+            :class="{ 'zone__deck--thin': player.libraryCount < 10, 'zone__deck--shuffling': shuffling, 'zone__deck--sleeved': sleeve, 'zone__deck--turned': turned }"
             :draggable="mine && canPlay ? 'true' : undefined"
             :aria-label="mine && canPlay ? 'Your library: click to list it in order, or drag the top card anywhere' : undefined"
-            :title="mine && canPlay ? 'Click to list your library · drag to move the top card' : undefined"
+            :title="mine && canPlay ? 'Click to list your library · drag to move the top card · right-click for more' : undefined"
             @click.stop="mine && canPlay && emit('view', 'library', player.key)"
             @dragstart="mine && canPlay && emit('dragTop', $event)"
           >
@@ -574,16 +596,22 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
 
 .seat__hand-backs {
   display: flex;
+  align-items: flex-end;
+  // Room for the outer backs to tilt without reaching into the label beside them.
+  padding: 0 4px;
 
   i {
     display: block;
-    width: 11px;
-    height: 15px;
-    border-radius: 1px;
+    flex: none;
+    width: 20px;
+    height: 28px;
+    border-radius: 2px;
     overflow: hidden;
-    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.8);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.8), 1px 1px 3px rgba(0, 0, 0, 0.45);
+    transform-origin: 50% 120%;
+    transform: translateY(var(--drop, 0)) rotate(var(--angle, 0deg));
 
-    & + i { margin-left: -6px; }
+    & + i { margin-left: -11px; }
   }
 
   &--sleeved i { border-radius: 0; }
@@ -1017,6 +1045,9 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
 
   &:is(button) { cursor: grab; }
   &:is(button):hover { outline: 1px solid $color-accent; }
+
+  // The deck's top sleeve faces its owner across the table, like the cards.
+  &--turned > :is(.sleeve, .sleeve-plain) { transform: rotate(180deg); }
 
   width: var(--card-w);
   height: calc(var(--card-w) * 1.397);

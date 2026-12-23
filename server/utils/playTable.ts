@@ -1,6 +1,6 @@
 import { randomInt, randomUUID } from 'node:crypto'
 import {
-  AREA_TEXT_MAX, LIBRARY_TOP, MAX_AREAS, MAX_DIE_SIDES, PLAY_ZONES, canHandle, scryfallImage,
+  AREA_TEXT_MAX, LIBRARY_TOP, MAX_AREAS, MAX_DIE_SIDES, PLAY_ZONES, canHandle, isBasicLand, scryfallImage,
   type FinishVote, type LiveTable, type LogPart, type PlayPlacement, type PlayZone, type RestartVote, type TableArea, type TableCard,
   type TableEvent, type TableLogEntry, type TablePlayer, type TableSleeve, type TableView,
 } from '../../utils/play'
@@ -369,6 +369,24 @@ function shuffleLibrary(seat: Seat) {
   seat.shuffles = ((seat.shuffles ?? 0) + 1) % 1_000_000
 }
 
+// The basic lands in a library by name, in the usual colour order, snow-covered ones after.
+const BASIC_ORDER = ['plains', 'island', 'swamp', 'mountain', 'forest', 'wastes']
+function basicsIn(library: LiveCard[]) {
+  const found = new Map<string, { name: string, count: number }>()
+  for (const card of library) {
+    if (!isBasicLand(card)) continue
+    const key = card.name.toLowerCase()
+    const entry = found.get(key)
+    if (entry) entry.count++
+    else found.set(key, { name: card.name, count: 1 })
+  }
+  const rank = (key: string) => {
+    const index = BASIC_ORDER.indexOf(key.replace(/^snow-covered /, ''))
+    return (index < 0 ? BASIC_ORDER.length : index) + (key.startsWith('snow-covered ') ? 10 : 0)
+  }
+  return [...found].sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b)).map(([, entry]) => entry)
+}
+
 function draw(table: PlayTable, seat: Seat, count: number, zone: PlayZone = 'hand') {
   const drawn = seat.library.splice(0, count)
   for (const card of drawn) {
@@ -539,6 +557,7 @@ export function viewPlayTable(
     ...(table.finishVote ? { finishVote: table.finishVote } : {}),
     stackOpen: Boolean(table.stackOpen),
     ...(seat?.searching ? { library: [...seat.library] } : {}),
+    ...(seat ? { basics: basicsIn(seat.library) } : {}),
   }
 }
 
@@ -600,7 +619,8 @@ function placeNew(table: PlayTable, seat: Seat, card: LiveCard, x: number | unde
   card.y = y
 }
 
-function moveCard(table: PlayTable, actor: Seat, card: LiveCard, action: Record<string, unknown>, fromTop = false) {
+// quiet: the caller writes its own log line.
+function moveCard(table: PlayTable, actor: Seat, card: LiveCard, action: Record<string, unknown>, fromTop = false, quiet = false) {
   if (typeof action.zone !== 'string' || !Object.hasOwn(PLAY_ZONES, action.zone)) return false
   const zone = action.zone as PlayZone
   if (zone === 'command' && !card.commander) return false
@@ -642,7 +662,7 @@ function moveCard(table: PlayTable, actor: Seat, card: LiveCard, action: Record<
   } else {
     table.cards.set(card.id, card)
   }
-  logMove(table, actor, card, from, zone, action.bottom === true, fromTop)
+  if (!quiet) logMove(table, actor, card, from, zone, action.bottom === true, fromTop)
   // Taking the top card of your library into your hand is a draw, as in the log.
   if (from === 'library' && zone === 'hand' && fromTop) countDraw(table, actor)
   return true
@@ -697,6 +717,17 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
       if (seat.bottomRemaining || !seat.library.length || typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > 100) return false
       const milled = draw(table, seat, count, 'graveyard')
       addLog(table, seat, [`milled ${cardsWord(milled.length)}: `, ...joinParts(milled.map(card => [cardPart(card)]))])
+      return true
+    }
+    case 'fetchBasic': {
+      const name = typeof action.name === 'string' ? action.name.toLowerCase() : ''
+      const zone = action.zone === 'hand' || action.zone === 'battlefield' ? action.zone : undefined
+      if (!name || !zone || seat.bottomRemaining) return false
+      const card = seat.library.find(entry => isBasicLand(entry) && entry.name.toLowerCase() === name)
+      if (!card || !moveCard(table, seat, card, { zone }, false, true)) return false
+      seat.searching = false
+      shuffleLibrary(seat)
+      addLog(table, seat, ['searched their library for ', cardPart(card), `, put it ${zone === 'hand' ? 'into their hand' : 'onto the battlefield'} and shuffled`])
       return true
     }
     case 'shuffle':

@@ -3,7 +3,8 @@ import { formatCounter, type CardToken, type TableCard } from '~/utils/play'
 
 // tapLeft: the controller taps a quarter turn left (-90°) instead of right.
 // tokens: what this card can make; each gets a small button on the card's right edge while hovered.
-const props = defineProps<{ card: TableCard, movable: boolean, tapLeft?: boolean, tokens?: CardToken[] }>()
+// turned: the face is upside down, facing an owner across the table; counters and badges stay readable.
+const props = defineProps<{ card: TableCard, movable: boolean, tapLeft?: boolean, tokens?: CardToken[], turned?: boolean }>()
 const emit = defineEmits<{ token: [token: CardToken] }>()
 const face = computed(() => props.card.transformed ? props.card.backImage : props.card.image)
 // Face down, the card shows its owner's sleeve, if they put one on.
@@ -24,6 +25,7 @@ const tokenButtons = computed(() => props.card.faceDown ? [] : [...new Map((prop
       'table-card--sleeved': Boolean(sleeve),
       'table-card--plate': !card.faceDown && !face,
       'table-card--commander': card.commander,
+      'table-card--turned': turned,
     }"
     :draggable="movable"
     :aria-label="card.faceDown ? (card.name ? `Face down, ${card.name}` : 'Face-down card') : card.name"
@@ -97,6 +99,9 @@ const tokenButtons = computed(() => props.card.faceDown ? [] : [...new Map((prop
 
   &--commander { box-shadow: 0 0 0 1px rgba($color-accent, 0.55), 0 4px 10px -3px rgba(0, 0, 0, 0.9); }
 }
+
+// Only the face turns, so a tapped card still turns the way its controller taps.
+.table-card--turned > :is(.table-card__art, .table-card__plate, .sleeve, .sleeve-plain) { transform: rotate(180deg); }
 
 .table-card__art {
   display: block;

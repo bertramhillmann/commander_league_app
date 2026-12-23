@@ -1,5 +1,5 @@
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
-import type { LiveTable, PlayPresence, ReadyPod } from '~/utils/play'
+import type { LiveTable, LobbyPod, PlayPresence, ReadyPod } from '~/utils/play'
 
 // One Play lobby connection for the whole app, so invitations reach players on any
 // page. <GamesPlayLobby> in app.vue owns the socket (startPlayLobby); everything
@@ -7,6 +7,10 @@ import type { LiveTable, PlayPresence, ReadyPod } from '~/utils/play'
 const lobby = {
   active: ref<PlayPresence[]>([]),
   pod: ref<ReadyPod | null>(null),
+  // Everyone else's pods: the open ones can be joined.
+  pods: ref<LobbyPod[]>([]),
+  // The pod you asked to join, until the server lets you in or refuses.
+  joining: ref(''),
   table: ref(''),
   // Running games: yours to rejoin, the rest to watch.
   tables: ref<LiveTable[]>([]),
@@ -103,6 +107,8 @@ export function startPlayLobby() {
     heartbeat: reportPresence,
     disconnected() {
       lobby.pod.value = null
+      lobby.pods.value = []
+      lobby.joining.value = ''
       lobby.active.value = []
       lobby.tables.value = []
       lobby.locallyReady.value = false
@@ -116,6 +122,8 @@ export function startPlayLobby() {
         }
         const before = lobby.pod.value
         lobby.pod.value = event.pod
+        lobby.pods.value = event.pods ?? []
+        if (event.pod?.id === lobby.joining.value) lobby.joining.value = ''
         if (newInvitation(before, event.pod, normalizeDeckIdentityKey(user.value ?? ''))) playPingSound()
         lobby.active.value = event.active
         lobby.table.value = event.recent ?? ''
@@ -132,6 +140,11 @@ export function startPlayLobby() {
         }
       } else if (event.type === 'error') {
         lobby.error.value = withKnownDisplayNames(event.message)
+        // A refused join leaves nothing to wait for: close the lobby window it opened.
+        if (lobby.joining.value && !lobby.pod.value) {
+          lobby.joining.value = ''
+          closeWaiting()
+        }
       } else if (event.type === 'notice') {
         lobby.notice.value = withKnownDisplayNames(event.message)
       }
@@ -159,9 +172,16 @@ export function startPlayLobby() {
 export function useReadyPod() {
   const { user } = useAuth()
   const you = computed(() => normalizeDeckIdentityKey(user.value ?? ''))
-  const { pod, connected, locallyReady, error, notice } = lobby
+  const { pod, connected, locallyReady, error, notice, joining } = lobby
   const self = computed(() => pod.value?.members.find(member => member.key === you.value))
   const isHost = computed(() => Boolean(pod.value && pod.value.host === you.value))
+  // Anyone who accepted a place in the pod can invite more players.
+  const canInvite = computed(() => !pod.value || Boolean(self.value?.accepted))
+  // The host can take anyone out; other members only withdraw open invitations they sent.
+  function canWithdraw(key: string) {
+    const member = pod.value?.members.find(entry => entry.key === key)
+    return Boolean(member && key !== you.value && (isHost.value || (!member.accepted && member.invitedBy === you.value)))
+  }
   // An invitation you have not answered yet.
   const invitation = computed(() => (self.value && !self.value.accepted ? pod.value : null))
   const canLaunch = computed(() => Boolean(connected.value && pod.value && !pod.value.starting &&
@@ -190,6 +210,16 @@ export function useReadyPod() {
     clearMessages()
     openWaiting()
     sendToLobby({ type: 'accept', id: pod.value.id })
+    reportPresence()
+  }
+
+  // Joining an open pod opens the lobby window too: you choose your commander there.
+  function join(id: string) {
+    if (pod.value || !connected.value) return
+    clearMessages()
+    joining.value = id
+    openWaiting()
+    sendToLobby({ type: 'join', id })
     reportPresence()
   }
 
@@ -246,7 +276,7 @@ export function useReadyPod() {
   }
 
   return {
-    ...lobby, you, self, isHost, invitation, canLaunch,
-    invite, uninvite, accept, decline, pick, openLobby, toggleReady, act, openWaiting, deleteTable,
+    ...lobby, you, self, isHost, invitation, canLaunch, canInvite, canWithdraw,
+    invite, uninvite, accept, join, decline, pick, openLobby, toggleReady, act, openWaiting, deleteTable,
   }
 }

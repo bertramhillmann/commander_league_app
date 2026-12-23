@@ -30,14 +30,22 @@ export type PodPick = { name: string, commander: string }
 // A table this small can be played and finished, but its result is never recorded as a league game.
 export const MIN_RECORDED_PLAYERS = 3
 export type PlayPresence = { key: string, name: string }
-// Everyone the host invited. Each player accepts, then picks their own commander.
-export type PodMember = { key: string, name: string, commander: string, accepted: boolean }
+// Everyone invited to the pod, or who joined it. Each player accepts, then picks their own commander.
+// invitedBy: the member who sent the invitation; a player who joined on their own has none.
+export type PodMember = { key: string, name: string, commander: string, accepted: boolean, invitedBy?: string }
 export type ReadyPod = {
   id: string
   host: string
   members: PodMember[]
   ready: string[]
   starting: boolean
+}
+// Someone else's pod, as everyone in the lobby sees it. joinable: not starting yet and not full.
+export type LobbyPod = {
+  id: string
+  host: string
+  members: Array<{ key: string, name: string, accepted: boolean }>
+  joinable: boolean
 }
 
 // A token a card can make, as Scryfall lists it among the card's related parts.
@@ -195,6 +203,8 @@ export type TableView = {
   players: TablePlayer[]
   cards: TableCard[]
   library?: TableCard[]
+  // The basic lands in your own library, by name, for searching one out without opening it.
+  basics?: Array<{ name: string, count: number }>
   turn: string
   turnNumber: number
   savedAt: number
@@ -215,6 +225,8 @@ export type TableAction =
   | { type: 'draw' | 'shuffle' | 'mulligan' | 'keep' | 'search' | 'closeSearch' | 'untap' | 'pass' | 'concede' | 'unconcede' }
   | { type: 'look', count: number, mode?: 'scry' | 'surveil' }
   | { type: 'mill', count: number }
+  // Search your library for a basic land by name, put it into your hand or onto the battlefield, then shuffle.
+  | { type: 'fetchBasic', name: string, zone: 'hand' | 'battlefield' }
   | { type: 'delete', id: string }
   | { type: 'move', id: string, zone: PlayZone, controller?: string, bottom?: boolean, faceDown?: boolean, x?: number, y?: number }
   | { type: 'tap' | 'flip' | 'transform', id: string }
@@ -241,7 +253,7 @@ export type TableAction =
 
 export type PlayEvent =
   | { type: 'pong' }
-  | { type: 'presence', active: PlayPresence[], pod: ReadyPod | null, recent?: string, tables?: LiveTable[] }
+  | { type: 'presence', active: PlayPresence[], pod: ReadyPod | null, pods?: LobbyPod[], recent?: string, tables?: LiveTable[] }
   | { type: 'launched', table: string }
   | { type: 'table', state: TableView }
   // No gameId: the game ended without a record (fewer than MIN_RECORDED_PLAYERS players).
@@ -312,6 +324,12 @@ export function isLandCard(card: Pick<TableCard, 'name' | 'typeLine' | 'faceDown
   const faces = card.typeLine.split(' // ')
   const face = (card.transformed ? faces[1] : undefined) ?? faces[0]!
   return /\bLand\b/.test(face) && !/\bCreature\b/.test(face)
+}
+
+// Whether a card is a basic land: its type line says so, or, without one, its name does.
+export function isBasicLand(card: Pick<TableCard, 'name' | 'typeLine'>) {
+  if (card.typeLine) return /\bBasic\b/.test(card.typeLine) && /\bLand\b/.test(card.typeLine)
+  return BASIC_LAND_NAMES.has(card.name?.toLowerCase() ?? '')
 }
 
 // Lands in their row, left to right. A land's x only keeps its place in the order; one

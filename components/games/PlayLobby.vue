@@ -8,9 +8,10 @@ const { displayName } = usePlayerNames()
 // incoming invitations and drives the waiting tab.
 startPlayLobby()
 const {
-  you, pod, active, connected, canLaunch, locallyReady, error, notice, waitingTarget, invitation, isHost,
-  accept, decline, pick, toggleReady, act,
+  you, pod, pods, active, connected, canLaunch, locallyReady, error, notice, waitingTarget, invitation, isHost, joining,
+  canInvite, canWithdraw, accept, decline, pick, toggleReady, act, invite, uninvite,
 } = useReadyPod()
+const { isDormant } = useLeagueState()
 const { preloadCommanderImages, getCachedCommanderImage } = useImageCache()
 
 // Your own saved decks, loaded once you are in a pod, for the commander picker.
@@ -38,6 +39,16 @@ watch(() => pod.value?.id, async (id) => {
   }))
 }, { immediate: true })
 
+// Who the lobby window offers to invite: online, in no pod, and still in the league.
+const invitable = computed(() => {
+  if (!pod.value || !canInvite.value) return []
+  const busy = new Set([...pod.value.members, ...pods.value.flatMap(entry => entry.members)].map(member => member.key))
+  return active.value
+    .filter(player => !busy.has(player.key) && !isDormant(player.name))
+    .sort((a, b) => displayName(a.name).localeCompare(displayName(b.name)))
+})
+const withdrawable = computed(() => pod.value?.members.map(member => member.key).filter(canWithdraw) ?? [])
+
 const hostMember = computed(() => invitation.value?.members.find(member => member.key === invitation.value?.host))
 const hostName = computed(() => (hostMember.value ? displayName(hostMember.value.name) : 'A player'))
 const others = computed(() => invitation.value?.members
@@ -58,7 +69,9 @@ onBeforeUnmount(() => clearTimeout(noticeTimer))
     v-if="waitingTarget" :target="waitingTarget" :pod="pod" :active="active" :you="you" :is-host="isHost"
     :connected="connected" :can-launch="canLaunch" :locally-ready="locallyReady" :error="error"
     :commanders="commanders" :art="art" :decks-loading="decksLoading"
+    :joining="Boolean(joining)" :invitable="invitable" :withdrawable="withdrawable"
     @launch="act('launch')" @toggle-ready="toggleReady" @pick="pick" @leave="act('leave')"
+    @invite="name => invite([name], '')" @uninvite="uninvite"
   />
 
   <Transition name="invite">

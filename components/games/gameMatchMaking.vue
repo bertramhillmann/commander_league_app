@@ -21,8 +21,8 @@ const { data: retiredCommanderEntries } = await useFetch<Array<{ playerName: str
 const { data: playDecks, error: deckError, refresh: refreshPlayDecks } = await useFetch<PodPick[]>('/api/play-decks')
 const { user, isAdmin } = useAuth()
 const {
-  you, active, pod, table, tables: liveTables, error: readyError, notice: readyNotice, locallyReady, connected, canLaunch, isHost,
-  waitingTarget, invite, uninvite, openLobby, toggleReady, act, deleteTable,
+  you, active, pod, pods: lobbyPods, joining, table, tables: liveTables, error: readyError, notice: readyNotice, locallyReady, connected,
+  canLaunch, isHost, self, canInvite, canWithdraw, waitingTarget, invite, uninvite, join, openLobby, toggleReady, act, deleteTable,
 } = useReadyPod()
 
 const portraitModules = import.meta.glob('../../assets/img/*.webp', { eager: true, import: 'default' }) as Record<string, string>
@@ -102,55 +102,70 @@ const retiredCommandersByPlayer = computed(() => {
   return retired
 })
 
-const selectedPlayers = ref<string[]>([])
-
-let selectedDefaults = false
-watch(
-  playerOptions,
-  (options) => {
-    const available = new Map(options.map(option => [normalizeDeckIdentityKey(option.name), option.name]))
-    const nextSelection = selectedPlayers.value.flatMap(name => {
-      const currentName = available.get(normalizeDeckIdentityKey(name))
-      return currentName ? [currentName] : []
-    })
-    if (!selectedDefaults && options.length) {
-      selectedDefaults = true
-      const self = options.find(option => normalizeDeckIdentityKey(option.name) === you.value)
-      selectedPlayers.value = self ? [self.name] : []
-    } else {
-      selectedPlayers.value = nextSelection
-    }
-    // You are always in the pod you build.
-    const self = options.find(option => normalizeDeckIdentityKey(option.name) === you.value)
-    if (self && !selectedPlayers.value.includes(self.name)) selectedPlayers.value = [self.name, ...selectedPlayers.value]
-
-  },
-  { immediate: true },
-)
-
-const canAddMorePlayers = computed(() => selectedPlayers.value.length < 5)
 const isMine = (playerName: string) => normalizeDeckIdentityKey(playerName) === you.value
 
+function podMember(playerName: string) {
+  const key = normalizeDeckIdentityKey(playerName)
+  return pod.value?.members.find(member => member.key === key)
+}
+
+// The name a player card shows, else the name the pod knows them by.
+function optionName(key: string, fallback: string) {
+  return playerOptions.value.find(option => normalizeDeckIdentityKey(option.name) === key)?.name ?? fallback
+}
+
 // Players picked but not invited yet: nothing is sent until Send invitations is clicked.
+const picks = ref<string[]>([])
+
+// You first, then everyone in your pod, whoever invited them or if they joined on their own,
+// then your picks, as far as the pod has room.
+const selectedPlayers = computed(() => {
+  const self = playerOptions.value.find(option => isMine(option.name))
+  const members = canInvite.value
+    ? (pod.value?.members ?? []).filter(member => member.key !== you.value).map(member => optionName(member.key, member.name))
+    : []
+  const pending = picks.value.filter(name => !isMine(name) && !podMember(name))
+  return [...(self ? [self.name] : []), ...members, ...pending].slice(0, 5)
+})
+
+// Picks follow the player cards' names; players who are no longer listed drop out.
+watch(playerOptions, (options) => {
+  const available = new Map(options.map(option => [normalizeDeckIdentityKey(option.name), option.name]))
+  picks.value = picks.value.flatMap(name => available.get(normalizeDeckIdentityKey(name)) ?? [])
+})
+
+// A pick that made it into the pod is a member now: when they leave or decline, they drop out.
+// When your pod ends, so do the picks you had not sent.
+watch(pod, (current, previous) => {
+  if (current) picks.value = picks.value.filter(name => !podMember(name))
+  else if (previous?.members.some(member => member.key === you.value && member.accepted)) picks.value = []
+})
+
+const canAddMorePlayers = computed(() => selectedPlayers.value.length < 5)
 const pendingInvites = computed(() => selectedPlayers.value.filter(name => !isMine(name) && !podMember(name)))
+
+// Pod members you cannot take out: yourself, and players someone else invited or who accepted.
+function isFixed(playerName: string) {
+  return isMine(playerName) || Boolean(podMember(playerName) && !canWithdraw(normalizeDeckIdentityKey(playerName)))
+}
 
 // Selecting a player only marks them; deselecting someone already invited withdraws the invitation.
 function togglePlayer(playerName: string) {
-  if ((pod.value && !isHost.value) || isMine(playerName)) return
+  if (!canInvite.value || isFixed(playerName)) return
   if (isSelected(playerName)) {
-    selectedPlayers.value = selectedPlayers.value.filter((name) => name !== playerName)
+    picks.value = picks.value.filter((name) => name !== playerName)
     if (podMember(playerName)) uninvite(playerName)
     return
   }
 
-  if (!canAddMorePlayers.value || !connected.value || !isPresent(playerName)) return
-  selectedPlayers.value = [...selectedPlayers.value, playerName]
+  if (!canAddMorePlayers.value || !isInvitable(playerName)) return
+  picks.value = [...picks.value, playerName]
   playLockSound()
 }
 
 function sendInvitations() {
-  const names = pendingInvites.value.filter(isPresent)
-  if (!names.length || !connected.value) return
+  const names = pendingInvites.value.filter(isInvitable)
+  if (!names.length) return
   // Commanders are chosen in the waiting window, by the host as well.
   invite(names, '')
 }
@@ -160,13 +175,8 @@ function isSelected(playerName: string) {
 }
 
 function isDisabled(playerName: string) {
-  if (pod.value && !isHost.value) return true
-  return !isSelected(playerName) && (!canAddMorePlayers.value || !connected.value || !isPresent(playerName))
-}
-
-function podMember(playerName: string) {
-  const key = normalizeDeckIdentityKey(playerName)
-  return pod.value?.members.find(member => member.key === key)
+  if (!canInvite.value) return true
+  return !isSelected(playerName) && (!canAddMorePlayers.value || !isInvitable(playerName))
 }
 
 function memberStatus(playerName: string) {
@@ -176,25 +186,21 @@ function memberStatus(playerName: string) {
   return member.accepted ? 'Choosing' : 'Invited'
 }
 
-// Keep the selection in step with the pod: players who declined drop out.
-watch(pod, (current, previous) => {
-  if (!current) {
-    if (previous && previous.host === you.value) selectedPlayers.value = selectedPlayers.value.filter(isMine)
-    return
-  }
-  if (current.host !== you.value) return
-  // Players who left or declined drop out; picks you have not sent yet stay selected.
-  const keys = new Set(current.members.map(member => member.key))
-  const previousKeys = new Set(previous?.members.map(member => member.key) ?? [])
-  const kept = selectedPlayers.value.filter((name) => {
-    const key = normalizeDeckIdentityKey(name)
-    return keys.has(key) || (!previousKeys.has(key) && !isMine(name))
-  })
-  if (kept.length !== selectedPlayers.value.length) selectedPlayers.value = kept
-})
+// Other players' pods: join one while its players still choose their commanders.
+const openPods = computed(() => (pod.value ? [] : lobbyPods.value.map(entry => ({
+  ...entry,
+  hostName: displayName(entry.members.find(member => member.key === entry.host)?.name ?? ''),
+}))))
 
 function isPresent(name: string) {
   return activeKeys.value.has(normalizeDeckIdentityKey(name))
+}
+
+// Players in another pod, invited or seated: they cannot be invited.
+const busyKeys = computed(() => new Set(lobbyPods.value.flatMap(entry => entry.members.map(member => member.key))))
+
+function isInvitable(name: string) {
+  return connected.value && isPresent(name) && !busyKeys.value.has(normalizeDeckIdentityKey(name))
 }
 
 function playerStatus(name: string): { label: string, kind: 'self' | 'member' | 'online' | 'offline' } | null {
@@ -202,6 +208,7 @@ function playerStatus(name: string): { label: string, kind: 'self' | 'member' | 
   if (!props.allowCreate) return null
   const status = memberStatus(name)
   if (status) return { label: status, kind: 'member' }
+  if (busyKeys.value.has(normalizeDeckIdentityKey(name))) return { label: 'In a pod', kind: 'offline' }
   return isPresent(name) ? { label: 'Online', kind: 'online' } : { label: 'Offline', kind: 'offline' }
 }
 
@@ -236,7 +243,7 @@ function isReady(name: string) {
 
     <div v-if="allowCreate && (pod || table || readyError || readyNotice)" class="mm__create">
       <template v-if="pod">
-        <h2>{{ isHost ? 'Your pod' : 'Pod invitation' }}</h2>
+        <h2>{{ self?.accepted ? 'Your pod' : 'Pod invitation' }}</h2>
         <ul class="mm__placement-grid">
           <li v-for="member in pod.members" :key="member.key" class="mm__placement-row">
             <span class="mm__placement-player">{{ displayName(member.name) }}</span>
@@ -269,6 +276,32 @@ function isReady(name: string) {
       <p v-if="readyError" class="mm__create-msg mm__create-msg--error" role="alert">{{ readyError }}</p>
       <a v-if="table" :href="`/play/table/${table}`" target="_blank" rel="noopener" class="mm__table-link">Open your latest table ↗</a>
     </div>
+
+    <section v-if="allowCreate && openPods.length" class="mm__open" aria-label="Open pods">
+      <header class="mm__section-head">
+        <h2 class="mm__section-title">Open pods <span class="mm__section-count">{{ openPods.length }}</span></h2>
+      </header>
+      <ul class="mm__open-list">
+        <li v-for="entry in openPods" :key="entry.id" class="mm__create mm__open-pod">
+          <h3 class="mm__open-title">{{ entry.hostName }}'s pod <span class="mm__open-count">{{ entry.members.length }}/5</span></h3>
+          <ul class="mm__placement-grid">
+            <li v-for="member in entry.members" :key="member.key" class="mm__placement-row mm__placement-row--brief">
+              <span class="mm__placement-player">{{ displayName(member.name) }}</span>
+              <span class="mm__presence" :class="{ 'mm__presence--active': member.accepted }">{{ member.accepted ? 'Choosing' : 'Invited' }}</span>
+            </li>
+          </ul>
+          <button
+            v-if="entry.joinable" type="button" class="mm__invite-btn"
+            :disabled="!connected || Boolean(joining)" @click="join(entry.id)"
+          >
+            <UIPlayEmbers :speed="2" :max="30" />
+            <span class="mm__invite-label">{{ joining === entry.id ? 'Joining…' : 'Join pod' }}</span>
+          </button>
+          <p v-else class="mm__create-msg">{{ entry.members.length >= 5 ? 'This pod is full.' : 'The game is starting.' }}</p>
+        </li>
+      </ul>
+      <p class="mm__create-msg">Join a pod to choose your commander in the lobby window, then ready up with the others.</p>
+    </section>
 
     <section v-if="runningGames.length" class="mm__live" aria-label="Running games">
       <header class="mm__section-head">
@@ -358,7 +391,7 @@ function isReady(name: string) {
       </ul>
     </section>
 
-    <template v-if="!pod || isHost">
+    <template v-if="canInvite">
     <div v-if="playerOptions.length === 0" class="mm__notice">{{ loading ? 'Loading players…' : 'No players are available.' }}</div>
 
     <template v-else>
@@ -400,11 +433,15 @@ function isReady(name: string) {
           :class="{
             'mm__pcard--on': isSelected(opt.name),
             'mm__pcard--self': isMine(opt.name),
-            'mm__pcard--off': isDisabled(opt.name) && !isMine(opt.name),
+            'mm__pcard--off': isDisabled(opt.name) && !isFixed(opt.name),
           }"
-          :disabled="isDisabled(opt.name) || isMine(opt.name)"
+          :disabled="isDisabled(opt.name) || isFixed(opt.name)"
           :aria-pressed="isSelected(opt.name)"
-          :title="isMine(opt.name) ? 'You are always in your own pod' : podMember(opt.name) ? 'Click to withdraw the invitation' : isSelected(opt.name) ? 'Click to deselect' : isPresent(opt.name) ? 'Click to select, then send the invitations' : `${displayName(opt.name)} is offline`"
+          :title="isMine(opt.name) ? 'You are always in your own pod'
+            : podMember(opt.name) ? (isFixed(opt.name) ? 'In your pod' : podMember(opt.name)!.accepted ? 'Click to take them out of the pod' : 'Click to withdraw the invitation')
+            : isSelected(opt.name) ? 'Click to deselect'
+            : busyKeys.has(normalizeDeckIdentityKey(opt.name)) ? `${displayName(opt.name)} is already in a pod`
+            : isPresent(opt.name) ? 'Click to select, then send the invitations' : `${displayName(opt.name)} is offline`"
           @click="togglePlayer(opt.name)"
         >
           <span class="mm__pcard-portrait">
@@ -901,6 +938,39 @@ function isReady(name: string) {
     color: $color-text-muted;
 
     &--active { color: $color-success; }
+  }
+
+  // ── Open pods: other players' pods, to join before their game starts ───────
+
+  &__open {
+    order: -1;
+    display: grid;
+    gap: $spacing-2;
+  }
+
+  &__open-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: $spacing-4;
+    list-style: none;
+  }
+
+  &__open-title {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: $spacing-2;
+    @include ui-label(0.72rem);
+    letter-spacing: 0.18em;
+    color: $color-accent;
+  }
+
+  &__open-count {
+    color: $color-text-muted;
+  }
+
+  &__placement-row--brief {
+    grid-template-columns: minmax(0, 1fr) 72px;
   }
 
   // ── Running games ──────────────────────────────────────────────────────────

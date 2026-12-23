@@ -20,6 +20,7 @@ const props = defineProps<{
 }>()
 const felt = defineModel<TableFelt>('felt', { required: true })
 const showMats = defineModel<boolean>('showMats', { required: true })
+const turnOpponents = defineModel<boolean>('turnOpponents', { required: true })
 const sounds = defineModel<boolean>('sounds', { required: true })
 const soundVolume = defineModel<number>('soundVolume', { required: true })
 const music = defineModel<boolean>('music', { required: true })
@@ -132,6 +133,10 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
       <label class="settings__check">
         <input v-model="showMats" type="checkbox">
         <span>Show other players' playing mats</span>
+      </label>
+      <label class="settings__check" title="Cards across the table face the players who own them, upside down to you, as when you play in paper">
+        <input v-model="turnOpponents" type="checkbox">
+        <span>Opponents' cards face them</span>
       </label>
       <div class="settings__sound">
         <label class="settings__check" title="A swoosh when cards are drawn, a riffle on shuffles and a chime when the turn changes">

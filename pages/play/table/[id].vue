@@ -371,6 +371,8 @@ const settingsOpen = ref(false)
 // Personal view settings live in this browser only; other players keep their own.
 const felt = ref<TableFelt>('green')
 const showMats = ref(true)
+// Cards across the table face their owners, upside down to you, as when you play in paper.
+const turnOpponents = ref(false)
 // Zones start folded into a narrow column; these seats' zones you opened, by player key.
 const expandedSeats = ref<string[]>([])
 // Sound effects: on unless you turn them off, at the volume you set.
@@ -385,6 +387,7 @@ onMounted(() => {
     const saved = JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}')
     if (TABLE_FELTS.includes(saved.felt)) felt.value = saved.felt
     if (typeof saved.showMats === 'boolean') showMats.value = saved.showMats
+    if (typeof saved.turnOpponents === 'boolean') turnOpponents.value = saved.turnOpponents
     if (typeof saved.sounds === 'boolean') sounds.value = saved.sounds
     if (typeof saved.soundVolume === 'number' && saved.soundVolume >= 0 && saved.soundVolume <= 1) soundVolume.value = saved.soundVolume
     if (typeof saved.music === 'boolean') music.value = saved.music
@@ -394,9 +397,9 @@ onMounted(() => {
     // Unreadable settings fall back to the defaults.
   }
 })
-watch([felt, showMats, expandedSeats, sounds, soundVolume, music, musicVolume], () => {
+watch([felt, showMats, turnOpponents, expandedSeats, sounds, soundVolume, music, musicVolume], () => {
   localStorage.setItem(VIEW_KEY, JSON.stringify({
-    felt: felt.value, showMats: showMats.value, expandedSeats: expandedSeats.value, sounds: sounds.value, soundVolume: soundVolume.value,
+    felt: felt.value, showMats: showMats.value, turnOpponents: turnOpponents.value, expandedSeats: expandedSeats.value, sounds: sounds.value, soundVolume: soundVolume.value,
     music: music.value, musicVolume: musicVolume.value,
   }))
 })
@@ -1742,6 +1745,7 @@ function openMenu(card: TableCard, event: MouseEvent) {
     return
   }
   if (!card.name && !mine(card)) return
+  libraryMenu.value = undefined
   note.value = card.note ?? ''
   counterName.value = ''
   const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect()
@@ -1754,8 +1758,35 @@ function openMenu(card: TableCard, event: MouseEvent) {
 
 function closeMenu() {
   menu.value.id = ''
+  libraryMenu.value = undefined
   // The menu goes before the pointer can leave its Paste button.
   pasteHover.value = false
+}
+
+// ── Library menu: right-click your library ──────────────────────────────────
+
+const libraryMenu = ref<{ x: number, y: number }>()
+// Basic lands left in your library, as the server counts them.
+const libraryBasics = computed(() => state.value?.basics ?? [])
+// Drawing, scrying and searching wait until the cards owed to the bottom after a mulligan are put there.
+const libraryBusy = computed(() => !canPlay.value || !self.value?.libraryCount || Boolean(state.value?.bottomRemaining))
+
+function openLibraryMenu(event: MouseEvent) {
+  if (!canPlay.value) return
+  closeMenu()
+  libraryMenu.value = {
+    x: Math.max(8, Math.min(event.clientX, window.innerWidth - 284)),
+    y: Math.max(8, Math.min(event.clientY, window.innerHeight - 420)),
+  }
+}
+
+function libraryAction(run: () => void) {
+  run()
+  closeMenu()
+}
+
+function fetchBasic(name: string, zone: 'hand' | 'battlefield') {
+  libraryAction(() => act({ type: 'fetchBasic', name, zone }))
 }
 
 // A clicked hand card keeps the focus, and with it stays raised in the fan: it settles back
@@ -2050,7 +2081,7 @@ onBeforeUnmount(() => {
             <p>Click a graveyard, exile or your library to list it in order</p>
             <p>Click or right-click a card for actions</p>
             <p>Drag cards between zones and seats · drag within your hand to reorder it</p>
-            <p>Drag your library to move its top card</p>
+            <p>Drag your library to move its top card · right-click it to shuffle, scry, surveil or search for a basic land</p>
             <p><kbd>Ctrl</kbd>+<kbd>C</kbd> copy the hovered card · <kbd>Ctrl</kbd>+<kbd>V</kbd> put a copy on your battlefield</p>
             <p>Hover a card and click <kbd>+</kbd> on its right edge to create its token</p>
             <p><kbd>Del</kbd> delete the hovered token</p>
@@ -2068,7 +2099,7 @@ onBeforeUnmount(() => {
           </button>
           <div v-if="settingsOpen" class="table-settings__body">
             <GamesPlayTableSettings
-              v-model:felt="felt" v-model:showMats="showMats" v-model:sounds="sounds" v-model:soundVolume="soundVolume" v-model:music="music" v-model:musicVolume="musicVolume"
+              v-model:felt="felt" v-model:showMats="showMats" v-model:turnOpponents="turnOpponents" v-model:sounds="sounds" v-model:soundVolume="soundVolume" v-model:music="music" v-model:musicVolume="musicVolume"
               :can-play="canPlay" :seated="!spectating" :turn-number="state.turnNumber"
               :events="state.events ?? []" :playmat="self?.playmat ?? ''" :tap-left="Boolean(self?.tapLeft)" :auto-lands="!self?.manualLands"
               :sleeve="self?.sleeve" :commander="(self?.commanders ?? []).map(commander => commander.name).join(' / ')"
@@ -2130,12 +2161,12 @@ onBeforeUnmount(() => {
             <template v-for="(row, rowIndex) in [upper, lower]" :key="rowIndex">
               <div v-if="row.length" class="seat-row">
                 <GamesPlaySeat
-                  v-for="(player, index) in row" :key="player.key" :top="rowIndex === 0" :mirrored="rowIndex === 0" :headless="player.key === you"
+                  v-for="(player, index) in row" :key="player.key" :top="rowIndex === 0" :mirrored="rowIndex === 0" :turned="turnOpponents && rowIndex === 0" :headless="player.key === you"
                   :zones="zoneSide(row, index)" :player="player" :you="you" :cards="cards"
                   :current="state.turn === player.key" :can-play="canPlay" :felt="felt" :playmat="playmatOf(player)" :selected="selected"
                   :compact="!expandedSeats.includes(player.key)" :land-bottom="landBottom(player.key)" :areas="areasOf(player.key)" :dragging-id="dragging?.id" :lifted="remoteLifted" :still="stillCards" :tokens-of="tokensOf"
                   @compact="setCompact(player, $event)"
-                  @menu="openMenu" @hover="hover" @drag="startDrag" @drop="drop" @view="viewFromSeat" @drag-top="startTopDrag" @select-pile="selectPile"
+                  @menu="openMenu" @hover="hover" @drag="startDrag" @drop="drop" @view="viewFromSeat" @drag-top="startTopDrag" @library-menu="openLibraryMenu" @select-pile="selectPile"
                   @token="createTokenFrom" @area-edit="editArea" @area-delete="act({ type: 'areaDelete', id: $event })"
                   @area-move="(id, x, y) => act({ type: 'areaMove', id, x, y })"
                 >
@@ -2573,6 +2604,36 @@ onBeforeUnmount(() => {
             <button type="button" @click="act({ type: 'note', id: menuCard.id, note }); closeMenu()">Save note</button>
           </details>
         </template>
+      </aside>
+
+      <aside
+        v-if="libraryMenu && canPlay" class="table-panel card-menu library-menu" aria-label="Library actions"
+        :style="{ left: `${libraryMenu.x}px`, top: `${libraryMenu.y}px` }" @click.stop @contextmenu.prevent
+      >
+        <header>
+          <h2>Your library <span>{{ self?.libraryCount ?? 0 }}</span></h2>
+          <button type="button" class="table-close" aria-label="Close" title="Close" @click="closeMenu">✕</button>
+        </header>
+        <div class="card-menu__actions">
+          <button type="button" :disabled="libraryBusy" @click="libraryAction(() => act({ type: 'draw' }))">Draw · D</button>
+          <button type="button" @click="libraryAction(() => act({ type: 'shuffle' }))">Shuffle</button>
+          <button type="button" @click="libraryAction(() => (library ? closePile() : view('library', you)))">{{ library ? 'Close library' : 'Search library' }}</button>
+        </div>
+        <form class="card-menu__actions library-menu__look" @submit.prevent="libraryAction(() => look('scry'))">
+          <input v-model.number="peekCount" type="number" min="1" max="100" aria-label="How many cards to scry, surveil or mill">
+          <button type="submit" :disabled="libraryBusy">Scry</button>
+          <button type="button" :disabled="libraryBusy" @click="libraryAction(() => look('surveil'))">Surveil</button>
+          <button type="button" :disabled="libraryBusy" @click="libraryAction(() => act({ type: 'mill', count: cardCount(peekCount) }))">Mill</button>
+        </form>
+        <details open>
+          <summary>Search for a basic land</summary>
+          <p v-if="!libraryBasics.length" class="library-menu__empty">No basic lands left in your library.</p>
+          <div v-for="basic in libraryBasics" :key="basic.name" class="card-menu__counter library-menu__basic">
+            <span :title="`Search your library for a basic ${basic.name}, then shuffle`">Basic Land: {{ basic.name }} <small>×{{ basic.count }}</small></span>
+            <button type="button" :disabled="libraryBusy" :aria-label="`Put a ${basic.name} from your library into your hand, then shuffle`" @click="fetchBasic(basic.name, 'hand')">Hand</button>
+            <button type="button" :disabled="libraryBusy" :aria-label="`Put a ${basic.name} from your library onto the battlefield, then shuffle`" @click="fetchBasic(basic.name, 'battlefield')">Battlefield</button>
+          </div>
+        </details>
       </aside>
 
       <figure v-if="preview" class="card-preview" :style="previewStyle">
@@ -4059,6 +4120,29 @@ kbd {
     flex: 1;
     width: 100px;
   }
+}
+
+.library-menu {
+  header h2 span {
+    color: $color-text-muted;
+    font-size: $font-size-sm;
+  }
+}
+
+.library-menu__look input {
+  flex: 0 0 3.4rem;
+  width: 3.4rem;
+}
+
+.library-menu__basic span {
+  overflow-wrap: anywhere;
+
+  small { color: $color-accent-light; }
+}
+
+.library-menu__empty {
+  color: $color-text-muted;
+  font-size: $font-size-sm;
 }
 
 .card-preview {

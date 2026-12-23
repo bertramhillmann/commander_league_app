@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Peer } from 'crossws'
 import { normalizeDeckIdentityKey } from '../../utils/deckLinks'
-import { normalizeCursor, normalizePlaymat, normalizeSleeve, type LiveTable, type PlayEvent, type PlayPresence, type PodMember, type PodPick } from '../../utils/play'
+import { normalizeCursor, normalizePlaymat, normalizeSleeve, type LiveTable, type LobbyPod, type PlayEvent, type PlayPresence, type PodMember, type PodPick } from '../../utils/play'
 import { importPlayDecks } from '../utils/playDecks'
 import {
   applyTableAction, applyTablePrefs, createPlayTable, isPlayTableRunning, notePlayActivity, proposeFinish, settleFinishVote,
@@ -95,6 +95,12 @@ function publishPresence(joined?: PlayPeer) {
   const readyByPod = new Map([...new Set(pods.values())].map(pod => [
     pod, [...pod.ready].filter(([, state]) => isActive(state)).map(([key]) => key),
   ]))
+  // Everyone sees the other pods, to join one that is still choosing commanders.
+  const lobbyPods: LobbyPod[] = [...readyByPod.keys()].map(pod => ({
+    id: pod.id, host: pod.host,
+    members: [...pod.members.values()].map(({ key, name, accepted }) => ({ key, name, accepted })),
+    joinable: !pod.starting && pod.members.size < MAX_POD,
+  }))
   const running = liveTables()
   const signature = JSON.stringify([
     active, [...readyByPod].map(([pod, ready]) => [pod.id, pod.starting, ready, [...pod.members.values()]]), [...recentTable], running,
@@ -108,6 +114,7 @@ function publishPresence(joined?: PlayPeer) {
     send(state.peer, {
       type: 'presence', active,
       pod: pod ? { id: pod.id, host: pod.host, members: [...pod.members.values()], starting: pod.starting, ready: readyByPod.get(pod) ?? [] } : null,
+      pods: lobbyPods.filter(entry => entry.id !== pod?.id),
       recent: recentTable.get(state.key),
       // Everyone sees the listed games; players also see their own unlisted ones.
       tables: running
@@ -410,6 +417,18 @@ function notifyPlayer(key: string, message: string) {
   }
 }
 
+// A notice for everyone who accepted a place in the pod, but one player.
+function noticePod(pod: Pod, message: string, except: string) {
+  for (const member of pod.members.values()) {
+    if (member.key !== except && member.accepted) notifyPlayer(member.key, message)
+  }
+}
+
+// The host can take anyone out; other members only withdraw open invitations they sent.
+function canRemove(pod: Pod, key: string, target: PodMember) {
+  return key === pod.host || (!target.accepted && target.invitedBy === key)
+}
+
 async function handlePod(state: PlayPeer, payload: Record<string, unknown>) {
   const { peer, key } = state
   const fail = (message: string) => send(peer, { type: 'error', message })
@@ -422,20 +441,35 @@ async function handlePod(state: PlayPeer, payload: Record<string, unknown>) {
   if (payload.type === 'delete-table') return await deleteTable(state, payload.id)
   const pod = pods.get(key)
   if (payload.type === 'invite') {
-    // The host builds the pod one player at a time; each invitee decides for themselves.
+    // The pod is built one player at a time, by anyone in it; each invitee decides for themselves.
     const name = typeof payload.name === 'string' ? payload.name.trim() : ''
     const target = normalizeDeckIdentityKey(name)
     if (!target || name.length > 100 || target === key) return fail('Choose another player to invite.')
-    if (pod && pod.host !== key) return fail('Only the player who started this pod can invite others.')
+    if (pod && !pod.members.get(key)?.accepted) return fail('Accept the invitation before you invite others.')
     if (pod?.starting || pod?.committing) return
     if (pod?.members.has(target)) return publishPresence(state)
-    if (pods.has(target)) return fail(`${name} already has an invitation.`)
+    if (pods.has(target)) return fail(`${name} is already in a pod.`)
     if (!isOnline(target)) return fail(`${name} is not online right now.`)
+    if (pod && pod.members.size >= MAX_POD) return fail('A pod holds at most five players.')
     const lobby = pod ?? openPod(state, commanderFrom(payload.commander))
-    if (lobby.members.size >= MAX_POD) return fail('A pod holds at most five players.')
-    lobby.members.set(target, { key: target, name, commander: '', accepted: false })
+    lobby.members.set(target, { key: target, name, commander: '', accepted: false, invitedBy: key })
     lobby.pendingTable = undefined
+    lobby.updatedAt = Date.now()
     pods.set(target, lobby)
+    publishPresence()
+    return
+  }
+  if (payload.type === 'join') {
+    // An open pod takes anyone until its game starts: they join accepted and choose a commander.
+    const target = [...new Set(pods.values())].find(entry => entry.id === payload.id)
+    if (pod) return fail(pod === target ? 'You are already in this pod.' : 'Leave your pod before you join another.')
+    if (!target || target.starting || target.committing) return fail('That pod is no longer open.')
+    if (target.members.size >= MAX_POD) return fail('That pod is full.')
+    target.members.set(key, { key, name: state.name, commander: '', accepted: true })
+    target.pendingTable = undefined
+    target.updatedAt = Date.now()
+    pods.set(key, target)
+    noticePod(target, `${state.name} joined the pod.`, key)
     publishPresence()
     return
   }
@@ -445,15 +479,17 @@ async function handlePod(state: PlayPeer, payload: Record<string, unknown>) {
   pod.updatedAt = Date.now()
   if (payload.type === 'uninvite') {
     const target = normalizeDeckIdentityKey(typeof payload.name === 'string' ? payload.name : '')
-    if (key !== pod.host || target === key || !pod.members.has(target)) return publishPresence(state)
-    notifyPlayer(target, 'The invitation was withdrawn.')
+    const removed = pod.members.get(target)
+    if (target === key || !removed || !canRemove(pod, key, removed)) return publishPresence(state)
+    notifyPlayer(target, removed.accepted ? 'You were taken out of the pod.' : 'The invitation was withdrawn.')
     dropMember(pod, target)
   } else if (payload.type === 'leave' || payload.type === 'decline') {
     if (key === pod.host) {
       notifyPod(pod, 'The host cancelled the pod.', key)
       removePod(pod)
     } else {
-      notifyPlayer(pod.host, `${member.name} ${member.accepted ? 'left the pod' : 'declined the invitation'}.`)
+      // Everyone left in the pod hears it, as any of them can invite someone in their place.
+      noticePod(pod, `${member.name} ${member.accepted ? 'left the pod' : 'declined the invitation'}.`, key)
       dropMember(pod, key)
     }
   } else if (payload.type === 'accept') {

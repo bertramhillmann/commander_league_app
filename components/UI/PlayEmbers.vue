@@ -46,6 +46,9 @@ let rafId = 0
 let lastTime = 0
 let elapsed = 0
 let observer: ResizeObserver | null = null
+// The window the canvas lives in: it may sit in another tab (the ready check),
+// whose frames keep coming while the app's own tab is in the background.
+let view: Window & typeof globalThis = window
 
 function pickColor() {
   let r = Math.random()
@@ -58,7 +61,7 @@ function pickColor() {
 
 function makeSprite([r, g, b]: [number, number, number]) {
   const size = 32
-  const c = document.createElement('canvas')
+  const c = view.document.createElement('canvas')
   c.width = c.height = size
   const g2 = c.getContext('2d')!
   const grad = g2.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2)
@@ -90,7 +93,7 @@ function resetEmber(e: Ember, initial: boolean) {
 function resize() {
   const el = canvas.value
   if (!el) return
-  const dpr = Math.min(window.devicePixelRatio || 1, 2)
+  const dpr = Math.min(view.devicePixelRatio || 1, 2)
   width = el.clientWidth
   height = el.clientHeight
   el.width = Math.round(width * dpr)
@@ -146,20 +149,21 @@ function frame(now: number) {
   lastTime = now
   elapsed += dt
   draw(dt)
-  rafId = requestAnimationFrame(frame)
+  rafId = view.requestAnimationFrame(frame)
 }
 
 onMounted(() => {
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  view = (canvas.value?.ownerDocument.defaultView ?? window) as Window & typeof globalThis
+  if (view.matchMedia('(prefers-reduced-motion: reduce)').matches) return
   sprites = COLORS.map(makeSprite)
   resize()
-  observer = new ResizeObserver(resize)
+  observer = new view.ResizeObserver(resize)
   if (canvas.value) observer.observe(canvas.value)
-  rafId = requestAnimationFrame(frame)
+  rafId = view.requestAnimationFrame(frame)
 })
 
 onBeforeUnmount(() => {
-  cancelAnimationFrame(rafId)
+  view.cancelAnimationFrame(rafId)
   observer?.disconnect()
   embers = []
   ctx = null
