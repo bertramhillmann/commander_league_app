@@ -65,7 +65,7 @@
             :tabindex="row.entry.id === tabStopKey ? 0 : -1"
             :title="row.decor?.title ?? row.entry.name"
             :aria-disabled="row.decor?.blocked || undefined"
-            :draggable="movable ? 'true' : undefined"
+            :draggable="movable || dragRows ? 'true' : undefined"
             @dragstart="onDragStart(row.entry.id, $event)"
             @dragend="onDragEnd"
           >
@@ -120,6 +120,8 @@ const props = withDefaults(defineProps<{
   removable?: boolean
   /** Rows can be dragged from one group to another (a deck's groups). */
   movable?: boolean
+  /** Rows can be dragged out of the list (deck building); the parent handles the drag events. */
+  dragRows?: boolean
   /** Groups shown even without cards (a deck's own groups), so cards can be moved into them. */
   keepEmpty?: string[]
   /**
@@ -130,6 +132,7 @@ const props = withDefaults(defineProps<{
 }>(), {
   removable: false,
   movable: false,
+  dragRows: false,
   keepEmpty: () => [],
   collapsed: null,
 })

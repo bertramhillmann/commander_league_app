@@ -39,6 +39,10 @@ function describeTradeEvent(lastEvent: unknown, counterpart: string): { title: s
       title: 'Paper Trade completed',
       message: `${who} handed you ${detail ?? 'cards'} in person. Together with your cards of today it is one Paper Trade.`,
     }
+    case 'exchanged': return {
+      title: 'Cards on their way',
+      message: `${who} handed over or sent you ${detail ?? 'their cards'} from your trade.`,
+    }
     case 'cancelled': return { title: 'Trade cancelled', message: `${who} called off your trade.` }
     default: return null
   }

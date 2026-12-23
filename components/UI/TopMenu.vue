@@ -28,6 +28,12 @@
           class="top-menu__badge"
           :aria-label="`${openTradeCount} open trade${openTradeCount === 1 ? '' : 's'}`"
         >{{ openTradeCount }}</span>
+        <span
+          v-if="item.to === '/trades' && unexchangedCount > 0"
+          class="top-menu__badge top-menu__badge--exchange"
+          :aria-label="unexchangedLabel"
+          :title="unexchangedLabel"
+        >{{ unexchangedCount }}</span>
       </NuxtLink>
     </div>
 
@@ -114,7 +120,12 @@
                 @click="menuOpen = false"
               >
                 <svg class="menu-icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="item.icon" /></svg>
-                <span v-if="item.to === '/trades' && openTradeCount > 0" class="drawer-rail__dot" aria-hidden="true" />
+                <span
+                  v-if="item.to === '/trades' && (openTradeCount > 0 || unexchangedCount > 0)"
+                  class="drawer-rail__dot"
+                  :class="{ 'drawer-rail__dot--exchange': unexchangedCount > 0 }"
+                  aria-hidden="true"
+                />
               </NuxtLink>
             </nav>
           </section>
@@ -148,6 +159,12 @@
                   class="top-menu__badge"
                   :aria-label="`${openTradeCount} open trade${openTradeCount === 1 ? '' : 's'}`"
                 >{{ openTradeCount }}</span>
+                <span
+                  v-if="item.to === '/trades' && unexchangedCount > 0"
+                  class="top-menu__badge top-menu__badge--exchange"
+                  :aria-label="unexchangedLabel"
+                  :title="unexchangedLabel"
+                >{{ unexchangedCount }}</span>
               </NuxtLink>
               <template v-if="!user">
                 <div class="top-menu__drawer-divider" />
@@ -232,8 +249,11 @@ const adminItem: NavItem = {
 
 const navItems = computed(() => (isAdmin.value ? [...items, adminItem] : items))
 
-// Open trades the player takes part in, as a small count next to "Trades".
-const { openCount: openTradeCount } = useOpenTrades()
+// Open trades the player takes part in, as a small count next to "Trades";
+// beside it, in red, completed trades whose cards they still have to hand over.
+const { openCount: openTradeCount, unexchangedCount } = useOpenTrades()
+const unexchangedLabel = computed(() =>
+  `${unexchangedCount.value} trade${unexchangedCount.value === 1 ? '' : 's'} with cards you still have to hand over`)
 if (import.meta.client) watchOpenTrades()
 
 function isActive(item: NavItem) {
@@ -652,6 +672,16 @@ async function signOut() {
   box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.6);
 }
 
+// Cards still to hand over (completed trades, not exchanged): red pill, gilt number.
+.top-menu__badge--exchange {
+  background: $color-danger;
+  color: $color-accent;
+}
+
+.top-menu__badge + .top-menu__badge {
+  margin-left: 4px;
+}
+
 // Password change required (admin reset): same pill, warning colour.
 .top-menu__badge--alert {
   background: $color-warning;
@@ -965,10 +995,19 @@ async function signOut() {
     border-radius: 50%;
     background: $color-accent;
     box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.7);
+
+    // Cards still to hand over outrank open trades.
+    &--exchange {
+      background: $color-danger;
+    }
   }
 
   .top-menu__drawer-link .top-menu__badge {
     margin-left: auto;
+  }
+
+  .top-menu__drawer-link .top-menu__badge + .top-menu__badge {
+    margin-left: 4px;
   }
 
   // ── Pager: two pills, the wide one marks the showing pane ──

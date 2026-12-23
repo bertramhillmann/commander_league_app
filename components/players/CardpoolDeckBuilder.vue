@@ -1,5 +1,14 @@
 <template>
-  <aside class="builder" :style="{ '--deck-color': deckColor }" aria-label="Cards in deck">
+  <!-- Cardpool cards dropped anywhere here go into the deck; deck rows dragged back to the cardpool leave it. -->
+  <aside
+    class="builder"
+    :class="{ 'builder--drop': dropActive }"
+    :style="{ '--deck-color': deckColor }"
+    aria-label="Cards in deck"
+    @dragover="onDragOver"
+    @dragleave="onDragLeave"
+    @drop="onDrop"
+  >
     <header class="builder__head">
       <p class="builder__eyebrow">
         {{ deck ? 'Deck building' : 'New deck' }}
@@ -9,7 +18,7 @@
         <span class="builder__title-text" :title="deck ? deckDisplayName(deck) : undefined">{{ deck ? deckDisplayName(deck) : 'Cards in deck' }}</span>
         <button v-if="deck" type="button" class="builder__icon builder__rename" title="Rename deck" aria-label="Rename deck" @click="emit('rename')">✎</button>
       </h2>
-      <button type="button" class="builder__end" @click="emit('end')">
+      <button type="button" class="builder__end" :class="{ 'builder__end--live': deck }" @click="emit('end')">
         {{ deck ? 'End deck building' : 'Cancel new deck' }}
       </button>
     </header>
@@ -27,7 +36,7 @@
       <section class="builder__group">
         <h3 class="builder__group-title">Commander</h3>
         <ul v-if="pendingCommanders.length" class="builder__rows">
-          <li v-for="entry in pendingCommanders" :key="entry.id" class="builder__row" :data-card-key="entry.id">
+          <li v-for="entry in pendingCommanders" :key="entry.id" class="builder__row" :data-card-key="entry.id" data-instant-preview>
             <span class="builder__name">{{ entry.name }}</span>
             <span class="builder__cost">
               <img v-for="(symbol, index) in manaCostSymbols(entry.manaCost)" :key="index" :src="manaSymbolUrl(symbol)" :alt="symbol" class="builder__symbol" />
@@ -78,6 +87,7 @@
             :aria-disabled="blocked(entry) || undefined"
             :aria-selected="index === activeIndex"
             :data-card-key="entry.id"
+            data-instant-preview
             @mousedown.prevent="addSuggestion(index)"
             @mouseenter="activeIndex = index"
           >
@@ -104,7 +114,7 @@
       </label>
 
       <p v-if="deck.cards.length === 0" class="builder__hint">
-        No cards yet. Click a card in your cardpool, or add one by name.
+        No cards yet. Click or drag a card from your cardpool, or add one by name.
       </p>
 
       <section v-for="group in groups" :key="group.name" class="builder__group" :class="{ 'builder__group--maybe': group.name === MAYBEBOARD_GROUP }">
@@ -119,7 +129,10 @@
             class="builder__row"
             :class="{ 'builder__row--faulty': item.fault, 'builder__row--slot': item.mark, 'builder__row--slot-open': item.mark?.kind === 'combo-open' }"
             :data-card-key="item.entry.id"
+            data-instant-preview
             :title="[item.entry.name, item.fault, item.mark?.title].filter(Boolean).join('\n')"
+            draggable="true"
+            @dragstart="onRowDragStart(item.entry.id, $event)"
           >
             <span v-if="item.basic" class="builder__qty">
               <button type="button" class="builder__icon" aria-label="One fewer" @click="emit('quantity', item.entry.id, item.quantity - 1)">−</button>
@@ -153,6 +166,8 @@ import {
   deckCardQuantity,
   deckCommanderName,
   deckDisplayName,
+  DRAG_DECK_CARD,
+  DRAG_POOL_CARD,
   isBasicLand,
   isCommanderCard,
   manaCostSymbols,
@@ -266,6 +281,41 @@ const groups = computed(() => {
   })
 })
 
+// ── Drag and drop: cardpool cards in, deck rows out ─────────────────────────
+
+const dropActive = ref(false)
+
+function onRowDragStart(key: string, event: DragEvent) {
+  if (!event.dataTransfer) return
+  event.dataTransfer.effectAllowed = 'move'
+  event.dataTransfer.setData(DRAG_DECK_CARD, key)
+}
+
+function isPoolDrag(event: DragEvent) {
+  return Boolean(props.deck && event.dataTransfer?.types.includes(DRAG_POOL_CARD))
+}
+
+function onDragOver(event: DragEvent) {
+  if (!isPoolDrag(event)) return
+  event.preventDefault()
+  event.dataTransfer!.dropEffect = 'copy'
+  dropActive.value = true
+}
+
+function onDragLeave(event: DragEvent) {
+  const related = event.relatedTarget as Node | null
+  if (related && (event.currentTarget as Node).contains(related)) return
+  dropActive.value = false
+}
+
+function onDrop(event: DragEvent) {
+  dropActive.value = false
+  if (!isPoolDrag(event)) return
+  event.preventDefault()
+  const key = event.dataTransfer!.getData(DRAG_POOL_CARD)
+  if (key) emit('add', key)
+}
+
 // ── Add by name ──────────────────────────────────────────────────────────────
 
 const MAX_SUGGESTIONS = 8
@@ -324,6 +374,13 @@ $slot-color: #c79bff;
   background: #070606;
   border: 1px solid $border-color;
   border-top: 2px solid var(--deck-color);
+  transition: box-shadow 0.12s, background-color 0.12s;
+
+  // A cardpool card is dragged over: dropping it adds it to the deck.
+  &--drop {
+    background: color-mix(in srgb, var(--deck-color) 8%, #070606);
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--deck-color) 70%, transparent);
+  }
 
   // Eyebrow (with the save status), title on one line, then the end button full width.
   &__head {
@@ -419,6 +476,53 @@ $slot-color: #c79bff;
     &:hover,
     &:focus-visible {
       background: $color-accent-light;
+    }
+
+    // While a deck is being built: the "Play a game" treatment in gilt. A bright
+    // spark runs round the border and the plate glows unevenly.
+    &--live {
+      position: relative;
+      padding: 10px $spacing-3;
+      border-color: $color-accent-light;
+      background: linear-gradient(180deg, $color-accent-light, $color-accent);
+      @include ui-label(0.72rem);
+      animation: end-glow 2.4s ease-in-out infinite;
+      will-change: transform;
+
+      &::before {
+        content: '';
+        position: absolute;
+        inset: -2px;
+        padding: 2px;
+        background: conic-gradient(
+          from var(--end-shimmer-angle),
+          transparent 0deg,
+          transparent 160deg,
+          rgba($color-accent-dark, 0.7) 230deg,
+          $color-accent 290deg,
+          $color-accent-light 330deg,
+          #fff4d6 352deg,
+          transparent 360deg
+        );
+        -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+        -webkit-mask-composite: xor;
+        mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+        animation: end-shimmer 2.6s linear infinite;
+        pointer-events: none;
+      }
+
+      &:hover,
+      &:focus-visible {
+        background: linear-gradient(180deg, #fff1cf, $color-accent-light);
+        box-shadow: 0 0 18px rgba($color-accent-light, 0.6);
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        &,
+        &::before {
+          animation: none;
+        }
+      }
     }
   }
 
@@ -643,6 +747,10 @@ $slot-color: #c79bff;
     font-size: $font-size-sm;
     line-height: 1.2;
 
+    &[draggable='true'] {
+      cursor: grab;
+    }
+
     &:hover {
       background: rgba(255, 255, 255, 0.04);
 
@@ -737,6 +845,31 @@ $slot-color: #c79bff;
         color: $color-danger;
       }
     }
+  }
+}
+
+@property --end-shimmer-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes end-shimmer {
+  to { --end-shimmer-angle: 360deg; }
+}
+
+@keyframes end-glow {
+  0%, 100% {
+    box-shadow: inset 0 0 6px rgba(#fff4d6, 0.35), 0 0 6px rgba($color-accent, 0.3);
+  }
+  30% {
+    box-shadow: inset 0 0 10px rgba(#fff4d6, 0.55), 0 0 14px rgba($color-accent-light, 0.5);
+  }
+  45% {
+    box-shadow: inset 0 0 7px rgba(#fff4d6, 0.4), 0 0 8px rgba($color-accent, 0.35);
+  }
+  70% {
+    box-shadow: inset 0 0 12px rgba(#fff4d6, 0.6), 0 0 18px rgba($color-accent-light, 0.55);
   }
 }
 </style>

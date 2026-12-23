@@ -10,7 +10,14 @@
     @mouseleave="hidePreview"
     @dragstart="hidePreview"
   >
-    <div class="cardpool__main">
+    <!-- Deck building: a card dragged out of the deck list and dropped here leaves the deck. -->
+    <div
+      class="cardpool__main"
+      :class="{ 'cardpool__main--drop': poolDropActive }"
+      @dragover="onPoolDragOver"
+      @dragleave="onPoolDragLeave"
+      @drop="onPoolDrop"
+    >
       <header class="cardpool__header">
         <div>
           <p class="cardpool__eyebrow">
@@ -179,20 +186,19 @@
           Confirm commander{{ commanderPicks.length > 1 ? 's' : '' }}
         </button>
       </div>
-
-      <!-- Deck building, step 2: a click on a card adds it to the deck. -->
-      <div v-else-if="!isEmpty && building && buildingDeck" class="cardpool-build-bar" role="status">
-        <div class="cardpool-build-bar__text">
-          <strong>Click a card to add it to {{ deckDisplayName(buildingDeck) }}.</strong>
-          <span>{{ buildIdentityNote }} Right-click for the Maybeboard, or to mark a 2-card combo.</span>
-        </div>
-        <button type="button" class="cardpool-build-bar__import" @click="openImportChooser">Import into deck</button>
-        <button type="button" class="cardpool-build-bar__button" @click="endBuilding">End deck building</button>
-      </div>
       </div>
 
       <p v-if="cardDataProgress" class="cardpool__loading" aria-live="polite">
         Loading card data… {{ cardDataProgress.loaded }} / {{ cardDataProgress.total }}
+      </p>
+
+      <!-- "FDN%" in the search: how much of the set the cardpool holds. -->
+      <p
+        v-if="setChecklistNote && !wantlistOpen && !isEmpty && !building && !selectedDeck"
+        class="cardpool__filter-note"
+        role="status"
+      >
+        {{ setChecklistNote }}
       </p>
 
       <PlayersCardpoolWantlist
@@ -253,12 +259,20 @@
           v-else-if="viewMode === 'cards'"
           :cards="buildPoolCards"
           :decorate="decorateBuildCard"
+          drag-cards
           class="cardpool__grid cardpool__grid--pickable"
           @click="onBuildGridClick"
           @contextmenu="onCardContextMenu"
+          @dragstart="onPoolDragStart"
         />
-        <div v-else class="cardpool__list cardpool__list--pickable" @click="onBuildGridClick" @contextmenu="onCardContextMenu">
-          <PlayersCardpoolListView :groups="listGroups" />
+        <div
+          v-else
+          class="cardpool__list cardpool__list--pickable"
+          @click="onBuildGridClick"
+          @contextmenu="onCardContextMenu"
+          @dragstart="onPoolDragStart"
+        >
+          <PlayersCardpoolListView :groups="listGroups" drag-rows />
         </div>
       </template>
 
@@ -288,14 +302,14 @@
         />
       </template>
 
-      <p v-else-if="visibleCards.length === 0" class="cardpool__no-match">
+      <p v-else-if="poolCards.length === 0" class="cardpool__no-match">
         No cards match these filters.
       </p>
 
       <!-- Right click a card for its actions (not in deck building, where the deck view has its own). -->
       <PlayersCardpoolGrid
         v-else-if="viewMode === 'cards'"
-        :cards="visibleCards"
+        :cards="poolCards"
         :decorate="decorateCard"
         class="cardpool__grid"
         :class="{ 'cardpool__grid--pickable': !isOwner }"
@@ -423,7 +437,7 @@
       <p v-if="toast" class="cardpool-toast" role="status">{{ toast }}</p>
       <!-- previewEntry last: read on its own it would re-render the panel on every hover. -->
       <img
-        v-if="altHeld && viewMode === 'cards' && previewEntry?.imageUrl"
+        v-if="(previewInstant || altHeld && viewMode === 'cards') && previewEntry?.imageUrl"
         :src="previewEntry.imageUrl"
         :alt="previewEntry.name"
         class="cardpool-preview"
@@ -852,7 +866,10 @@ import {
   isBasicLand,
   isIrregularCard,
   MAYBEBOARD_GROUP,
+  DRAG_DECK_CARD,
+  DRAG_POOL_CARD,
   normalizeDeckCombos,
+  parseSetChecklistQuery,
   removeFromCombo,
   resolveDeckColors,
   splitCommanderNames,
@@ -998,11 +1015,29 @@ watch(() => props.data?.cards, async (cards) => {
   }
 }, { immediate: true })
 
+/** What a cardpool entry reads from a card's catalog data. */
+function catalogFields(scryfall: ScryfallCard | null | undefined) {
+  const rules = scryfall ? deckRuleData(scryfall) : undefined
+  return {
+    scryfallUri: scryfall?.scryfall_uri,
+    typeLine: scryfall?.type_line,
+    manaValue: scryfall?.cmc,
+    colors: toCardpoolColors(scryfall?.colors ?? scryfall?.color_identity),
+    colorIdentity: rules?.colorIdentity,
+    canBeCommander: rules?.canBeCommander,
+    manaCost: scryfall?.mana_cost,
+    oracleText: scryfall?.oracle_text,
+    pairing: rules?.pairing,
+    rarity: RARITIES.includes(scryfall?.rarity as CardpoolRarity) ? scryfall?.rarity as CardpoolRarity : undefined,
+    setCode: scryfall?.set,
+    setName: scryfall?.set_name,
+    imageUrl: scryfall ? getCardImageUrl(scryfall) ?? undefined : undefined,
+  } satisfies Partial<CardpoolEntry>
+}
+
 function toEntry(card: CardpoolResponse['cards'][number]): CardpoolEntry {
   const key = cardNameKey(card.name)
   const scryfall = scryfallCards.value.get(key)
-  const colors = toCardpoolColors(scryfall?.colors ?? scryfall?.color_identity)
-  const rules = scryfall ? deckRuleData(scryfall) : undefined
   return {
     id: key,
     name: card.name,
@@ -1015,19 +1050,7 @@ function toEntry(card: CardpoolResponse['cards'][number]): CardpoolEntry {
     // Looked up and not found (only known once the card data has loaded).
     missing: scryfallCards.value.has(key) && scryfall === null,
     printing: printingOverrides.value.get(key) ?? card.printing,
-    scryfallUri: scryfall?.scryfall_uri,
-    typeLine: scryfall?.type_line,
-    manaValue: scryfall?.cmc,
-    colors,
-    colorIdentity: rules?.colorIdentity,
-    canBeCommander: rules?.canBeCommander,
-    manaCost: scryfall?.mana_cost,
-    oracleText: scryfall?.oracle_text,
-    pairing: rules?.pairing,
-    rarity: RARITIES.includes(scryfall?.rarity as CardpoolRarity) ? scryfall?.rarity as CardpoolRarity : undefined,
-    setCode: scryfall?.set,
-    setName: scryfall?.set_name,
-    imageUrl: scryfall ? getCardImageUrl(scryfall) ?? undefined : undefined,
+    ...catalogFields(scryfall),
   }
 }
 
@@ -1035,18 +1058,128 @@ const allEntries = computed(() => (props.data?.cards ?? []).map(toEntry))
 const entriesByKey = computed(() => new Map(allEntries.value.map((entry) => [entry.id, entry])))
 const isEmpty = computed(() => allEntries.value.length === 0)
 
-const filteredEntries = computed(() =>
-  filterCardpool(allEntries.value, {
-    query: query.value,
+// ── Set checklist: "FDN%" shows the whole set, the cards not owned greyed out ──
+
+interface SetChecklist {
+  code: string
+  name: string
+  /** Every card of the set in collector number order, as entries of quantity 0. */
+  cards: CardpoolEntry[]
+  /** Position in the set of a card name key (full name and front face) and of each checklist entry id. */
+  order: Map<string, number>
+}
+
+/** Checklist entries are not cardpool cards: their ids miss every lookup by card key. */
+const SET_CHECKLIST_ID_PREFIX = 'set-checklist:'
+const isChecklistEntry = (entry: CardpoolEntry) => entry.id.startsWith(SET_CHECKLIST_ID_PREFIX)
+
+const setChecklistQuery = computed(() => parseSetChecklistQuery(query.value))
+/** Loaded sets by code, kept for the visit. */
+const setChecklists = shallowRef(new Map<string, SetChecklist | 'loading' | 'error'>())
+const setChecklistState = computed(() => {
+  const code = setChecklistQuery.value?.setCode
+  return code ? setChecklists.value.get(code) ?? 'loading' : null
+})
+const loadedSetChecklist = computed(() => (typeof setChecklistState.value === 'object' ? setChecklistState.value : null))
+
+watch(() => setChecklistQuery.value?.setCode, async (code) => {
+  if (!code || !import.meta.client) return
+  const known = setChecklists.value.get(code)
+  if (known && known !== 'error') return
+  const store = (state: SetChecklist | 'loading' | 'error') => {
+    setChecklists.value = new Map(setChecklists.value).set(code, state)
+  }
+  store('loading')
+  try {
+    // The set's names in collector number order; listing them puts the set's printings in the catalog.
+    const list = await $fetch<{ code: string, name: string, names: string[] }>('/api/card-catalog/set-names', { query: { set: code } })
+    const identifiers = list.names.map((name) => ({ name, setCode: code }))
+    const found = identifiers.length ? await fetchCardsByIdentifiers(identifiers) : new Map<string, ScryfallCard | null>()
+    const order = new Map<string, number>()
+    const cards = identifiers.map((identifier, index): CardpoolEntry => {
+      const { name } = identifier
+      const id = SET_CHECKLIST_ID_PREFIX + cardNameKey(name)
+      for (const key of [cardNameKey(name), cardNameKey(name.split(' // ')[0] ?? name), id]) {
+        if (!order.has(key)) order.set(key, index)
+      }
+      const scryfall = found.get(cardIdentifierKey(identifier))
+      return { id, name, quantity: 0, ...catalogFields(scryfall), setCode: scryfall?.set ?? code }
+    })
+    store({ code, name: list.name || code.toUpperCase(), cards, order })
+  } catch {
+    store('error')
+  }
+}, { immediate: true })
+
+const filteredEntries = computed(() => {
+  const checklist = setChecklistQuery.value
+  const entries = filterCardpool(allEntries.value, {
+    query: checklist ? checklist.query : query.value,
     colors: activeColors.value,
     rarity: rarity.value,
     manaValues: activeManaValues.value,
     cardType: cardType.value,
     tags: cardSearchTags,
-  }),
-)
+  })
+  if (!checklist) return entries
+  // Cards of the set: by name once the set is loaded (any printing counts), and by their own printing's set.
+  const order = loadedSetChecklist.value?.order
+  return entries.filter((entry) =>
+    (entry.setCode ?? entry.printing?.set)?.toLowerCase() === checklist.setCode || Boolean(order?.has(entry.id)))
+})
 const visibleKeys = computed(() => new Set(filteredEntries.value.map((entry) => entry.id)))
-const visibleCards = computed(() => sortCardpool(filteredEntries.value, sortKey.value))
+
+/** Position of a card in the loaded set checklist; cards of the set's printing it does not list come last. */
+function setChecklistRank(entry: CardpoolEntry) {
+  return loadedSetChecklist.value?.order.get(entry.id) ?? Number.MAX_SAFE_INTEGER
+}
+
+const visibleCards = computed(() => {
+  if (!loadedSetChecklist.value) return sortCardpool(filteredEntries.value, sortKey.value)
+  // A set checklist is in the set's order.
+  return [...filteredEntries.value].sort((left, right) =>
+    setChecklistRank(left) - setChecklistRank(right) || left.name.localeCompare(right.name))
+})
+
+/** Cards of the checklist's set the player has none of (in any printing), as the other filters leave them. */
+const setChecklistMissing = computed(() => {
+  const set = loadedSetChecklist.value
+  const checklist = setChecklistQuery.value
+  if (!set || !checklist) return []
+  const owned = new Set(allEntries.value.flatMap((entry) => {
+    const index = set.order.get(entry.id)
+    return index === undefined ? [] : [index]
+  }))
+  return filterCardpool(set.cards.filter((_, index) => !owned.has(index)), {
+    query: checklist.query,
+    colors: activeColors.value,
+    rarity: rarity.value,
+    manaValues: activeManaValues.value,
+    cardType: cardType.value,
+  })
+})
+const setChecklistMissingByKey = computed(() => new Map(setChecklistMissing.value.map((entry) => [entry.id, entry])))
+
+/** The total cardpool on screen: with a set checklist, the cards still missing join in, greyed out. */
+const poolCards = computed(() => {
+  if (!setChecklistMissing.value.length) return visibleCards.value
+  return [...visibleCards.value, ...setChecklistMissing.value].sort((left, right) => setChecklistRank(left) - setChecklistRank(right))
+})
+
+/** "Foundations (FDN): you have 123 of 517 cards (24 %)", or why the checklist is not there. */
+const setChecklistNote = computed(() => {
+  const state = setChecklistState.value
+  const code = setChecklistQuery.value?.setCode.toUpperCase()
+  if (!state || !code) return ''
+  if (state === 'loading') return `Loading the cards of ${code}…`
+  if (state === 'error') return `The cards of ${code} could not be loaded. Try again in a minute.`
+  if (!state.cards.length) return `No set has the code ${code}.`
+  const have = visibleCards.value.filter((entry) => state.order.has(entry.id)).length
+  const total = have + setChecklistMissing.value.length
+  const who = isOwner.value ? 'you have' : `${shownPlayerName.value} has`
+  const share = total ? ` (${Math.round((have / total) * 100)} %)` : ''
+  return `${state.name} (${code}): ${who} ${have} of ${total} card${total === 1 ? '' : 's'}${share}.`
+})
 
 // ── Decks (owner only) ───────────────────────────────────────────────────────
 
@@ -1277,6 +1410,10 @@ const summaryItems = computed(() => {
 
 /** A card tile in the cardpool (not deck building): game changers carry their mark. */
 function decorateCard(card: CardpoolEntry): CardTileDecor {
+  if (isChecklistEntry(card)) {
+    const owner = isOwner.value ? 'your' : `${shownPlayerName.value}'s`
+    return { highlight: null, label: '', title: `${card.name}\nNot in ${owner} cardpool`, dots: [], blocked: true }
+  }
   return withGameChangerMark(card, decorateBaseCard(card))
 }
 
@@ -1421,7 +1558,11 @@ const PREVIEW_HEIGHT = Math.round(PREVIEW_WIDTH * 88 / 63)
 const PREVIEW_GAP = 20
 const previewKey = ref<string | null>(null)
 const preview = reactive({ x: 0, y: 0 })
-const previewEntry = computed(() => (previewKey.value ? shownEntriesByKey.value.get(previewKey.value) ?? null : null))
+/** A card on screen by its key: a cardpool card, or a set checklist's missing card. */
+function shownEntry(key: string) {
+  return shownEntriesByKey.value.get(key) ?? setChecklistMissingByKey.value.get(key)
+}
+const previewEntry = computed(() => (previewKey.value ? shownEntry(previewKey.value) ?? null : null))
 
 /** List view: the card shown beside the list stays until another one is hovered. */
 const listPreviewKey = ref<string | null>(null)
@@ -1429,13 +1570,15 @@ watch(previewKey, (key) => {
   if (key) listPreviewKey.value = key
 })
 const listPreviewEntry = computed(() =>
-  (listPreviewKey.value ? shownEntriesByKey.value.get(listPreviewKey.value) : undefined) ?? visibleCards.value[0] ?? null,
+  (listPreviewKey.value ? shownEntry(listPreviewKey.value) : undefined) ?? visibleCards.value[0] ?? null,
 )
 // Read by CardpoolListPreview directly, so a hover re-renders that card and not the whole list.
 provide('cardpool-list-preview', listPreviewEntry)
 
 // Card view: the enlarged card only shows while Alt is held, so it never covers the grid by surprise.
 const altHeld = ref(false)
+// The deck building list's rows (marked data-instant-preview) show it at once: the list has no images of its own.
+const previewInstant = ref(false)
 function onAltKey(event: KeyboardEvent) {
   if (event.key !== 'Alt') return
   altHeld.value = event.type === 'keydown'
@@ -1497,6 +1640,7 @@ function onPreviewOver(event: MouseEvent) {
   if (cardMenu.key !== null || deckMenuOpen.value || isStillPointer(event)) return
   const tile = (event.target as Element | null)?.closest?.('[data-card-key]')
   previewKey.value = tile?.getAttribute('data-card-key') ?? null
+  previewInstant.value = Boolean(tile?.hasAttribute('data-instant-preview'))
   altHeld.value = event.altKey
   if (previewKey.value) placePreview(event)
 }
@@ -1512,11 +1656,13 @@ function onPreviewFocus(event: FocusEvent) {
   const row = event.target as HTMLElement | null
   if (!row?.hasAttribute?.('data-list-row') || cardMenu.key !== null || deckMenuOpen.value) return
   keyboardPreview = true
+  previewInstant.value = false
   previewKey.value = row.getAttribute('data-card-key')
 }
 
 function hidePreview() {
   previewKey.value = null
+  previewInstant.value = false
 }
 
 // The deck view's context menu sits at the cursor too: no preview while it is open.
@@ -1534,7 +1680,8 @@ const cardMenuEntry = computed(() => (cardMenu.key ? entriesByKey.value.get(card
 function onCardContextMenu(event: MouseEvent) {
   const tile = (event.target as Element | null)?.closest?.('[data-card-key]')
   const key = tile?.getAttribute('data-card-key')
-  if (!key) return
+  // A set checklist's missing card is not in the cardpool: nothing to act on.
+  if (!key || key.startsWith(SET_CHECKLIST_ID_PREFIX)) return
   event.preventDefault()
   hidePreview()
   cardMenu.key = key
@@ -2356,13 +2503,6 @@ function withinIdentity(entry: CardpoolEntry) {
   return Boolean(entry.colorIdentity?.every((color) => identity.includes(color)))
 }
 
-/** Why every colour is shown: card data still loading, or the commander is not in the cardpool. */
-const buildIdentityNote = computed(() => {
-  if (buildIdentity.value) return 'Showing only cards within the commander\'s colour identity.'
-  if (cardDataProgress.value) return 'Showing every colour until the card data has loaded.'
-  return 'The commander is not in your cardpool, so every colour is shown.'
-})
-
 const buildPoolCards = computed(() => visibleCards.value.filter(withinIdentity).map(withSkin))
 const buildSearchPool = computed(() => allEntries.value.filter(withinIdentity))
 
@@ -2405,10 +2545,48 @@ function decorateBuildCard(card: CardpoolEntry): CardTileDecor {
 const listGroups = computed(() => {
   if (building.value?.step === 'commander') return groupEntriesByType(commanderChoices.value, decorateCommanderChoice)
   if (buildingDeck.value) return groupEntriesByType(buildPoolCards.value, decorateBuildCard)
-  return groupEntriesByType(visibleCards.value, decorateCard)
+  return groupEntriesByType(poolCards.value, decorateCard)
 })
 
 /** A click adds the card; a card already in the deck (not just its Maybeboard) comes out again. */
+// ── Deck building by drag and drop ───────────────────────────────────────────
+// A cardpool card dragged onto the deck list (CardpoolDeckBuilder) is added there;
+// a deck row dragged back over the cardpool is removed here.
+
+function onPoolDragStart(event: DragEvent) {
+  const key = (event.target as Element | null)?.closest?.('[data-card-key]')?.getAttribute('data-card-key')
+  if (!key || !event.dataTransfer) return
+  event.dataTransfer.effectAllowed = 'copy'
+  event.dataTransfer.setData(DRAG_POOL_CARD, key)
+}
+
+const poolDropActive = ref(false)
+
+function isDeckDrag(event: DragEvent) {
+  return Boolean(buildingDeck.value && event.dataTransfer?.types.includes(DRAG_DECK_CARD))
+}
+
+function onPoolDragOver(event: DragEvent) {
+  if (!isDeckDrag(event)) return
+  event.preventDefault()
+  event.dataTransfer!.dropEffect = 'move'
+  poolDropActive.value = true
+}
+
+function onPoolDragLeave(event: DragEvent) {
+  const related = event.relatedTarget as Node | null
+  if (related && (event.currentTarget as Node).contains(related)) return
+  poolDropActive.value = false
+}
+
+function onPoolDrop(event: DragEvent) {
+  poolDropActive.value = false
+  if (!isDeckDrag(event)) return
+  event.preventDefault()
+  const key = event.dataTransfer!.getData(DRAG_DECK_CARD)
+  if (key) removeFromBuildingDeck(key)
+}
+
 function onBuildGridClick(event: MouseEvent) {
   const key = (event.target as Element | null)?.closest?.('[data-card-key]')?.getAttribute('data-card-key')
   if (!key) return
@@ -3103,6 +3281,14 @@ $cardpool-half-max: 1040px;
     flex-direction: column;
     gap: $spacing-4;
     min-width: 0;
+    border-radius: $border-radius-sm;
+    transition: box-shadow 0.12s, background-color 0.12s;
+
+    // A deck card is dragged over the cardpool: dropping it takes it out of the deck.
+    &--drop {
+      background: rgba($color-danger, 0.05);
+      box-shadow: 0 0 0 2px rgba($color-danger, 0.55);
+    }
   }
 
   // Filters, view switch and the mode bars: pinned under the top menu.
@@ -3319,22 +3505,6 @@ $cardpool-half-max: 1040px;
 
     &:hover {
       color: $color-danger;
-    }
-  }
-
-  &__import {
-    padding: 6px 14px;
-    border: 1px solid rgba($color-accent, 0.6);
-    background: transparent;
-    color: $color-accent;
-    font-family: $font-family-ui;
-    font-size: $font-size-sm;
-    font-weight: $font-weight-semibold;
-    cursor: pointer;
-
-    &:hover,
-    &:focus-visible {
-      background: rgba($color-accent, 0.12);
     }
   }
 

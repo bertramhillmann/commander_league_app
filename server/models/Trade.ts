@@ -18,6 +18,8 @@ export type TradeEventKind =
   /** Cards handed over in person (see sendPaperTrade); paper-matched when they answer the other player's. */
   | 'paper'
   | 'paper-matched'
+  /** A player marked their half of a completed trade as handed over or sent (see api/trades/[id]/exchanged). */
+  | 'exchanged'
 
 export interface TradeEvent {
   kind: TradeEventKind
@@ -58,6 +60,13 @@ export interface ITrade {
   lastEvent?: TradeEvent
   /** Cards changed hands in person: at least one side was scanned and moved at once (see server/utils/paperTrades). */
   paper?: boolean
+  /**
+   * Whether each player physically handed over or sent the cards they give in a completed
+   * online trade. Set false when the trade settles, for each side that gives cards; unset
+   * where there is nothing to hand over (no cards, a Paper Trade Cards half, older trades).
+   */
+  requesterExchanged?: boolean
+  ownerExchanged?: boolean
   /** Seeded test data (scripts/seedDemoTrades.mjs); removable in one go. */
   demo?: boolean
   createdAt?: Date
@@ -109,6 +118,8 @@ const TradeSchema = new Schema<ITrade>(
     comments: { type: [TradeCommentSchema], default: [] },
     lastEvent: { type: TradeEventSchema, default: undefined },
     paper: { type: Boolean },
+    requesterExchanged: { type: Boolean },
+    ownerExchanged: { type: Boolean },
     demo: { type: Boolean },
   },
   { collection: 'trades', timestamps: true },

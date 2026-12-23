@@ -272,6 +272,23 @@ export function parseCardpoolQuery(query: string): CardpoolQueryTerm[][] {
     .filter((terms) => terms.length > 0)
 }
 
+/** "fdn%": a set code with a "%" after it asks for the set's checklist. */
+const SET_CHECKLIST_TERM = /(?<=^|[+|\s])((?=[a-z0-9]*[a-z])[a-z0-9]{2,6})%(?=$|[\s+|])/i
+
+/**
+ * Pulls a set checklist term ("FDN%") out of a search: the set code, and the
+ * rest of the search, which still filters the checklist ("fdn% + creature").
+ * Null when the search has no such term.
+ */
+export function parseSetChecklistQuery(query: string): { setCode: string, query: string } | null {
+  const match = SET_CHECKLIST_TERM.exec(query)
+  if (!match) return null
+  const rest = (query.slice(0, match.index) + query.slice(match.index + match[0].length))
+    .replace(/\+\s*\+/g, '+')
+    .replace(/^[\s+]+|[\s+]+$/g, '')
+  return { setCode: match[1]!.toLowerCase(), query: rest }
+}
+
 /**
  * Whether a card's name, type line, rules text, set or tags (such as "in deck"
  * or "irregular", given by the caller as they depend on who is looking) match a parsed search.
@@ -356,6 +373,11 @@ export function summarizeCardpool(allEntries: CardpoolEntry[]) {
 // a group; an empty group means "automatic", i.e. grouped by its card type.
 
 export const MAYBEBOARD_GROUP = 'Maybeboard'
+
+// Deck building drags: a cardpool card onto the deck, or a deck card back to the
+// cardpool. The data is the card key; the type tells, while dragging, where it came from.
+export const DRAG_POOL_CARD = 'application/x-cardpool-card'
+export const DRAG_DECK_CARD = 'application/x-deck-card'
 
 /** Type groups in their default order. A card lands in the first one its type line matches. */
 export const CARD_TYPE_GROUPS = [
@@ -1026,6 +1048,12 @@ export interface TradeRecord {
   comments: TradeComment[]
   /** Cards were handed over in person and scanned (Paper Trade Cards). */
   paper?: boolean
+  /**
+   * Whether the requester / owner handed over or sent the cards they give (completed online
+   * trades). false: still to do. Missing: nothing to hand over, or not tracked.
+   */
+  requesterExchanged?: boolean
+  ownerExchanged?: boolean
   /** Seeded test data. */
   demo?: boolean
   createdAt?: string
@@ -1036,6 +1064,14 @@ export interface TradeRecord {
 export function paperTradeLabel(trade: Pick<TradeRecord, 'paper' | 'requestedCards' | 'offeredCards'>) {
   if (!trade.paper) return ''
   return trade.requestedCards.length && trade.offeredCards.length ? 'Paper Trade' : 'Paper, one way'
+}
+
+/**
+ * Whether `giver` handed over the cards they give in a trade: true, false (still to do),
+ * or undefined when there is nothing to track. `isRequester` says which side they are on.
+ */
+export function cardsExchanged(trade: Pick<TradeRecord, 'requesterExchanged' | 'ownerExchanged'>, isRequester: boolean) {
+  return isRequester ? trade.requesterExchanged : trade.ownerExchanged
 }
 
 /** A deck a traded card leaves: its key name, what it is called on screen, and its commander (for its art). */

@@ -1,12 +1,12 @@
 <template>
   <ul ref="root" :style="spacer">
     <template v-if="$slots.actions">
-      <PlayersCardpoolCardTile v-for="entry in shown" :key="entry.id" :entry="entry" v-bind="decorations.get(entry.id)">
+      <PlayersCardpoolCardTile v-for="entry in shown" :key="entry.id" :entry="entry" v-bind="decorations.get(entry.id)" :draggable="dragCards ? 'true' : undefined">
         <template #actions><slot name="actions" :entry="entry" /></template>
       </PlayersCardpoolCardTile>
     </template>
     <template v-else>
-      <PlayersCardpoolCardTile v-for="entry in shown" :key="entry.id" :entry="entry" v-bind="decorations.get(entry.id)" />
+      <PlayersCardpoolCardTile v-for="entry in shown" :key="entry.id" :entry="entry" v-bind="decorations.get(entry.id)" :draggable="dragCards ? 'true' : undefined" />
     </template>
   </ul>
 </template>
@@ -25,6 +25,8 @@ const props = defineProps<{
   cards: CardpoolEntry[]
   /** Highlight, label, tooltip and dots of a tile. Pass a stable function, not an inline one. */
   decorate: (entry: CardpoolEntry) => CardTileDecor
+  /** Tiles can be dragged (deck building); the parent handles the drag events. */
+  dragCards?: boolean
 }>()
 
 defineSlots<{ actions?: (scope: { entry: CardpoolEntry }) => any }>()

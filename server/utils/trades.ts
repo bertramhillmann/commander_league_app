@@ -46,6 +46,8 @@ export function formatTrade(trade: StoredTrade): TradeRecord {
       createdAt: isoDate(comment.createdAt),
     })),
     ...(trade.paper ? { paper: true } : {}),
+    ...(typeof trade.requesterExchanged === 'boolean' ? { requesterExchanged: trade.requesterExchanged } : {}),
+    ...(typeof trade.ownerExchanged === 'boolean' ? { ownerExchanged: trade.ownerExchanged } : {}),
     ...(trade.demo ? { demo: true } : {}),
     createdAt: isoDate(trade.createdAt),
     updatedAt: isoDate(trade.updatedAt),
@@ -261,6 +263,12 @@ export async function settleTrade(tradeId: unknown, actor: { name: string, nameK
         { new: true, session },
       ).lean()
       if (!trade) return
+      // Online, the cards only move in the cardpools: each player who gives some still has to hand them over.
+      const exchange = {
+        ...(trade.offeredCards?.length ? { requesterExchanged: false } : {}),
+        ...(trade.requestedCards?.length ? { ownerExchanged: false } : {}),
+      }
+      await Trade.updateOne({ _id: trade._id }, { $set: exchange }, { session })
 
       const requester = { name: trade.requester, nameKey: trade.requesterKey }
       const owner = { name: trade.owner, nameKey: trade.ownerKey }

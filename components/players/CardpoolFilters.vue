@@ -1,5 +1,16 @@
 <template>
-  <div class="filters" :class="{ 'filters--disabled': disabled, 'filters--compact': compact, 'filters--slots': slots }">
+  <div
+    ref="rootEl"
+    class="filters"
+    :class="{
+      'filters--disabled': disabled,
+      'filters--compact': compact,
+      'filters--slots': slots,
+      'filters--row-wrapped': rowWraps,
+      'filters--tight-groups': tightGroups,
+      'filters--collapsed': isCollapsed,
+    }"
+  >
     <!-- Same astrolabe as the ornate page headings, faint behind the frame -->
     <svg class="filters__sigil" viewBox="0 0 400 160" aria-hidden="true" focusable="false">
       <g fill="none" stroke="currentColor" stroke-width="1">
@@ -21,7 +32,28 @@
     <span class="filters__corner filters__corner--bl" aria-hidden="true" />
     <span class="filters__corner filters__corner--br" aria-hidden="true" />
 
-    <div class="filters__row">
+    <!-- Folded: the whole bar is gone, this button alone brings it back. -->
+    <button
+      v-if="isCollapsed"
+      ref="openButton"
+      type="button"
+      class="filters__open"
+      :aria-expanded="false"
+      :aria-controls="`${rowId} ${groupsId}`"
+      :title="activeCount ? `Show filters (${activeCount} on)` : 'Show filters'"
+      @click="toggleCollapsed"
+    >
+      <svg viewBox="0 0 20 20" aria-hidden="true" class="filters__open-icon">
+        <path d="M3 4 H17 L11.5 10.5 V16 L8.5 14.5 V10.5 Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" />
+      </svg>
+      Filters
+      <span v-if="activeCount > 0" class="filters__open-badge">{{ activeCount }}</span>
+      <svg viewBox="0 0 10 6" aria-hidden="true" class="filters__open-caret">
+        <path d="M1 1 L5 5 L9 1" fill="none" stroke="currentColor" stroke-width="1.5" />
+      </svg>
+    </button>
+
+    <div v-show="!isCollapsed" :id="rowId" ref="rowEl" class="filters__row">
       <div class="filters__search">
         <svg viewBox="0 0 20 20" aria-hidden="true" class="filters__search-icon">
           <circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="1.6" />
@@ -84,17 +116,28 @@
                 <dt><kbd>type:</kbd></dt>
                 <dd>Only the type line (<kbd>t:</kbd> for short)<code>type: creature + graveyard</code></dd>
               </div>
+              <div class="search-help__op">
+                <dt><kbd>%</kbd></dt>
+                <dd>After a set code: every card of the set in order, the missing ones greyed out<code>fdn% + creature</code></dd>
+              </div>
             </dl>
             <p class="search-help__note"><kbd>+</kbd> binds tighter than <kbd>|</kbd>: <code>type: dragon + flying | type: angel</code> is flying dragons or any angel.</p>
             <p class="search-help__subtitle">Tags</p>
             <p class="search-help__tags">
               <code>in deck</code><code>maybeboard</code><code>reserved</code><code>irregular</code><code>in trade</code><code>requested</code><code>not found</code><code>foil</code><code>basic land</code>
             </p>
+            <p class="search-help__subtitle">Set checklist</p>
+            <p class="search-help__note">
+              A set code with <kbd>%</kbd> after it, like <code>fdn%</code>, lists every card of that set in collector number order.
+              Cards in the cardpool show normally (a copy in any printing counts), the missing ones greyed out, and a line above
+              the cards counts how many of the set are there. Other terms and filters still apply: <code>fdn% + creature</code>.
+              In a deck, <code>fdn%</code> only filters to the set's cards.
+            </p>
           </div>
         </Teleport>
       </div>
 
-      <label v-if="showSort" class="filters__sort">
+      <label v-if="showSort" ref="sortEl" class="filters__sort">
         <span class="filters__legend">Order by</span>
         <select
           :value="sortKey"
@@ -112,22 +155,31 @@
         </select>
       </label>
 
-      <button
-        type="button"
-        class="filters__clear"
-        :class="{ 'filters__clear--visible': activeCount > 0 }"
-        :disabled="activeCount === 0"
-        @click="clearAll"
-      >
-        Clear filters<template v-if="activeCount"> ({{ activeCount }})</template>
-      </button>
-
-      <div v-if="$slots.actions" class="filters__actions">
+      <div v-if="$slots.actions" ref="actionsEl" class="filters__actions">
         <slot name="actions" />
       </div>
+
+      <!-- Only once the bar takes three lines or more: fold the whole bar away. -->
+      <button
+        v-if="stacked"
+        ref="toggleButton"
+        type="button"
+        class="filters__toggle"
+        :aria-expanded="true"
+        :aria-controls="`${rowId} ${groupsId}`"
+        title="Hide filters"
+        @click="toggleCollapsed"
+      >
+        <svg viewBox="0 0 20 20" aria-hidden="true" class="filters__toggle-icon">
+          <path d="M3 4 H17 L11.5 10.5 V16 L8.5 14.5 V10.5 Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+        </svg>
+        <svg viewBox="0 0 10 6" aria-hidden="true" class="filters__toggle-caret">
+          <path d="M1 5 L5 1 L9 5" fill="none" stroke="currentColor" stroke-width="1.3" />
+        </svg>
+      </button>
     </div>
 
-    <div class="filters__groups">
+    <div v-show="!isCollapsed" :id="groupsId" ref="groupsEl" class="filters__groups">
       <fieldset class="filters__group" :class="{ 'filters__group--narrowed': colors.size > 0 }">
         <legend class="filters__legend">Colour</legend>
         <div class="filters__symbols">
@@ -235,8 +287,25 @@
         <span class="filters__hits-value">
           <strong :class="{ 'filters__hits-none': matchCount === 0 }">{{ matchCount }}</strong>
           <span class="filters__hits-sep">/</span>{{ totalCount }}
+          <button
+            type="button"
+            class="filters__clear"
+            :title="`Clear filters (${activeCount})`"
+            :aria-label="`Clear filters (${activeCount})`"
+            @click="clearAll"
+          >
+            <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 2 L8 8 M8 2 L2 8" stroke="currentColor" stroke-width="1.4" /></svg>
+          </button>
         </span>
       </p>
+      <button
+        v-else-if="activeCount > 0"
+        type="button"
+        class="filters__clear filters__clear--wide"
+        @click="clearAll"
+      >
+        Clear filters ({{ activeCount }})
+      </button>
 
       <!-- The deck on screen: game changer / combo slots still free. -->
       <p v-if="slots" class="filters__hits filters__slots" role="status" aria-live="polite" :title="slotsTitle">
@@ -337,6 +406,145 @@ const activeCount = computed(() =>
   props.colors.size + props.manaValues.size + (props.rarity === 'all' ? 0 : 1) + (props.query.trim() ? 1 : 0)
     + (props.cardType === 'all' ? 0 : 1),
 )
+
+// ── Layout: a stacked bar (three lines or more) tidies up and can fold away ───
+
+/** The search field's flex-basis in the stylesheet: below that it gives up its line. */
+const SEARCH_MIN_REM = 18
+/** The fold toggle's width in the stylesheet (counted in, so it never wraps alone). */
+const TOGGLE_WIDTH = 46
+const COLLAPSED_STORAGE_KEY = 'cardpool:filters-collapsed:v1'
+
+const rowId = useId()
+const groupsId = useId()
+const rootEl = ref<HTMLElement | null>(null)
+const rowEl = ref<HTMLElement | null>(null)
+const toggleButton = ref<HTMLButtonElement | null>(null)
+const openButton = ref<HTMLButtonElement | null>(null)
+const sortEl = ref<HTMLElement | null>(null)
+const actionsEl = ref<HTMLElement | null>(null)
+const groupsEl = ref<HTMLElement | null>(null)
+
+/** Search, order and actions no longer fit one line: the search takes the first line on its own. */
+const rowWraps = ref(false)
+/** The filter groups run onto a second line. */
+const groupsWrap = ref(false)
+const stacked = computed(() => rowWraps.value || groupsWrap.value)
+/** What the player picked; only applies while the bar is stacked. */
+const collapsed = ref(false)
+const isCollapsed = computed(() => stacked.value && collapsed.value)
+
+/** The groups move closer together: that alone keeps them (and the hit count) on one line. */
+const tightGroups = ref(false)
+/** Space between groups in rem, as the stylesheet sets --group-pad: loose (16px with deck slots or on phones), tight. */
+const GROUP_PAD_LOOSE_REM = 1.5
+const GROUP_PAD_NARROW_REM = 1
+const GROUP_PAD_TIGHT_REM = 0.75
+
+/**
+ * The groups' own widths without the space between them, the count of those spaces, and the hit count's width.
+ * Kept from when they were last visible: folded away they measure 0.
+ */
+const groupsSize = { content: 0, pads: 0, rest: 0 }
+/** Room search, order, actions and toggle need on one line; kept like groupsSize. */
+let rowNeed = 0
+/** The frame's padding and border around the lines, kept too: folded, the frame has neither. */
+let frameInset = 0
+
+function measureLayout() {
+  layoutFrame = 0
+  const root = rootEl.value
+  const row = rowEl.value
+  if (!root || !row) return
+  const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+  if (row.offsetParent !== null) {
+    frameInset = root.offsetWidth - row.clientWidth
+    const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0
+    // Natural widths only: none of these depend on whether the row is wrapped, so the result cannot flip-flop.
+    const parts = [SEARCH_MIN_REM * rem, sortEl.value?.getBoundingClientRect().width ?? 0, actionsEl.value?.getBoundingClientRect().width ?? 0, TOGGLE_WIDTH]
+      .filter((width) => width > 0)
+    rowNeed = parts.reduce((sum, width) => sum + width, 0) + gap * (parts.length - 1)
+  }
+  // The outer box keeps its width when folded, so the lines' room is known even then.
+  const available = root.offsetWidth - frameInset
+  rowWraps.value = rowNeed > available + 0.5
+
+  const groups = groupsEl.value
+  if (groups && groups.offsetParent !== null) {
+    const children = [...groups.children] as HTMLElement[]
+    groupsSize.content = 0
+    groupsSize.pads = 0
+    groupsSize.rest = 0
+    for (const child of children) {
+      const width = child.getBoundingClientRect().width
+      if (!child.classList.contains('filters__group')) {
+        groupsSize.rest += width
+        continue
+      }
+      // Without its padding, so the sum holds whichever spacing is on right now.
+      const style = getComputedStyle(child)
+      const paddingLeft = Number.parseFloat(style.paddingLeft) || 0
+      const paddingRight = Number.parseFloat(style.paddingRight) || 0
+      groupsSize.content += width - paddingLeft - paddingRight
+      groupsSize.pads += (paddingLeft > 0 ? 1 : 0) + (paddingRight > 0 ? 1 : 0)
+    }
+    // A group that opens a new line drops its divider and moves flush left (a data attribute: Vue leaves it alone).
+    let lineBottom = -Infinity
+    for (const child of children) {
+      const bottom = child.offsetTop + child.offsetHeight
+      child.toggleAttribute('data-line-start', bottom > lineBottom + 8)
+      lineBottom = Math.max(lineBottom, bottom)
+    }
+  }
+  const narrow = Boolean(props.slots) || window.matchMedia('(max-width: 768px)').matches
+  const needWith = (padRem: number) => groupsSize.content + groupsSize.rest + groupsSize.pads * padRem * rem
+  const fitsLoose = needWith(narrow ? GROUP_PAD_NARROW_REM : GROUP_PAD_LOOSE_REM) <= available + 0.5
+  const fitsTight = needWith(GROUP_PAD_TIGHT_REM) <= available + 0.5
+  tightGroups.value = !fitsLoose && fitsTight
+  groupsWrap.value = !fitsTight
+}
+
+let layoutFrame = 0
+let layoutObserver: ResizeObserver | null = null
+function scheduleLayout() {
+  if (!layoutFrame) layoutFrame = requestAnimationFrame(measureLayout)
+}
+
+function toggleCollapsed() {
+  collapsed.value = !collapsed.value
+  try { localStorage.setItem(COLLAPSED_STORAGE_KEY, collapsed.value ? '1' : '0') } catch { /* only the remembered choice is lost */ }
+  // The pressed button is gone: keep the focus on its counterpart.
+  nextTick(() => (collapsed.value ? openButton.value : toggleButton.value)?.focus())
+}
+
+onMounted(() => {
+  try { collapsed.value = localStorage.getItem(COLLAPSED_STORAGE_KEY) === '1' } catch { /* see above */ }
+  measureLayout()
+  if (typeof ResizeObserver === 'undefined') return
+  layoutObserver = new ResizeObserver(scheduleLayout)
+  for (const element of [rootEl.value, rowEl.value, groupsEl.value]) if (element) layoutObserver.observe(element)
+})
+
+// The parts whose width counts come and go (sort hidden on a deck, slider only in card view …).
+watch([sortEl, actionsEl], (elements, previous) => {
+  if (!layoutObserver) return
+  for (const element of previous ?? []) if (element) layoutObserver.unobserve(element)
+  for (const element of elements) if (element) layoutObserver.observe(element)
+  scheduleLayout()
+}, { flush: 'post' })
+
+// The hit count and the deck slots come and go with the filters: the groups may need less room (or more).
+watch(() => [activeCount.value, props.matchCount, props.totalCount, props.slots], scheduleLayout, { flush: 'post' })
+
+// Unfolded again: measure afresh (counts, legends and actions may have changed meanwhile).
+watch(isCollapsed, (folded) => {
+  if (!folded) nextTick(scheduleLayout)
+})
+
+onBeforeUnmount(() => {
+  layoutObserver?.disconnect()
+  if (layoutFrame) cancelAnimationFrame(layoutFrame)
+})
 
 const slotsTitle = computed(() => [
   'Game changers and 2-card combos take one slot each.',
@@ -630,23 +838,47 @@ $slot-color: #c79bff;
     cursor: pointer;
   }
 
+  // Beside the hit count: a small × that clears every filter.
   &__clear {
-    padding: 8px 12px;
-    border: 1px solid transparent;
+    display: inline-grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    margin-left: 10px;
+    padding: 0;
+    border: 1px solid rgba($gilt, 0.35);
+    border-radius: 50%;
     background: transparent;
     color: $color-text-muted;
-    @include ui-label(0.64rem);
-    letter-spacing: 0.14em;
     cursor: pointer;
-    visibility: hidden;
+    vertical-align: middle;
+    transition: border-color $transition-fast, color $transition-fast, background $transition-fast;
 
-    &--visible {
-      visibility: visible;
+    svg {
+      width: 9px;
+      height: 9px;
     }
 
-    &:hover:not(:disabled) {
-      border-color: rgba($gilt, 0.4);
+    &:hover {
+      border-color: $gilt;
+      background: rgba($gilt, 0.1);
       color: $gilt;
+    }
+
+    &:focus-visible {
+      outline: 2px solid $gilt;
+      outline-offset: 2px;
+    }
+
+    // No hit count to sit beside (no totals given): spelled out.
+    &--wide {
+      width: auto;
+      height: 32px;
+      margin: 0;
+      padding: 0 12px;
+      border-radius: 0;
+      @include ui-label(0.64rem);
+      letter-spacing: 0.14em;
     }
   }
 
@@ -656,6 +888,144 @@ $slot-color: #c79bff;
     align-items: center;
     gap: $spacing-2;
     margin-left: auto;
+  }
+
+  // ── Stacked bar: the search on a line of its own, order left and actions right below it ──
+
+  &--row-wrapped &__search {
+    flex-basis: 100%;
+  }
+
+  &--row-wrapped &__sort {
+    margin-right: auto;
+  }
+
+  // ── Fold toggle ────────────────────────────────────────────────────────────
+
+  &__toggle {
+    position: relative;
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    width: 46px; // TOGGLE_WIDTH in the script
+    height: 34px;
+    margin-left: auto;
+    padding: 0;
+    border: 1px solid rgba($gilt, 0.3);
+    background: rgba(3, 3, 3, 0.85);
+    color: $color-text-muted;
+    cursor: pointer;
+    transition: border-color $transition-fast, color $transition-fast, box-shadow $transition-fast;
+
+    &:hover {
+      border-color: $gilt;
+      color: $color-text;
+    }
+
+    &:focus-visible {
+      outline: 2px solid $gilt;
+      outline-offset: 2px;
+    }
+  }
+
+  &__actions + &__toggle {
+    margin-left: 0;
+  }
+
+  &__toggle-icon {
+    width: 16px;
+    height: 16px;
+  }
+
+  &__toggle-caret {
+    width: 9px;
+    height: 6px;
+    opacity: 0.8;
+  }
+
+  // ── Folded: no frame, only the gilt button at the right ─────────────────────
+
+  // The box stays full width (the script measures it), but lets clicks through to the cards around the button.
+  &--collapsed {
+    flex-direction: row;
+    justify-content: flex-end;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    pointer-events: none;
+
+    .filters__sigil,
+    .filters__corner {
+      display: none;
+    }
+  }
+
+  // Solid gilt with a dark ring and a glow: stands out over card art as well as the page.
+  &__open {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 38px;
+    padding: 0 14px 0 12px;
+    border: 1px solid $color-accent-light;
+    background: linear-gradient(180deg, $color-accent-light, $gilt 60%);
+    color: $frame-bg;
+    @include ui-label(0.7rem);
+    letter-spacing: 0.18em;
+    cursor: pointer;
+    pointer-events: auto;
+    box-shadow:
+      0 0 0 3px rgba($frame-bg, 0.92),
+      0 0 0 4px rgba($gilt, 0.55),
+      0 0 22px 2px rgba($gilt, 0.45),
+      0 12px 26px -10px rgba(0, 0, 0, 0.95);
+    transition: filter $transition-fast, box-shadow $transition-fast, transform $transition-fast;
+
+    &:hover {
+      filter: brightness(1.1);
+      transform: translateY(-1px);
+      box-shadow:
+        0 0 0 3px rgba($frame-bg, 0.92),
+        0 0 0 4px $gilt,
+        0 0 28px 4px rgba($gilt, 0.6),
+        0 14px 28px -10px rgba(0, 0, 0, 0.95);
+    }
+
+    &:focus-visible {
+      outline: 2px solid $color-text;
+      outline-offset: 6px;
+    }
+  }
+
+  &__open-icon {
+    width: 16px;
+    height: 16px;
+  }
+
+  &__open-caret {
+    width: 10px;
+    height: 6px;
+  }
+
+  // How many filters are on, so they are not forgotten while folded away.
+  &__open-badge {
+    display: grid;
+    place-items: center;
+    min-width: 19px;
+    height: 19px;
+    padding: 0 5px;
+    border-radius: 10px;
+    background: $frame-bg;
+    color: $color-accent-light;
+    font-family: $font-family-ui;
+    font-size: 0.7rem;
+    font-weight: $font-weight-bold;
+    letter-spacing: 0;
+    line-height: 1;
   }
 
   // ── Filter groups ──────────────────────────────────────────────────────────
@@ -670,17 +1040,29 @@ $slot-color: #c79bff;
   }
 
   &__group {
+    --group-pad: #{$spacing-6};
     position: relative;
     display: flex;
     flex-direction: column;
     gap: $spacing-2;
     margin: 0;
-    padding: 0 $spacing-6;
+    padding: 0 var(--group-pad);
     border: 0;
     min-inline-size: 0;
 
     &:first-child {
       padding-left: 0;
+    }
+
+    // First on a wrapped line: no divider, flush with the line above. Shifted, not unpadded,
+    // so the widths the script measures stay the same whichever line a group lands on.
+    &[data-line-start]:not(:first-child) {
+      left: calc(-1 * var(--group-pad));
+
+      &::before,
+      &::after {
+        display: none;
+      }
     }
 
     // Divider with a small diamond between groups.
@@ -734,12 +1116,14 @@ $slot-color: #c79bff;
   }
 
   // A deck on screen: the groups move closer, so its slots fit on the same line.
-  &--slots &__group:not(:first-child) {
-    padding-left: $spacing-4;
+  &--slots &__group {
+    --group-pad: #{$spacing-4};
   }
 
-  &--slots &__group {
-    padding-right: $spacing-4;
+  // Closer still when that is all it takes to keep the groups and the hit count on one line
+  // (GROUP_PAD_TIGHT_REM in the script; the two above are GROUP_PAD_LOOSE_REM and GROUP_PAD_NARROW_REM).
+  &--tight-groups &__group {
+    --group-pad: #{$spacing-3};
   }
 
   // ── Hit count and deck slots (right end of the filter groups) ──────────────
@@ -1143,8 +1527,12 @@ $slot-color: #c79bff;
     padding: $spacing-3;
   }
 
+  .filters--collapsed {
+    padding: 0;
+  }
+
   .filters__group {
-    padding: 0 $spacing-4;
+    --group-pad: #{$spacing-4};
   }
 
   .filters__groups {

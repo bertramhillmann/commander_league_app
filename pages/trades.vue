@@ -15,6 +15,11 @@
 
           <!-- Everyone's finished trades are public: pick whose to look at. -->
           <div v-if="section.key === 'past'" class="trades__filters">
+            <!-- Online trades: cards the player still has to hand over or send. -->
+            <label class="trades__filter trades__filter--toggle">
+              <input v-model="onlyNotExchanged" type="checkbox" class="trades__filter-check" />
+              <span class="trades__filter-label">Not exchanged</span>
+            </label>
             <label class="trades__filter">
               <span class="trades__filter-label">Search</span>
               <input v-model="pastSearch" type="search" class="trades__filter-input" placeholder="Card or player…" autocomplete="off" />
@@ -77,7 +82,15 @@
 
                 <div class="trade__sides">
                   <div v-for="side in tradeSides(trade, section.viewer)" :key="side.key" class="trade__side">
-                    <p class="trade__side-label">{{ side.label }}</p>
+                    <p class="trade__side-label">
+                      {{ side.label }}
+                      <span
+                        v-if="side.exchanged !== undefined"
+                        class="trade__exchange"
+                        :class="{ 'trade__exchange--done': side.exchanged }"
+                        :title="side.exchanged ? 'The cards were handed over or sent' : 'The cards still have to be handed over or sent'"
+                      >{{ side.exchanged ? 'Exchanged ✓' : 'Not exchanged' }}</span>
+                    </p>
                     <p v-if="side.cards.length === 0" class="trade__side-empty">{{ side.empty }}</p>
                     <ul v-else class="trade__cards">
                       <li
@@ -112,11 +125,24 @@
                       <span :class="{ 'trade__confirm--on': confirmedBy(trade).them }">{{ displayName(counterpart(trade, myName)) }} {{ confirmedBy(trade).them ? '✓' : '·' }}</span>
                     </span>
                   </span>
-                  <!-- Only the two players can open a trade (and read its conversation). -->
-                  <button v-if="isParticipant(trade)" type="button" class="trade__open" @click="openTrade(trade.id)">
-                    <UITradeCardsIcon />
-                    {{ trade.status === 'open' ? 'Open trade' : 'View trade' }}
-                  </button>
+                  <span v-if="isParticipant(trade)" class="trade__actions">
+                    <span v-if="exchangeError[trade.id]" class="trade__exchange-error" role="alert">{{ exchangeError[trade.id] }}</span>
+                    <button
+                      v-if="myCardsExchanged(trade) === false"
+                      type="button"
+                      class="trade__exchange-button"
+                      :disabled="exchanging === trade.id"
+                      :title="`You handed your cards to ${displayName(counterpart(trade, myName))} or sent them`"
+                      @click="markExchanged(trade)"
+                    >
+                      Mark my cards as exchanged
+                    </button>
+                    <!-- Only the two players can open a trade (and read its conversation). -->
+                    <button type="button" class="trade__open" @click="openTrade(trade.id)">
+                      <UITradeCardsIcon />
+                      {{ trade.status === 'open' ? 'Open trade' : 'View trade' }}
+                    </button>
+                  </span>
                 </footer>
               </div>
             </article>
@@ -147,7 +173,7 @@ import {
 } from '~/services/scryfallService'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { formatPlayerName } from '~/utils/playerNames'
-import { paperTradeLabel, type TradeCard, type TradeRecord } from '~/utils/cardpool'
+import { cardsExchanged, paperTradeLabel, type TradeCard, type TradeRecord } from '~/utils/cardpool'
 
 const { displayName } = usePlayerNames()
 
@@ -260,13 +286,22 @@ function matchesSearch(trade: TradeRecord, words: string[]) {
   return ['', ...cards].some((card) => words.every((word) => card.includes(word) || players.includes(word)))
 }
 
+// Only trades whose cards the viewer still has to hand over or send.
+const onlyNotExchanged = ref(false)
+
 const shownPastTrades = computed(() => {
   const words = searchText(pastSearch.value).split(' ').filter(Boolean)
-  return words.length ? pastTrades.value.filter((trade) => matchesSearch(trade, words)) : pastTrades.value
+  const viewer = pastViewer.value
+  return pastTrades.value.filter((trade) =>
+    (!onlyNotExchanged.value || exchangedBy(trade, viewer) === false)
+    && (!words.length || matchesSearch(trade, words)))
 })
 
 const pastEmpty = computed(() => {
-  if (pastTrades.value.length) return `No past trades match “${pastSearch.value.trim()}”.`
+  if (onlyNotExchanged.value && !pastSearch.value.trim()) {
+    return viewingSelf.value ? 'Nothing left to exchange: all your cards are handed over.' : `${displayName(selectedPlayer.value)} has handed over all their cards.`
+  }
+  if (pastTrades.value.length) return `No past trades match “${pastSearch.value.trim()}”${onlyNotExchanged.value ? ' among the ones not exchanged' : ''}.`
   return viewingSelf.value ? 'No finished trades yet.' : `${displayName(selectedPlayer.value)} has no finished trades yet.`
 })
 
@@ -293,9 +328,12 @@ const sections = computed(() => [
   },
 ])
 
+const toExchange = computed(() => myPastTrades.value.filter((trade) => myCardsExchanged(trade) === false).length)
+
 const subtitle = computed(() => {
   const open = openTrades.value.length
-  return `${open} open trade${open === 1 ? '' : 's'} · ${myPastTrades.value.length} in the past.`
+  const pending = toExchange.value ? ` · ${toExchange.value} not exchanged` : ''
+  return `${open} open trade${open === 1 ? '' : 's'} · ${myPastTrades.value.length} in the past${pending}.`
 })
 
 // ── Who is who ───────────────────────────────────────────────────────────────
@@ -340,14 +378,49 @@ function tradeSides(trade: TradeRecord, viewer: string) {
       label: gets(viewer),
       cards: outgoing ? trade.requestedCards : trade.offeredCards,
       empty: trade.paper ? 'Nothing handed over' : 'Nothing picked yet',
+      // Handed over by the other player.
+      exchanged: cardsExchanged(trade, !outgoing),
     },
     {
       key: 'give',
       label: gets(counterpart(trade, viewer)),
       cards: outgoing ? trade.offeredCards : trade.requestedCards,
       empty: trade.paper ? 'Nothing handed over' : 'Nothing picked yet',
+      exchanged: cardsExchanged(trade, outgoing),
     },
   ]
+}
+
+/** Whether `player` handed over the cards they give in this trade (undefined: nothing to track). */
+function exchangedBy(trade: TradeRecord, player: string) {
+  return cardsExchanged(trade, isOutgoing(trade, player))
+}
+
+function myCardsExchanged(trade: TradeRecord) {
+  return isParticipant(trade) ? exchangedBy(trade, myName.value) : undefined
+}
+
+// ── Handing the cards over ───────────────────────────────────────────────────
+
+const exchanging = ref<string | null>(null)
+const exchangeError = reactive<Record<string, string>>({})
+
+async function markExchanged(trade: TradeRecord) {
+  exchanging.value = trade.id
+  delete exchangeError[trade.id]
+  try {
+    const response = await $fetch<{ trade: TradeRecord }>(`/api/trades/${encodeURIComponent(trade.id)}/exchanged`, {
+      method: 'POST',
+      body: { exchanged: true },
+    })
+    // Shown right away (see the lastChanged watcher above), and in the menu's count.
+    lastChanged.value = response.trade
+    void refreshOpenCount()
+  } catch (error: any) {
+    exchangeError[trade.id] = error?.data?.statusMessage ?? 'That did not work. Please try again.'
+  } finally {
+    exchanging.value = null
+  }
 }
 
 /** Confirmations of an open trade, which is always one of yours. */
@@ -437,7 +510,7 @@ function showPreview(card: TradeCard, event: MouseEvent) {
 }
 
 // A card filtered away under the cursor never fires mouseleave.
-watch(pastSearch, () => {
+watch([pastSearch, onlyNotExchanged], () => {
   preview.url = ''
 })
 </script>
@@ -492,6 +565,18 @@ $faulty-color: #e0605a;
 .trades__filter-label {
   @include ui-label(0.62rem);
   color: $color-text-muted;
+}
+
+.trades__filter--toggle {
+  cursor: pointer;
+}
+
+.trades__filter-check {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: $color-accent;
+  cursor: pointer;
 }
 
 .trades__filter-select,
@@ -696,6 +781,20 @@ $faulty-color: #e0605a;
   color: $color-text-muted;
 }
 
+.trade__exchange {
+  margin-left: $spacing-2;
+  padding: 1px 6px;
+  border: 1px dashed rgba($color-accent, 0.6);
+  border-radius: $border-radius-full;
+  color: $color-accent;
+  letter-spacing: 0.1em;
+
+  &--done {
+    border: 1px solid rgba(#8fbf73, 0.4);
+    color: #8fbf73;
+  }
+}
+
 .trade__side-empty {
   font-size: $font-size-sm;
   font-style: italic;
@@ -779,6 +878,31 @@ $faulty-color: #e0605a;
   color: #8fbf73;
 }
 
+.trade__actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: $spacing-2 $spacing-3;
+  margin-left: auto;
+}
+
+.trade__exchange-error {
+  font-size: $font-size-xs;
+  color: $faulty-color;
+}
+
+// Still to do: stands out from the quiet past-trade plate beside it.
+.trade__exchange-button {
+  padding: 5px 10px;
+  @include button-minor(0.66rem);
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: wait;
+  }
+}
+
 .trade__open {
   display: inline-flex;
   align-items: center;
@@ -823,6 +947,10 @@ $faulty-color: #e0605a;
 
   .trades__filter-label {
     flex: 0 0 3.5rem;
+  }
+
+  .trades__filter--toggle .trades__filter-label {
+    flex: none;
   }
 
   .trades__filter-select,

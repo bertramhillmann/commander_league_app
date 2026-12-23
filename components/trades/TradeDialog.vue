@@ -64,6 +64,11 @@
                   <div>
                     <p class="trade-side__label">{{ side.title }}</p>
                     <p class="trade-side__sub">{{ side.subtitle }}</p>
+                    <p
+                      v-if="side.exchanged !== undefined"
+                      class="trade-side__exchange"
+                      :class="{ 'trade-side__exchange--done': side.exchanged }"
+                    >{{ side.exchanged ? 'Exchanged ✓' : 'Not exchanged yet' }}</p>
                   </div>
                   <span class="trade-side__count">{{ side.cards.length }}</span>
                 </header>
@@ -109,6 +114,25 @@
                 </NuxtLink>
               </section>
             </div>
+
+            <!-- Handing the cards over: online, they only moved between cardpools. -->
+            <footer v-if="exchangeHint" class="trade-dialog__actions">
+              <p class="trade-dialog__hint">{{ exchangeHint }}</p>
+              <div v-if="myExchanged !== undefined" class="trade-dialog__buttons">
+                <button
+                  v-if="myExchanged === false"
+                  type="button"
+                  class="trade-dialog__button trade-dialog__button--primary"
+                  :disabled="busy"
+                  @click="setExchanged(true)"
+                >
+                  Mark my cards as exchanged
+                </button>
+                <button v-else type="button" class="trade-dialog__button trade-dialog__button--quiet" :disabled="busy" @click="setExchanged(false)">
+                  Not exchanged after all
+                </button>
+              </div>
+            </footer>
 
             <!-- Agreeing -->
             <footer v-if="isOpen" class="trade-dialog__actions">
@@ -247,6 +271,7 @@ import {
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { formatPlayerName } from '~/utils/playerNames'
 import {
+  cardsExchanged,
   splitCardReferences,
   paperTradeLabel,
   TRADE_COMMENT_MAX_LENGTH,
@@ -365,6 +390,7 @@ const sides = computed(() => {
       title: `You get`,
       subtitle: `from ${themShown.value}'s cardpool`,
       cards: toMe,
+      exchanged: cardsExchanged(current, !iAmRequester.value),
       empty: current.paper ? 'Nothing handed over.' : `Nothing picked from ${themShown.value} yet.`,
     },
     {
@@ -373,6 +399,7 @@ const sides = computed(() => {
       title: `${themShown.value} gets`,
       subtitle: 'from your cardpool',
       cards: fromMe,
+      exchanged: cardsExchanged(current, iAmRequester.value),
       empty: current.paper ? 'Nothing handed over.' : `${themShown.value} has not picked any of your cards yet. Suggest some in the talk below.`,
     },
   ]
@@ -405,6 +432,22 @@ const paperNote = computed(() => {
   if (given?.cards.length || !returned?.cards.length) return ''
   const cards = half.cards.map((card) => card.name).join(', ')
   return `${fromMe ? `You handed ${themShown.value}` : `${themShown.value} handed you`} ${cards} in person. When this trade completes, both become one Paper Trade.`
+})
+
+// Whether each of you handed over the cards you give (completed online trades; undefined: nothing to hand over).
+const myExchanged = computed(() => (trade.value ? cardsExchanged(trade.value, iAmRequester.value) : undefined))
+const theirExchanged = computed(() => (trade.value ? cardsExchanged(trade.value, !iAmRequester.value) : undefined))
+
+const exchangeHint = computed(() => {
+  const current = trade.value
+  if (!current || current.status !== 'closed' || current.outcome !== 'completed') return ''
+  const mine = myExchanged.value === false
+    ? `Hand your cards to ${themShown.value} or send them, then mark them as exchanged.`
+    : myExchanged.value ? 'You handed over your cards.' : ''
+  const theirs = theirExchanged.value === false
+    ? `${themShown.value} has not handed over theirs yet.`
+    : theirExchanged.value ? `${themShown.value} handed over theirs.` : ''
+  return [mine, theirs].filter(Boolean).join(' ')
 })
 
 const statusTone = computed(() => {
@@ -508,6 +551,13 @@ function cancelTrade() {
   }
   cancelArmed.value = false
   void act(() => $fetch(tradeUrl('/cancel'), { method: 'POST' }), 'Trade called off. No cards moved.')
+}
+
+function setExchanged(exchanged: boolean) {
+  void act(
+    () => $fetch(tradeUrl('/exchanged'), { method: 'POST', body: { exchanged } }),
+    exchanged ? `Marked as exchanged. ${themShown.value} gets word.` : 'Marked as not exchanged.',
+  )
 }
 
 async function sendComment() {
@@ -918,6 +968,17 @@ $duel-bar-height: 52px;
 .trade-side__sub {
   font-size: $font-size-xs;
   color: $color-text-muted;
+}
+
+.trade-side__exchange {
+  margin-top: 4px;
+  @include ui-label(0.6rem);
+  letter-spacing: 0.12em;
+  color: $color-accent;
+
+  &--done {
+    color: #8fbf73;
+  }
 }
 
 .trade-side__count {
