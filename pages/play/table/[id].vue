@@ -621,13 +621,45 @@ function showTurnBanner() {
   if (yours) for (const type of TURN_BANNER_EVENTS) window.addEventListener(type, dismissTurnBanner, { capture: true, passive: true })
   else turnBannerTimer = setTimeout(hideTurnBanner, TURN_BANNER_MS)
 }
+// ── Upkeep reminder ─────────────────────────────────────────────────────────
+
+// When the turn passes to you and a face-up permanent on your battlefield triggers at the
+// beginning of your upkeep, your board flashes "Upkeep trigger?" until you click, press a
+// key or scroll. Moving the mouse alone does not count, so it is not missed.
+const UPKEEP_TRIGGER = /\bat the beginning of (?:your|each(?: player's)?) upkeep\b/i
+const UPKEEP_GRACE_MS = 400
+const UPKEEP_EVENTS = ['pointerdown', 'keydown', 'wheel'] as const
+const upkeepReminder = ref<string[]>()
+let upkeepSince = 0
+
+function hideUpkeepReminder() {
+  for (const type of UPKEEP_EVENTS) window.removeEventListener(type, dismissUpkeepReminder, true)
+  upkeepReminder.value = undefined
+}
+function dismissUpkeepReminder() {
+  if (Date.now() - upkeepSince >= UPKEEP_GRACE_MS) hideUpkeepReminder()
+}
+function showUpkeepReminder() {
+  hideUpkeepReminder()
+  if (!yourTurn.value || spectating.value || self.value?.conceded) return
+  const names = [...new Set(cards.value
+    .filter(card => card.zone === 'battlefield' && card.controller === you.value && !card.faceDown && UPKEEP_TRIGGER.test(card.text ?? ''))
+    .map(card => card.name || 'A permanent'))]
+  if (!names.length) return
+  upkeepReminder.value = names
+  upkeepSince = Date.now()
+  for (const type of UPKEEP_EVENTS) window.addEventListener(type, dismissUpkeepReminder, { capture: true, passive: true })
+}
+
 // Only a change while you are at the table: opening or reloading it announces nothing.
 watch(() => state.value && `${state.value.turnNumber}:${state.value.turn}`, (turn, previous) => {
   if (!turn || !previous || turn === previous) return
   showTurnBanner()
+  showUpkeepReminder()
   sound.turn(yourTurn.value && !spectating.value)
 })
 onBeforeUnmount(hideTurnBanner)
+onBeforeUnmount(hideUpkeepReminder)
 
 // ── Game log ────────────────────────────────────────────────────────────────
 
@@ -743,7 +775,7 @@ function shown(card: TableCard): TableCard {
 // ── Camera ──────────────────────────────────────────────────────────────────
 
 // The seats fill the board at 100%; the wheel zooms in towards the pointer and,
-// once zoomed, left- or middle-dragging the table pans. The camera never shows past the edges.
+// once zoomed, right- or middle-dragging the table pans. The camera never shows past the edges.
 const viewport = ref<HTMLElement>()
 const camera = reactive({ x: 0, y: 0, zoom: 1 })
 let pan: { x: number, y: number, startX: number, startY: number, pointer: number } | undefined
@@ -779,24 +811,38 @@ function zoom(event: WheelEvent) {
 
 function startPan(event: PointerEvent) {
   const target = event.target as Element
+  leftClick = undefined
   // Drawing an area: left-drag on your own empty battlefield.
   if (event.button === 0 && nodeMode.value) {
     if (canPlay.value && target.closest('.seat--self .seat__field') && !target.closest('.table-card, button, input, select, textarea, a')) startNode(event)
     return
   }
-  // Right-dragging empty battlefield draws a selection rectangle, zoomed or not.
-  if (event.button === 2) {
-    if (canPlay.value && target.closest('.seat__field') && !target.closest('.table-card, button, input, select, textarea, a')) startMarquee(event)
+  const control = target.closest('.table-card, button, input, select, textarea, a, .zone, .life-tile, .node-area__label')
+  // Left-dragging empty battlefield draws a selection rectangle, zoomed or not. A finger has
+  // no right button, so on a touch screen it still pans.
+  if (event.button === 0 && event.pointerType !== 'touch') {
+    if (control) return
+    if (canPlay.value && target.closest('.seat__field')) startMarquee(event)
+    // Elsewhere on the felt a left click, not a drag, still clears the selection.
+    else leftClick = { x: event.clientX, y: event.clientY, pointer: event.pointerId }
     return
   }
-  // Left- or middle-dragging anything but a card or a control moves the board.
-  if (event.button !== 0 && event.button !== 1) return
-  if (event.button === 0 && target.closest('.table-card, button, input, select, textarea, a, .zone, .life-tile, .node-area__label')) return
+  // Right- or middle-dragging anything but a card or a control moves the board.
+  if (event.button !== 0 && event.button !== 1 && event.button !== 2) return
+  if (control) return
   event.preventDefault()
   closeMenu()
   viewport.value?.setPointerCapture(event.pointerId)
   pan = { x: event.clientX - camera.x, y: event.clientY - camera.y, startX: event.clientX, startY: event.clientY, pointer: event.pointerId }
   panning.value = true
+}
+let leftClick: { x: number, y: number, pointer: number } | undefined
+
+// Windows opens the context menu when the right button comes up, wherever a drag ended.
+function blockNextMenu() {
+  const blockMenu = (event: Event) => event.preventDefault()
+  window.addEventListener('contextmenu', blockMenu, { capture: true, once: true })
+  setTimeout(() => window.removeEventListener('contextmenu', blockMenu, { capture: true }), 300)
 }
 
 function movePan(event: PointerEvent) {
@@ -811,10 +857,15 @@ function movePan(event: PointerEvent) {
 function stopPan(event?: PointerEvent) {
   endMarquee()
   endNode(event)
-  // A left click on empty felt, not a drag, still clears the selection.
-  if (event && pan?.pointer === event.pointerId && event.type === 'pointerup' && event.button === 0
-    && Math.abs(event.clientX - pan.startX) < 4 && Math.abs(event.clientY - pan.startY) < 4
-    && !(event.shiftKey || event.ctrlKey || event.metaKey)) clearSelection()
+  const still = (x: number, y: number) => event && Math.abs(event.clientX - x) < 4 && Math.abs(event.clientY - y) < 4
+  // A left click (or a tap) on empty felt, not a drag, still clears the selection.
+  const click = event?.button !== 0 ? undefined
+    : leftClick?.pointer === event.pointerId ? leftClick
+    : pan?.pointer === event.pointerId ? { x: pan.startX, y: pan.startY } : undefined
+  if (click && event?.type === 'pointerup' && still(click.x, click.y) && !(event.shiftKey || event.ctrlKey || event.metaKey)) clearSelection()
+  // A right-drag that moved the board opens no menu where it ends.
+  if (event && pan?.pointer === event.pointerId && event.button === 2 && !still(pan.startX, pan.startY)) blockNextMenu()
+  leftClick = undefined
   pan = undefined
   panning.value = false
 }
@@ -1038,10 +1089,6 @@ function endMarquee() {
   const box = marquee.value
   if (!box) return
   marquee.value = undefined
-  // Windows opens the context menu when the right button comes up, wherever the drag ended.
-  const blockMenu = (event: Event) => event.preventDefault()
-  window.addEventListener('contextmenu', blockMenu, { capture: true, once: true })
-  setTimeout(() => window.removeEventListener('contextmenu', blockMenu, { capture: true }), 300)
   const left = Math.min(box.x0, box.x1)
   const right = Math.max(box.x0, box.x1)
   const top = Math.min(box.y0, box.y1)
@@ -2073,8 +2120,8 @@ onBeforeUnmount(() => {
           <summary>Controls</summary>
           <div class="table-help__body">
             <p><kbd>Alt</kbd> inspect the hovered card</p>
-            <p>Wheel to zoom · left-drag the table to pan · <kbd>0</kbd> reset</p>
-            <p>Right-drag on empty battlefield to select cards · <kbd>Shift</kbd>/<kbd>Ctrl</kbd>+click adds one · <kbd>Ctrl</kbd>+<kbd>A</kbd> all</p>
+            <p>Wheel to zoom · right-drag the table to pan · <kbd>0</kbd> reset</p>
+            <p>Left-drag on empty battlefield to select cards · <kbd>Shift</kbd>/<kbd>Ctrl</kbd>+click adds one · <kbd>Ctrl</kbd>+<kbd>A</kbd> all</p>
             <p>Drag a selected card to move the whole selection · <kbd>Esc</kbd> clear</p>
             <p><kbd>Shift</kbd>+<kbd>S</kbd> sort your battlefield by kind, copies stacked when room runs short · only the selection, when cards are selected</p>
             <p>Hold the left button on your graveyard or exile to select the whole pile</p>
@@ -2151,7 +2198,7 @@ onBeforeUnmount(() => {
       <div class="table-board">
         <div
           ref="viewport" class="board-viewport"
-          :class="{ 'board-viewport--zoomed': camera.zoom > 1, 'board-viewport--panning': panning, 'board-viewport--drawing': nodeMode }"
+          :class="{ 'board-viewport--panning': panning, 'board-viewport--drawing': nodeMode }"
           @wheel="zoom" @pointerdown="startPan" @pointermove="movePan" @pointerup="stopPan"
           @pointercancel="stopPan" @lostpointercapture="stopPan" @contextmenu.prevent
         >
@@ -2165,6 +2212,7 @@ onBeforeUnmount(() => {
                   :zones="zoneSide(row, index)" :player="player" :you="you" :cards="cards"
                   :current="state.turn === player.key" :can-play="canPlay" :felt="felt" :playmat="playmatOf(player)" :selected="selected"
                   :compact="!expandedSeats.includes(player.key)" :land-bottom="landBottom(player.key)" :areas="areasOf(player.key)" :dragging-id="dragging?.id" :lifted="remoteLifted" :still="stillCards" :tokens-of="tokensOf"
+                  :upkeep="player.key === you ? upkeepReminder : undefined"
                   @compact="setCompact(player, $event)"
                   @menu="openMenu" @hover="hover" @drag="startDrag" @drop="drop" @view="viewFromSeat" @drag-top="startTopDrag" @library-menu="openLibraryMenu" @select-pile="selectPile"
                   @token="createTokenFrom" @area-edit="editArea" @area-delete="act({ type: 'areaDelete', id: $event })"
@@ -3097,7 +3145,6 @@ kbd {
   overflow: hidden;
   touch-action: none;
 
-  &--zoomed { cursor: grab; }
   &--panning { cursor: grabbing; }
 
   // Drawing an area: a crosshair over your own battlefield.
@@ -3592,6 +3639,10 @@ kbd {
 .hand-bar {
   grid-area: bar;
   justify-self: center;
+  // In front of the fan's cards, even a raised one (z-index 40), which would otherwise hide
+  // the controls as they hang down over the bar.
+  position: relative;
+  z-index: 41;
   display: flex;
   align-items: center;
   justify-content: center;

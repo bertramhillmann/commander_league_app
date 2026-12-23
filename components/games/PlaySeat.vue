@@ -39,6 +39,9 @@ const props = defineProps<{
   // Room below the row of lands, in percent of the play area's height: on your own seat it
   // clears your hand, which reaches up into your battlefield.
   landBottom?: number
+  // Your own seat at the start of your turn: the permanents that trigger at the beginning of
+  // your upkeep. The battlefield flashes a reminder while it is set.
+  upkeep?: string[]
 }>()
 const emit = defineEmits<{
   menu: [card: TableCard, event: MouseEvent]
@@ -313,6 +316,12 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
           />
         </div>
       </div>
+      <Transition name="seat-upkeep">
+        <div v-if="upkeep?.length" class="seat__upkeep" role="alert">
+          <strong>Upkeep trigger?</strong>
+          <span>{{ upkeep.join(' · ') }}</span>
+        </div>
+      </Transition>
     </div>
 
     <!-- The dock keeps the collapsed column's width; expanded zones float over the battlefield's
@@ -835,6 +844,61 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
 }
 
 .seat__field { isolation: isolate; }
+
+// Over the whole battlefield, above its cards, without catching the pointer: the click that
+// dismisses it still lands on whatever is underneath.
+.seat__upkeep {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 12px;
+  pointer-events: none;
+  text-align: center;
+  animation: seat-upkeep-flash 1s ease-in-out infinite;
+
+  strong {
+    font-family: $font-family-ornament;
+    font-size: clamp(22px, 9cqh, 64px);
+    line-height: 1;
+    color: #ff4d4d;
+    text-shadow: 0 0 18px rgba(255, 40, 40, 0.75), 0 2px 4px rgba(0, 0, 0, 0.9);
+  }
+
+  span {
+    max-width: 80%;
+    font-family: $font-family-ui;
+    font-size: clamp(11px, 3cqh, 16px);
+    color: #ffd6d6;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+  }
+}
+
+@keyframes seat-upkeep-flash {
+  0%, 100% {
+    background: rgba(200, 20, 20, 0.12);
+    box-shadow: inset 0 0 0 2px rgba(255, 60, 60, 0.45), inset 0 0 30px rgba(255, 30, 30, 0.25);
+  }
+  50% {
+    background: rgba(200, 20, 20, 0.34);
+    box-shadow: inset 0 0 0 3px rgba(255, 70, 70, 0.95), inset 0 0 60px rgba(255, 30, 30, 0.6);
+  }
+}
+
+.seat-upkeep-leave-active { transition: opacity 0.2s ease; }
+.seat-upkeep-leave-to { opacity: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .seat__upkeep {
+    animation: none;
+    background: rgba(200, 20, 20, 0.28);
+    box-shadow: inset 0 0 0 3px rgba(255, 70, 70, 0.9);
+  }
+}
 
 .seat__zones {
   --card-w: clamp(26px, 10cqh, 68px);
