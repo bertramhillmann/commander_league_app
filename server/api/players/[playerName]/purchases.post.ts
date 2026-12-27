@@ -11,8 +11,10 @@ import { getReleasedShopCard, storedShopCards } from '../../../utils/shopCards'
 import { assertNotDraftLocked, assertStandardSet } from '../../../utils/standardSetRestriction'
 import { draftLockedSets, normalizeLeagueEvents } from '~/utils/leagueEvents'
 import { resolveLoosterCost } from '../../../utils/loosterCost'
+import { assertNoLoosterDebt } from '../../../utils/prizePoolDebt'
+import { notifyLoosterWitness, resolveLoosterWitness } from '../../../utils/loosterWitness'
 import { formatPlayerName } from '~/utils/playerNames'
-import { getShopItemByType, getStartedSeasonCount, isShopReleased, shopReleaseMoment } from '~/utils/shopOptions'
+import { getShopItemByType, getStartedSeasonCount, isOnceOnlyShopCard, isShopReleased, shopReleaseMoment } from '~/utils/shopOptions'
 
 type PurchaseBody = {
   name?: string
@@ -24,6 +26,8 @@ type PurchaseBody = {
   cardPrintings?: unknown
   date?: string
   priceEuro?: number
+  /** A Looster's witness: another active player, who has to confirm it before its cards join the cardpool. */
+  witness?: string
 }
 
 export default defineEventHandler(async (event) => {
@@ -84,6 +88,19 @@ export default defineEventHandler(async (event) => {
     assertNotDraftLocked(set, draftLockedSets(normalizeLeagueEvents(settingsDoc?.dates)))
   }
 
+  // From a season change on, no Loosters while the player owes the prize pool for purchases
+  // from before it. Admins recording a Looster for another player are not held.
+  if (shopItem.purchaseType === 'looster' && (isOwner || !isAdmin)) {
+    await assertNoLoosterDebt(playerName, settingsDoc, isOwner)
+  }
+
+  // A player's Looster names a witness, who confirms it before its cards join the cardpool.
+  // Admins recording one for another player can leave the witness out: it counts as confirmed.
+  const witness = shopItem.purchaseType === 'looster' ? await resolveLoosterWitness(body.witness, playerName) : null
+  if (shopItem.purchaseType === 'looster' && !witness && (isOwner || !isAdmin)) {
+    throw createError({ statusCode: 400, statusMessage: 'Name the witness who saw the Looster opened.' })
+  }
+
   // A Looster can be registered before its cards (or even its set) are known.
   // Card art is resolved asynchronously by the client and scoped to its set where possible.
   const cards = shopItem.purchaseType === 'looster'
@@ -94,9 +111,10 @@ export default defineEventHandler(async (event) => {
     : []
 
   const purchaseId = new mongoose.Types.ObjectId()
-  // Everything but Loosters is bought once per player. The check is part of the
-  // write, so two requests at the same time cannot both buy it.
-  const once = shopItem.purchaseType !== 'looster'
+  // Upgrades (and The Prismatic Piper) are bought once per player; Loosters and other
+  // single cards as often as the player likes (each card bought is a copy of its own).
+  // The check is part of the write, so two requests at the same time cannot both buy it.
+  const once = isShopCard ? isOnceOnlyShopCard(shopItem.name) : shopItem.purchaseType !== 'looster'
   const saved = await Player.updateOne(
     { name: playerName, ...(once ? { 'purchases.type': { $ne: shopItem.purchaseType } } : {}) },
     {
@@ -112,6 +130,7 @@ export default defineEventHandler(async (event) => {
           cardPrintings,
           date: purchaseDate,
           priceEuro,
+          ...(witness ? { witness: { ...witness, status: 'pending', requestedAt: new Date() } } : {}),
         },
       },
     },
@@ -121,9 +140,12 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: `${shopItem.name} has already been purchased.` })
   }
 
-  // Bought cards go straight into the cardpool, each as a copy of its own.
+  // Bought cards go straight into the cardpool, each as a copy of its own. A Looster's
+  // wait for its witness to confirm it.
   if (isShopCard) {
     await addShopCard(playerName, purchaseId.toString(), shopItem.name)
+  } else if (witness) {
+    await notifyLoosterWitness(playerName, purchaseId.toString(), { name: purchaseName, set, date: purchaseDate }, witness)
   } else if (cards.length > 0) {
     await syncPurchaseCards(playerName, purchaseId.toString(), cards, (name) => loosterCardPrinting(name, cardPrintings, set))
   }

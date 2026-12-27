@@ -1,4 +1,4 @@
-import { cardNameKey, isFreeBasicLand, type CardpoolResponse, type CardPrinting } from '~/utils/cardpool'
+import { cardNameKey, isFreeBasicLand, isUntradableCard, type CardpoolResponse, type CardPrinting } from '~/utils/cardpool'
 import { createNameIndex, type SetIndex } from './cardNames'
 import type { ScannedCard } from './types'
 
@@ -47,6 +47,7 @@ export function notTradable(cards: ScannedCard[], own: OwnCards): Record<string,
   for (const card of cards) {
     const owned = own.find(card.name)
     if (isFreeBasicLand(card.name)) reasons[card.uid] = 'Basic lands are free for everyone'
+    else if (isUntradableCard(card.name)) reasons[card.uid] = 'Cannot be traded'
     else if (!owned) reasons[card.uid] = 'Not in your cardpool'
     else {
       const count = (used.get(owned) ?? 0) + 1

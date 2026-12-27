@@ -9,9 +9,10 @@ const MAX_SCANNED_CARDS = 500
 
 /**
  * Adds the cards the player scanned with the camera and confirmed: one copy per
- * physical card, tagged with where the cards came from (source: Looster, draft,
+ * physical card, tagged with where the cards came from (source: Looster, Event-Set,
  * starting set or irregular). With commanderName (scanning while building a
- * deck) the cards go into that deck too, unless they are irregular.
+ * deck) the cards go into that deck too, unless they wait for an admin
+ * (irregular and Event-Set cards).
  */
 export default defineEventHandler(async (event) => {
   const session = getPlayerSession(event)
@@ -40,6 +41,6 @@ export default defineEventHandler(async (event) => {
   }
 
   await connectToDatabase()
-  const { added, deck, initial } = await importCardsIntoCardpool(playerName, cards, source, commanderName, 'scan')
-  return { ok: true, cards: cards.length, added, deck, ...(initial ? { initial } : {}) }
+  const { added, deck, initial, eventSet } = await importCardsIntoCardpool(playerName, cards, source, commanderName, 'scan')
+  return { ok: true, cards: cards.length, added, deck, ...(initial ? { initial } : {}), ...(eventSet ? { eventSet } : {}) }
 })

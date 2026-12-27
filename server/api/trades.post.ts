@@ -5,7 +5,7 @@ import { getPlayerSession } from '../utils/playerAuth'
 import { buildPlayerLookup, ensurePlayerExists } from '../utils/playerData'
 import { loadCardpoolWithDecks } from '../utils/decklists'
 import { describeCards, formatTrade, tradeEvent } from '../utils/trades'
-import { cardNameKey, isFreeBasicLand } from '~/utils/cardpool'
+import { cardNameKey, isTradableCard, untradableReason } from '~/utils/cardpool'
 
 const MAX_CARDS_PER_REQUEST = 100
 
@@ -45,10 +45,11 @@ export default defineEventHandler(async (event) => {
   }
 
   // Any card the holder owns can be asked for, also one a deck plays: if they
-  // agree, the trade takes it out of their decks. Basic lands are free for everyone.
-  const tradable = askedNames.filter((name) => !isFreeBasicLand(name))
+  // agree, the trade takes it out of their decks. Basic lands are free for everyone,
+  // and a few cards (The Prismatic Piper) stay with their player.
+  const tradable = askedNames.filter(isTradableCard)
   if (tradable.length === 0) {
-    throw createError({ statusCode: 400, statusMessage: 'Basic lands are free for every player and cannot be traded' })
+    throw createError({ statusCode: 400, statusMessage: untradableReason(askedNames[0]!) })
   }
   const { copies } = await loadCardpoolWithDecks(holder.nameKey)
   const owned = new Map(copies.filter((entry) => !entry.unlimited).map((entry) => [cardNameKey(entry.name), entry]))
@@ -59,8 +60,8 @@ export default defineEventHandler(async (event) => {
   if (cards.length === 0) {
     throw createError({ statusCode: 404, statusMessage: `${holder.name} does not own ${tradable.length === 1 ? 'this card' : 'these cards'}` })
   }
-  /** Asked for, but not tradable: basic lands and cards the holder does not own. */
-  const skipped = askedNames.filter((name) => isFreeBasicLand(name) || !owned.has(cardNameKey(name)))
+  /** Asked for, but not tradable: basic lands, untradable cards and cards the holder does not own. */
+  const skipped = askedNames.filter((name) => !isTradableCard(name) || !owned.has(cardNameKey(name)))
   const actor = { name: me.name, nameKey: me.nameKey }
 
   const existing = await Trade.findOne({

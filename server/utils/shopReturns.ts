@@ -9,6 +9,7 @@ import { parseAdmins } from './playerAuth'
 import { deckSlotCapacity } from '~/utils/shopOptions'
 import { formatPurchaseDate } from '~/utils/loosterPurchases'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
+import { isLoosterPending } from '~/utils/loosterWitness'
 import { MAX_RETURN_NOTE_LENGTH, purchaseReturnKind, type ShopReturnEntry } from '~/utils/shopReturns'
 
 type StoredPurchase = IPlayerPurchase & { _id: mongoose.Types.ObjectId | string }
@@ -135,6 +136,9 @@ export async function requestShopReturn(playerName: string, purchaseId: string) 
   }
   if (purchase.returnRequest?.status === 'denied') {
     throw createError({ statusCode: 400, statusMessage: 'An admin denied the return of this purchase already.' })
+  }
+  if (isLoosterPending(purchase)) {
+    throw createError({ statusCode: 400, statusMessage: 'This Looster waits for its witness or an admin to confirm it. It cannot be returned before.' })
   }
   const blocker = await purchaseReturnBlocker(player, purchase)
   if (blocker) throw createError({ statusCode: 400, statusMessage: `${blocker} It cannot be returned.` })

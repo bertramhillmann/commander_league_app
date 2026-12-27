@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { leagueDayOf } from '~/utils/timeZone'
 import { computeGamePoints } from '~/utils/placements'
 import type { NuxtApp } from '#app'
 import type { GameDocument } from '~/utils/gameTypes'
@@ -319,7 +320,8 @@ function toGameDocument(game: ProcessedGame): GameDocument {
 }
 
 function isoWeek(date: Date) {
-  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()))
+  // The calendar day the game counts for (German time), whatever the zone of the machine.
+  const d = new Date(`${leagueDayOf(date)}T00:00:00Z`)
   d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7))
   const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1))
   return Math.ceil(((d.getTime() - yearStart.getTime()) / 86_400_000 + 1) / 7)

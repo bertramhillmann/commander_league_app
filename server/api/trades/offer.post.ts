@@ -5,7 +5,7 @@ import { getPlayerSession } from '../../utils/playerAuth'
 import { buildPlayerLookup, ensurePlayerExists } from '../../utils/playerData'
 import { loadCardpoolWithDecks } from '../../utils/decklists'
 import { describeCards, formatTrade, tradeEvent } from '../../utils/trades'
-import { cardNameKey } from '~/utils/cardpool'
+import { cardNameKey, isTradableCard, untradableReason } from '~/utils/cardpool'
 
 const MAX_CARDS_PER_OFFER = 100
 
@@ -39,15 +39,20 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: 'You cannot trade with yourself' })
   }
 
-  // Only cards I own; basic lands are free for everyone and never traded.
+  // Only cards I own; basic lands are free for everyone and never traded, nor are
+  // the few cards that stay with their player (The Prismatic Piper).
+  const tradable = offeredNames.filter(isTradableCard)
+  if (tradable.length === 0) {
+    throw createError({ statusCode: 400, statusMessage: untradableReason(offeredNames[0]!) })
+  }
   const { copies } = await loadCardpoolWithDecks(me.nameKey)
-  const owned = new Map(copies.filter((card) => !card.unlimited && card.quantity > 0).map((card) => [cardNameKey(card.name), card]))
-  const cards = offeredNames
+  const owned = new Map(copies.filter((card) => !card.unlimited && card.quantity > 0 && isTradableCard(card.name)).map((card) => [cardNameKey(card.name), card]))
+  const cards = tradable
     .map((name) => owned.get(cardNameKey(name)))
     .filter((card): card is NonNullable<typeof card> => Boolean(card))
     .map((card) => ({ name: card.name, ...(card.printing ? { printing: card.printing } : {}) }))
   if (cards.length === 0) {
-    throw createError({ statusCode: 404, statusMessage: `You do not own ${offeredNames.length === 1 ? 'this card' : 'these cards'}` })
+    throw createError({ statusCode: 404, statusMessage: `You do not own ${tradable.length === 1 ? 'this card' : 'these cards'}` })
   }
   const skipped = offeredNames.filter((name) => !owned.has(cardNameKey(name)))
   const actor = { name: me.name, nameKey: me.nameKey }

@@ -93,6 +93,10 @@ const PAGES: Partial<Record<AppNotification['type'], { path: string, label: stri
   'shop.return-requested': { path: '/admin/returns', label: 'Open returns' },
   'shop.return-reviewed': { path: '/shop?view=history', label: 'Open shop history' },
   'date.reminder': { path: '/dates', label: 'Open dates' },
+  'season.started': { path: '/dates', label: 'Open dates' },
+  'prize-pool.reminder': { path: '/statistics', label: 'Open prize pool' },
+  'looster.witness-requested': { path: '/shop', label: 'Open the shop to confirm' },
+  'looster.witness-reviewed': { path: '/shop?view=history', label: 'Open shop history' },
 }
 
 async function openPage(item: AppNotification) {
@@ -111,11 +115,13 @@ async function dismissAll() {
 }
 
 function tone(item: AppNotification) {
-  if (item.type === 'announcement') return 'announcement'
+  if (item.type === 'announcement' || item.type === 'season.started') return 'announcement'
   if (item.type === 'admin.log' || item.type === 'shop.return-requested') return 'admin'
   if (item.type === 'shop.return-reviewed') return /denied/i.test(item.title) ? 'muted' : 'done'
-  if (item.type === 'date.reminder') return 'date'
+  if (item.type === 'date.reminder' || item.type === 'prize-pool.reminder') return 'date'
   if (item.type === 'cardpool.reviewed') return /declined/i.test(item.title) ? 'muted' : 'done'
+  if (item.type === 'looster.witness-requested') return 'admin'
+  if (item.type === 'looster.witness-reviewed') return /declined/i.test(item.title) ? 'muted' : 'done'
   if (/completed/i.test(item.title)) return 'done'
   if (/cancelled|taken out|withdrawn/i.test(item.title)) return 'muted'
   return 'trade'
@@ -123,11 +129,15 @@ function tone(item: AppNotification) {
 
 function icon(item: AppNotification) {
   if (item.type === 'announcement') return '✦'
+  if (item.type === 'season.started') return '⚑'
   if (item.type === 'date.reminder') return / missing: /.test(item.message) ? '!' : '✦'
+  if (item.type === 'prize-pool.reminder') return '€'
   if (item.type === 'admin.log') return /removed/i.test(item.title) ? '−' : '!'
   if (item.type === 'shop.return-requested') return '↩'
   if (item.type === 'shop.return-reviewed') return /denied/i.test(item.title) ? '×' : '↩'
   if (item.type === 'cardpool.reviewed') return /declined/i.test(item.title) ? '×' : '✓'
+  if (item.type === 'looster.witness-requested') return '?'
+  if (item.type === 'looster.witness-reviewed') return /declined/i.test(item.title) ? '×' : '✓'
   if (/comment/i.test(item.title)) return '❝'
   if (/completed|confirmed|accepted/i.test(item.title)) return '✓'
   return '⇄'

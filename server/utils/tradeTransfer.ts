@@ -1,6 +1,7 @@
 import {
   buildCardDeckUsage,
   cardNameKey,
+  isUntradableCard,
   type CardpoolCardRecord,
   type ImpactDeck,
   type TradeCard,
@@ -70,6 +71,10 @@ function moveCards(giver: TradeSideState, receiver: TradeSideState, cards: Trade
   const changedDecks = new Set<DeckState>()
 
   for (const card of cards) {
+    // Also for trades that took the card in before it became untradable.
+    if (isUntradableCard(card.name)) {
+      throw new TradeTransferError(`${card.name} cannot be traded: remove it from the trade`)
+    }
     const key = cardNameKey(card.name)
     const copies = giver.cards.filter((entry) => cardNameKey(entry.name) === key)
     if (copies.length < 1) {

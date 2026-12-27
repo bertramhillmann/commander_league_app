@@ -1,5 +1,5 @@
 import type { CardPrinting, CardSource, CardpoolDeck } from '~/utils/cardpool'
-import type { DraftLockedSet } from '~/utils/leagueEvents'
+import type { DraftEventKind, DraftLockedSet } from '~/utils/leagueEvents'
 
 /** The source a player picked for cards they add (scanner, pasted list). */
 export interface CardSourceChoice {
@@ -8,14 +8,31 @@ export interface CardSourceChoice {
   purchaseId?: string
   /** kind 'initial': these were the last cards of the starting set. */
   finalize?: boolean
-  /** The set the cards come from, when known (a Looster's, the starting set's, or typed for a draft): the scanner expects its cards. */
+  /** kind 'draft' (Event-Set): the league draft or sealed event the boosters came from. */
+  eventId?: string
+  /** The set the cards come from, when known (a Looster's, the starting set's, the event's or typed for it): the scanner expects its cards. */
   set?: string
   setName?: string
+}
+
+/** A league draft or sealed event that has begun, with the player's Event-Set boosters of it. */
+export interface EventSetOption {
+  id: string
+  kind: DraftEventKind
+  date: string
+  set: string
+  setName: string
+  /** Boosters the player added as this event's Event-Set so far. */
+  boostersAdded: number
+  /** Boosters an Event-Set may hold (EVENT_SET_BOOSTERS). */
+  boosters: number
 }
 
 /** What the source dialog offers: the player's Loosters, and their starting set while it is open. */
 export interface CardSourceOptions {
   loosters: Array<{ id: string, set: string, setName: string, date: string, cards: number }>
+  /** Events the player can add an Event-Set for, latest first. */
+  events?: EventSetOption[]
   initialSet: {
     open: boolean
     set: string

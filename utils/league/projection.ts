@@ -3,6 +3,7 @@ import { calculatePlayerRatingValues, type PlayerRatingGame, type PlayerRatingPl
 import { calculateCommanderMMRChanges, getInitialCommanderMMR } from '~/composables/useCommanderMMR'
 import { computeGamePoints } from '~/utils/placements'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
+import { leagueDayEnd, leagueYearOf } from '~/utils/timeZone'
 import {
   buildLeagueSeasonRanges,
   getLeagueWindow,
@@ -239,7 +240,8 @@ function resolveHorizon(
   if (!configured) {
     return {
       season: null,
-      leagueEndMs: Date.UTC(new Date(lastGameMs).getUTCFullYear() + 1, 0, 1) - 1,
+      // The end of the (German) year of the last game.
+      leagueEndMs: leagueDayEnd(`${leagueYearOf(lastGameMs)}-12-31`),
       configured: false,
     }
   }

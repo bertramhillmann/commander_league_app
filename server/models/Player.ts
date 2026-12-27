@@ -16,6 +16,8 @@ export interface IPlayerPurchase {
   priceEuro: number
   /** The player asked to return it (see utils/shopReturns.ts). A confirmed return removes the purchase. */
   returnRequest?: IPurchaseReturnRequest | null
+  /** A Looster another player has to confirm before its cards join the cardpool (see server/utils/loosterWitness.ts). */
+  witness?: IPurchaseWitness | null
   createdAt?: Date
   updatedAt?: Date
 }
@@ -26,6 +28,21 @@ export interface IPurchaseReturnRequest {
   decidedAt?: Date
   decidedBy?: string
   note?: string
+}
+
+/**
+ * The player who saw a Looster being opened. Until they (or an admin) confirm it, the
+ * Looster is pending: its L-Points are spent, but its cards stay out of the cardpool.
+ * declined: the witness said no; the Looster still waits for an admin.
+ */
+export interface IPurchaseWitness {
+  player: string
+  /** The witness's nameKey. */
+  key: string
+  status: 'pending' | 'declined' | 'confirmed'
+  requestedAt: Date
+  decidedAt?: Date
+  decidedBy?: string
 }
 
 /** The booster display a player started the league with (see server/utils/cardSources.ts). */
@@ -62,6 +79,9 @@ export interface IPlayer extends Document {
   // normalizeDeckIdentityKey, image the art on the card backs, border 'black' or 'white'.
   sleeves?: Array<{ commander: string, image: string, border: string }>
   initialSet?: IPlayerInitialSet
+  // Event-Sets: boosters added per league draft / sealed event (eventId: the event's id in
+  // the league dates), at most EVENT_SET_BOOSTERS each. See server/utils/cardSources.ts.
+  eventSets?: Array<{ eventId: string, boostersAdded: number }>
   // Not in the current league: kept with all their games and cards, but left out of
   // standings, tables and player pickers. Set by an admin (see /admin/players).
   dormant?: boolean
@@ -96,6 +116,17 @@ const PlayerPurchaseSchema = new Schema<IPlayerPurchase>(
         decidedAt: { type: Date },
         decidedBy: { type: String },
         note: { type: String },
+      }, { _id: false }),
+      default: undefined,
+    },
+    witness: {
+      type: new Schema<IPurchaseWitness>({
+        player: { type: String, required: true },
+        key: { type: String, required: true },
+        status: { type: String, enum: ['pending', 'declined', 'confirmed'], required: true },
+        requestedAt: { type: Date, required: true },
+        decidedAt: { type: Date },
+        decidedBy: { type: String },
       }, { _id: false }),
       default: undefined,
     },
@@ -134,6 +165,13 @@ const PlayerSchema = new Schema<IPlayer>(
         chosenAt: { type: Date },
         boostersAdded: { type: Number, default: 0 },
       }, { _id: false }),
+      default: undefined,
+    },
+    eventSets: {
+      type: [new Schema({
+        eventId: { type: String, required: true },
+        boostersAdded: { type: Number, default: 0 },
+      }, { _id: false })],
       default: undefined,
     },
   },

@@ -798,7 +798,7 @@
         <div class="mult-tooltip__title">{{ displayName(seasonGamesHover.playerName) }} · {{ seasonGamesHover.seasonLabel }}</div>
         <div class="mult-tooltip__summary season-games-tooltip__value" :class="{ 'season-games-tooltip__value--prejoin': seasonGamesHover.preJoin }">
           <template v-if="seasonGamesHover.preJoin">Joined on {{ seasonGamesHover.joinDate }} after {{ seasonGamesHover.seasonLabel }}</template>
-          <template v-else>{{ seasonGamesHover.gamesPlayed }} / 10 games played</template>
+          <template v-else>{{ seasonGamesHover.gamesPlayed }} / 10 games played{{ seasonGamesHover.ended ? ': season scores 0' : '' }}</template>
         </div>
       </div>
     </Teleport>
@@ -895,6 +895,7 @@
 </template>
 
 <script setup lang="ts">
+import { leagueDayOf, leagueToday } from '~/utils/timeZone'
 import { RATING_FACTOR_LABELS, ratingFactorPoints, ratingFactorWeight } from '~/utils/ratingFactorPoints'
 import { computed, reactive, ref, toRaw, watch } from 'vue'
 import { compareGamesChronological, type PlayerGameRecord } from '~/composables/useLeagueState'
@@ -1011,7 +1012,7 @@ const prizePoolForm = reactive({
   playerName: '',
   description: '',
   priceEuro: null as number | null,
-  date: new Date().toISOString().slice(0, 10),
+  date: leagueToday(),
 })
 const loosterSetMeta = ref<Record<string, DashboardSetMeta>>({})
 const pageLoading = computed(() => !hasMounted.value || loading.value || !loaded.value)
@@ -1836,9 +1837,10 @@ function fmtGameDate(date: string | Date) {
 }
 
 function startOfWeekKey(date: string | Date) {
-  const parsed = new Date(date)
-  if (Number.isNaN(parsed.getTime())) return 'unknown'
-  const normalized = new Date(Date.UTC(parsed.getUTCFullYear(), parsed.getUTCMonth(), parsed.getUTCDate()))
+  const gameDay = leagueDayOf(date)
+  if (!gameDay) return 'unknown'
+  // The game's German day, then back to the Monday of its week.
+  const normalized = new Date(`${gameDay}T00:00:00Z`)
   const day = normalized.getUTCDay()
   const diff = day === 0 ? -6 : 1 - day
   normalized.setUTCDate(normalized.getUTCDate() + diff)
@@ -2481,6 +2483,7 @@ const seasonGamesHover = reactive({
   seasonLabel: '',
   gamesPlayed: 0,
   preJoin: false,
+  ended: false,
   joinDate: '',
   x: 0,
   y: 0,
@@ -2497,6 +2500,7 @@ function onSeasonGamesEnter(
   seasonGamesHover.seasonLabel = season.label
   seasonGamesHover.gamesPlayed = gamesPlayed
   seasonGamesHover.preJoin = isPreJoinSeason(row, season)
+  seasonGamesHover.ended = season.endMs < Date.now()
   seasonGamesHover.joinDate = row.firstGameDate ?? ''
   seasonGamesHover.visible = true
   const pos = calcMultPosition(e)

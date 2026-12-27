@@ -1,3 +1,4 @@
+import { leagueDayStart } from '~/utils/timeZone'
 import {
   buildLeagueSeasonRanges,
   DEFAULT_COMMANDER_SLOT_2_COST,
@@ -78,6 +79,13 @@ export const SHOP_ITEMS: ShopItem[] = [
   },
 ]
 
+/** Single cards each player can buy only once; every other card can be bought again and again. */
+const ONCE_ONLY_SHOP_CARDS = new Set(['the prismatic piper'])
+
+export function isOnceOnlyShopCard(name: string) {
+  return ONCE_ONLY_SHOP_CARDS.has(name.trim().toLowerCase())
+}
+
 /** What a stored purchase was: a Looster (also imported ones of any other type), an upgrade or a single card. */
 export function purchaseCategory(type: string | undefined): ShopItemCategory {
   if (type?.startsWith('card:')) return 'card'
@@ -117,9 +125,9 @@ export function isShopReleased(
   settings?: LeagueSettingsDocument | ResolvedLeagueSettings | null,
   now = Date.now(),
 ) {
-  // Dates begin at midnight UTC, like the seasons.
+  // Dates begin at midnight German time, like the seasons.
   return release.date
-    ? Date.parse(`${release.date}T00:00:00Z`) <= now
+    ? leagueDayStart(release.date) <= now
     : release.season <= getStartedSeasonCount(settings, now)
 }
 

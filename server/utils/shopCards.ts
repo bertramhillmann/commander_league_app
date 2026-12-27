@@ -98,7 +98,7 @@ export async function parseShopCards(value: unknown, stored: ShopCardConfig[]): 
   const seen = new Set<string>()
   return cards.map((card) => {
     const name = known.get(card.name.toLowerCase())!
-    if (seen.has(shopCardType(name))) throw fail(`${name} is in the list twice. Every card can be sold once per player.`)
+    if (seen.has(shopCardType(name))) throw fail(`${name} is in the list twice. Every card is listed once.`)
     seen.add(shopCardType(name))
     return { ...card, name }
   })

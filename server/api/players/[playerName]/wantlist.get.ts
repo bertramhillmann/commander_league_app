@@ -4,7 +4,7 @@ import { buildPlayerLookup } from '../../../utils/playerData'
 import { getPlayerSession } from '../../../utils/playerAuth'
 import { loadPublicCardpools } from '../../../utils/decklists'
 import { loadWantlistCards } from '../../../utils/wantlist'
-import { cardNameKey } from '~/utils/cardpool'
+import { cardNameKey, isTradableCard } from '~/utils/cardpool'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import type { WantlistEntry, WantlistOwner, WantlistResponse } from '~/utils/wantlist'
 
@@ -31,7 +31,8 @@ export default defineEventHandler(async (event): Promise<WantlistResponse> => {
 
   if (!isOwner) {
     const mine = (await loadPublicCardpools([viewerKey])).get(viewerKey) ?? []
-    const owned = new Map(mine.filter((card) => !card.unlimited && card.quantity > 0).map((card) => [cardNameKey(card.name), card]))
+    // Only cards the viewer could offer: no basic lands, nothing that stays with its player.
+    const owned = new Map(mine.filter((card) => !card.unlimited && card.quantity > 0 && isTradableCard(card.name)).map((card) => [cardNameKey(card.name), card]))
     const cards: WantlistEntry[] = wanted.flatMap((want) => {
       const card = owned.get(want.nameKey)
       if (!card) return []
@@ -65,7 +66,8 @@ export default defineEventHandler(async (event): Promise<WantlistResponse> => {
   const cards: WantlistEntry[] = wanted.map((want) => {
     const all = holders.get(want.nameKey) ?? []
     const own = all.find((holder) => holder.key === playerNameKey)
-    const others = all.filter((holder) => holder.key !== playerNameKey && names.has(holder.key))
+    // Players to ask for it: nobody, for a card that stays with its player.
+    const others = isTradableCard(want.name) ? all.filter((holder) => holder.key !== playerNameKey && names.has(holder.key)) : []
     const owners: WantlistOwner[] = others.map(({ key, card }) => ({
       playerName: names.get(key)!,
       quantity: card.quantity,

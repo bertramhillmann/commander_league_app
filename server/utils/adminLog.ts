@@ -30,6 +30,15 @@ function notificationText(entry: NewEntry) {
       message: `${entry.player} added ${cards}${via}. ${copies === 1 ? 'It waits' : 'They wait'} for your confirmation.`,
     }
   }
+  if (entry.kind === 'cards.event-set-added') {
+    const event = entry.eventSet
+    const booster = event ? ` (${event.label}, booster ${event.booster} of ${event.boosters})` : ''
+    const via = entry.via ? ` via ${ADMIN_LOG_VIA_LABELS[entry.via]}` : ''
+    return {
+      title: copies === 1 ? 'Event-Set card added' : `${copies} Event-Set cards added`,
+      message: `${entry.player} added ${cards}${booster}${via}. ${copies === 1 ? 'It waits' : 'They wait'} for your confirmation.`,
+    }
+  }
   if (entry.kind === 'cards.initial-overshoot') {
     const display = entry.display
       ? ` (${entry.display.setName || entry.display.set.toUpperCase()}: ${entry.display.boosters} boosters, ${entry.display.expectedCards} cards)`
@@ -158,6 +167,14 @@ export function formatAdminLogEntry(
         setName: doc.display.setName ?? '',
         boosters: doc.display.boosters ?? 0,
         expectedCards: doc.display.expectedCards ?? 0,
+      },
+    } : {}),
+    ...(doc.eventSet?.label ? {
+      eventSet: {
+        eventId: doc.eventSet.eventId ?? '',
+        label: doc.eventSet.label,
+        booster: doc.eventSet.booster ?? 0,
+        boosters: doc.eventSet.boosters ?? 0,
       },
     } : {}),
     createdAt: doc.createdAt.toISOString(),

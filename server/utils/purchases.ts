@@ -1,9 +1,10 @@
 import { createError } from 'h3'
-import type { IPlayerPurchase, IPurchaseReturnRequest } from '../models/Player'
+import type { IPlayerPurchase, IPurchaseReturnRequest, IPurchaseWitness } from '../models/Player'
 import { resolveCatalogCards } from './cardCatalog'
 import { normalizeCardNames } from './playerData'
 import { formatPurchaseDate, type LoosterCardPrinting, type LoosterPurchaseRecord } from '~/utils/loosterPurchases'
 import type { PurchaseReturnRequest } from '~/utils/shopReturns'
+import type { LoosterWitness } from '~/utils/loosterWitness'
 
 export function parseCardListInput(cards: string[] | string | undefined) {
   if (Array.isArray(cards)) return cards
@@ -137,9 +138,21 @@ export function flattenPlayerPurchases(
       date: formatPurchaseDate(purchase.date ?? purchase.createdAt ?? null),
       priceEuro: Number(purchase.priceEuro ?? 0),
       ...(purchase.returnRequest?.status ? { returnRequest: formatReturnRequest(purchase.returnRequest) } : {}),
+      ...(purchase.witness?.status ? { witness: formatWitness(purchase.witness) } : {}),
       createdAt: purchase.createdAt ? new Date(purchase.createdAt).toISOString() : undefined,
       updatedAt: purchase.updatedAt ? new Date(purchase.updatedAt).toISOString() : undefined,
     }))
+}
+
+function formatWitness(witness: IPurchaseWitness): LoosterWitness {
+  const iso = (value: Date | string | undefined) => (value ? new Date(value).toISOString() : undefined)
+  return {
+    player: witness.player,
+    status: witness.status,
+    requestedAt: iso(witness.requestedAt) ?? '',
+    ...(witness.decidedAt ? { decidedAt: iso(witness.decidedAt) } : {}),
+    ...(witness.decidedBy ? { decidedBy: witness.decidedBy } : {}),
+  }
 }
 
 function formatReturnRequest(request: IPurchaseReturnRequest): PurchaseReturnRequest {

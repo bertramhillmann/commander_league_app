@@ -218,7 +218,7 @@ import { buildPlayerRatingDetail, formatPodDiff } from '~/composables/usePlayerR
 import { useLeagueSettings } from '~/composables/useLeagueSettings'
 import { formatAveragePoints, toDisplayPoints } from '~/utils/averagePoints'
 import { buildAveragePlayerRatingSeries } from '~/utils/playerRatingTimeline'
-import { buildLeagueSeasonRanges, hasActiveSeasons } from '~/utils/leagueSettings'
+import { buildLeagueSeasonRanges, hasActiveSeasons, playerSeasonScore } from '~/utils/leagueSettings'
 
 const { displayName } = usePlayerNames()
 
@@ -552,21 +552,26 @@ function buildSeasonScoreSeries(playerName: string, totalColor: string) {
   const scoresBySeason = seasons.map(() => [] as number[])
   const totalData: Array<number | null> = []
   const seasonData = seasons.map(() => [] as Array<number | null>)
+  let firstGameMs: number | null = null
 
   for (const game of chronologicalGames.value) {
     const gameMs = new Date(game.date).getTime()
     const record = recordsByGameId[game.gameId]
+    if (record && Number.isFinite(gameMs)) firstGameMs ??= gameMs
     const seasonIndex = record && Number.isFinite(gameMs)
       ? seasons.findIndex((season) => gameMs >= season.startMs && gameMs <= season.endMs)
       : -1
     if (seasonIndex >= 0 && record) scoresBySeason[seasonIndex].push(record.finalPoints)
 
+    // As of this game: a season already over with too few games scores 0.
     const seasonScores = scoresBySeason
       .map((scores, index) => {
         const isWithinSeason = Number.isFinite(gameMs)
           && gameMs >= seasons[index].startMs
           && gameMs <= seasons[index].endMs
-        const score = scores.length > 0 ? scores.reduce((sum, value) => sum + value, 0) / scores.length : null
+        const score = Number.isFinite(gameMs)
+          ? playerSeasonScore(scores, seasons[index], gameMs, firstGameMs)
+          : null
         seasonData[index].push(isWithinSeason ? score : null)
         return score
       })

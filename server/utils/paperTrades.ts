@@ -2,14 +2,13 @@ import type { ClientSession, Types } from 'mongoose'
 import { Notification } from '../models/Notification'
 import { Trade, type ITrade } from '../models/Trade'
 import type { PaperHalf, TradeCard } from '~/utils/cardpool'
-import { dayMs, dayOf } from '~/utils/leagueTimeline'
+import { dayOf } from '~/utils/leagueTimeline'
+import { leagueDayEnd, leagueDayStart } from '~/utils/timeZone'
 
 // Trades done in person: each player scans the cards they hand over, and the cards move
 // at once (sendPaperTrade in ./trades). What the two gave each other on the same day
 // belongs together, so the second half is put into the first one's trade. The second
 // half may also be an online trade in which only the other player gives cards.
-
-const DAY_MS = 86_400_000
 
 type StoredTrade = ITrade & { _id: Types.ObjectId }
 type TradeSides = Pick<ITrade, 'requesterKey' | 'requestedCards' | 'offeredCards'>
@@ -35,7 +34,7 @@ async function findOneWayTrades(leftKey: string, rightKey: string, days: string[
     demo: { $ne: true },
     $and: [
       { $or: [{ requesterKey: leftKey, ownerKey: rightKey }, { requesterKey: rightKey, ownerKey: leftKey }] },
-      { $or: [...new Set(days)].map((day) => ({ closedAt: { $gte: new Date(dayMs(day)), $lt: new Date(dayMs(day) + DAY_MS) } })) },
+      { $or: [...new Set(days)].map((day) => ({ closedAt: { $gte: new Date(leagueDayStart(day)), $lte: new Date(leagueDayEnd(day)) } })) },
       { $or: [{ requestedCards: { $size: 0 } }, { offeredCards: { $size: 0 } }] },
     ],
   }).sort({ closedAt: -1 }).session(session).lean<StoredTrade[]>()

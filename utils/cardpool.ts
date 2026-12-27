@@ -19,7 +19,8 @@ export interface CardPrinting {
  * Where a copy came from, when the player said so on adding it. Looster copies
  * also remember their purchase (purchaseId).
  * - looster: opened from a Looster bought in the shop
- * - draft: picked at a league draft
+ * - draft: shown as "Event-Set": boosters from a league draft or sealed event, up to
+ *   EVENT_SET_BOOSTERS per event (utils/leagueEvents); they wait for an admin like irregular cards
  * - initial: the booster display the player started the league with
  * - irregular: from outside the league; an admin has to confirm it (see irregular)
  * - shop: a single card bought in the shop; only a purchase adds it, players cannot name it as a source
@@ -28,9 +29,16 @@ export type CardSource = 'looster' | 'draft' | 'initial' | 'irregular' | 'shop'
 
 export const CARD_SOURCES: CardSource[] = ['looster', 'draft', 'initial', 'irregular', 'shop']
 
+/** Sources whose copies come in flagged (irregular) and wait for an admin before a deck may play them. */
+export const PENDING_CARD_SOURCES: CardSource[] = ['draft', 'irregular']
+
+export function sourceAwaitsAdmin(kind: CardSource | null | undefined) {
+  return Boolean(kind) && PENDING_CARD_SOURCES.includes(kind!)
+}
+
 export const CARD_SOURCE_LABELS: Record<CardSource, string> = {
   looster: 'Looster',
-  draft: 'Draft',
+  draft: 'Event-Set',
   initial: 'Starting set',
   irregular: 'Irregular',
   shop: 'Shop',
@@ -444,6 +452,25 @@ export const FREE_BASIC_LANDS = [
 
 export function isFreeBasicLand(name: string) {
   return FREE_BASIC_LANDS.some((land) => cardNameKey(land) === cardNameKey(name))
+}
+
+/** Cards that stay with the player who got them: never asked for, offered or handed over in a trade. */
+const UNTRADABLE_CARDS = new Set(['The Prismatic Piper'].map(cardNameKey))
+
+export function isUntradableCard(name: string) {
+  return UNTRADABLE_CARDS.has(cardNameKey(name.split(' // ')[0] ?? name))
+}
+
+/** Neither a basic land (free for everyone) nor a card that stays with its player. */
+export function isTradableCard(name: string) {
+  return !isFreeBasicLand(name) && !isUntradableCard(name)
+}
+
+/** Why a card cannot be traded, for messages; '' when it can. */
+export function untradableReason(name: string) {
+  if (isFreeBasicLand(name)) return 'Basic lands are free for every player and cannot be traded'
+  if (isUntradableCard(name)) return `${name} cannot be traded`
+  return ''
 }
 
 /** Basic lands are told apart by name, so the server can check them without card data. */
@@ -978,15 +1005,15 @@ export function validateDeck(
     if (outside) issues.push(`${outside} card${outside === 1 ? '' : 's'} outside ${commanderLabel}'s colour identity`)
   }
 
-  // Irregular cards (commanders included) wait for an admin before they may be played.
+  // Pending cards (irregular and Event-Set ones, commanders included) wait for an admin before they may be played.
   let irregular = 0
   for (const card of [...playing, ...commanders.map((name) => ({ name }))]) {
     const data = cardData.get(cardNameKey(card.name))
     if (!data || !isIrregularCard(data)) continue
     irregular++
-    faultyCards.set(cardNameKey(card.name), 'Irregular: waiting for an admin to confirm it')
+    faultyCards.set(cardNameKey(card.name), 'Pending: waiting for an admin to confirm it')
   }
-  if (irregular) issues.push(`${irregular} irregular card${irregular === 1 ? '' : 's'} waiting for an admin's confirmation`)
+  if (irregular) issues.push(`${irregular} pending card${irregular === 1 ? '' : 's'} waiting for an admin's confirmation`)
 
   // Game changers and combos: as many as the deck has slots.
   const slotUse = deckSlotUse(deck, cardData)

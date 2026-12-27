@@ -4,6 +4,7 @@ import {
 } from '~/utils/scoringDefaults'
 import { normalizeLeagueEvents, type LeagueEvents } from '~/utils/leagueEvents'
 import { normalizeStarterSets, type StarterSet } from '~/utils/starterSets'
+import { leagueDayEnd, leagueDayStart, leagueYearOf } from '~/utils/timeZone'
 
 export const DEFAULT_LOOSTER_COST = 2.4
 export const DEFAULT_COMMANDER_SLOT_2_COST = 5
@@ -29,7 +30,7 @@ export const DEFAULT_PLAYER_RATING_TOP_COMMANDERS_FOR_AVERAGE_MMR = 3
 export const DEFAULT_PLAYER_RATING_MIN_GAMES_FOR_AVERAGE_COMMANDER_MMR = 10
 export const DEFAULT_PLAYER_RATING_MISSING_COMMANDER_MMR = 0
 export const DEFAULT_STANDINGS_SEASON_COUNT = 4
-/** Games a player needs in a season for it to count. */
+/** Games a player needs in a season; a finished season with fewer scores 0 for them. */
 export const SEASON_MINIMUM_GAMES = 10
 
 export interface SeasonConfig {
@@ -302,10 +303,9 @@ export function normalizeShopRelease(value: Partial<ShopRelease> | null | undefi
   }
 }
 
-/** The league a game belongs to: the (UTC) year of its date. */
+/** The league a game belongs to: the year (German time) in which it started. */
 export function leagueYearForDate(value: Date | string | number) {
-  const year = new Date(value).getUTCFullYear()
-  return Number.isFinite(year) ? year : null
+  return leagueYearOf(value)
 }
 
 export function normalizeLeagueYear(value: unknown) {
@@ -314,15 +314,16 @@ export function normalizeLeagueYear(value: unknown) {
 }
 
 /**
- * The league window as timestamps: games outside it are not counted or shown.
+ * The league window as timestamps: games outside it are not counted or shown. It runs from
+ * midnight German time on the first day to midnight after the last one (utils/timeZone).
  * A missing start or end date leaves that side open.
  */
 export function getLeagueWindow(config?: Partial<SeasonConfig> | null) {
   const start = parseDateInput(config?.leagueStartDate)
   const end = parseDateInput(config?.leagueEndDate)
   return {
-    startMs: start ? start.getTime() : null,
-    endMs: end ? end.getTime() + 86_400_000 - 1 : null,
+    startMs: start ? leagueDayStart(formatDateInput(start)) : null,
+    endMs: end ? leagueDayEnd(formatDateInput(end)) : null,
   }
 }
 
@@ -350,18 +351,40 @@ export function buildLeagueSeasonRanges(config?: Partial<SeasonConfig> | null): 
     const seasonEnd = nextSeasonStart
       ? new Date(Math.max(seasonStart.getTime(), nextSeasonStart.getTime() - dayMs))
       : end
+    const startDate = formatDateInput(seasonStart)
+    const endDate = formatDateInput(seasonEnd)
+    // A season's days run midnight to midnight German time: a game started before
+    // midnight counts for the day (and season) it started on.
     return {
       index,
       label: `Season ${index + 1}`,
-      startDate: formatDateInput(seasonStart),
-      endDate: formatDateInput(seasonEnd),
-      startMs: seasonStart.getTime(),
-      endMs: seasonEnd.getTime() + dayMs - 1,
+      startDate,
+      endDate,
+      startMs: leagueDayStart(startDate),
+      endMs: leagueDayEnd(endDate),
     }
   })
 }
 
-/** Average of a player's season averages (points per game), over the started seasons they played in. */
+/**
+ * A player's score for one season: their average points per game in it. A season that is over
+ * with fewer than SEASON_MINIMUM_GAMES games scores 0: it still counts, the player is not
+ * disqualified. Null when the season has not started, ended before the player's first game,
+ * or is still running and has no game of theirs yet.
+ */
+export function playerSeasonScore(
+  points: number[],
+  season: Pick<LeagueSeasonRange, 'startMs' | 'endMs'>,
+  now: number,
+  firstGameMs: number | null | undefined,
+): number | null {
+  if (season.startMs > now) return null
+  if (typeof firstGameMs !== 'number' || !Number.isFinite(firstGameMs) || season.endMs < firstGameMs) return null
+  if (season.endMs < now && points.length < SEASON_MINIMUM_GAMES) return 0
+  return points.length > 0 ? points.reduce((sum, value) => sum + value, 0) / points.length : null
+}
+
+/** Average of a player's season scores, over the started seasons that have a score. */
 export function averageSeasonScore(
   seasonScores: Array<number | null> | undefined,
   seasons: LeagueSeasonRange[],

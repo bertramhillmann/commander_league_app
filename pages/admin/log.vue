@@ -9,7 +9,7 @@
         <p class="log-hero__eyebrow">Admin Controls</p>
         <h1 class="log-hero__title">Cardpool Log</h1>
         <p class="log-hero__subtitle">
-          Irregular cards players add, cards past the size of a player's starting display, and cards they remove from their cardpools by hand.
+          Irregular cards players add, Event-Set boosters from league drafts and sealed events, cards past the size of a player's starting display, and cards they remove from their cardpools by hand.
           Every admin is notified as it happens. Hover a card to see it. Confirm a card to make it playable, or decline it to take it out of the player's cardpool. When an entry holds several open cards, you can decide them all at once.
         </p>
         <div v-if="alertState !== 'unsupported'" class="log-hero__alerts">
@@ -60,6 +60,9 @@
                 <span v-if="entry.via" class="log-entry__via">via {{ ADMIN_LOG_VIA_LABELS[entry.via] }}</span>
                 <time class="log-entry__time" :datetime="entry.createdAt" :title="new Date(entry.createdAt).toLocaleString()">{{ formatTime(entry.createdAt) }}</time>
               </p>
+              <p v-if="entry.eventSet" class="log-entry__decks">
+                Event-Set of {{ entry.eventSet.label }}: booster {{ entry.eventSet.booster }} of {{ entry.eventSet.boosters }}.
+              </p>
               <p v-if="entry.display" class="log-entry__decks">
                 Starting display {{ entry.display.setName || entry.display.set.toUpperCase() }}: {{ entry.display.boosters }} boosters, {{ entry.display.expectedCards }} cards. These copies came past that.
               </p>
@@ -99,7 +102,7 @@
                         Decline
                       </button>
                     </span>
-                    <span v-else class="log-review log-review--gone">No irregular copy left</span>
+                    <span v-else class="log-review log-review--gone">No pending copy left</span>
                   </template>
                 </li>
               </ul>
@@ -201,6 +204,7 @@ await ensureLoaded()
 const kindOptions: Array<{ value: AdminLogKind | '', label: string }> = [
   { value: '', label: 'Everything' },
   { value: 'cards.irregular-added', label: ADMIN_LOG_KIND_LABELS['cards.irregular-added'] },
+  { value: 'cards.event-set-added', label: ADMIN_LOG_KIND_LABELS['cards.event-set-added'] },
   { value: 'cards.initial-overshoot', label: ADMIN_LOG_KIND_LABELS['cards.initial-overshoot'] },
   { value: 'cards.removed', label: ADMIN_LOG_KIND_LABELS['cards.removed'] },
 ]

@@ -5,7 +5,7 @@ import { buildPlayerLookup, ensurePlayerExists } from '../../utils/playerData'
 import { normalizePrinting } from '../../utils/cardpoolCards'
 import { formatTrade, sendPaperTrade } from '../../utils/trades'
 import { TradeTransferError } from '../../utils/tradeTransfer'
-import { isFreeBasicLand, type TradeCard } from '~/utils/cardpool'
+import { isTradableCard, untradableReason, type TradeCard } from '~/utils/cardpool'
 
 const MAX_CARDS = 100
 
@@ -37,8 +37,9 @@ export default defineEventHandler(async (event) => {
   if (cards.length > MAX_CARDS) {
     throw createError({ statusCode: 400, statusMessage: `Hand over at most ${MAX_CARDS} cards at once` })
   }
-  if (cards.some((card) => isFreeBasicLand(card.name))) {
-    throw createError({ statusCode: 400, statusMessage: 'Basic lands are free for every player and cannot be traded' })
+  const untradable = cards.find((card) => !isTradableCard(card.name))
+  if (untradable) {
+    throw createError({ statusCode: 400, statusMessage: untradableReason(untradable.name) })
   }
 
   await connectToDatabase()

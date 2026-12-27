@@ -124,7 +124,7 @@
             <p class="search-help__note"><kbd>+</kbd> binds tighter than <kbd>|</kbd>: <code>type: dragon + flying | type: angel</code> is flying dragons or any angel.</p>
             <p class="search-help__subtitle">Tags</p>
             <p class="search-help__tags">
-              <code>in deck</code><code>maybeboard</code><code>reserved</code><code>irregular</code><code>in trade</code><code>requested</code><code>not found</code><code>foil</code><code>basic land</code>
+              <code>in deck</code><code>maybeboard</code><code>reserved</code><code>pending</code><code>irregular</code><code>in trade</code><code>requested</code><code>not found</code><code>foil</code><code>basic land</code>
             </p>
             <p class="search-help__subtitle">Set checklist</p>
             <p class="search-help__note">

@@ -1,5 +1,6 @@
 import mongoose from 'mongoose'
 import { Player } from '../models/Player'
+import { Settings } from '../models/Settings'
 import { cardCatalogDatabase, enqueueCardNames } from './cardCatalog'
 import { mutateCardpool, pinCardpoolPrintings } from './cardpoolCards'
 import { ensurePlayerExists, formatCardName } from './playerData'
@@ -7,18 +8,23 @@ import { countLogCards, recordAdminLog } from './adminLog'
 import { assertNotDraftLocked, assertStandardSet, loadDraftLockedSets, standardSetsOnly } from './standardSetRestriction'
 import { chosenDisplay, loadStarterSettings } from './starterDisplay'
 import type { AdminLogVia } from '~/utils/adminLog'
+import { isLoosterPending } from '~/utils/loosterWitness'
+import { EVENT_SET_BOOSTERS, eventSetEventLabel, normalizeLeagueEvents, openEventSetEvents } from '~/utils/leagueEvents'
 import {
   CARD_SOURCES,
   cardNameKey,
   isFreeBasicLand,
+  sourceAwaitsAdmin,
   type CardPrinting,
   type CardpoolCardRecord,
   type CardSource,
 } from '~/utils/cardpool'
 
 // Cards a player adds by hand (scanner, pasted list) always say where they came
-// from: a Looster, a draft, their starting booster display, or anywhere else
-// ("irregular", which an admin has to confirm before the cards can be played).
+// from: a Looster, an Event-Set (boosters of a league draft or sealed event, stored
+// as source 'draft'), their starting booster display, or anywhere else
+// ("irregular"). Irregular and Event-Set cards wait for an admin to confirm them
+// before they can be played.
 
 export interface SourceChoice {
   kind: CardSource
@@ -26,8 +32,17 @@ export interface SourceChoice {
   purchaseId?: string
   /** Starting set: these were the last cards of it, no more can be added. */
   finalize?: boolean
-  /** The set the player named for the cards (a draft's), lower case. */
+  /** Event-Set (kind 'draft'): the id of the league draft or sealed event. */
+  eventId?: string
+  /** The set the player named for the cards (an Event-Set's, when its event names none), lower case. */
   set?: string
+}
+
+/** What an addition of an Event-Set booster reports back. */
+export interface EventSetProgress {
+  eventId: string
+  boostersAdded: number
+  boosters: number
 }
 
 export interface SourcedCard {
@@ -49,10 +64,15 @@ export function parseSourceChoice(value: unknown): SourceChoice {
   if (kind === 'looster' && !mongoose.Types.ObjectId.isValid(purchaseId)) {
     throw createError({ statusCode: 400, statusMessage: 'Choose the Looster these cards came from' })
   }
+  const eventId = typeof raw.eventId === 'string' ? raw.eventId.trim() : ''
+  if (kind === 'draft' && !/^[a-z0-9-]{1,40}$/i.test(eventId)) {
+    throw createError({ statusCode: 400, statusMessage: 'Choose the league event these Event-Set cards come from' })
+  }
   const set = typeof raw.set === 'string' ? raw.set.trim().toLowerCase() : ''
   return {
     kind,
     ...(kind === 'looster' ? { purchaseId } : {}),
+    ...(kind === 'draft' ? { eventId } : {}),
     ...(kind === 'initial' && raw.finalize === true ? { finalize: true } : {}),
     ...(/^[a-z0-9]{2,6}$/.test(set) ? { set } : {}),
   }
@@ -118,11 +138,19 @@ export async function addSourcedCards(playerName: string, cards: SourcedCard[], 
   if (choice.kind === 'looster' && purchase?.returnRequest?.status === 'pending') {
     throw createError({ statusCode: 400, statusMessage: 'That Looster waits for an admin to confirm its return. Withdraw the return in your shop history to add its cards.' })
   }
+  if (choice.kind === 'looster' && purchase && isLoosterPending(purchase)) {
+    throw createError({ statusCode: 400, statusMessage: 'That Looster waits for its witness to confirm it. Its cards can be added once it is confirmed.' })
+  }
 
-  // The set is the one the source names: the Looster's, the starting set's, the one typed
-  // for a draft; else the one most of the cards are printed in. Irregular cards name none:
-  // an admin confirms them.
-  if (copies.length && choice.kind !== 'irregular') {
+  // Event-Set: boosters of a league draft or sealed event that has begun, at most
+  // EVENT_SET_BOOSTERS per event. Every addition is one booster.
+  const leagueEvent = choice.kind === 'draft' ? await findOpenEventSetEvent(choice.eventId) : null
+
+  // The set is the one the source names: the Looster's, the starting set's, the event's (or
+  // the one typed for an event that names none); else the one most of the cards are printed
+  // in. Irregular cards name none: an admin confirms them.
+  // The set an admin gave the event is not checked: the league chose it.
+  if (copies.length && choice.kind !== 'irregular' && !leagueEvent?.set) {
     const set = choice.kind === 'looster'
       ? purchase?.set
       : choice.kind === 'initial'
@@ -131,11 +159,14 @@ export async function addSourcedCards(playerName: string, cards: SourcedCard[], 
     // A new set opens with the league's draft of it, not with its release. A Looster bought
     // without a set is judged by its cards.
     assertNotDraftLocked(set || mostCommonSet(copies), await loadDraftLockedSets())
-    // With the shop setting on, Loosters, drafts and starting sets only from sets that were once Standard legal.
+    // With the shop setting on, Loosters, Event-Sets and starting sets only from sets that were once Standard legal.
     if (await standardSetsOnly()) {
-      assertStandardSet(set, choice.kind === 'looster' ? 'Looster' : choice.kind === 'initial' ? 'starting set' : 'draft')
+      assertStandardSet(set, choice.kind === 'looster' ? 'Looster' : choice.kind === 'initial' ? 'starting set' : 'Event-Set')
     }
   }
+
+  // Takes the booster before any card goes in, so two additions at once cannot both take the last one.
+  const eventSet = leagueEvent && copies.length ? await takeEventSetBooster(player._id, leagueEvent.id) : null
 
   if (choice.kind === 'looster' && purchase) {
     if (copies.length) {
@@ -158,20 +189,36 @@ export async function addSourcedCards(playerName: string, cards: SourcedCard[], 
       name: card.name,
       ...(card.printing ? { printing: card.printing } : {}),
       source: choice.kind,
-      ...(choice.kind === 'irregular' ? { irregular: true } : {}),
+      // Irregular and Event-Set copies wait for an admin before a deck may play them.
+      ...(sourceAwaitsAdmin(choice.kind) ? { irregular: true } : {}),
       ...(choice.kind === 'looster' ? { purchaseId: choice.purchaseId } : {}),
     })))
-    await mutateCardpool(player, (current) => {
-      if (!display) return [...current, ...records]
-      // Room left in the display: copies past it are flagged for an admin.
-      const room = Math.max(0, display.expectedCards - current.filter((card) => card.source === 'initial').length)
-      const next = records.map((record, index) => (index < room ? record : { ...record, irregular: true }))
-      overshoot = next.slice(room)
-      return [...current, ...next]
-    })
+    try {
+      await mutateCardpool(player, (current) => {
+        if (!display) return [...current, ...records]
+        // Room left in the display: copies past it are flagged for an admin.
+        const room = Math.max(0, display.expectedCards - current.filter((card) => card.source === 'initial').length)
+        const next = records.map((record, index) => (index < room ? record : { ...record, irregular: true }))
+        overshoot = next.slice(room)
+        return [...current, ...next]
+      })
+    } catch (error) {
+      // The cards did not go in: the booster is not used up.
+      if (eventSet) await giveBackEventSetBooster(player._id, eventSet.eventId)
+      throw error
+    }
     added = records.length
     if (choice.kind === 'irregular') {
       await recordAdminLog({ kind: 'cards.irregular-added', player: player.name, cards: countLogCards(records.map((record) => record.name)), ...(via ? { via } : {}) })
+    }
+    if (eventSet && leagueEvent) {
+      await recordAdminLog({
+        kind: 'cards.event-set-added',
+        player: player.name,
+        cards: countLogCards(records.map((record) => record.name)),
+        ...(via ? { via } : {}),
+        eventSet: { eventId: leagueEvent.id, label: eventSetEventLabel(leagueEvent), booster: eventSet.boostersAdded, boosters: eventSet.boosters },
+      })
     }
     if (overshoot.length && display) {
       await recordAdminLog({
@@ -185,6 +232,10 @@ export async function addSourcedCards(playerName: string, cards: SourcedCard[], 
     await enqueueCardNames(copies.map((card) => card.name))
       .catch((error) => console.warn('[Card catalog] Could not queue added cards', error?.name))
     await pinCardpoolPrintings(player).catch((error) => console.warn('[Cardpool] Could not pin printings', error?.message))
+  }
+
+  if (choice.kind === 'draft') {
+    return { added, ...(eventSet ? { eventSet } : {}) }
   }
 
   if (choice.kind === 'initial' && display) {
@@ -216,6 +267,64 @@ export async function addSourcedCards(playerName: string, cards: SourcedCard[], 
   }
 
   return { added }
+}
+
+// ── Event-Sets ───────────────────────────────────────────────────────────────
+
+/** The league events from the admins' dates; Event-Sets name them by id. */
+async function loadLeagueEvents() {
+  const doc = await Settings.findOne({ key: 'league' }).select('dates').lean()
+  return normalizeLeagueEvents(doc?.dates)
+}
+
+/** The event an Event-Set is for, once its day has begun; throws otherwise. */
+async function findOpenEventSetEvent(eventId: string | undefined) {
+  const events = await loadLeagueEvents()
+  const event = openEventSetEvents(events).find((entry) => entry.id === eventId)
+  if (event) return event
+  const upcoming = events.drafts.find((entry) => entry.id && entry.id === eventId)
+  throw createError({
+    statusCode: 400,
+    statusMessage: upcoming
+      ? `${eventSetEventLabel(upcoming)} has not taken place yet: its Event-Set can be added from its day on.`
+      : 'That league event is not on the calendar (any more). Choose another one.',
+  })
+}
+
+/** Boosters of each event the player added as Event-Sets, by event id. */
+export function eventSetBoosters(player: { eventSets?: Array<{ eventId: string, boostersAdded?: number }> | null }) {
+  return new Map((player.eventSets ?? []).map((entry) => [entry.eventId, entry.boostersAdded ?? 0]))
+}
+
+/**
+ * Takes the next booster of an event's Event-Set for the player, atomically: the
+ * count goes up only while it is below EVENT_SET_BOOSTERS. Throws when all are added.
+ */
+async function takeEventSetBooster(playerId: unknown, eventId: string): Promise<EventSetProgress> {
+  const filter = { _id: playerId, eventSets: { $elemMatch: { eventId, boostersAdded: { $lt: EVENT_SET_BOOSTERS } } } }
+  let updated = await Player.findOneAndUpdate(filter, { $inc: { 'eventSets.$.boostersAdded': 1 } }, { new: true, projection: { eventSets: 1 } }).lean()
+  if (!updated) {
+    // The first booster of this event.
+    updated = await Player.findOneAndUpdate(
+      { _id: playerId, 'eventSets.eventId': { $ne: eventId } },
+      { $push: { eventSets: { eventId, boostersAdded: 1 } } },
+      { new: true, projection: { eventSets: 1 } },
+    ).lean()
+  }
+  if (!updated) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: `You added all ${EVENT_SET_BOOSTERS} boosters of this event's Event-Set already. Cards from anywhere else are irregular.`,
+    })
+  }
+  return { eventId, boostersAdded: eventSetBoosters(updated).get(eventId) ?? 1, boosters: EVENT_SET_BOOSTERS }
+}
+
+async function giveBackEventSetBooster(playerId: unknown, eventId: string) {
+  await Player.updateOne(
+    { _id: playerId, eventSets: { $elemMatch: { eventId, boostersAdded: { $gt: 0 } } } },
+    { $inc: { 'eventSets.$.boostersAdded': -1 } },
+  ).catch((error) => console.warn('[Event-Set] Could not give a booster back', error?.message))
 }
 
 /** Where a player is with their starting display after adding a booster. */

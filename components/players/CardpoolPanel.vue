@@ -864,6 +864,7 @@ import {
   filterCardpool,
   groupEntriesByType,
   isBasicLand,
+  isUntradableCard,
   isIrregularCard,
   MAYBEBOARD_GROUP,
   DRAG_DECK_CARD,
@@ -1521,7 +1522,7 @@ function decorateOwnCard(card: CardpoolEntry): CardTileDecor {
  */
 function cardSearchTags(card: CardpoolEntry): string[] {
   const tags: string[] = []
-  if (card.irregular) tags.push('irregular')
+  if (card.irregular) tags.push('irregular', 'pending')
   if (card.foil) tags.push('foil')
   if (card.unlimited) tags.push('basic land', 'unlimited')
   if (isOwner.value) {
@@ -1539,16 +1540,19 @@ function cardSearchTags(card: CardpoolEntry): string[] {
   return tags
 }
 
-/** "Irregular", or "1 irregular" when confirmed copies are there too. */
+/**
+ * "Pending", or "1 pending" when confirmed copies are there too. Flagged copies are
+ * irregular cards or Event-Set cards: both wait for an admin.
+ */
 function irregularLabel(card: CardpoolEntry) {
-  return isIrregularCard(card) ? 'Irregular' : `${card.irregular} irregular`
+  return isIrregularCard(card) ? 'Pending' : `${card.irregular} pending`
 }
 
 function irregularLine(card: CardpoolEntry) {
   const copies = card.irregular ?? 0
   return isIrregularCard(card)
-    ? 'Irregular: waits for an admin to confirm it. Until then it cannot go into a deck.'
-    : `${copies} of ${card.quantity} copies are irregular and wait for an admin's confirmation.`
+    ? 'Pending: waits for an admin to confirm it. Until then it cannot go into a deck.'
+    : `${copies} of ${card.quantity} copies are pending and wait for an admin's confirmation.`
 }
 
 // ── Hover preview: the card, bigger, beside the cursor ───────────────────────
@@ -1723,12 +1727,12 @@ function legalityMenuItems(entry: CardpoolEntry): CardMenuItem[] {
       key: 'confirm-legality',
       label: 'Confirm legality',
       icon: '✓',
-      hint: `${entry.irregular} irregular cop${entry.irregular === 1 ? 'y' : 'ies'}`,
+      hint: `${entry.irregular} pending cop${entry.irregular === 1 ? 'y' : 'ies'}`,
       disabled: confirmingKey.value !== null,
     }]
   }
   return isOwner.value
-    ? [{ key: 'irregular', label: 'Waiting for an admin', icon: '!', hint: 'Irregular: not playable in decks yet', disabled: true }]
+    ? [{ key: 'irregular', label: 'Waiting for an admin', icon: '!', hint: 'Pending: not playable in decks yet', disabled: true }]
     : []
 }
 
@@ -1815,6 +1819,9 @@ const cardMenuItems = computed<CardMenuItem[]>(() => {
   const requested = requestedKeys.value.has(entry.id)
   if (entry.unlimited) {
     return [{ key: 'trade', label: 'Basic lands are free', icon: '⇄', hint: 'Every player has as many as they need', disabled: true }, scryfall]
+  }
+  if (isUntradableCard(entry.name)) {
+    return [...legalityMenuItems(entry), { key: 'trade', label: 'Not tradable', icon: '⇄', hint: 'This card stays with its player', disabled: true }, scryfall]
   }
   return [
     ...legalityMenuItems(entry),
@@ -2057,6 +2064,10 @@ function onTradePickClick(event: MouseEvent) {
   }
   if (entry.unlimited) {
     showToast('Basic lands are free: every player has as many as they need.')
+    return
+  }
+  if (isUntradableCard(entry.name)) {
+    showToast(`${entry.name} cannot be traded.`)
     return
   }
   if (requestedKeys.value.has(key)) {
@@ -2605,7 +2616,7 @@ function addToBuildingDeck(key: string, group: string) {
   if (!deck || !entry) return
   const inDeck = buildingDeckCards.value.get(key)
   if (!inDeck && isIrregularCard(entry)) {
-    showToast(`${entry.name} is irregular: an admin has to confirm it before it can go into a deck.`)
+    showToast(`${entry.name} is pending: an admin has to confirm it before it can go into a deck.`)
     return
   }
   let cards: DeckCard[]
@@ -2927,6 +2938,7 @@ async function runImport() {
       skippedMaybe: number
       name?: string
       initial?: { boostersAdded: number, boosters: number, finalized: boolean, overshoot: number }
+      eventSet?: { boostersAdded: number, boosters: number }
     }>(
       `/api/players/${encodeURIComponent(props.playerName)}/cardpool/import`,
       { method: 'POST', body: { source, from } },
@@ -2935,7 +2947,9 @@ async function runImport() {
     importDialog.source = ''
     const what = from.kind === 'irregular'
       ? `Added ${result.added} irregular card${result.added === 1 ? '' : 's'}. An admin has to confirm them before they can go into a deck`
-      : `Added ${result.added} card${result.added === 1 ? '' : 's'} to your cardpool`
+      : from.kind === 'draft'
+        ? `Added ${result.added} Event-Set card${result.added === 1 ? '' : 's'}${result.eventSet ? ` (booster ${result.eventSet.boostersAdded} of ${result.eventSet.boosters})` : ''}. They stay pending until an admin confirms them`
+        : `Added ${result.added} card${result.added === 1 ? '' : 's'} to your cardpool`
     const initial = result.initial
     const booster = initial
       ? ` Booster ${initial.boostersAdded} of ${initial.boosters}${initial.finalized ? ': your starting set is complete' : `, ${Math.max(0, initial.boosters - initial.boostersAdded)} left`}.${initial.overshoot ? ` ${initial.overshoot} past your display's card count wait for an admin.` : ''}`

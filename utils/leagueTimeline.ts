@@ -5,17 +5,22 @@ import {
   type LeagueSeasonRange,
   type ResolvedLeagueSettings,
 } from '~/utils/leagueSettings'
+import { leagueDayEnd, leagueDayOf, leagueDayStart } from '~/utils/timeZone'
 
 // The league's calendar: how far the league and its season are, the entries of the
 // timeline (/dates), and which events players are reminded of. Days begin at
-// midnight UTC, like the seasons.
+// midnight German time, like the seasons (utils/timeZone).
 
 const DAY_MS = 86_400_000
 
 type CalendarSettings = Pick<ResolvedLeagueSettings, 'seasons' | 'dates'>
 
+/** A calendar day as a number for day arithmetic (UTC midnight): not the moment the day begins, see `dayStartMs`. */
 export const dayMs = (day: string) => Date.parse(`${day}T00:00:00Z`)
-export const dayOf = (time: number) => new Date(time).toISOString().slice(0, 10)
+/** The moment a day begins: midnight German time. */
+export const dayStartMs = leagueDayStart
+/** The day (German time) a moment falls on. */
+export const dayOf = (time: number) => leagueDayOf(time)
 export const daysBetween = (from: string, to: string) => Math.round((dayMs(to) - dayMs(from)) / DAY_MS)
 
 /** "today", "tomorrow", "in 5 days", "yesterday", "5 days ago". */
@@ -61,8 +66,8 @@ export interface LeagueProgressSpan {
 }
 
 function progressSpan(key: LeagueProgressSpan['key'], label: string, startDate: string, endDate: string, now: number): LeagueProgressSpan {
-  const start = dayMs(startDate)
-  const end = dayMs(endDate) + DAY_MS
+  const start = dayStartMs(startDate)
+  const end = leagueDayEnd(endDate) + 1
   const state = now < start ? 'upcoming' : now < end ? 'running' : 'over'
   const left = daysBetween(dayOf(now), endDate)
   return {
@@ -106,7 +111,7 @@ export function buildLeagueProgress(settings: CalendarSettings, now: number): Le
     if (span.key === 'league') {
       marks.push(...seasons
         .filter((entry) => entry.startDate > span.startDate)
-        .map((entry) => ({ at: (entry.startMs - start) / length, kind: 'season' as const, label: `${entry.label} · ${formatDay(entry.startDate)}` })))
+        .map((entry) => ({ at: (dayMs(entry.startDate) - start) / length, kind: 'season' as const, label: `${entry.label} · ${formatDay(entry.startDate)}` })))
     }
     span.marks = marks.sort((left, right) => left.at - right.at)
   }
@@ -192,6 +197,22 @@ export const REMINDER_DAYS = 7
 export type DateReminder =
   | { kind: 'draft', draft: DraftEvent, daysLeft: number }
   | { kind: 'season', season: LeagueSeasonRange, lastSeason: boolean, daysLeft: number }
+
+export interface SeasonStart {
+  season: LeagueSeasonRange
+  /** The season after it, if any; null on the league's last season. */
+  next: LeagueSeasonRange | null
+  /** The season before it ended yesterday; null on the first season (the league begins). */
+  previous: LeagueSeasonRange | null
+}
+
+/** The season that begins on this day (German time), if one does. */
+export function seasonStartingOn(settings: Pick<ResolvedLeagueSettings, 'seasons'>, today: string): SeasonStart | null {
+  const seasons = activeSeasonRanges(settings)
+  const index = seasons.findIndex((season) => season.startDate === today)
+  if (index < 0) return null
+  return { season: seasons[index]!, next: seasons[index + 1] ?? null, previous: seasons[index - 1] ?? null }
+}
 
 /** What players are reminded of on this day: drafts and ends of running seasons within a week. */
 export function dueDateReminders(settings: CalendarSettings, today: string): DateReminder[] {

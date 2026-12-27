@@ -1,4 +1,6 @@
 import type { PurchaseReturnRequest } from '~/utils/shopReturns'
+import type { LoosterWitness } from '~/utils/loosterWitness'
+import { leagueDayOf } from '~/utils/timeZone'
 
 export interface LoosterPurchaseDocument {
   name?: string
@@ -25,6 +27,8 @@ export interface LoosterPurchaseRecord extends Required<Pick<LoosterPurchaseDocu
   playerName: string
   /** Asked to be returned: waiting for an admin, or denied. */
   returnRequest?: PurchaseReturnRequest
+  /** A Looster with a witness: pending until they (or an admin) confirm it. */
+  witness?: LoosterWitness
   createdAt?: string
   updatedAt?: string
 }
@@ -35,8 +39,6 @@ export function formatPurchaseDate(value: string | Date | null | undefined) {
   const date = value instanceof Date ? value : new Date(value)
   if (Number.isNaN(date.getTime())) return ''
 
-  const year = date.getUTCFullYear()
-  const month = String(date.getUTCMonth() + 1).padStart(2, '0')
-  const day = String(date.getUTCDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
+  // The German day: a day entered in a form (stored at midnight UTC) stays that day.
+  return leagueDayOf(date)
 }

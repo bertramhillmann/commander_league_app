@@ -5,6 +5,7 @@ import type {
   ProcessedGame,
 } from '~/composables/useLeagueState'
 import { formatAveragePoints } from '~/utils/averagePoints'
+import { LEAGUE_TIME_ZONE } from '~/utils/timeZone'
 import { PROJECTION_MODEL, type LeagueProjection } from '~/utils/league/projection'
 import {
   buildLeagueSeasonRanges,
@@ -160,5 +161,5 @@ function plural(count: number, noun: string) {
 }
 
 function formatDay(timeMs: number) {
-  return new Date(timeMs).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+  return new Date(timeMs).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: LEAGUE_TIME_ZONE })
 }

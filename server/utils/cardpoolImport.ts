@@ -18,6 +18,7 @@ import {
   isBasicLand,
   MAYBEBOARD_GROUP,
   normalizeDeckGroups,
+  sourceAwaitsAdmin,
 } from '~/utils/cardpool'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 
@@ -34,9 +35,9 @@ export function assertOwnCardpool(sessionUser: string | undefined, playerName: s
 /**
  * Adds a card list to a player's cardpool, every copy tagged with where it came
  * from (see addSourcedCards). With commanderName, the cards also go into that
- * deck (cards already in it stay); irregular cards do not, they wait for an
- * admin first. Maybeboard and sideboard cards are not added to the cardpool.
- * Shared by the list import and the card scanner.
+ * deck (cards already in it stay); irregular and Event-Set cards do not, they
+ * wait for an admin first. Maybeboard and sideboard cards are not added to the
+ * cardpool. Shared by the list import and the card scanner.
  */
 export async function importCardsIntoCardpool(
   playerName: string,
@@ -46,11 +47,13 @@ export async function importCardsIntoCardpool(
   via: AdminLogVia = 'import',
 ) {
   const owned = cards.filter((card) => card.board === 'main' || card.board === 'commander')
-  const { added, initial } = await addSourcedCards(playerName, owned, choice, via)
-  const deck = commanderName && choice.kind !== 'irregular'
+  const result = await addSourcedCards(playerName, owned, choice, via)
+  const initial = 'initial' in result ? result.initial : undefined
+  const eventSet = 'eventSet' in result ? result.eventSet : undefined
+  const deck = commanderName && !sourceAwaitsAdmin(choice.kind)
     ? await addCardsToDeck(playerName, owned, commanderName)
     : null
-  return { added, deck, ...(initial ? { initial } : {}) }
+  return { added: result.added, deck, ...(initial ? { initial } : {}), ...(eventSet ? { eventSet } : {}) }
 }
 
 /**

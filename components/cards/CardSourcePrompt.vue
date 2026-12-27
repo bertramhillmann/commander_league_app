@@ -62,10 +62,20 @@
           </select>
         </label>
 
-        <!-- Draft, before scanning: the set, if the player knows it, makes the cards quicker to recognise.
-             With only Standard sets allowed it is always asked, and required. -->
+        <!-- Event-Set: which league draft or sealed event. Every addition is one of its boosters. -->
+        <label v-if="kind === 'draft' && events.length" class="source-prompt__field">
+          <span>League event</span>
+          <select v-model="eventId" class="source-prompt__input">
+            <option v-for="event in events" :key="event.id" :value="event.id" :disabled="!eventOpen(event)">
+              {{ eventSetEventLabel(event) }} · {{ eventBoosterText(event) }}
+            </option>
+          </select>
+        </label>
+
+        <!-- Event-Set of an event without a set, before scanning: the set, if the player knows it, makes
+             the cards quicker to recognise. With only Standard sets allowed it is always asked, and required. -->
         <label v-if="kind === 'draft' && askDraftSet" class="source-prompt__field">
-          <span>{{ restricted ? 'Set of the draft (only sets that were once Standard legal)' : 'Set of the draft (optional: its cards are recognised faster)' }}</span>
+          <span>{{ restricted ? 'Set of the event (only sets that were once Standard legal)' : 'Set of the event (optional: its cards are recognised faster)' }}</span>
           <input
             v-model="draftSet"
             class="source-prompt__input"
@@ -86,7 +96,10 @@
           {{ draftLockMessage(draftSetLock) }}
         </p>
         <p v-if="kind === 'draft' && restricted && draftSetCode && !isStandardSet(draftSetCode)" class="source-prompt__error" role="alert">
-          {{ draftSetCode.toUpperCase() }} was never Standard legal: drafts have to be from a core set or Standard expansion.
+          {{ draftSetCode.toUpperCase() }} was never Standard legal: Event-Sets have to be from a core set or Standard expansion.
+        </p>
+        <p v-if="kind === 'draft'" class="source-prompt__note source-prompt__note--warn">
+          Event-Set cards stay pending until an admin confirms them, and the admins are notified. Until then they cannot go into a deck.
         </p>
 
         <!-- Starting set without a chosen display: the last cards close it by hand.
@@ -119,7 +132,8 @@
 import type { CardSource } from '~/utils/cardpool'
 import type { CardSourceOptions } from '~/utils/cardSourceOptions'
 import { isStandardSet, STANDARD_SETS } from '~/utils/standardSets'
-import { draftLockMessage, findDraftLockedSet } from '~/utils/leagueEvents'
+import { draftLockMessage, eventSetEventLabel, findDraftLockedSet } from '~/utils/leagueEvents'
+import type { EventSetOption } from '~/utils/cardSourceOptions'
 
 const { question } = useCardSourcePrompt()
 useScrollLock(() => Boolean(question.value))
@@ -132,6 +146,7 @@ const kind = ref<CardSource | null>(null)
 const purchaseId = ref('')
 const finalize = ref(false)
 const draftSet = ref('')
+const eventId = ref('')
 
 watch(question, async (current) => {
   if (!current) return
@@ -144,6 +159,8 @@ watch(question, async (current) => {
   try {
     options.value = await $fetch<CardSourceOptions>(`/api/players/${encodeURIComponent(user.value)}/card-sources`)
     purchaseId.value = options.value.loosters.find(loosterAllowed)?.id ?? ''
+    // The latest event with boosters left.
+    eventId.value = (options.value.events ?? []).find(eventOpen)?.id ?? ''
   } catch (error: any) {
     loadError.value = error?.data?.statusMessage ?? 'Could not load your Loosters.'
   } finally {
@@ -151,10 +168,26 @@ watch(question, async (current) => {
   }
 })
 
-/** The shop setting: Loosters, drafts and starting sets only from sets that were once Standard legal. */
+/** League drafts and sealed events that have begun: the ones an Event-Set can be for. */
+const events = computed(() => options.value?.events ?? [])
+const chosenEvent = computed(() => events.value.find((event) => event.id === eventId.value) ?? null)
+
+function eventOpen(event: EventSetOption) {
+  return event.boostersAdded < event.boosters
+}
+
+/** "booster 3 of 6": the one this addition will be; "all 6 boosters added" once the Event-Set is full. */
+function eventBoosterText(event: EventSetOption) {
+  return eventOpen(event)
+    ? `booster ${event.boostersAdded + 1} of ${event.boosters}`
+    : `all ${event.boosters} boosters added`
+}
+
+/** The shop setting: Loosters, Event-Sets and starting sets only from sets that were once Standard legal. */
 const restricted = computed(() => options.value?.standardSetsOnly === true)
-const askDraftSet = computed(() => Boolean(question.value?.askSet) || restricted.value)
-const draftSetCode = computed(() => draftSet.value.trim().toLowerCase())
+/** The set is asked only for an event that names none: an event's set is the league's choice. */
+const askDraftSet = computed(() => Boolean(chosenEvent.value) && !chosenEvent.value!.set && (Boolean(question.value?.askSet) || restricted.value))
+const draftSetCode = computed(() => (askDraftSet.value ? draftSet.value.trim().toLowerCase() : ''))
 
 /** Sets whose league draft is still to come: no cards of them count yet. */
 const lockedSets = computed(() => options.value?.draftLockedSets ?? [])
@@ -185,7 +218,17 @@ const visibleOptions = computed(() => {
           : 'You have no Looster yet: buy one in the shop first.',
       disabled: !loosters,
     },
-    { kind: 'draft' as const, mark: '⇶', title: 'Draft', text: 'Picked at a league draft.', disabled: false },
+    {
+      kind: 'draft' as const,
+      mark: '⇶',
+      title: 'Event-Set',
+      text: !events.value.length
+        ? 'No league draft or sealed event has taken place yet.'
+        : events.value.some(eventOpen)
+          ? `Boosters from a league draft or sealed event: ${events.value[0]!.boosters} per event. An admin confirms them.`
+          : `You added all ${events.value[0]!.boosters} boosters of every league event already.`,
+      disabled: !events.value.some(eventOpen),
+    },
     // Only while the starting set is not finalized: after the display's last booster it is gone.
     ...(initial?.open
       ? [{
@@ -222,12 +265,16 @@ function boostersLeftText(display: { boosters: number, boostersAdded: number }) 
 
 const canConfirm = computed(() => {
   if (!kind.value || loading.value) return false
-  if (kind.value === 'draft' && draftSetLock.value) return false
-  if (kind.value === 'draft' && restricted.value) return isStandardSet(draftSetCode.value)
+  if (kind.value === 'draft') {
+    if (!chosenEvent.value || !eventOpen(chosenEvent.value)) return false
+    if (draftSetLock.value) return false
+    if (askDraftSet.value && restricted.value) return isStandardSet(draftSetCode.value)
+    return true
+  }
   return kind.value !== 'looster' || Boolean(purchaseId.value)
 })
 
-/** The set the cards come from, when the source tells it: the Looster's, the starting set's, or the one typed for a draft. */
+/** The set the cards come from, when the source tells it: the Looster's, the starting set's, the event's or the one typed for it. */
 function chosenSet(): { set: string, setName?: string } | null {
   if (kind.value === 'looster') {
     const looster = options.value?.loosters.find((entry) => entry.id === purchaseId.value)
@@ -237,9 +284,11 @@ function chosenSet(): { set: string, setName?: string } | null {
     const initial = options.value?.initialSet
     return initial?.set ? { set: initial.set, ...(initial.setName ? { setName: initial.setName } : {}) } : null
   }
-  if (kind.value === 'draft' && askDraftSet.value) {
+  if (kind.value === 'draft') {
+    const event = chosenEvent.value
+    if (event?.set) return { set: event.set, ...(event.setName ? { setName: event.setName } : {}) }
     const code = draftSetCode.value
-    return /^[a-z0-9]{2,6}$/.test(code) ? { set: code } : null
+    return askDraftSet.value && /^[a-z0-9]{2,6}$/.test(code) ? { set: code } : null
   }
   return null
 }
@@ -249,6 +298,7 @@ function confirm() {
   question.value.resolve({
     kind: kind.value,
     ...(kind.value === 'looster' ? { purchaseId: purchaseId.value } : {}),
+    ...(kind.value === 'draft' ? { eventId: eventId.value } : {}),
     ...(kind.value === 'initial' && finalize.value && !initialDisplay.value ? { finalize: true } : {}),
     ...(chosenSet() ?? {}),
   })

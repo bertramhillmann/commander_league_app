@@ -24,7 +24,7 @@ export default defineEventHandler(async (event) => {
 
   await connectToDatabase()
   const list = await loadImportList(source)
-  const { added, initial } = await importCardsIntoCardpool(playerName, list.cards, from)
+  const { added, initial, eventSet } = await importCardsIntoCardpool(playerName, list.cards, from)
 
   return {
     ok: true,
@@ -34,5 +34,6 @@ export default defineEventHandler(async (event) => {
     added,
     skippedMaybe: list.cards.filter((card) => card.board === 'maybe' || card.board === 'side').length,
     ...(initial ? { initial } : {}),
+    ...(eventSet ? { eventSet } : {}),
   }
 })

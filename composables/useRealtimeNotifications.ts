@@ -3,6 +3,8 @@ import type { AppNotification, RealtimeEvent } from '~/utils/realtime'
 export function useRealtimeNotifications() {
   const notifications = useState<AppNotification[]>('realtime:notifications', () => [])
   const tradeRevision = useState<number>('realtime:trade-revision', () => 0)
+  /** Goes up with every missive about a Looster's witness (asked, confirmed, declined). */
+  const loosterRevision = useState<number>('realtime:looster-revision', () => 0)
   /** Latest cardpool change pushed by the server; seq goes up with every one. */
   const cardpoolChange = useState<{ playerKey: string, seq: number }>('realtime:cardpool-change', () => ({ playerKey: '', seq: 0 }))
   /** Keys (normalizeDeckIdentityKey) of the players connected right now. */
@@ -13,7 +15,7 @@ export function useRealtimeNotifications() {
     notifications.value = notifications.value.filter(item => item.id !== id)
   }
 
-  return { notifications, tradeRevision, cardpoolChange, onlinePlayers, dismiss }
+  return { notifications, tradeRevision, loosterRevision, cardpoolChange, onlinePlayers, dismiss }
 }
 
 /**
@@ -39,7 +41,7 @@ function showSystemNotification(item: AppNotification, text: (value: string) => 
 
 export function startRealtimeNotifications() {
   const { user } = useAuth()
-  const { notifications, tradeRevision, cardpoolChange, onlinePlayers } = useRealtimeNotifications()
+  const { notifications, tradeRevision, loosterRevision, cardpoolChange, onlinePlayers } = useRealtimeNotifications()
   const { setDisplayName, withDisplayNames } = usePlayerNames()
 
   // Pings need sound already allowed in this tab: any click or key press here allows it.
@@ -63,6 +65,7 @@ export function startRealtimeNotifications() {
       const known = new Set(notifications.value.map(item => item.id))
       const incoming = items.filter(item => !known.has(item.id))
       if (incoming.some(item => item.type.startsWith('trade.'))) tradeRevision.value++
+      if (incoming.some(item => item.type.startsWith('looster.'))) loosterRevision.value++
       if (incoming.length) {
         notifications.value = [...incoming, ...notifications.value]
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
@@ -72,10 +75,11 @@ export function startRealtimeNotifications() {
     async function sync() {
       const items = await $fetch<AppNotification[]>('/api/notifications').catch(() => null)
       if (!items) return
-      // Yesterday's date reminders give way to today's.
+      // Yesterday's date and prize-pool reminders give way to today's.
       const unread = new Set(items.map(item => item.id))
-      if (notifications.value.some(item => item.type === 'date.reminder' && !unread.has(item.id))) {
-        notifications.value = notifications.value.filter(item => item.type !== 'date.reminder' || unread.has(item.id))
+      const isReminder = (item: AppNotification) => item.type === 'date.reminder' || item.type === 'prize-pool.reminder'
+      if (notifications.value.some(item => isReminder(item) && !unread.has(item.id))) {
+        notifications.value = notifications.value.filter(item => !isReminder(item) || unread.has(item.id))
       }
       receive(items)
     }

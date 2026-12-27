@@ -6,6 +6,7 @@ import { getPlayerSession, isAdminUser } from '../../../../utils/playerAuth'
 import { flattenPlayerPurchases, normalizeCardPrintings, normalizeEuroPrice, parseCardListInput, parsePurchaseDate } from '../../../../utils/purchases'
 import { assertStandardSet, standardSetsOnly } from '../../../../utils/standardSetRestriction'
 import { formatPlayerName } from '~/utils/playerNames'
+import { isLoosterPending } from '~/utils/loosterWitness'
 
 type PurchaseBody = {
   name?: string
@@ -78,9 +79,13 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 404, statusMessage: 'Purchase not found' })
   }
 
-  await syncPurchaseCards(playerName, purchaseId, cards, (name) => loosterCardPrinting(name, cardPrintings, set))
-
   const player = await Player.findOne({ name: playerName }).lean()
+  // A Looster still waiting for its witness keeps its cards out of the cardpool until confirmed.
+  const saved = player?.purchases?.find((purchase) => String((purchase as unknown as { _id: unknown })._id) === purchaseId)
+  if (!isLoosterPending(saved ?? {})) {
+    await syncPurchaseCards(playerName, purchaseId, cards, (name) => loosterCardPrinting(name, cardPrintings, set))
+  }
+
   return {
     ok: true,
     playerName,

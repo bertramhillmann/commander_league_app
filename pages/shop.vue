@@ -25,6 +25,54 @@
       <!-- ─── Page-level messages ─── -->
       <p v-if="successMessage" class="shop-msg shop-msg--success" role="status">{{ successMessage }}</p>
       <p v-if="errorMessage && !showModal" class="shop-msg shop-msg--error" role="alert">{{ errorMessage }}</p>
+      <p v-if="ownLoosterDebt" class="shop-msg shop-msg--error" role="alert">
+        {{ loosterDebtMessage(ownLoosterDebt) }} <NuxtLink to="/statistics">See your prize-pool balance</NuxtLink>
+      </p>
+      <p v-else-if="ownSettlementWarning" class="shop-msg shop-msg--error" role="status">
+        You owe the prize pool {{ formatEuro(-ownSettlementWarning.balanceEuro) }}. {{ ownSettlementWarning.season.label }} begins
+        {{ relativeDay(ownSettlementWarning.daysLeft) }}: settle it by then, or you can open no Loosters until you have.
+        <NuxtLink to="/statistics">See your prize-pool balance</NuxtLink>
+      </p>
+
+      <!-- ─── Loosters waiting to be confirmed: by this player as witness, or (admins) by anyone ─── -->
+      <section v-if="pendingLoosters.length" class="shop-witness" aria-labelledby="shop-witness-title">
+        <header class="shop-witness__head">
+          <h2 id="shop-witness-title" class="shop-witness__title">Loosters to confirm</h2>
+          <p class="shop-witness__sub">Their cards join the buyer's cardpool once confirmed.</p>
+        </header>
+        <ul class="shop-witness__list">
+          <li v-for="purchase in pendingLoosters" :key="purchase.id" class="shop-witness__item">
+            <div class="shop-witness__what">
+              <p class="shop-witness__buyer">{{ displayName(purchase.playerName) }}</p>
+              <p class="shop-witness__looster">
+                {{ purchase.name }}<template v-if="purchase.set"> · {{ purchase.set.toUpperCase() }}</template> · {{ purchase.date }}
+                · {{ purchase.cards.length ? `${purchase.cards.length} card${purchase.cards.length === 1 ? '' : 's'}` : 'no cards yet' }}
+              </p>
+              <p class="shop-witness__state" :class="`shop-witness__state--${purchase.witness?.status}`">{{ witnessStatusText(purchase) }}</p>
+            </div>
+            <div class="shop-witness__actions">
+              <button
+                v-if="canConfirmLooster(purchase)"
+                type="button"
+                class="shop-button shop-button--small"
+                :disabled="Boolean(decidingWitnessId)"
+                @click="decideWitness(purchase, 'confirm')"
+              >
+                {{ decidingWitnessId === purchase.id ? 'Saving…' : awaitsWitness(purchase, currentPlayerName) ? 'Confirm' : 'Confirm as admin' }}
+              </button>
+              <button
+                v-if="awaitsWitness(purchase, currentPlayerName)"
+                type="button"
+                class="shop-button shop-button--small shop-button--danger"
+                :disabled="Boolean(decidingWitnessId)"
+                @click="decideWitness(purchase, 'decline')"
+              >
+                Decline
+              </button>
+            </div>
+          </li>
+        </ul>
+      </section>
 
       <!-- ─── View toggle ─── -->
       <div class="shop-tabs" role="tablist" aria-label="Shop view">
@@ -123,7 +171,7 @@
         </div>
       </section>
 
-      <!-- ─── Single cards: once per player, later seasons' cards shown before they go on sale ─── -->
+      <!-- ─── Single cards: as often as one likes, later seasons' cards shown before they go on sale ─── -->
       <section
         v-if="viewMode === 'shop' && purchasesLoaded && cardsBySeason.length"
         class="shop-section"
@@ -132,19 +180,31 @@
         <header class="shop-section__head">
           <h2 id="shop-cards-title" class="shop-section__title">Single cards</h2>
           <p class="shop-section__hint">
-            Every card can be bought once and goes straight into your cardpool.
+            Bought cards go straight into your cardpool. Cards you have already are marked.
             <span class="shop-section__hint-mouse">Hold Alt over a card to enlarge it.</span>
           </p>
         </header>
 
         <ul v-for="group in cardsBySeason" :key="group.season" class="shop-cards">
-          <li v-for="item in group.items" :key="item.id" class="shop-card" :class="{ 'shop-card--upcoming': group.upcoming }">
+          <li
+            v-for="item in group.items"
+            :key="item.id"
+            class="shop-card"
+            :class="{
+              'shop-card--upcoming': group.upcoming,
+              'shop-card--previewed': isShopCardPreviewed(item.name),
+              'shop-card--owned': ownedCardCopies(item.name) > 0,
+            }"
+          >
             <div
               class="shop-card__art"
-              @pointermove="onShopCardMove($event, shopCardImages[item.name])"
+              @pointermove="onShopCardMove($event, item.name, shopCardImages[item.name])"
               @pointerleave="onShopCardLeave"
             >
               <div class="shop-card__tilt">
+                <span v-if="ownedCardCopies(item.name) > 0" class="shop-card__owned">
+                  In your cardpool<template v-if="ownedCardCopies(item.name) > 1"> ×{{ ownedCardCopies(item.name) }}</template>
+                </span>
                 <img
                   v-if="shopCardImages[item.name]"
                   :src="shopCardImages[item.name]"
@@ -158,6 +218,7 @@
               </div>
             </div>
             <h3 class="shop-card__name">{{ item.name }}</h3>
+            <p v-if="isOnceOnlyShopCard(item.name)" class="shop-card__rule">Once per player · not tradable</p>
             <p class="shop-item__price shop-card__price">
               <span class="shop-item__price-amount">{{ fmt(item.cost) }}</span>
               <span class="shop-item__price-unit">L-Pts</span>
@@ -354,7 +415,34 @@
                   </template>
                 </p>
 
-                <footer v-if="isAdmin || isOwnPurchase(purchase)" class="purchase__actions">
+                <p
+                  v-if="purchase.witness"
+                  class="purchase__witness"
+                  :class="`purchase__witness--${purchase.witness.status}`"
+                >
+                  {{ witnessStatusText(purchase) }}
+                </p>
+
+                <footer v-if="isAdmin || isOwnPurchase(purchase) || canConfirmLooster(purchase)" class="purchase__actions">
+                  <template v-if="canConfirmLooster(purchase)">
+                    <button
+                      type="button"
+                      class="shop-button shop-button--small"
+                      :disabled="Boolean(decidingWitnessId)"
+                      @click="decideWitness(purchase, 'confirm')"
+                    >
+                      {{ decidingWitnessId === purchase.id ? 'Saving…' : awaitsWitness(purchase, currentPlayerName) ? 'Confirm Looster' : 'Confirm as admin' }}
+                    </button>
+                    <button
+                      v-if="awaitsWitness(purchase, currentPlayerName)"
+                      type="button"
+                      class="shop-button shop-button--small shop-button--danger"
+                      :disabled="Boolean(decidingWitnessId)"
+                      @click="decideWitness(purchase, 'decline')"
+                    >
+                      Decline
+                    </button>
+                  </template>
                   <template v-if="isOwnPurchase(purchase)">
                     <button
                       v-if="purchase.returnRequest?.status === 'pending'"
@@ -457,6 +545,16 @@
                           <option v-for="name in selectablePlayers" :key="name" :value="name">{{ displayName(name) }}</option>
                         </select>
                         <input v-else :value="displayName(form.playerName)" class="shop-field__input" readonly />
+                      </label>
+
+                      <label v-if="!editingPurchaseId" class="shop-field shop-field--wide">
+                        <span class="shop-field__label">
+                          Witness <em>{{ witnessRequired ? 'confirms the Looster before its cards join the cardpool' : 'optional for admins' }}</em>
+                        </span>
+                        <select v-model="form.witness" class="shop-field__input" :required="witnessRequired">
+                          <option value="" :disabled="witnessRequired">{{ witnessRequired ? 'Choose who saw it opened' : 'No witness: I confirm it as admin' }}</option>
+                          <option v-for="name in witnessOptions" :key="name" :value="name">{{ displayName(name) }}</option>
+                        </select>
                       </label>
 
                       <label class="shop-field">
@@ -594,18 +692,25 @@
                   This player does not currently have enough L-Points for a Looster at the configured cost.
                 </p>
 
+                <p v-if="formLoosterDebt" class="shop-dialog__warning" role="alert">
+                  {{ loosterDebtMessage(formLoosterDebt, form.playerName === currentPlayerName) }}
+                  <template v-if="!formLoosterDebtHolds">As an admin you can still record it for them.</template>
+                </p>
+
                 <footer class="shop-dialog__actions">
                   <p class="shop-dialog__hint">
                     {{ editingPurchaseId
                       ? 'Changes are saved to the purchase history right away.'
-                      : 'The Looster appears in the history and can be picked as a card source in the cardpool.' }}
+                      : form.witness
+                        ? `The Looster is pending until ${displayName(form.witness)} confirms it: its cards join the cardpool then.`
+                        : 'The Looster appears in the history and can be picked as a card source in the cardpool.' }}
                   </p>
                   <div class="shop-dialog__buttons">
                     <button type="button" class="shop-button shop-button--quiet" @click="closePurchaseModal">Cancel</button>
                     <button
                       type="submit"
                       class="shop-button shop-button--primary"
-                      :disabled="savingPurchase || (!editingPurchaseId && projectedRemainingBalance < 0)"
+                      :disabled="savingPurchase || (!editingPurchaseId && projectedRemainingBalance < 0) || formLoosterDebtHolds"
                     >
                       {{ savingPurchase ? 'Processing…' : editingPurchaseId ? 'Save changes' : 'Confirm purchase' }}
                     </button>
@@ -684,6 +789,7 @@
                 <p class="shop-dialog__eyebrow">{{ confirmRequest.eyebrow }}</p>
                 <h2 id="shop-confirm-title" class="shop-dialog__title shop-dialog__title--small">{{ confirmRequest.title }}</h2>
                 <p id="shop-confirm-text" class="shop-dialog__status">{{ confirmRequest.text }}</p>
+                <p v-if="confirmRequest.notice" class="shop-dialog__notice" role="note">{{ confirmRequest.notice }}</p>
               </header>
               <div class="shop-dialog__buttons shop-dialog__buttons--center">
                 <button type="button" class="shop-button shop-button--quiet" @click="answerConfirm(false)">Cancel</button>
@@ -713,16 +819,23 @@
 </template>
 
 <script setup lang="ts">
+import { leagueToday } from '~/utils/timeZone'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { cardIdentifierKey, fetchCardPrintingsByName, fetchCardsByIdentifiers, fetchCardsByName, fetchSetByCode, getCardImageUrl } from '~/services/scryfallService'
 import type { ScannedCard, ScanSaveResult } from '~/utils/scanner/types'
 import { formatPlayerName } from '~/utils/playerNames'
 import type { LoosterCardPrinting, LoosterPurchaseRecord } from '~/utils/loosterPurchases'
 import type { ScryfallCard } from '~/services/scryfallService'
-import { getShopItemByType, getShopItems, isShopReleased, PURCHASE_CATEGORY_LABELS, purchaseCategory, shopReleaseLabel, type ShopCards, type ShopItem, type ShopItemCategory } from '~/utils/shopOptions'
+import { getShopItemByType, getShopItems, isOnceOnlyShopCard, isShopReleased, PURCHASE_CATEGORY_LABELS, purchaseCategory, shopReleaseLabel, type ShopCards, type ShopItem, type ShopItemCategory } from '~/utils/shopOptions'
 import { isStandardSet, STANDARD_SETS } from '~/utils/standardSets'
 import { draftLockedSets, draftLockMessage, findDraftLockedSet } from '~/utils/leagueEvents'
 import { describeReturnEffect, purchaseReturnBlock } from '~/utils/shopReturns'
+import { formatEuro, loosterDebtBlock, loosterDebtMessage, prizePoolBalance, upcomingSeasonChange } from '~/utils/prizePoolDebt'
+import type { PrizePoolItemRecord } from '~/utils/prizePoolItems'
+import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
+import { relativeDay } from '~/utils/leagueTimeline'
+import { awaitsWitness } from '~/utils/loosterWitness'
+import { cardNameKey, type CardpoolResponse } from '~/utils/cardpool'
 
 const { displayName } = usePlayerNames()
 
@@ -733,6 +846,8 @@ type PurchaseFormState = {
   setName: string
   priceEuro: number | null
   cardsText: string
+  /** Who saw the Looster opened: confirms it before its cards join the cardpool. */
+  witness: string
 }
 
 type PurchaseCardImage = {
@@ -766,7 +881,7 @@ type ManualCardEntry = {
   printingsLoading: boolean
 }
 
-const today = new Date().toISOString().slice(0, 10)
+const today = leagueToday()
 
 const { user, isAdmin, ensureSession } = useAuth()
 await ensureSession()
@@ -791,6 +906,8 @@ type ConfirmRequest = {
   text: string
   confirmLabel: string
   danger?: boolean
+  /** A highlighted warning above the buttons. */
+  notice?: string
   resolve: (confirmed: boolean) => void
 }
 const confirmRequest = ref<ConfirmRequest | null>(null)
@@ -835,6 +952,7 @@ const form = reactive<PurchaseFormState>({
   setName: '',
   priceEuro: null,
   cardsText: '',
+  witness: '',
 })
 const cardEntryMode = ref<'list' | 'manual'>('list')
 const manualCardEntries = ref<ManualCardEntry[]>([])
@@ -917,13 +1035,44 @@ const lockedSets = computed(() => draftLockedSets(settings.value.dates, leagueCl
 const formSetLock = computed(() => findDraftLockedSet(lockedSets.value, form.set))
 const openStandardSets = computed(() => STANDARD_SETS.filter((set) => !findDraftLockedSet(lockedSets.value, set.code)))
 const shopItems = computed(() => getShopItems(settings.value, loosterCost.value))
-/** Single cards the player has not bought yet, by season, then those of later seasons. */
+/** Single cards on sale by season, then those of later seasons. */
 const cardsBySeason = computed(() => [
   ...shopCards.value.released.map((group) => ({ ...group, upcoming: false })),
   ...shopCards.value.upcoming.map((group) => ({ ...group, upcoming: true })),
-]
-  .map((group) => ({ ...group, items: group.items.filter((item) => !isShopItemOwned(item)) }))
-  .filter((group) => group.items.length))
+].filter((group) => group.items.length))
+
+/** Copies in the signed-in player's cardpool, by card name (front face for double-faced cards). */
+const ownCardCopies = ref(new Map<string, number>())
+let ownCardpoolRequestId = 0
+
+function shopCardKey(name: string) {
+  return cardNameKey(name.split(' // ')[0] ?? name)
+}
+
+function ownedCardCopies(name: string) {
+  return ownCardCopies.value.get(shopCardKey(name)) ?? 0
+}
+
+async function loadOwnCardpool() {
+  const playerName = currentPlayerName.value
+  const requestId = ++ownCardpoolRequestId
+  if (!playerName) {
+    ownCardCopies.value = new Map()
+    return
+  }
+  try {
+    const response = await $fetch<CardpoolResponse>(`/api/players/${encodeURIComponent(playerName)}/cardpool`)
+    if (requestId !== ownCardpoolRequestId) return
+    const copies = new Map<string, number>()
+    for (const card of response.cards) {
+      const key = shopCardKey(card.name)
+      copies.set(key, (copies.get(key) ?? 0) + Math.max(1, card.quantity ?? 1))
+    }
+    ownCardCopies.value = copies
+  } catch {
+    // The shop still sells without it; it only cannot mark the cards one has.
+  }
+}
 const selectedShopItem = computed<ShopItem | null>(() =>
   [...shopItems.value, ...shopCards.value.released.flatMap((group) => group.items)]
     .find((item) => item.id === selectedShopItemId.value) ?? shopItems.value[0] ?? null,
@@ -958,6 +1107,71 @@ watch(
   },
   { immediate: true },
 )
+
+// ── Witness: another active player confirms a Looster before its cards join the cardpool ──
+
+/** Players name a witness; admins recording a Looster for someone else may leave it out. */
+const witnessRequired = computed(() => !isAdmin.value || form.playerName === currentPlayerName.value)
+/** Active players (dormant ones are not offered) other than the buyer. */
+const witnessOptions = computed(() =>
+  (allPlayers.value ?? []).filter((name) => name.toLowerCase() !== form.playerName.toLowerCase()))
+watch(witnessOptions, (options) => {
+  if (form.witness && !options.includes(form.witness)) form.witness = ''
+})
+
+const { pendingLoosters, refreshPendingLoosters } = usePendingLoosters()
+const decidingWitnessId = ref('')
+
+/** The witness confirms while it waits for them; admins confirm any pending Looster but their own. */
+function canConfirmLooster(purchase: LoosterPurchaseRecord) {
+  const witness = purchase.witness
+  if (!witness || witness.status === 'confirmed') return false
+  if (awaitsWitness(purchase, currentPlayerName.value)) return true
+  return isAdmin.value && !isOwnPurchase(purchase)
+}
+
+function witnessStatusText(purchase: LoosterPurchaseRecord) {
+  const witness = purchase.witness
+  if (!witness) return ''
+  const name = displayName(witness.player)
+  if (witness.status === 'pending') return `⧗ Waiting for ${name} to confirm as witness · cards not in the cardpool yet`
+  if (witness.status === 'declined') return `× ${name} declined as witness · waiting for an admin`
+  return witness.decidedBy && witness.decidedBy.toLowerCase() !== witness.player.toLowerCase()
+    ? `✓ Confirmed by ${displayName(witness.decidedBy)} (admin) · witness ${name}`
+    : `✓ Witnessed by ${name}`
+}
+
+async function decideWitness(purchase: LoosterPurchaseRecord, action: 'confirm' | 'decline') {
+  if (decidingWitnessId.value) return
+  if (action === 'decline') {
+    const confirmed = await askConfirm({
+      eyebrow: 'Witness',
+      title: `Decline ${displayName(purchase.playerName)}'s Looster?`,
+      text: 'You say you did not see it opened. It stays pending, and an admin decides whether to confirm it.',
+      confirmLabel: 'Decline',
+      danger: true,
+    })
+    if (!confirmed) return
+  }
+
+  successMessage.value = ''
+  errorMessage.value = ''
+  decidingWitnessId.value = purchase.id
+  try {
+    await $fetch(`/api/players/${encodeURIComponent(purchase.playerName)}/purchases/${encodeURIComponent(purchase.id)}/witness`, {
+      method: 'POST',
+      body: { action },
+    })
+    successMessage.value = action === 'confirm'
+      ? `${displayName(purchase.playerName)}'s Looster is confirmed.${purchase.cards.length ? ' Its cards joined their cardpool.' : ''}`
+      : `You declined ${displayName(purchase.playerName)}'s Looster. An admin decides on it now.`
+  } catch (error: any) {
+    errorMessage.value = error?.data?.statusMessage ?? 'Failed to save your decision.'
+  } finally {
+    decidingWitnessId.value = ''
+    await Promise.all([refreshPendingLoosters(), loadPurchases()])
+  }
+}
 
 const spentByPlayer = computed(() => {
   const totals = new Map<string, number>()
@@ -996,6 +1210,53 @@ const ownedItemTypes = computed(() => new Set(
     .map((purchase) => purchase.type),
 ))
 
+// ── Prize-pool debt: no Loosters while a player owes the prize pool from before a season change ──
+
+const prizePoolItems = ref<PrizePoolItemRecord[]>([])
+const prizePoolLoaded = ref(false)
+
+function prizePoolLedger(playerName: string) {
+  const key = normalizeDeckIdentityKey(playerName)
+  return {
+    contributedEuro: prizePoolItems.value
+      .filter((item) => normalizeDeckIdentityKey(item.playerName) === key)
+      .reduce((sum, item) => sum + item.priceEuro, 0),
+    purchases: purchases.value.filter((purchase) => normalizeDeckIdentityKey(purchase.playerName) === key),
+  }
+}
+
+function loosterDebtFor(playerName: string) {
+  if (!playerName || !prizePoolLoaded.value || !purchasesLoaded.value) return null
+  const { contributedEuro, purchases: playerPurchases } = prizePoolLedger(playerName)
+  return loosterDebtBlock(settings.value, leagueClock.value, contributedEuro, playerPurchases)
+}
+
+const ownLoosterDebt = computed(() => loosterDebtFor(currentPlayerName.value))
+const formLoosterDebt = computed(() => (editingPurchaseId.value ? null : loosterDebtFor(form.playerName)))
+/** The debt holds the Looster back, unless an admin records it for another player (the server agrees). */
+const formLoosterDebtHolds = computed(() =>
+  Boolean(formLoosterDebt.value) && (!isAdmin.value || form.playerName === currentPlayerName.value))
+/** The week before a season change: what the signed-in player has to settle by then. */
+const ownSettlementWarning = computed(() => {
+  if (!prizePoolLoaded.value || !purchasesLoaded.value || ownLoosterDebt.value) return null
+  const change = upcomingSeasonChange(settings.value, leagueClock.value)
+  if (!change) return null
+  const { contributedEuro, purchases: playerPurchases } = prizePoolLedger(currentPlayerName.value)
+  const balanceEuro = prizePoolBalance(contributedEuro, playerPurchases, settings.value.shop.loosterPrizePoolShare, change.season.startDate)
+  return balanceEuro < 0 ? { ...change, balanceEuro } : null
+})
+
+async function loadPrizePoolItems() {
+  try {
+    const response = await $fetch<{ items: PrizePoolItemRecord[] }>('/api/prize-pool-items')
+    prizePoolItems.value = response.items ?? []
+    prizePoolLoaded.value = true
+  } catch {
+    // Without the items the shop cannot tell; the server still checks every Looster.
+    prizePoolLoaded.value = false
+  }
+}
+
 watch(
   viewMode,
   (mode) => {
@@ -1027,6 +1288,7 @@ watch(
 onMounted(() => {
   resetManualCardEntries()
   void loadPurchases()
+  void loadPrizePoolItems()
   void loadShopCards()
   window.addEventListener('keydown', onKeydown)
   window.addEventListener('keydown', onAltKey)
@@ -1111,18 +1373,23 @@ watch(viewMode, hideCardPreview)
 
 // Single cards show enlarged while Alt is held, as in the cardpool.
 const altHeld = ref(false)
-const hoveredShopCard = reactive({ url: '', x: 0, y: 0 })
+const hoveredShopCard = reactive({ name: '', url: '', x: 0, y: 0 })
+
+/** The card under the mouse while Alt is held: one of a later season shows in colour then. */
+function isShopCardPreviewed(name: string) {
+  return altHeld.value && !!hoveredShopCard.url && hoveredShopCard.name === name
+}
 watch([altHeld, hoveredShopCard], () => {
   if (!altHeld.value || !hoveredShopCard.url) return hideCardPreview()
   cardPreview.url = hoveredShopCard.url
   placeCardPreview(hoveredShopCard.x, hoveredShopCard.y)
 })
 
-function onShopCardMove(event: PointerEvent, url: string | undefined) {
+function onShopCardMove(event: PointerEvent, name: string, url: string | undefined) {
   tiltShopCard(event)
   if (event.pointerType !== 'mouse') return
   altHeld.value = event.altKey
-  Object.assign(hoveredShopCard, { url: url ?? '', x: event.clientX, y: event.clientY })
+  Object.assign(hoveredShopCard, { name, url: url ?? '', x: event.clientX, y: event.clientY })
 }
 
 function onShopCardLeave(event: PointerEvent) {
@@ -1177,8 +1444,10 @@ function openPurchaseModal() {
   showModal.value = true
 }
 
+/** Upgrades the player has unlocked, and once-only cards (The Prismatic Piper) they bought. Loosters and other single cards can be bought again and again. */
 function isShopItemOwned(item: ShopItem) {
   if (item.purchaseType === 'looster') return false
+  if (item.category === 'card' && !isOnceOnlyShopCard(item.name)) return false
   return ownedItemTypes.value.has(item.purchaseType)
 }
 
@@ -1206,10 +1475,16 @@ function getShopItemBadge(item: ShopItem) {
 function getShopItemButtonLabel(item: ShopItem) {
   if (isShopItemOwned(item)) return 'Owned'
   if (isAdmin.value && item.purchaseType === 'looster') return 'Purchase for player'
+  if (isHeldByLoosterDebt(item)) return 'Settle the prize pool first'
   if (!canAffordShopItem(item)) return 'Not enough L-Points'
   if (item.purchaseType === 'looster') return 'Purchase'
-  if (item.category === 'card') return 'Buy'
+  if (item.category === 'card') return ownedCardCopies(item.name) > 0 ? 'Buy another' : 'Buy'
   return 'Unlock'
+}
+
+/** A player who owes the prize pool from before the season change buys no Loosters (admins record them for others). */
+function isHeldByLoosterDebt(item: ShopItem) {
+  return item.purchaseType === 'looster' && !isAdmin.value && Boolean(ownLoosterDebt.value)
 }
 
 function isShopItemActionDisabled(item: ShopItem) {
@@ -1217,6 +1492,7 @@ function isShopItemActionDisabled(item: ShopItem) {
   const adminCanAssignLooster = isAdmin.value && item.purchaseType === 'looster'
   return isShopItemOwned(item)
     || isShopItemLocked(item)
+    || isHeldByLoosterDebt(item)
     || (cannotAfford && !adminCanAssignLooster)
 }
 
@@ -1229,7 +1505,7 @@ function openShopItem(item: ShopItem) {
     return
   }
 
-  void purchaseOnce(item)
+  void buyShopItem(item)
 }
 
 function closePurchaseModal() {
@@ -1246,19 +1522,28 @@ async function submitPurchaseAndClose() {
   }
 }
 
-/** Buys an upgrade or a single card for the signed-in player. */
-async function purchaseOnce(item: ShopItem) {
+/**
+ * Buys an upgrade or a single card for the signed-in player. A card already in
+ * their cardpool is bought as another copy, once they confirm they mean it.
+ */
+async function buyShopItem(item: ShopItem) {
   if (isShopItemActionDisabled(item) || !currentPlayerName.value) return
 
   const isCard = item.category === 'card'
-  // A bought card leaves the page without a pointerleave.
+  // The dialog covers the card, so it gets no pointerleave.
   hoveredShopCard.url = ''
   const verb = isCard ? 'Buy' : 'Unlock'
+  const copies = isCard ? ownedCardCopies(item.name) : 0
   const confirmed = await askConfirm({
     eyebrow: isCard ? 'Single card' : 'Commander upgrade',
     title: item.name,
     text: `${verb} it for ${fmt(item.cost)} L-Points. You keep ${fmt(round3(ownRemainingBalance.value - item.cost))} L-Points afterwards.`,
-    confirmLabel: `${verb} for ${fmt(item.cost)} L-Pts`,
+    notice: isCard && isOnceOnlyShopCard(item.name)
+      ? `You can buy ${item.name} only once, and it cannot be traded.`
+      : copies > 0
+        ? `You have ${copies === 1 ? 'this card' : `${copies} copies of this card`} in your cardpool already. Buy another copy anyway?`
+        : undefined,
+    confirmLabel: copies > 0 ? `Buy another for ${fmt(item.cost)} L-Pts` : `${verb} for ${fmt(item.cost)} L-Pts`,
   })
   if (!confirmed) return
 
@@ -1291,6 +1576,8 @@ async function purchaseOnce(item: ShopItem) {
 
 async function loadPurchases() {
   loadingPurchases.value = true
+  // Purchases (bought cards, returns, confirmed Loosters) change the cardpool too.
+  void loadOwnCardpool()
 
   try {
     const response = await $fetch<{ purchases: LoosterPurchaseRecord[] }>('/api/purchases')
@@ -1712,6 +1999,16 @@ async function submitPurchase() {
     return
   }
 
+  if (formLoosterDebt.value && formLoosterDebtHolds.value) {
+    errorMessage.value = loosterDebtMessage(formLoosterDebt.value, form.playerName === currentPlayerName.value)
+    return
+  }
+
+  if (!editingPurchaseId.value && witnessRequired.value && !form.witness) {
+    errorMessage.value = 'Name the witness who saw the Looster opened.'
+    return
+  }
+
   savingPurchase.value = true
 
   try {
@@ -1729,17 +2026,22 @@ async function submitPurchase() {
         priceEuro: form.priceEuro,
         cards: getSubmittedCards(),
         cardPrintings: getSubmittedCardPrintings(),
+        ...(!isEditing && form.witness ? { witness: form.witness } : {}),
       },
     })
 
-    successMessage.value = isEditing ? 'Purchase updated.' : 'Purchase saved.'
+    successMessage.value = isEditing
+      ? 'Purchase updated.'
+      : form.witness
+        ? `Looster saved. ${displayName(form.witness)} is asked to confirm it: its cards join the cardpool once they do.`
+        : 'Purchase saved.'
     if (isEditing) cancelEditPurchase()
     resetPurchaseFormSetFields()
     form.cardsText = ''
     formCardPrintings.value = []
     resetManualCardEntries()
     form.date = today
-    await loadPurchases()
+    await Promise.all([loadPurchases(), refreshPendingLoosters()])
     // Best-effort only: display card art from the selected set when Scryfall can find it.
     void ensurePurchaseAssetsLoaded()
   } catch (error: any) {
@@ -2084,6 +2386,92 @@ $faulty-color: #e0605a;
   &--error {
     background: rgba($faulty-color, 0.08);
     color: $faulty-color;
+  }
+}
+
+// ── Loosters to confirm (witness, admins) ────────────────────────────────────
+
+.shop-witness {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-3;
+  padding: $spacing-4;
+  border: 1px solid rgba($color-danger, 0.45);
+  border-left: 3px solid $color-danger;
+  background: rgba($color-danger, 0.06);
+
+  &__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: $spacing-2;
+  }
+
+  &__title {
+    margin: 0;
+    @include ui-label(0.78rem);
+    color: $color-text;
+  }
+
+  &__sub {
+    margin: 0;
+    font-size: $font-size-xs;
+    color: $color-text-muted;
+  }
+
+  &__list {
+    display: flex;
+    flex-direction: column;
+    gap: $spacing-2;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  &__item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: $spacing-3;
+    padding: $spacing-2 $spacing-3;
+    border: 1px solid $border-color;
+    background: rgba(0, 0, 0, 0.25);
+  }
+
+  &__what {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  &__buyer {
+    margin: 0;
+    font-weight: $font-weight-semibold;
+    color: $color-text;
+  }
+
+  &__looster {
+    margin: 0;
+    font-size: $font-size-sm;
+    color: $color-text-muted;
+  }
+
+  &__state {
+    margin: 0;
+    @include ui-label(0.6rem);
+    color: $color-warning;
+
+    &--declined {
+      color: $faulty-color;
+    }
+  }
+
+  &__actions {
+    display: flex;
+    gap: $spacing-2;
   }
 }
 
@@ -2465,6 +2853,7 @@ $faulty-color: #e0605a;
 
   // Above the raised card's shadow, which would dim the text.
   &__name,
+  &__rule,
   &__teaser {
     position: relative;
     z-index: 2;
@@ -2518,6 +2907,12 @@ $faulty-color: #e0605a;
     white-space: normal;
   }
 
+  &__rule {
+    @include ui-label(0.58rem);
+    letter-spacing: 0.1em;
+    color: $color-warning;
+  }
+
   &__teaser {
     width: 100%;
     padding: 6px 8px;
@@ -2525,6 +2920,46 @@ $faulty-color: #e0605a;
     @include ui-label(0.62rem);
     letter-spacing: 0.12em;
     color: $color-text-muted;
+  }
+
+  // Later seasons' cards: greyed out until they go on sale, in colour while Alt previews them.
+  &__img {
+    transition: filter 200ms ease-out;
+  }
+
+  &--upcoming &__img {
+    filter: grayscale(1) brightness(0.75);
+  }
+
+  &--upcoming.shop-card--previewed &__img {
+    filter: none;
+  }
+
+  // Cards already in the player's cardpool: framed, with a ribbon over the art.
+  &--owned &__tilt {
+    box-shadow: 0 0 0 2px $color-warning, 0 8px 22px rgba(0, 0, 0, 0.6);
+  }
+
+  &--owned &__art:hover &__tilt {
+    box-shadow: 0 0 0 2px $color-warning, 0 10px 28px 6px rgba(0, 0, 0, 0.7);
+  }
+
+  &__owned {
+    position: absolute;
+    top: 8%;
+    left: 50%;
+    z-index: 1;
+    transform: translateX(-50%);
+    max-width: 92%;
+    padding: 3px 8px;
+    border: 1px solid rgba($color-warning, 0.7);
+    border-radius: 2px;
+    background: rgba(0, 0, 0, 0.82);
+    @include ui-label(0.56rem);
+    letter-spacing: 0.1em;
+    white-space: nowrap;
+    color: $color-warning;
+    pointer-events: none;
   }
 }
 
@@ -2957,6 +3392,25 @@ $faulty-color: #e0605a;
       color: $color-text-muted;
     }
   }
+
+  // A Looster's witness: pending and declined ones keep their cards out of the cardpool.
+  &__witness {
+    margin: 0;
+    @include ui-label(0.62rem);
+    color: $color-text-muted;
+
+    &--pending {
+      color: $color-warning;
+    }
+
+    &--declined {
+      color: $faulty-color;
+    }
+
+    &--confirmed {
+      color: $done-color;
+    }
+  }
 }
 
 .shop-card-preview {
@@ -3104,6 +3558,18 @@ $faulty-color: #e0605a;
   max-width: 36rem;
   font-size: $font-size-sm;
   color: $color-text-muted;
+}
+
+// A warning in the yes/no dialog, e.g. buying a card one has already.
+.shop-dialog__notice {
+  max-width: 36rem;
+  padding: $spacing-2 $spacing-3;
+  border: 1px solid rgba($color-warning, 0.45);
+  border-left: 3px solid $color-warning;
+  background: rgba($color-warning, 0.08);
+  font-size: $font-size-sm;
+  color: $color-text;
+  text-align: left;
 }
 
 .shop-dialog__form {

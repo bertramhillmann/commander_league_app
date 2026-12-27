@@ -29,3 +29,10 @@ db_dump
 # Scanner runtime files, copied from node_modules on install (scripts/copyScannerAssets.mjs)
 public/ocr
 public/opencv
+
+# Playwright
+/test-results/
+/playwright-report/
+/blob-report/
+/playwright/.cache/
+/playwright/.auth/

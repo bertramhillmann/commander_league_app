@@ -6,6 +6,7 @@ import { getPlayerSession, isAdminUser } from '../../utils/playerAuth'
 import { formatPlayerName } from '~/utils/playerNames'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { leagueYearForDate } from '~/utils/leagueSettings'
+import { isWallTime, leagueTimeOf, parseGameStart } from '~/utils/timeZone'
 
 type GameUpdatePlayerInput = {
   name: string
@@ -30,7 +31,10 @@ export default defineEventHandler(async (event) => {
   }
 
   const body = await readBody<{
+    /** The day the game started (YYYY-MM-DD, German time), or a full ISO moment. */
     date?: string
+    /** When it started, HH:MM German time; without it a new day keeps the game's start time. */
+    time?: string
     hidden?: boolean
     players?: GameUpdatePlayerInput[]
   }>(event)
@@ -38,15 +42,20 @@ export default defineEventHandler(async (event) => {
   const update: Record<string, unknown> = {}
 
   if (body.date !== undefined) {
-    if (!body.date) {
+    let time = body.time
+    if (!isWallTime(time)) {
+      // Only the day was sent (older app builds): keep the time the game started at.
+      await connectToDatabase()
+      const existing = await Game.findOne({ gameId }).select('date').lean()
+      time = existing?.date ? leagueTimeOf(existing.date) : undefined
+    }
+    const startedAt = parseGameStart(body.date, time)
+    if (!startedAt) {
       throw createError({ statusCode: 400, statusMessage: 'Invalid game date' })
     }
-    update.date = new Date(body.date)
-    if (Number.isNaN((update.date as Date).getTime())) {
-      throw createError({ statusCode: 400, statusMessage: 'Invalid game date' })
-    }
+    update.date = startedAt
     // A game moved to another year moves to that year's league.
-    update.league = leagueYearForDate(update.date as Date)
+    update.league = leagueYearForDate(startedAt)
   }
 
   if (body.hidden !== undefined) {

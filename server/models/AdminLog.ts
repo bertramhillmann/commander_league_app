@@ -1,5 +1,5 @@
 import mongoose, { Schema, type Model } from 'mongoose'
-import { ADMIN_LOG_KINDS, type AdminLogDisplay, type AdminLogKind, type AdminLogReview, type AdminLogVia } from '~/utils/adminLog'
+import { ADMIN_LOG_KINDS, type AdminLogDisplay, type AdminLogEventSet, type AdminLogKind, type AdminLogReview, type AdminLogVia } from '~/utils/adminLog'
 
 /**
  * Cardpool changes admins keep an eye on: irregular cards a player added and
@@ -25,6 +25,8 @@ export interface IAdminLogEntry {
   decks?: string[]
   /** The starting display a player overshot (cards.initial-overshoot). */
   display?: AdminLogDisplay
+  /** The event and booster of an Event-Set (cards.event-set-added). */
+  eventSet?: AdminLogEventSet
   createdAt: Date
 }
 
@@ -56,6 +58,15 @@ const AdminLogSchema = new Schema<IAdminLogEntry>({
       setName: { type: String },
       boosters: { type: Number },
       expectedCards: { type: Number },
+    }, { _id: false }),
+    default: undefined,
+  },
+  eventSet: {
+    type: new Schema({
+      eventId: { type: String },
+      label: { type: String },
+      booster: { type: Number },
+      boosters: { type: Number },
     }, { _id: false }),
     default: undefined,
   },

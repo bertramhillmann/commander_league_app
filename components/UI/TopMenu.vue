@@ -34,6 +34,12 @@
           :aria-label="unexchangedLabel"
           :title="unexchangedLabel"
         >{{ unexchangedCount }}</span>
+        <span
+          v-if="item.to === '/shop' && witnessCount > 0"
+          class="top-menu__badge top-menu__badge--exchange"
+          :aria-label="witnessLabel"
+          :title="witnessLabel"
+        >{{ witnessCount }}</span>
       </NuxtLink>
     </div>
 
@@ -126,6 +132,11 @@
                   :class="{ 'drawer-rail__dot--exchange': unexchangedCount > 0 }"
                   aria-hidden="true"
                 />
+                <span
+                  v-if="item.to === '/shop' && witnessCount > 0"
+                  class="drawer-rail__dot drawer-rail__dot--exchange"
+                  aria-hidden="true"
+                />
               </NuxtLink>
             </nav>
           </section>
@@ -165,6 +176,12 @@
                   :aria-label="unexchangedLabel"
                   :title="unexchangedLabel"
                 >{{ unexchangedCount }}</span>
+                <span
+                  v-if="item.to === '/shop' && witnessCount > 0"
+                  class="top-menu__badge top-menu__badge--exchange"
+                  :aria-label="witnessLabel"
+                  :title="witnessLabel"
+                >{{ witnessCount }}</span>
               </NuxtLink>
               <template v-if="!user">
                 <div class="top-menu__drawer-divider" />
@@ -255,6 +272,12 @@ const { openCount: openTradeCount, unexchangedCount } = useOpenTrades()
 const unexchangedLabel = computed(() =>
   `${unexchangedCount.value} trade${unexchangedCount.value === 1 ? '' : 's'} with cards you still have to hand over`)
 if (import.meta.client) watchOpenTrades()
+
+// Loosters the player has to confirm as their witness: a red count next to "Shop".
+const { witnessCount } = usePendingLoosters()
+const witnessLabel = computed(() =>
+  `${witnessCount.value} Looster${witnessCount.value === 1 ? '' : 's'} waiting for you to confirm as witness`)
+if (import.meta.client) watchPendingLoosters()
 
 function isActive(item: NavItem) {
   const path = route.path

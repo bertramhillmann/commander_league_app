@@ -67,7 +67,7 @@
               <input v-model="form.standardSetsOnly" type="checkbox" class="toggle-field__input" />
               <span class="toggle-field__copy">
                 <span class="toggle-field__label">Only sets that were Standard legal</span>
-                <span class="toggle-field__hint">When on, Loosters, drafts and starting sets must come from a core set or expansion that was once Standard legal ({{ STANDARD_SETS.length }} sets). Irregular cards are not affected.</span>
+                <span class="toggle-field__hint">When on, Loosters, Event-Sets and starting sets must come from a core set or expansion that was once Standard legal ({{ STANDARD_SETS.length }} sets). Irregular cards, and Event-Sets of an event whose set the admins chose, are not affected.</span>
               </span>
             </label>
           </div>
@@ -102,7 +102,7 @@
           <div class="settings-card__header">
             <h2 class="settings-card__title">Single Cards <small class="shop-cards__total">{{ form.cards.length }}</small></h2>
             <p class="settings-card__subtitle">
-              Every player can buy each card once. Cards of a later season are shown in the shop already and can be bought once their season starts.
+              Players can buy a card as often as they like (The Prismatic Piper only once); the shop asks first when it is in their cardpool already. Cards of a later season are shown in the shop already and can be bought once their season starts.
             </p>
           </div>
 

@@ -2,8 +2,9 @@
  * The dates admins set beside the seasons (admin page "Dates"): the league's
  * draft and sealed events, and free dates such as big play sessions. Stored in
  * the league settings under `dates`. All days are YYYY-MM-DD and begin at
- * midnight UTC, like the seasons.
+ * midnight German time, like the seasons (utils/timeZone).
  */
+import { leagueDayStart } from '~/utils/timeZone'
 
 /** Draft / sealed events per league year. */
 export const MAX_DRAFT_EVENTS = 4
@@ -96,6 +97,28 @@ export function draftKindLabel(kind: DraftEventKind) {
   return kind === 'sealed' ? 'Sealed event' : 'Draft'
 }
 
+/** Boosters a player may add as the Event-Set of one draft or sealed event. */
+export const EVENT_SET_BOOSTERS = 6
+
+/**
+ * The events a player can add an Event-Set for: those whose day has begun (German
+ * time), latest first. Events without a day or an id are left out.
+ */
+export function openEventSetEvents(events: Partial<LeagueEvents> | null | undefined, now = Date.now()): DraftEvent[] {
+  return (events?.drafts ?? [])
+    .filter((event) => event.id && event.date && leagueDayStart(event.date) <= now)
+    .sort((left, right) => right.date.localeCompare(left.date))
+}
+
+/** "Sealed event · Foundations (FDN) · 13 Mar 2027": an event as the Event-Set source names it. */
+export function eventSetEventLabel(event: Pick<DraftEvent, 'kind' | 'date' | 'set' | 'setName'>) {
+  const set = event.set ? (event.setName ? `${event.setName} (${event.set.toUpperCase()})` : event.set.toUpperCase()) : event.setName
+  const day = event.date
+    ? new Date(`${event.date}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+    : ''
+  return [draftKindLabel(event.kind), set, day].filter(Boolean).join(' · ')
+}
+
 /** A set a draft or sealed event of the league is about, while that event is still to come. */
 export interface DraftLockedSet {
   set: string
@@ -119,7 +142,7 @@ export function draftLockedSets(events: Partial<LeagueEvents> | null | undefined
     if (event.set) bySet.set(event.set, [...(bySet.get(event.set) ?? []), event])
   }
   return [...bySet.entries()].flatMap(([set, list]) => {
-    if (list.some((event) => event.date && Date.parse(`${event.date}T00:00:00Z`) <= now)) return []
+    if (list.some((event) => event.date && leagueDayStart(event.date) <= now)) return []
     // The earliest decided day; undecided days come last.
     const next = [...list].sort((left, right) => (left.date || '9').localeCompare(right.date || '9'))[0]!
     return [{ set, setName: list.find((event) => event.setName)?.setName ?? '', kind: next.kind, date: next.date }]

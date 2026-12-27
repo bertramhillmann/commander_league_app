@@ -45,7 +45,7 @@
           <input v-model="form.seasons.enabled" type="checkbox" class="toggle-field__input" />
           <span class="toggle-field__copy">
             <span class="toggle-field__label">Split the league into seasons</span>
-            <span class="toggle-field__hint">Player Rating uses the current season for recent form. A season counts for a player from {{ SEASON_MINIMUM_GAMES }} games on.</span>
+            <span class="toggle-field__hint">Player Rating uses the current season for recent form. A finished season in which a player has fewer than {{ SEASON_MINIMUM_GAMES }} games scores 0 for them.</span>
           </span>
         </label>
 

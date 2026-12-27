@@ -108,6 +108,15 @@
             </li>
           </ul>
 
+          <p
+            v-if="purchase.witness && purchase.witness.status !== 'confirmed'"
+            class="ledger__witness"
+            :class="`ledger__witness--${purchase.witness.status}`"
+          >
+            <template v-if="purchase.witness.status === 'pending'">⧗ Waiting for {{ displayName(purchase.witness.player) }} to confirm as witness · cards not in the cardpool yet</template>
+            <template v-else>× {{ displayName(purchase.witness.player) }} declined as witness · waiting for an admin</template>
+          </p>
+
           <div v-if="purchase.returnRequest || canReturn" class="ledger__return">
             <p
               v-if="purchase.returnRequest"
@@ -602,6 +611,16 @@ watch(
     gap: $spacing-2 $spacing-3;
     padding-top: $spacing-2;
     border-top: 1px solid $border-color;
+  }
+
+  &__witness {
+    margin: 0;
+    @include ui-label(0.62rem);
+    color: $color-warning;
+
+    &--declined {
+      color: $color-danger;
+    }
   }
 
   &__return-status {

@@ -1,3 +1,5 @@
+import { isLoosterPending, type LoosterWitness } from '~/utils/loosterWitness'
+
 /**
  * Returning a shop purchase: the player asks on the purchase (shop history),
  * an admin confirms or denies it (admin page "Returns"). A confirmed return
@@ -64,7 +66,8 @@ export const MAX_RETURN_NOTE_LENGTH = 300
  * shows ('' when they can). The server also checks the cardpool: a bought card
  * that is no longer in it (traded away) cannot go back.
  */
-export function purchaseReturnBlock(purchase: { type: string, cards?: string[], returnRequest?: PurchaseReturnRequest | null }) {
+export function purchaseReturnBlock(purchase: { type: string, cards?: string[], returnRequest?: PurchaseReturnRequest | null, witness?: LoosterWitness | null }) {
+  if (isLoosterPending(purchase)) return 'This Looster waits for its witness or an admin to confirm it.'
   if (purchase.returnRequest?.status === 'pending') return 'A return is requested already.'
   if (purchase.returnRequest?.status === 'denied') return 'An admin denied the return of this purchase.'
   if (purchaseReturnKind(purchase.type) === 'looster' && (purchase.cards?.length ?? 0) > 0) {

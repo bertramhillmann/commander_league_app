@@ -176,6 +176,7 @@ import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { playerColorMap } from '~/utils/playerColors'
 import {
   cardNameKey,
+  isUntradableCard,
   DECK_COLOR_PALETTE,
   DEFAULT_CARDPOOL_SORT,
   filterCardpool,
@@ -372,7 +373,7 @@ function cardSearchTags(entry: CardpoolEntry): string[] {
   const tags: string[] = []
   if (entry.inDeck) tags.push('in deck', 'in decks')
   if (entry.reserved) tags.push('reserved', 'maybeboard')
-  if (entry.irregular) tags.push('irregular')
+  if (entry.irregular) tags.push('irregular', 'pending')
   if (wantlist.has(entry.name)) tags.push('wanted', 'wantlist')
   for (const owner of shownPoolCards.value.get(entry.id)?.owners ?? []) {
     const player = playerByKey.value.get(owner.key)
@@ -442,7 +443,7 @@ function decorateCard(entry: CardpoolEntry): CardTileDecor {
   const lines = [entry.name, ...owners.map((owner) => {
     const notes = [
       owner.inDeck ? 'in a deck' : owner.reserved ? 'on a Maybeboard' : '',
-      owner.irregular ? `${owner.irregular} irregular` : '',
+      owner.irregular ? `${owner.irregular} pending` : '',
     ].filter(Boolean)
     return `${playerByKey.value.get(owner.key)?.shownName ?? owner.key}: ${owner.quantity}×${notes.length ? ` · ${notes.join(' · ')}` : ''}`
   })]
@@ -482,6 +483,9 @@ const cardMenuItems = computed<CardMenuItem[]>(() => {
   const entry = cardMenuEntry.value
   if (!entry) return []
   const scryfall: CardMenuItem = { key: 'scryfall', label: 'View on Scryfall', icon: '↗', disabled: !entry.scryfallUri }
+  if (isUntradableCard(entry.name)) {
+    return [{ key: 'own', label: 'Not tradable', icon: '⇄', hint: 'This card stays with its player', disabled: true }, scryfall]
+  }
   if (otherOwners(entry.id).length === 0) {
     return [{ key: 'own', label: 'Only in your cardpool', icon: '★', hint: 'Nobody else has it to trade', disabled: true }, scryfall]
   }

@@ -59,6 +59,15 @@
             v-model="draftDate"
             type="date"
             class="game-card__date-input"
+            aria-label="Day the game started"
+          />
+          <input
+            v-if="isEditing"
+            v-model="draftTime"
+            type="time"
+            class="game-card__date-input game-card__date-input--time"
+            aria-label="Time the game started (German time)"
+            title="Start time, German time"
           />
           <button
             type="button"
@@ -271,6 +280,7 @@ import type { EditableGamePlayer, GameDocument } from '~/utils/gameTypes'
 import { TIER_META, type Tier } from '~/utils/tiers'
 import { getCommanderTierFromMMR } from '~/composables/useCommanderMMR'
 import { formatPlayerName } from '~/utils/playerNames'
+import { LEAGUE_TIME_ZONE, leagueDayOf, leagueTimeOf } from '~/utils/timeZone'
 
 const { displayName } = usePlayerNames()
 
@@ -302,6 +312,7 @@ const isEditing = ref(false)
 const saving = ref(false)
 const editorError = ref('')
 const draftDate = ref('')
+const draftTime = ref('')
 const draftPlayers = ref<EditableGamePlayer[]>([])
 const dragIndex = ref<number | null>(null)
 const confirmingDelete = ref(false)
@@ -328,6 +339,8 @@ const formattedDate = computed(() =>
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
+    // The day the game counts for, whatever the zone of the device.
+    timeZone: LEAGUE_TIME_ZONE,
   }),
 )
 
@@ -480,7 +493,10 @@ function rankDelta(playerName: string): number {
 }
 
 function resetDraft() {
-  draftDate.value = toDateInputValue(props.adminRawGame?.date ?? props.game.date)
+  // The day and time the game started, in German time.
+  const startedAt = props.adminRawGame?.date ?? props.game.date
+  draftDate.value = leagueDayOf(startedAt)
+  draftTime.value = leagueTimeOf(startedAt)
   draftPlayers.value = [...(props.adminRawGame?.players ?? props.game.players)]
     .map((player) => ({
       name: formatPlayerName(player.name),
@@ -556,6 +572,7 @@ async function saveChanges() {
       method: 'PUT',
       body: {
         date: draftDate.value,
+        time: draftTime.value,
         players: draftPlayers.value.map((player) => ({
           name: player.name.trim(),
           commander: player.commander.trim(),
@@ -590,14 +607,6 @@ async function deleteGame() {
   } finally {
     deleting.value = false
   }
-}
-
-function toDateInputValue(value: string | Date) {
-  const date = new Date(value)
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
 }
 
 function fmt(n: number): string {
@@ -903,6 +912,8 @@ function fmt(n: number): string {
     width: 150px;
     padding-block: 4px;
     color-scheme: dark;
+
+    &--time { width: 100px; }
   }
 
   &__error {

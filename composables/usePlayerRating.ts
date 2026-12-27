@@ -4,6 +4,8 @@ import {
   getResolvedLeagueSettings,
   getRuntimeLeagueSettings,
   hasActiveSeasons,
+  leagueYearForDate,
+  playerSeasonScore,
   SEASON_MINIMUM_GAMES,
   type LeagueSeasonRange,
   type LeagueSettingsDocument,
@@ -595,8 +597,7 @@ export function calculateRecentPerformanceScore(
         if (currentSeason) {
           return timestamp >= currentSeason.startMs && timestamp <= currentSeason.endMs
         }
-        const date = new Date(timestamp)
-        return currentSeasonYear !== null && date.getUTCFullYear() === currentSeasonYear
+        return currentSeasonYear !== null && leagueYearForDate(timestamp) === currentSeasonYear
       })
       .map((record) => {
         const context = contextByGameId.get(record.gameId)
@@ -646,16 +647,24 @@ export function calculateSeasonPointsScore(
 
   if (configuredSeasons.length > 0) {
     const now = cache.now ?? Date.now()
-    const startedSeasons = configuredSeasons.filter((season) => season.startMs <= now)
-    const seasonAverages = startedSeasons.flatMap((season) => {
-      const seasonRecords = records.filter((record) => {
-        const timestamp = gameTimeById.get(record.gameId)
-        return timestamp !== null && timestamp !== undefined && timestamp >= season.startMs && timestamp <= season.endMs
-      })
-
-      return seasonRecords.length > 0
-        ? [seasonRecords.reduce((sum, record) => sum + record.finalPoints, 0) / seasonRecords.length]
-        : []
+    const timedRecords = records.flatMap((record) => {
+      const timestamp = gameTimeById.get(record.gameId)
+      return timestamp === null || timestamp === undefined ? [] : [{ timestamp, points: record.finalPoints }]
+    })
+    const firstGameMs = timedRecords.length > 0
+      ? Math.min(...timedRecords.map((record) => record.timestamp))
+      : null
+    // A finished season below the minimum games scores 0 and still counts.
+    const seasonAverages = configuredSeasons.flatMap((season) => {
+      const score = playerSeasonScore(
+        timedRecords
+          .filter((record) => record.timestamp >= season.startMs && record.timestamp <= season.endMs)
+          .map((record) => record.points),
+        season,
+        now,
+        firstGameMs,
+      )
+      return score === null ? [] : [score]
     })
     const rawValue = average(seasonAverages)
 
@@ -674,7 +683,7 @@ export function calculateSeasonPointsScore(
     if (currentSeasonYear === null) return false
     const timestamp = gameTimeById.get(record.gameId)
     if (timestamp === null || timestamp === undefined) return false
-    return new Date(timestamp).getUTCFullYear() === currentSeasonYear
+    return leagueYearForDate(timestamp) === currentSeasonYear
   })
   const rawValue = currentSeasonRecords.length > 0
     ? currentSeasonRecords.reduce((sum, record) => sum + record.finalPoints, 0) / currentSeasonRecords.length
@@ -884,7 +893,7 @@ export function calculateActivityPointsScore(
     const seasonKey = configuredSeason
       ? `configured-${configuredSeason.index}`
       : date && !Number.isNaN(date.getTime())
-        ? `calendar-${date.getUTCFullYear()}`
+        ? `calendar-${leagueYearForDate(date)}`
         : 'unknown'
     gamesBySeason.set(seasonKey, (gamesBySeason.get(seasonKey) ?? 0) + 1)
   }
@@ -1308,7 +1317,7 @@ function getCurrentSeasonYear(gamesById: Map<string, PlayerRatingGame>) {
   const latest = [...gamesById.values()].at(-1)
   if (!latest) return null
   const date = new Date(latest.date)
-  return Number.isNaN(date.getTime()) ? null : date.getUTCFullYear()
+  return Number.isNaN(date.getTime()) ? null : leagueYearForDate(date)
 }
 
 function getCurrentSeasonRange(

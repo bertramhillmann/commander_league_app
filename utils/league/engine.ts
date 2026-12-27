@@ -1,11 +1,13 @@
 import { computeGamePoints } from '~/utils/placements'
 import { getMissedGameLoosterPoints, roundLoosterPoints } from '~/utils/loosterPoints'
 import { formatPlayerName } from '~/utils/playerNames'
+import { leagueDayOf } from '~/utils/timeZone'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import {
   buildLeagueSeasonRanges,
   getResolvedLeagueSettings,
   hasActiveSeasons,
+  playerSeasonScore,
   setRuntimeLeagueSettings,
   type LeagueSeasonRange,
   type LeagueSettingsDocument,
@@ -281,7 +283,10 @@ function buildSeasonAverageCache(
   }
 }
 
-/** Average points per game in each configured season (informational, not used for ranking). */
+/**
+ * Each configured season's score (average points per game; 0 for a finished season
+ * below the minimum games, see playerSeasonScore). Informational, not used for ranking.
+ */
 export function calculatePlayerSeasonAverages(
   playerName: string,
   gameRecords: Record<string, Record<string, PlayerGameRecord>>,
@@ -291,18 +296,22 @@ export function calculatePlayerSeasonAverages(
   if (!cache.active) return [] as Array<number | null>
 
   const referenceMs = referenceDate.getTime()
-  const playerRecordList = Object.values(gameRecords[playerName] ?? {})
-
-  return cache.seasons.map((season) => {
-    if (season.startMs > referenceMs) return null
-    const seasonRecords = playerRecordList.filter((record) => {
-      const timestamp = cache.timestampByGameId.get(record.gameId)
-      return timestamp !== null && timestamp !== undefined && timestamp >= season.startMs && timestamp <= season.endMs
-    })
-    return seasonRecords.length > 0
-      ? seasonRecords.reduce((sum, record) => sum + record.finalPoints, 0) / seasonRecords.length
-      : null
+  const timedRecords = Object.values(gameRecords[playerName] ?? {}).flatMap((record) => {
+    const timestamp = cache.timestampByGameId.get(record.gameId)
+    return timestamp === null || timestamp === undefined ? [] : [{ timestamp, points: record.finalPoints }]
   })
+  const firstGameMs = timedRecords.length > 0
+    ? Math.min(...timedRecords.map((record) => record.timestamp))
+    : null
+
+  return cache.seasons.map((season) => playerSeasonScore(
+    timedRecords
+      .filter((record) => record.timestamp >= season.startMs && record.timestamp <= season.endMs)
+      .map((record) => record.points),
+    season,
+    referenceMs,
+    firstGameMs,
+  ))
 }
 
 // ─── Player / commander metrics ───────────────────────────────────────────────
@@ -724,7 +733,8 @@ function yieldToEventLoop() {
 }
 
 function isoWeek(date: Date): number {
-  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()))
+  // The calendar day the game counts for (German time), whatever the zone of the machine.
+  const d = new Date(`${leagueDayOf(date)}T00:00:00Z`)
   d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7))
   const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1))
   return Math.ceil(((d.getTime() - yearStart.getTime()) / 86_400_000 + 1) / 7)
