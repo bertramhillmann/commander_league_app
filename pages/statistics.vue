@@ -1117,7 +1117,6 @@ const activePerfChartSubtitle = computed(() => {
 const totalScoreColumnTitle = [
   'Player Rating combines recent form, long-term performance, season points, win rate, pod diff, commander points, clutch play, and commander diversity.',
   'Recent games count more than old ones.',
-  'Low sample sizes are confidence-adjusted, so provisional players move more as they build a history.',
   'Pod diff starts at 0 and adds up, game by game, the placements a player finishes above or below the one commander MMR predicted.',
 ].join('\n')
 
@@ -1782,9 +1781,8 @@ function applyRatingSimulation<T extends { name: string, averageCommanderMmr: nu
   }
   const totalWeight = Object.values(breakdown).reduce((sum, entry) => sum + entry.weight, 0) || 1
   const weightedScore = Object.values(breakdown).reduce((sum, entry) => sum + entry.weightedContribution, 0) / totalWeight
-  const confidence = Math.max(0.45, Math.min(1, row.gamesPlayed / 12))
   const rating = settings.value.playerRating.minRating
-    + (Math.max(0, Math.min(100, weightedScore * confidence)) / 100)
+    + (Math.max(0, Math.min(100, weightedScore)) / 100)
       * (settings.value.playerRating.maxRating - settings.value.playerRating.minRating)
 
   return {
@@ -2419,7 +2417,6 @@ const ratingHover = reactive<{
   visible: boolean
   playerName: string
   provisional: boolean
-  gamesPlayed: number
   breakdown: Record<PlayerRatingBreakdownKey, RatingBreakdownEntry> | null
   x: number
   y: number
@@ -2427,7 +2424,6 @@ const ratingHover = reactive<{
   visible: false,
   playerName: '',
   provisional: false,
-  gamesPlayed: 0,
   breakdown: null,
   x: 0,
   y: 0,
@@ -2449,7 +2445,6 @@ function calcRatingPosition(e: MouseEvent) {
 function onRatingEnter(row: { name: string, provisional?: boolean, gamesPlayed: number, ratingBreakdown?: any }, e: MouseEvent) {
   ratingHover.playerName = row.name
   ratingHover.provisional = Boolean(row.provisional)
-  ratingHover.gamesPlayed = row.gamesPlayed
   ratingHover.breakdown = row.ratingBreakdown ?? null
   ratingHover.visible = true
   const pos = calcRatingPosition(e)
@@ -2641,7 +2636,7 @@ const enabledDashboardRatingFactorRows = computed(() =>
 )
 
 const ratingHoverRows = computed(() =>
-  ratingFactorPoints(ratingHover.breakdown, ratingHover.gamesPlayed, settings.value.playerRating),
+  ratingFactorPoints(ratingHover.breakdown, settings.value.playerRating),
 )
 
 type CatchupHoverData = {

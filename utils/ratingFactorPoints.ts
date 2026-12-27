@@ -37,13 +37,11 @@ export function ratingFactorWeight(rating: PlayerRatingConfig, key: PlayerRating
 /** Every factor with weight, largest share first. Empty without a breakdown. */
 export function ratingFactorPoints(
   breakdown: RatingBreakdown | null | undefined,
-  gamesPlayed: number,
   rating: PlayerRatingConfig,
 ): RatingFactorPoints[] {
   if (!breakdown) return []
 
   const totalFactorWeight = Object.values(rating.weights).reduce((sum, weight) => sum + weight, 0) || 1
-  const confidenceMultiplier = Math.min(1, Math.max(0.45, gamesPlayed / 12))
   const ratingSpan = Math.max(0, rating.maxRating - rating.minRating)
 
   return RATING_FACTOR_LABELS
@@ -51,7 +49,7 @@ export function ratingFactorPoints(
     .map(entry => ({
       ...entry,
       color: RATING_FACTOR_COLORS[entry.key],
-      value: r3(((breakdown[entry.key]?.weightedContribution ?? 0) / totalFactorWeight) * confidenceMultiplier / 100 * ratingSpan),
+      value: r3(((breakdown[entry.key]?.weightedContribution ?? 0) / totalFactorWeight) / 100 * ratingSpan),
       maxValue: r3((ratingFactorWeight(rating, entry.key) / totalFactorWeight) * ratingSpan),
     }))
     .sort((left, right) => right.maxValue - left.maxValue || left.label.localeCompare(right.label))
@@ -70,7 +68,7 @@ export function podDiffSummary(
 ): { value: string, title: string } | null {
   const entry = breakdown?.commanderMMRContext
   if (!entry || gamesPlayed <= 0) return null
-  const points = ratingFactorPoints(breakdown, gamesPlayed, rating).find(row => row.key === 'commanderMMRContext')
+  const points = ratingFactorPoints(breakdown, rating).find(row => row.key === 'commanderMMRContext')
   return {
     value: formatPodDiff(entry.rawValue),
     title: points

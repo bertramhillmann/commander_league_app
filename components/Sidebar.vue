@@ -108,7 +108,7 @@
         </div>
         <div v-else class="rating-sidebar__content">
           <section class="rating-sidebar__overview">
-            <div class="rating-sidebar__stats">
+            <div class="rating-sidebar__stats rating-sidebar__stats--three">
               <div class="rating-sidebar__stat">
                 <span class="rating-sidebar__stat-value"><IconsPlayerRatingIcon :size="13" />{{ Math.round(detail?.rating ?? 0) }}</span>
                 <span class="rating-sidebar__stat-label">Current Rating</span>
@@ -116,10 +116,6 @@
               <div class="rating-sidebar__stat">
                 <span class="rating-sidebar__stat-value">{{ fmt(detail.weightedScore) }}</span>
                 <span class="rating-sidebar__stat-label">Weighted Score</span>
-              </div>
-              <div class="rating-sidebar__stat">
-                <span class="rating-sidebar__stat-value">{{ Math.round(detail.confidenceMultiplier * 100) }}%</span>
-                <span class="rating-sidebar__stat-label">Confidence</span>
               </div>
               <div class="rating-sidebar__stat">
                 <span class="rating-sidebar__stat-value">{{ detail.gamesPlayed }}</span>
@@ -137,13 +133,7 @@
                 <strong>{{ fmt(detail.weightedScore) }}</strong>.
               </div>
               <div class="rating-sidebar__formula-line">
-                3. The weighted score is scaled by confidence:
-                <strong>{{ fmt(detail.weightedScore) }}</strong>
-                ×
-                <strong>{{ fmt(detail.confidenceMultiplier) }}</strong>.
-              </div>
-              <div class="rating-sidebar__formula-line">
-                4. The adjusted score is mapped into the rating band
+                3. The weighted score is mapped into the rating band
                 <strong>{{ detail.minRating }}</strong>
                 -
                 <strong>{{ detail.maxRating }}</strong>
@@ -501,12 +491,10 @@ function buildAlignedRatingSeries(
 
 function toRatingContribution(
   factor: Pick<PlayerRatingFactorDetail, 'weightedContribution'>,
-  confidenceMultiplier: number,
 ) {
   const ratingSpan = Math.max(0, settings.value.playerRating.maxRating - settings.value.playerRating.minRating)
   return round3(
     (factor.weightedContribution / totalFactorWeight.value)
-    * confidenceMultiplier
     / 100
     * ratingSpan,
   )
@@ -526,7 +514,7 @@ function buildAverageFactorContributionSeries(key: PlayerRatingBreakdownKey): Ar
       const snapshot = historyMap.get(timelineEntry.gameId)
       if (snapshot) {
         started[index] = true
-        lastContributions[index] = toRatingContribution(snapshot.factors[key], snapshot.confidenceMultiplier)
+        lastContributions[index] = toRatingContribution(snapshot.factors[key])
       }
       if (started[index] && lastContributions[index] !== null) {
         activeContributions.push(lastContributions[index])
@@ -618,11 +606,11 @@ const comparisonDetail = computed(() => {
         note: PLAYER_RATING_FACTOR_META[key].note,
         tip: PLAYER_RATING_FACTOR_META[key].tip,
         delta: round3(
-          toRatingContribution(targetCurrent, detail.value.current?.confidenceMultiplier ?? 0)
-          - toRatingContribution(viewerCurrent, compareDetail.value.current?.confidenceMultiplier ?? 0),
+          toRatingContribution(targetCurrent)
+          - toRatingContribution(viewerCurrent),
         ),
-        targetContribution: toRatingContribution(targetCurrent, detail.value.current?.confidenceMultiplier ?? 0),
-        viewerContribution: toRatingContribution(viewerCurrent, compareDetail.value.current?.confidenceMultiplier ?? 0),
+        targetContribution: toRatingContribution(targetCurrent),
+        viewerContribution: toRatingContribution(viewerCurrent),
       }
     })
     .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
@@ -681,14 +669,8 @@ const comparisonFactorPanels = computed(() => {
       const targetCurrent = comparisonDetail.value?.target.current?.factors[key]
       const viewerCurrent = comparisonDetail.value?.viewer.current?.factors[key]
       if (!targetCurrent || !viewerCurrent) return null
-      const targetContribution = toRatingContribution(
-        targetCurrent,
-        comparisonDetail.value.target.current?.confidenceMultiplier ?? 0,
-      )
-      const viewerContribution = toRatingContribution(
-        viewerCurrent,
-        comparisonDetail.value.viewer.current?.confidenceMultiplier ?? 0,
-      )
+      const targetContribution = toRatingContribution(targetCurrent)
+      const viewerContribution = toRatingContribution(viewerCurrent)
 
       return {
         key,
@@ -717,7 +699,7 @@ const comparisonFactorPanels = computed(() => {
                 color: COMPARISON_TARGET_COLOR,
                 ...buildAlignedRatingSeries(
                   comparisonDetail.value.target.history,
-                  (entry) => toRatingContribution(entry.factors[key], entry.confidenceMultiplier),
+                  (entry) => toRatingContribution(entry.factors[key]),
                   (entry) => formatRawFactorValue(key, entry.factors[key].rawValue, entry.factors[key].detailLines),
                 ),
               },
@@ -726,7 +708,7 @@ const comparisonFactorPanels = computed(() => {
                 color: COMPARISON_VIEWER_COLOR,
                 ...buildAlignedRatingSeries(
                   comparisonDetail.value.viewer.history,
-                  (entry) => toRatingContribution(entry.factors[key], entry.confidenceMultiplier),
+                  (entry) => toRatingContribution(entry.factors[key]),
                   (entry) => formatRawFactorValue(key, entry.factors[key].rawValue, entry.factors[key].detailLines),
                 ),
               },
@@ -746,7 +728,7 @@ const factorPanels = computed(() =>
       return {
         key,
         current,
-        ratingContribution: toRatingContribution(current, detail.value?.current?.confidenceMultiplier ?? 0),
+        ratingContribution: toRatingContribution(current),
         series: key === 'seasonPoints'
           ? [
               ...buildSeasonScoreSeries(props.playerName, factorColors[key]),
@@ -762,7 +744,7 @@ const factorPanels = computed(() =>
                 color: factorColors[key],
                 ...buildAlignedRatingSeries(
                   detail.value?.history ?? [],
-                  (entry) => toRatingContribution(entry.factors[key], entry.confidenceMultiplier),
+                  (entry) => toRatingContribution(entry.factors[key]),
                   (entry) => formatRawFactorValue(key, entry.factors[key].rawValue, entry.factors[key].detailLines),
                 ),
               },
@@ -959,6 +941,10 @@ function formatGameDate(value: string | Date | undefined) {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: $spacing-3;
+}
+
+.rating-sidebar__stats--three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .rating-sidebar__stat {

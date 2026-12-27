@@ -907,7 +907,6 @@ const playerRatingDetail = computed(() => {
 // The rating hover: the same standing breakdown, settings and figures as the standings table.
 const profileRatingPieRows = computed(() => ratingFactorPoints(
   playerStanding.value?.ratingBreakdown,
-  player.value?.gamesPlayed ?? 0,
   reactiveLeagueSettings.value.playerRating,
 ))
 const podDiff = computed(() => podDiffSummary(

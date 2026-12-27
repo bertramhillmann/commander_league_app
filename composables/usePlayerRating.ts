@@ -67,7 +67,6 @@ export type PlayerRatingSnapshot = {
   weightedScore: number
   provisional: boolean
   gamesPlayed: number
-  confidenceMultiplier: number
   breakdown: Record<PlayerRatingBreakdownKey, RatingBreakdownEntry>
   factors: Record<PlayerRatingBreakdownKey, PlayerRatingFactorDetail>
 }
@@ -79,7 +78,6 @@ export type PlayerRatingDetail = {
   weightedScore: number
   provisional: boolean
   gamesPlayed: number
-  confidenceMultiplier: number
   minRating: number
   maxRating: number
   provisionalGames: number
@@ -148,7 +146,6 @@ type ScoreResult = {
 
 type RatingComputation = {
   result: PlayerRatingResult
-  confidenceMultiplier: number
   factors: Record<PlayerRatingBreakdownKey, PlayerRatingFactorDetail>
 }
 
@@ -364,7 +361,6 @@ function computePlayerRatingDetail(input: CalculatePlayerRatingInput): PlayerRat
       weightedScore: partialComputation.result.weightedScore,
       provisional: partialComputation.result.provisional,
       gamesPlayed: partialPlayer.gamesPlayed,
-      confidenceMultiplier: partialComputation.confidenceMultiplier,
       breakdown: partialComputation.result.breakdown,
       factors: partialComputation.factors,
     } satisfies PlayerRatingSnapshot
@@ -377,7 +373,6 @@ function computePlayerRatingDetail(input: CalculatePlayerRatingInput): PlayerRat
     weightedScore: computation.result.weightedScore,
     provisional: computation.result.provisional,
     gamesPlayed: input.player.gamesPlayed,
-    confidenceMultiplier: computation.confidenceMultiplier,
     minRating: settings.playerRating.minRating,
     maxRating: settings.playerRating.maxRating,
     provisionalGames: settings.playerRating.provisionalGames,
@@ -461,10 +456,8 @@ function buildPlayerRatingComputation(
   const weightedScore = round3(
     Object.values(breakdown).reduce((sum, entry) => sum + entry.weightedContribution, 0) / totalWeight,
   )
-  const activityConfidence = clamp(input.player.gamesPlayed / 12, 0.45, 1)
-  const weightedWithConfidence = round3(weightedScore * activityConfidence)
   const ratingSpan = Math.max(0, config.maxRating - config.minRating)
-  const rating = round3(config.minRating + (clamp(weightedWithConfidence, 0, 100) / 100) * ratingSpan)
+  const rating = round3(config.minRating + (clamp(weightedScore, 0, 100) / 100) * ratingSpan)
   const factors = buildFactorDetails(
     input.player,
     breakdown,
@@ -488,10 +481,9 @@ function buildPlayerRatingComputation(
       system: 'composite',
       rating,
       provisional: input.player.gamesPlayed < config.provisionalGames,
-      weightedScore: clamp(weightedWithConfidence, 0, 100),
+      weightedScore: clamp(weightedScore, 0, 100),
       breakdown,
     },
-    confidenceMultiplier: activityConfidence,
     factors,
   }
 }
@@ -516,10 +508,8 @@ function buildScoreOnlyComputation(
 
   const totalWeight = Object.values(weights).reduce((sum, weight) => sum + weight, 0) || 1
   const weightedScore = round3(weightedSum / totalWeight)
-  const activityConfidence = clamp(input.player.gamesPlayed / 12, 0.45, 1)
-  const weightedWithConfidence = round3(weightedScore * activityConfidence)
   const ratingSpan = Math.max(0, config.maxRating - config.minRating)
-  const rating = round3(config.minRating + (clamp(weightedWithConfidence, 0, 100) / 100) * ratingSpan)
+  const rating = round3(config.minRating + (clamp(weightedScore, 0, 100) / 100) * ratingSpan)
 
   return {
     result: {
@@ -528,11 +518,10 @@ function buildScoreOnlyComputation(
       system: 'composite',
       rating,
       provisional: input.player.gamesPlayed < config.provisionalGames,
-      weightedScore: clamp(weightedWithConfidence, 0, 100),
+      weightedScore: clamp(weightedScore, 0, 100),
       // Score-only callers read the rating alone; share one placeholder breakdown.
       breakdown: (scoreOnlyPlaceholders ??= { breakdown: createZeroBreakdown(), factors: createZeroFactorDetails() }).breakdown,
     },
-    confidenceMultiplier: activityConfidence,
     factors: scoreOnlyPlaceholders.factors,
   }
 }
@@ -1090,7 +1079,6 @@ function buildFallbackSnapshot(computation: RatingComputation) {
     weightedScore: computation.result.weightedScore,
     provisional: computation.result.provisional,
     gamesPlayed: 0,
-    confidenceMultiplier: computation.confidenceMultiplier,
     breakdown: computation.result.breakdown,
     factors: computation.factors,
   } satisfies PlayerRatingSnapshot

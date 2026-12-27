@@ -128,7 +128,7 @@ function emptySnapshot(rating: number): PlayerRatingSnapshot {
   ) as PlayerRatingSnapshot['breakdown']
   return {
     gameId: '', date: '', label: '', system: 'composite', commander: '', placement: 0,
-    rating, weightedScore: 0, provisional: true, gamesPlayed: 0, confidenceMultiplier: 0,
+    rating, weightedScore: 0, provisional: true, gamesPlayed: 0,
     breakdown, factors: {} as PlayerRatingSnapshot['factors'],
   }
 }
@@ -158,8 +158,7 @@ const ratingSpan = computed(() =>
 
 function toRatingContribution(snapshot: PlayerRatingSnapshot, key: PlayerRatingBreakdownKey) {
   const scoreShare = snapshot.breakdown[key].weightedContribution / totalFactorWeight.value
-  const confidenceAdjustedShare = scoreShare * snapshot.confidenceMultiplier
-  return (confidenceAdjustedShare / 100) * ratingSpan.value
+  return (scoreShare / 100) * ratingSpan.value
 }
 
 // ── Explanations: how each value comes about ───────────────────────────────────
