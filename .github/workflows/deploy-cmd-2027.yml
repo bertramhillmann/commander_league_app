@@ -1,0 +1,41 @@
+name: Deploy cmd-2027
+
+on:
+  push:
+    branches: ['2027']
+
+permissions: {}
+
+concurrency:
+  group: deploy-cmd-2027
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.repository == 'bertramhillmann/commander_league_app' && vars.CMD_2027_ENABLED == 'true' && !github.event.deleted
+    environment: cmd-2027
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Trigger the restricted deployment command over SSH
+        shell: bash
+        env:
+          HOST: ${{ secrets.CMD_2027_HOST }}
+          SSH_KEY: ${{ secrets.CMD_2027_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.CMD_2027_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          : "${HOST:?Missing host}" "${SSH_KEY:?Missing deploy key}" "${KNOWN_HOSTS:?Missing host key}"
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf -- "$dir"' EXIT
+          printf '%s\n' "$SSH_KEY" > "$dir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$dir/known_hosts"
+          unset SSH_KEY KNOWN_HOSTS
+
+          # The dedicated key is restricted to a server-side command.
+          ssh -T -F /dev/null -i "$dir/key" \
+            -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/known_hosts" \
+            -o ConnectTimeout=15 -o ServerAliveInterval=30 \
+            "root@$HOST" "deploy $GITHUB_SHA"
