@@ -185,58 +185,71 @@
           </p>
         </header>
 
-        <ul v-for="group in cardsBySeason" :key="group.season" class="shop-cards">
-          <li
-            v-for="item in group.items"
-            :key="item.id"
-            class="shop-card"
-            :class="{
-              'shop-card--upcoming': group.upcoming,
-              'shop-card--previewed': isShopCardPreviewed(item.name),
-              'shop-card--owned': ownedCardCopies(item.name) > 0,
-            }"
-          >
-            <div
-              class="shop-card__art"
-              @pointermove="onShopCardMove($event, item.name, shopCardImages[item.name])"
-              @pointerleave="onShopCardLeave"
+        <section
+          v-for="group in cardsBySeason"
+          :key="group.season"
+          class="shop-season"
+          :class="{ 'shop-season--upcoming': group.upcoming }"
+          :aria-labelledby="`shop-season-${group.season}`"
+        >
+          <header class="shop-season__head">
+            <h3 :id="`shop-season-${group.season}`" class="shop-season__title">Season {{ group.season }}</h3>
+            <span class="shop-season__rule" aria-hidden="true" />
+            <span class="shop-season__tag">{{ group.upcoming ? 'Coming soon' : 'On sale' }}</span>
+          </header>
+          <ul class="shop-cards">
+            <li
+              v-for="item in group.items"
+              :key="item.id"
+              class="shop-card"
+              :class="{
+                'shop-card--upcoming': group.upcoming,
+                'shop-card--previewed': isShopCardPreviewed(item.name),
+                'shop-card--owned': ownedCardCopies(item.name) > 0,
+              }"
             >
-              <div class="shop-card__tilt">
-                <span v-if="ownedCardCopies(item.name) > 0" class="shop-card__owned">
-                  In your cardpool<template v-if="ownedCardCopies(item.name) > 1"> ×{{ ownedCardCopies(item.name) }}</template>
-                </span>
-                <img
-                  v-if="shopCardImages[item.name]"
-                  :src="shopCardImages[item.name]"
-                  :alt="item.name"
-                  class="shop-card__img"
-                  loading="lazy"
-                  decoding="async"
-                >
-                <span v-else class="shop-card__img shop-card__img--plate" aria-hidden="true">{{ item.name }}</span>
-                <span class="shop-card__glow" aria-hidden="true" />
+              <div
+                class="shop-card__art"
+                @pointermove="onShopCardMove($event, item.name, shopCardImages[item.name])"
+                @pointerleave="onShopCardLeave"
+              >
+                <div class="shop-card__tilt">
+                  <span v-if="ownedCardCopies(item.name) > 0" class="shop-card__owned">
+                    In your cardpool<template v-if="ownedCardCopies(item.name) > 1"> ×{{ ownedCardCopies(item.name) }}</template>
+                  </span>
+                  <img
+                    v-if="shopCardImages[item.name]"
+                    :src="shopCardImages[item.name]"
+                    :alt="item.name"
+                    class="shop-card__img"
+                    loading="lazy"
+                    decoding="async"
+                  >
+                  <span v-else class="shop-card__img shop-card__img--plate" aria-hidden="true">{{ item.name }}</span>
+                  <span class="shop-card__glow" aria-hidden="true" />
+                </div>
               </div>
-            </div>
-            <h3 class="shop-card__name">{{ item.name }}</h3>
-            <p v-if="isOnceOnlyShopCard(item.name)" class="shop-card__rule">Once per player · not tradable</p>
-            <p class="shop-item__price shop-card__price">
-              <span class="shop-item__price-amount">{{ fmt(item.cost) }}</span>
-              <span class="shop-item__price-unit">L-Pts</span>
-            </p>
-            <!-- Later seasons: on view, on sale once their season starts. -->
-            <p v-if="group.upcoming" class="shop-card__teaser">Coming in Season {{ group.season }}</p>
-            <button
-              v-else
-              type="button"
-              class="shop-item__buy shop-card__buy"
-              :disabled="isShopItemActionDisabled(item) || savingPurchase"
-              :aria-label="`${getShopItemButtonLabel(item)}: ${item.name}`"
-              @click="openShopItem(item)"
-            >
-              {{ getShopItemButtonLabel(item) }}
-            </button>
-          </li>
-        </ul>
+              <h4 class="shop-card__name">{{ item.name }}</h4>
+              <p v-if="isOnceOnlyShopCard(item.name)" class="shop-card__rule">Once per player · not tradable</p>
+              <p class="shop-item__price shop-card__price">
+                <span class="shop-item__price-amount">{{ fmt(item.cost) }}</span>
+                <span class="shop-item__price-unit">L-Pts</span>
+              </p>
+              <!-- Later seasons: on view, on sale once their season starts. -->
+              <p v-if="group.upcoming" class="shop-card__teaser">Coming in Season {{ group.season }}</p>
+              <button
+                v-else
+                type="button"
+                class="shop-item__buy shop-card__buy"
+                :disabled="isShopItemActionDisabled(item) || savingPurchase"
+                :aria-label="`${getShopItemButtonLabel(item)}: ${item.name}`"
+                @click="openShopItem(item)"
+              >
+                {{ getShopItemButtonLabel(item) }}
+              </button>
+            </li>
+          </ul>
+        </section>
       </section>
 
       <!-- ─── Purchase history ─── -->
@@ -2827,10 +2840,64 @@ $faulty-color: #e0605a;
   margin: 0;
   padding: 0;
   list-style: none;
+}
 
-  // Each season starts on a row of its own.
+// Each season in a panel of its own, headed by its number and whether it is on sale.
+.shop-season {
+  padding: $spacing-4 $spacing-6 $spacing-6;
+  border: 1px solid rgba($color-accent, 0.22);
+  background: rgba(0, 0, 0, 0.22);
+
   & + & {
     margin-top: $spacing-8;
+  }
+
+  &__head {
+    display: flex;
+    align-items: center;
+    gap: $spacing-3;
+    margin-bottom: $spacing-4;
+  }
+
+  &__title {
+    font-size: $font-size-lg;
+    color: $color-accent;
+    white-space: nowrap;
+  }
+
+  &__rule {
+    flex: 1;
+    @include rule;
+  }
+
+  &__tag {
+    padding: 2px 10px;
+    border: 1px solid rgba($color-accent, 0.4);
+    @include ui-label(0.62rem);
+    letter-spacing: 0.12em;
+    color: $color-accent;
+    white-space: nowrap;
+  }
+
+  // Later seasons: quieter, so the cards on sale stand out.
+  &--upcoming {
+    border-style: dashed;
+    border-color: $border-color-strong;
+    background: rgba(0, 0, 0, 0.12);
+  }
+
+  &--upcoming &__title,
+  &--upcoming &__tag {
+    color: $color-text-muted;
+  }
+
+  &--upcoming &__tag {
+    border-style: dashed;
+    border-color: $border-color-strong;
+  }
+
+  &--upcoming &__rule {
+    @include rule($color-text-muted, 0.3);
   }
 }
 
@@ -4105,6 +4172,10 @@ select.shop-field__input {
 }
 
 @media (max-width: $breakpoint-sm) {
+  .shop-season {
+    padding: $spacing-3 $spacing-3 $spacing-4;
+  }
+
   .shop-cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

@@ -58,11 +58,14 @@ export const COMMANDER_MMR_CONFIG = {
   baseChange: 100,
   minPlayers: 2,
   precision: 2,
+  // Every 1 % of MMR difference changes a duel by 2 %. Real MMRs only spread about
+  // 1500–2200 (a 47 % gap), so a factor of 1 left upsets worth little. All four are
+  // equal so that each duel is zero-sum: the winner gains what the loser loses.
   rating: {
-    winUpsideFactor: 1,
-    winDownsideFactor: 1,
-    lossDownsideFactor: 1,
-    lossUpsideReliefFactor: 4,
+    winUpsideFactor: 2,
+    winDownsideFactor: 2,
+    lossDownsideFactor: 2,
+    lossUpsideReliefFactor: 2,
     minMultiplier: 0.1,
     maxMultiplier: 3,
   },
