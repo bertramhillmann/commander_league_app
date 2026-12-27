@@ -1,6 +1,6 @@
 import { randomInt, randomUUID } from 'node:crypto'
 import {
-  AREA_TEXT_MAX, LIBRARY_TOP, MAX_AREAS, MAX_DIE_SIDES, PLAY_ZONES, canHandle, isBasicLand, scryfallImage,
+  AREA_TEXT_MAX, LIBRARY_TOP, MAX_AREAS, MAX_DIE_SIDES, PLAY_ZONES, canHandle, isBasicLandCard, scryfallImage,
   type FinishVote, type LiveTable, type LogPart, type PlayPlacement, type PlayZone, type RestartVote, type TableArea, type TableCard,
   type TableEvent, type TableLogEntry, type TablePlayer, type TableSleeve, type TableView,
 } from '../../utils/play'
@@ -374,7 +374,7 @@ const BASIC_ORDER = ['plains', 'island', 'swamp', 'mountain', 'forest', 'wastes'
 function basicsIn(library: LiveCard[]) {
   const found = new Map<string, { name: string, count: number }>()
   for (const card of library) {
-    if (!isBasicLand(card)) continue
+    if (!isBasicLandCard(card)) continue
     const key = card.name.toLowerCase()
     const entry = found.get(key)
     if (entry) entry.count++
@@ -723,7 +723,7 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
       const name = typeof action.name === 'string' ? action.name.toLowerCase() : ''
       const zone = action.zone === 'hand' || action.zone === 'battlefield' ? action.zone : undefined
       if (!name || !zone || seat.bottomRemaining) return false
-      const card = seat.library.find(entry => isBasicLand(entry) && entry.name.toLowerCase() === name)
+      const card = seat.library.find(entry => isBasicLandCard(entry) && entry.name.toLowerCase() === name)
       if (!card || !moveCard(table, seat, card, { zone }, false, true)) return false
       seat.searching = false
       shuffleLibrary(seat)

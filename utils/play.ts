@@ -327,7 +327,7 @@ export function isLandCard(card: Pick<TableCard, 'name' | 'typeLine' | 'faceDown
 }
 
 // Whether a card is a basic land: its type line says so, or, without one, its name does.
-export function isBasicLand(card: Pick<TableCard, 'name' | 'typeLine'>) {
+export function isBasicLandCard(card: Pick<TableCard, 'name' | 'typeLine'>) {
   if (card.typeLine) return /\bBasic\b/.test(card.typeLine) && /\bLand\b/.test(card.typeLine)
   return BASIC_LAND_NAMES.has(card.name?.toLowerCase() ?? '')
 }
