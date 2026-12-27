@@ -29,3 +29,18 @@ export function displayNameProblem(value: string): string | null {
 export function impersonationKey(value: string) {
   return value.normalize('NFKC').toLowerCase().replace(/[\s,\-_.']+/g, '')
 }
+
+/** Replaces the given internal names in a text, as whole words, with what `displayName` shows for them. */
+export function replacePlayerNames(text: string, players: readonly string[] | undefined, displayName: (name: string) => string) {
+  if (!text || !players?.length) return text
+  let result = text
+  for (const name of [...players].sort((a, b) => b.length - a.length)) {
+    const shown = displayName(name)
+    if (!name || shown === name) continue
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    // Case-insensitive: the table log writes names in capitals, and keeps that style.
+    result = result.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, 'giu'), (match) =>
+      match !== match.toLowerCase() && match === match.toUpperCase() && name !== name.toUpperCase() ? shown.toUpperCase() : shown)
+  }
+  return result
+}

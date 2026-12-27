@@ -1,4 +1,5 @@
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
+import { replacePlayerNames } from '~/utils/displayNames'
 
 type PlayerNameEntry = { name: string, displayName: string }
 
@@ -55,17 +56,7 @@ export function usePlayerNames() {
    * with display names. Only the names given are touched, as whole words.
    */
   function withDisplayNames(text: string, players: readonly string[] | undefined) {
-    if (!text || !players?.length) return text
-    let result = text
-    for (const name of [...players].sort((a, b) => b.length - a.length)) {
-      const shown = displayName(name)
-      if (!name || shown === name) continue
-      const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-      // Case-insensitive: the table log writes names in capitals, and keeps that style.
-      result = result.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, 'giu'), (match) =>
-        match !== match.toLowerCase() && match === match.toUpperCase() && name !== name.toUpperCase() ? shown.toUpperCase() : shown)
-    }
-    return result
+    return replacePlayerNames(text, players, displayName)
   }
 
   /** Like withDisplayNames, for texts that may mention anyone (e.g. a server message). */

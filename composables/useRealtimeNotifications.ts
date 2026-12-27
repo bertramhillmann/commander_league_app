@@ -75,9 +75,9 @@ export function startRealtimeNotifications() {
     async function sync() {
       const items = await $fetch<AppNotification[]>('/api/notifications').catch(() => null)
       if (!items) return
-      // Yesterday's date and prize-pool reminders give way to today's.
+      // Yesterday's date and prize-pool reminders give way to today's, an old place in the standings to the new one.
       const unread = new Set(items.map(item => item.id))
-      const isReminder = (item: AppNotification) => item.type === 'date.reminder' || item.type === 'prize-pool.reminder'
+      const isReminder = (item: AppNotification) => item.type === 'date.reminder' || item.type === 'prize-pool.reminder' || item.type === 'placement.changed'
       if (notifications.value.some(item => isReminder(item) && !unread.has(item.id))) {
         notifications.value = notifications.value.filter(item => !isReminder(item) || unread.has(item.id))
       }

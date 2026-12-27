@@ -33,6 +33,11 @@
           </p>
         </AccountPanel>
 
+        <AccountPanel v-if="push" id="account-push" eyebrow="Missives" title="Push notifications">
+          <template #intro>Choose which missives also reach your phone. In the app you see all of them either way.</template>
+          <AccountPushForm :configured="push.configured" :preferences="push.preferences" />
+        </AccountPanel>
+
         <AccountPanel id="account-camera" eyebrow="This device" title="Camera" :danger="cameraMissing">
           <template #intro>The card scanner reads your cards with this device's camera. The permission is kept per device and browser.</template>
           <div class="account__camera" :class="{ 'account__camera--granted': cameraAccess === 'granted', 'account__camera--missing': cameraMissing }">
@@ -69,6 +74,8 @@
 </template>
 
 <script setup lang="ts">
+import type { PushPreferences } from '~/utils/missives'
+
 type Account = {
   user: string
   displayName: string
@@ -84,6 +91,7 @@ const { user, displayName: authDisplayName, mustChangePassword } = useAuth()
 const { setDisplayName } = usePlayerNames()
 
 const { data: account, error, refresh } = await useFetch<Account>('/api/account', { key: 'account' })
+const { data: push } = await useFetch<{ configured: boolean, preferences: PushPreferences }>('/api/account/push', { key: 'account-push' })
 
 const {
   access: cameraAccess,

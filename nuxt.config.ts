@@ -51,6 +51,8 @@ export default defineNuxtConfig({
     admins: process.env.admins ?? '',
     // Origins of the mobile app's bundled pages allowed to call /api with a Bearer token (comma separated).
     appOrigins: process.env.appOrigins ?? '',
+    // Firebase service account key for push notifications: its JSON on one line, or as base64 (see server/utils/firebase).
+    firebaseServiceAccount: process.env.firebaseServiceAccount ?? '',
     environment: process.env.environment ?? process.env.NODE_ENV ?? 'development',
     public: {
       environment: process.env.environment ?? process.env.NODE_ENV ?? 'development',

@@ -5,8 +5,12 @@ import type { ChangeStream, Db, Document, ResumeToken, Timestamp } from 'mongodb
 import { Notification, type INotification } from '../models/Notification'
 import { connectToDatabase } from '../utils/mongoose'
 import { formatNotification } from '../utils/notifications'
+import { announcePlacementChanges } from '../utils/placementChanges'
+import { pushMissive } from '../utils/push'
 import { publishToAll, publishToPlayer } from '../utils/realtime'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
+
+const PLACEMENT_SETTLE_MS = 20_000
 
 type Checkpoint = { _id: string, startAt: Timestamp, token?: ResumeToken }
 
@@ -145,7 +149,7 @@ export default defineNitroPlugin(nitro => {
 
   async function watchNotifications(db: Db) {
     const startAtOperationTime = await clusterTime(db)
-    const stream = db.collection<INotification>('notifications').watch([{ $match: { operationType: 'insert' } }], { startAtOperationTime })
+    const stream = db.collection<INotification & { _id: mongoose.Types.ObjectId }>('notifications').watch([{ $match: { operationType: 'insert' } }], { startAtOperationTime })
     streams.add(stream)
     try {
       for await (const change of stream) {
@@ -157,6 +161,8 @@ export default defineNitroPlugin(nitro => {
           type: 'notification.created',
           data: formatNotification(notification),
         })
+        // To their phone too, without holding up the next missive.
+        void pushMissive(notification).catch((error) => console.warn('[Push] Could not send a missive', (error as Error)?.message))
       }
     } finally {
       streams.delete(stream)
@@ -186,6 +192,40 @@ export default defineNitroPlugin(nitro => {
     }
   }
 
+  // Players hear about a new place in the standings once the games have settled:
+  // an admin often enters or corrects several in a row.
+  let placementTimer: ReturnType<typeof setTimeout> | undefined
+  let placementCheck: Promise<void> = Promise.resolve()
+  function checkPlacements(wait: number) {
+    clearTimeout(placementTimer)
+    placementTimer = setTimeout(() => {
+      placementCheck = placementCheck
+        .then(announcePlacementChanges)
+        .catch((error) => console.warn('[Notifications] Could not compare the standings', (error as Error)?.message))
+    }, wait)
+    placementTimer.unref()
+  }
+
+  async function watchGames(db: Db) {
+    const startAtOperationTime = await clusterTime(db)
+    const stream = db.collection('games').watch([
+      { $match: { operationType: { $in: ['insert', 'update', 'replace', 'delete'] } } },
+      { $project: { operationType: 1 } },
+    ], { startAtOperationTime })
+    streams.add(stream)
+    // Also what changed while nobody was watching.
+    checkPlacements(0)
+    try {
+      for await (const _ of stream) {
+        if (controller.signal.aborted) break
+        checkPlacements(PLACEMENT_SETTLE_MS)
+      }
+    } finally {
+      streams.delete(stream)
+      await stream.close()
+    }
+  }
+
   async function run(watch: (db: Db) => Promise<void>) {
     while (!controller.signal.aborted) {
       try {
@@ -202,10 +242,13 @@ export default defineNitroPlugin(nitro => {
   const notificationLoop = run(watchNotifications)
   const tradeLoop = run(watchTrades)
   const cardpoolLoop = run(watchCardpools)
+  // Not in development: its scoring code may differ from the site's on the same database.
+  const gameLoop = import.meta.dev ? undefined : run(watchGames)
   nitro.hooks.hook('close', async () => {
     controller.abort()
+    clearTimeout(placementTimer)
     await Promise.allSettled([...streams].map(stream => stream.close()))
-    await Promise.allSettled([notificationLoop, tradeLoop, cardpoolLoop])
+    await Promise.allSettled([notificationLoop, tradeLoop, cardpoolLoop, gameLoop, placementCheck])
   })
 })
 

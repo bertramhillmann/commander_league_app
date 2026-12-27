@@ -31,7 +31,7 @@
         v-for="item in notifications.slice(0, MAX_SHOWN)"
         :key="item.id"
         class="notice"
-        :class="[`notice--${tone(item)}`, { 'notice--link': PAGES[item.type] }]"
+        :class="[`notice--${tone(item)}`, { 'notice--link': MISSIVE_PAGES[item.type] }]"
         @click="openPage(item)"
       >
         <span class="notice__icon" aria-hidden="true"><span>{{ icon(item) }}</span></span>
@@ -45,8 +45,8 @@
             <UITradeCardsIcon />
             Open trade
           </button>
-          <button v-else-if="PAGES[item.type]" type="button" class="notice__open" @click.stop="openPage(item)">
-            {{ PAGES[item.type]!.label }}
+          <button v-else-if="MISSIVE_PAGES[item.type]" type="button" class="notice__open" @click.stop="openPage(item)">
+            {{ MISSIVE_PAGES[item.type]!.label }}
           </button>
         </div>
         <button
@@ -67,6 +67,7 @@
 </template>
 
 <script setup lang="ts">
+import { MISSIVE_PAGES } from '~/utils/missives'
 import type { AppNotification } from '~/utils/realtime'
 
 const { withDisplayNames } = usePlayerNames()
@@ -87,20 +88,9 @@ async function dismissNotification(id: string) {
   }
 }
 
-/** Missives that lead to a page: the whole notice opens it, and is read then. */
-const PAGES: Partial<Record<AppNotification['type'], { path: string, label: string }>> = {
-  'admin.log': { path: '/admin/log', label: 'Open cardpool log' },
-  'shop.return-requested': { path: '/admin/returns', label: 'Open returns' },
-  'shop.return-reviewed': { path: '/shop?view=history', label: 'Open shop history' },
-  'date.reminder': { path: '/dates', label: 'Open dates' },
-  'season.started': { path: '/dates', label: 'Open dates' },
-  'prize-pool.reminder': { path: '/statistics', label: 'Open prize pool' },
-  'looster.witness-requested': { path: '/shop', label: 'Open the shop to confirm' },
-  'looster.witness-reviewed': { path: '/shop?view=history', label: 'Open shop history' },
-}
-
+/** The whole notice opens its page, and is read then. */
 async function openPage(item: AppNotification) {
-  const page = PAGES[item.type]
+  const page = MISSIVE_PAGES[item.type]
   if (!page) return
   void dismissNotification(item.id)
   await navigateTo(page.path)
@@ -122,6 +112,7 @@ function tone(item: AppNotification) {
   if (item.type === 'cardpool.reviewed') return /declined/i.test(item.title) ? 'muted' : 'done'
   if (item.type === 'looster.witness-requested') return 'admin'
   if (item.type === 'looster.witness-reviewed') return /declined/i.test(item.title) ? 'muted' : 'done'
+  if (item.type === 'placement.changed') return /climbed/i.test(item.title) ? 'done' : 'muted'
   if (/completed/i.test(item.title)) return 'done'
   if (/cancelled|taken out|withdrawn/i.test(item.title)) return 'muted'
   return 'trade'
@@ -138,6 +129,7 @@ function icon(item: AppNotification) {
   if (item.type === 'cardpool.reviewed') return /declined/i.test(item.title) ? '×' : '✓'
   if (item.type === 'looster.witness-requested') return '?'
   if (item.type === 'looster.witness-reviewed') return /declined/i.test(item.title) ? '×' : '✓'
+  if (item.type === 'placement.changed') return /climbed/i.test(item.title) ? '▲' : '▼'
   if (/comment/i.test(item.title)) return '❝'
   if (/completed|confirmed|accepted/i.test(item.title)) return '✓'
   return '⇄'

@@ -86,6 +86,8 @@ export interface IPlayer extends Document {
   // standings, tables and player pickers. Set by an admin (see /admin/players).
   dormant?: boolean
   dormantSince?: Date | null
+  // Missives allowed as push notifications, by category; ones not chosen yet are missing (see utils/missives).
+  pushPreferences?: Record<string, boolean>
   createdAt: Date
   updatedAt: Date
 }
@@ -154,6 +156,7 @@ const PlayerSchema = new Schema<IPlayer>(
     },
     dormant: { type: Boolean, default: false },
     dormantSince: { type: Date, default: null },
+    pushPreferences: { type: Schema.Types.Mixed, default: undefined },
     initialSet: {
       type: new Schema<IPlayerInitialSet>({
         set: { type: String, default: '' },

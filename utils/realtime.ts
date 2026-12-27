@@ -10,10 +10,11 @@ export interface AppNotification {
    * shop.return-reviewed: an admin confirmed or denied the player's return.
    * looster.witness-requested: a player named this one as the witness of their Looster (see server/utils/loosterWitness).
    * looster.witness-reviewed: the Looster's buyer (and, when the witness declined, admins) learn what was decided.
+   * placement.changed: the player's place in the standings changed (see server/utils/placementChanges).
    */
   type: 'trade.created' | 'trade.updated' | 'announcement' | 'admin.log' | 'cardpool.reviewed' | 'date.reminder' | 'season.started'
     | 'prize-pool.reminder' | 'shop.return-requested' | 'shop.return-reviewed'
-    | 'looster.witness-requested' | 'looster.witness-reviewed'
+    | 'looster.witness-requested' | 'looster.witness-reviewed' | 'placement.changed'
   title: string
   message: string
   createdAt: string

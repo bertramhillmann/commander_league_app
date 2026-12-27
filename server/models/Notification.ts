@@ -12,18 +12,21 @@ export interface INotification {
   players?: string[]
   createdAt: Date
   readAt?: Date
+  /** When it was sent to the player's phones (see server/utils/push). */
+  pushedAt?: Date
 }
 
 const NotificationSchema = new Schema<INotification>({
   recipientKey: { type: String, required: true },
   sourceEventId: { type: String, required: true },
-  type: { type: String, enum: ['trade.created', 'trade.updated', 'announcement', 'admin.log', 'cardpool.reviewed', 'date.reminder', 'season.started', 'prize-pool.reminder', 'shop.return-requested', 'shop.return-reviewed', 'looster.witness-requested', 'looster.witness-reviewed'], required: true },
+  type: { type: String, enum: ['trade.created', 'trade.updated', 'announcement', 'admin.log', 'cardpool.reviewed', 'date.reminder', 'season.started', 'prize-pool.reminder', 'shop.return-requested', 'shop.return-reviewed', 'looster.witness-requested', 'looster.witness-reviewed', 'placement.changed'], required: true },
   title: { type: String, required: true },
   message: { type: String, required: true },
   tradeId: String,
   players: { type: [String], default: undefined },
   createdAt: { type: Date, required: true, default: Date.now },
   readAt: Date,
+  pushedAt: Date,
 }, { collection: 'notifications', versionKey: false })
 
 NotificationSchema.index({ sourceEventId: 1, recipientKey: 1 }, { unique: true })
