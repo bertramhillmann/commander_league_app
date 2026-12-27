@@ -4,6 +4,7 @@
       <span class="app-footer__mark">Season 2027</span>
       <nav class="app-footer__links" aria-label="Footer">
         <NuxtLink to="/rules" class="app-footer__link" active-class="app-footer__link--active">Rules</NuxtLink>
+        <NuxtLink to="/tickets" class="app-footer__link" active-class="app-footer__link--active">Tickets</NuxtLink>
       </nav>
     </div>
   </footer>

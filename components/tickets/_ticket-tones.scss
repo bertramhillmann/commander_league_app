@@ -1,0 +1,12 @@
+// Colours of the ticket categories and the done state, shared by the tickets page and its dialogs.
+// Each sets --tone on an element with a `--<category>` modifier.
+
+$ticket-done-tone: #8fbf73;
+
+@mixin ticket-category-tones {
+  &--feature { --tone: #9a6cf0; }
+  &--bug     { --tone: #e0605a; }
+  &--rule    { --tone: #4cc3ff; }
+  &--balance { --tone: #d08a2e; }
+  &--other   { --tone: #8e877c; }
+}
