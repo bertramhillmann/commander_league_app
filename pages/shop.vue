@@ -2728,6 +2728,7 @@ $faulty-color: #e0605a;
 
 .shop-item__footer {
   display: flex;
+  min-height: 4.6rem; // room for a two-line button, so the footers in a row line up
   align-items: center;
   justify-content: space-between;
   gap: $spacing-3;
@@ -2740,6 +2741,14 @@ $faulty-color: #e0605a;
   display: flex;
   align-items: baseline;
   gap: 5px;
+  white-space: nowrap; // "L-Pts" would break at its hyphen
+
+  // Next to a button: the unit goes under the amount, so four digits still leave the button its room.
+  .shop-item__footer & {
+    flex: none;
+    flex-direction: column;
+    gap: 4px;
+  }
 
   &-amount {
     font-family: $font-family-ui;
@@ -2758,7 +2767,7 @@ $faulty-color: #e0605a;
 
 .shop-item__buy {
   padding: 8px 14px;
-  white-space: nowrap;
+  text-wrap: balance; // long labels break into two even lines on narrow cards
   @include button-major(0.66rem, 0.16em);
 }
 
@@ -2902,7 +2911,6 @@ $faulty-color: #e0605a;
 
   &__buy {
     width: 100%;
-    white-space: normal;
   }
 
   &__rule {

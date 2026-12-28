@@ -21,6 +21,7 @@ const links = [
   { to: '/admin/settings', label: 'League Settings' },
   { to: '/admin/dates', label: 'Dates' },
   { to: '/admin/shop', label: 'Shop' },
+  { to: '/admin/discord', label: 'Discord' },
   { to: '/admin/players', label: 'Players & Passwords' },
   { to: '/admin/log', label: 'Cardpool Log' },
   { to: '/admin/returns', label: 'Returns' },

@@ -15,8 +15,13 @@ export const MISSIVE_PAGES: Partial<Record<MissiveType, { path: string, label: s
   'placement.changed': { path: '/statistics', label: 'Open standings' },
 }
 
+/** Where a notification about a pod invitation leads. */
+export const PLAY_PATH = '/play'
+
 /** What a player can allow or forbid as a push notification on their phone (account page). */
 export const PUSH_CATEGORIES = [
+  // Not a missive: sent by server/utils/push pushInvitation, the only category browsers get as well.
+  { id: 'invitations', label: 'Game invitations', hint: 'Someone invites you to a pod while you are away', byDefault: true },
   { id: 'trades', label: 'Trades', hint: 'Requests, offers, comments and confirmations', byDefault: true },
   { id: 'events', label: 'Events', hint: 'Drafts, sealed events, season starts and ends', byDefault: true },
   { id: 'placement', label: 'Placement changes', hint: 'You move up or down in the standings', byDefault: true },

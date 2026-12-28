@@ -281,11 +281,11 @@ const items: readonly NavItem[] = [
 
 const desktopItems = items.filter((item) => item.to !== '/players')
 
-/** Create Game, Settings, Dates, Shop and Players & passwords: one entry, Create Game first. */
+/** Create Game, Settings, Dates, Shop, Discord and Players & passwords: one entry, Create Game first. */
 const adminItem: NavItem = {
   label: 'Admin Options',
   to: '/admin/createGame',
-  match: ['/admin/createGame', '/admin/settings', '/admin/dates', '/admin/shop', '/admin/players', '/admin/createPlayer'],
+  match: ['/admin/createGame', '/admin/settings', '/admin/dates', '/admin/shop', '/admin/discord', '/admin/players', '/admin/createPlayer'],
   icon: 'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2zM12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6z',
 }
 

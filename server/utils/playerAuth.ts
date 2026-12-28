@@ -197,6 +197,13 @@ export async function revokePlayerSessions(userKey: string, exceptTokenHash?: st
   })
 }
 
+/** Which of these sessions of a player have not ended. */
+export async function liveSessionHashes(userKey: string, tokenHashes: string[]) {
+  return new Set<string>(await Session.distinct('tokenHash', {
+    tokenHash: { $in: tokenHashes }, userKey, expiresAt: { $gt: new Date() },
+  }))
+}
+
 // ── Requests ─────────────────────────────────────────────────────────────────
 
 /** Resolves the request's session once; server/middleware/session.ts calls this for /api. */

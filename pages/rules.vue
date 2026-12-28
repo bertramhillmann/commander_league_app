@@ -4,7 +4,7 @@
       <header class="rules-page__head">
         <div class="rules-page__eyebrow">Limited Commander League</div>
         <input
-          v-if="isAdmin"
+          v-if="editing"
           v-model="editableRules.title"
           class="rules-page__title rules-page__editor"
           aria-label="Rulebook title"
@@ -12,7 +12,7 @@
         />
         <h1 v-else class="rules-page__title">{{ editableRules.title }}</h1>
         <UIRichTextEditor
-          v-if="isAdmin"
+          v-if="editing"
           v-model="editableRules.subtitle"
           :variables="ruleVariables"
           class="rules-page__subtitle"
@@ -21,10 +21,15 @@
         />
         <div v-else class="rules-page__subtitle rules-page__rich-text" v-html="withValues(editableRules.subtitle)" />
         <div v-if="isAdmin" class="rules-page__admin-actions">
-          <span>{{ dirty ? 'Unsaved changes' : 'Click any text to edit' }}</span>
-          <button type="button" class="rules-page__save" :disabled="!dirty || saving" @click="saveRules">
-            {{ saving ? 'Saving…' : 'Save rules' }}
-          </button>
+          <span>{{ actionsHint }}</span>
+          <div class="rules-page__admin-buttons">
+            <button type="button" class="rules-page__preview" @click="previewing = !previewing">
+              {{ previewing ? 'Back to editing' : 'View as player' }}
+            </button>
+            <button type="button" class="rules-page__save" :disabled="!dirty || saving" @click="saveRules">
+              {{ saving ? 'Saving…' : 'Save rules' }}
+            </button>
+          </div>
         </div>
       </header>
 
@@ -32,7 +37,7 @@
       <div v-else class="rules-page__sections">
         <article v-for="(section, index) in editableRules.sections" :key="index" class="rules-section">
           <input
-            v-if="isAdmin"
+            v-if="editing"
             v-model="section.title"
             class="rules-section__title rules-page__editor"
             :aria-label="`Rule ${index + 1} heading`"
@@ -40,7 +45,7 @@
           />
           <h2 v-else class="rules-section__title">{{ section.title }}</h2>
           <UIRichTextEditor
-            v-if="isAdmin"
+            v-if="editing"
             v-model="section.body"
             :variables="ruleVariables"
             class="rules-section__body"
@@ -68,6 +73,13 @@ const loading = ref(true)
 const saving = ref(false)
 const dirty = ref(false)
 const errorMessage = ref('')
+// Admins can look at the rules, unsaved changes included, the way players see them.
+const previewing = ref(false)
+const editing = computed(() => isAdmin.value && !previewing.value)
+const actionsHint = computed(() => {
+  if (previewing.value) return dirty.value ? 'What players will see once saved' : 'What players see'
+  return dirty.value ? 'Unsaved changes' : 'Click any text to edit'
+})
 
 const defaultRules: LeagueRules = {
   title: 'Regelwerk: Limited Commander Langzeitliga',
@@ -155,7 +167,8 @@ function escapeHtml(value: string) {
 .rules-page__title { display: block; width: 100%; margin: $spacing-2 0; color: $color-accent; font: inherit; font-size: clamp(1.4rem, 2.6vw, 1.75rem); font-weight: $font-weight-bold; letter-spacing: .01em; line-height: 1.25; }
 .rules-page__subtitle { display: block; width: 100%; max-width: 640px; margin: 0; color: $color-text-muted; font-size: $font-size-base; line-height: 1.6; }
 
-.rules-page__sections { display: grid; gap: $spacing-4; }
+// minmax(0, …): a wide picture in a text must not stretch the column past the page.
+.rules-page__sections { display: grid; grid-template-columns: minmax(0, 1fr); gap: $spacing-4; }
 .rules-section {
   padding: $spacing-4 $spacing-6;
   border-radius: $border-radius-lg;
@@ -182,6 +195,9 @@ function escapeHtml(value: string) {
 .rules-page__editor { box-sizing: border-box; padding: 2px 4px; margin-left: -4px; border: 1px solid transparent; border-radius: $border-radius-sm; outline: none; background: transparent; resize: vertical; transition: border-color $transition-fast, background $transition-fast; }
 .rules-page__editor:hover, .rules-page__editor:focus { border-color: rgba($color-primary-light, .5); background: rgba($color-primary, .09); }
 .rules-page__admin-actions { display: flex; align-items: center; justify-content: space-between; gap: $spacing-3; margin-top: $spacing-4; color: $color-text-muted; font-size: $font-size-xs; }
+.rules-page__admin-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: $spacing-2; }
+.rules-page__preview { padding: $spacing-2 $spacing-3; border: 1px solid rgba($color-text, .2); border-radius: $border-radius-md; background: transparent; color: $color-text; font: inherit; font-size: $font-size-xs; font-weight: $font-weight-semibold; cursor: pointer; transition: background $transition-fast, border-color $transition-fast; }
+.rules-page__preview:hover { background: rgba($color-text, .06); border-color: rgba($color-text, .4); }
 .rules-page__save { padding: $spacing-2 $spacing-3; border: 1px solid rgba($color-primary-light, .4); border-radius: $border-radius-md; background: rgba($color-primary, .14); color: $color-text; font: inherit; font-size: $font-size-xs; font-weight: $font-weight-semibold; cursor: pointer; transition: background $transition-fast, border-color $transition-fast; }
 .rules-page__save:hover:not(:disabled) { background: rgba($color-primary, .24); border-color: rgba($color-primary-light, .6); }
 .rules-page__save:disabled { cursor: default; opacity: .5; }

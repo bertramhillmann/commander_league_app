@@ -40,7 +40,7 @@ export default defineEventHandler(async (event) => {
     }
   }
 
-  // The shop and the dates have admin pages of their own (admin/shop.put.ts, admin/dates.put.ts):
+  // The shop, the dates and Discord have admin pages of their own (admin/*.put.ts):
   // nothing here touches them.
   if (!nextSettings || isEmptySettings(nextSettings)) {
     const cleared = await Settings.findOneAndUpdate(

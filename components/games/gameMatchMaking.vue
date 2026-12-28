@@ -3,6 +3,7 @@ import { buildMatchmakingPlayerOptions } from '~/utils/gameMatchMaking'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { formatPlayerName } from '~/utils/playerNames'
 import type { PodPick } from '~/utils/play'
+import { PRESENCE_LABELS, type PlayerPresence } from '~/composables/usePlayerPresence'
 
 const { displayName } = usePlayerNames()
 
@@ -24,6 +25,7 @@ const {
   you, active, pod, pods: lobbyPods, joining, table, tables: liveTables, error: readyError, notice: readyNotice, locallyReady, connected,
   canLaunch, isHost, self, canInvite, canWithdraw, waitingTarget, invite, uninvite, join, openLobby, toggleReady, act, deleteTable,
 } = useReadyPod()
+const { presenceOf, isReachable } = usePlayerPresence()
 
 const portraitModules = import.meta.glob('../../assets/img/*.webp', { eager: true, import: 'default' }) as Record<string, string>
 const portraits = Object.fromEntries(
@@ -192,24 +194,21 @@ const openPods = computed(() => (pod.value ? [] : lobbyPods.value.map(entry => (
   hostName: displayName(entry.members.find(member => member.key === entry.host)?.name ?? ''),
 }))))
 
-function isPresent(name: string) {
-  return activeKeys.value.has(normalizeDeckIdentityKey(name))
-}
-
 // Players in another pod, invited or seated: they cannot be invited.
 const busyKeys = computed(() => new Set(lobbyPods.value.flatMap(entry => entry.members.map(member => member.key))))
 
 function isInvitable(name: string) {
-  return connected.value && isPresent(name) && !busyKeys.value.has(normalizeDeckIdentityKey(name))
+  return connected.value && isReachable(name) && !busyKeys.value.has(normalizeDeckIdentityKey(name))
 }
 
-function playerStatus(name: string): { label: string, kind: 'self' | 'member' | 'online' | 'offline' } | null {
+function playerStatus(name: string): { label: string, kind: 'self' | 'member' | PlayerPresence } | null {
   if (isMine(name)) return { label: 'You', kind: 'self' }
   if (!props.allowCreate) return null
   const status = memberStatus(name)
   if (status) return { label: status, kind: 'member' }
   if (busyKeys.value.has(normalizeDeckIdentityKey(name))) return { label: 'In a pod', kind: 'offline' }
-  return isPresent(name) ? { label: 'Online', kind: 'online' } : { label: 'Offline', kind: 'offline' }
+  const presence = presenceOf(name)
+  return { label: PRESENCE_LABELS[presence], kind: presence }
 }
 
 watch(
@@ -220,6 +219,14 @@ watch(
   },
   { immediate: true },
 )
+
+// What a click on a player who is in no pod does, or why it does nothing.
+function inviteHint(name: string) {
+  const presence = presenceOf(name)
+  if (presence === 'online') return 'Click to select, then send the invitations'
+  if (presence === 'away') return `${displayName(name)} is away. You can still invite them: they are notified if they allow notifications`
+  return presence === 'playing' ? `${displayName(name)} is in a game` : `${displayName(name)} is offline`
+}
 
 function isReady(name: string) {
   return pod.value?.ready.includes(normalizeDeckIdentityKey(name))
@@ -403,7 +410,7 @@ function isReady(name: string) {
         <p class="mm__create-msg" aria-live="polite">
           {{ !connected ? 'Connecting to Play…'
             : pendingInvites.length ? `${pendingInvites.join(', ')} selected. Send the invitations when your pod is complete.`
-            : selectedPlayers.length < 2 ? 'Select online players, then send the invitations. Each one accepts and picks their own commander.'
+            : selectedPlayers.length < 2 ? 'Select players who are online or away, then send the invitations. Each one accepts and picks their own commander.'
             : 'Invitations sent. Ready up once everyone has accepted.' }}
         </p>
         <!-- Burns like the Play button in the top menu. -->
@@ -441,7 +448,7 @@ function isReady(name: string) {
             : podMember(opt.name) ? (isFixed(opt.name) ? 'In your pod' : podMember(opt.name)!.accepted ? 'Click to take them out of the pod' : 'Click to withdraw the invitation')
             : isSelected(opt.name) ? 'Click to deselect'
             : busyKeys.has(normalizeDeckIdentityKey(opt.name)) ? `${displayName(opt.name)} is already in a pod`
-            : isPresent(opt.name) ? 'Click to select, then send the invitations' : `${displayName(opt.name)} is offline`"
+            : inviteHint(opt.name)"
           @click="togglePlayer(opt.name)"
         >
           <span class="mm__pcard-portrait">
@@ -773,6 +780,10 @@ function isReady(name: string) {
     }
 
     &--member { color: $color-accent; }
+
+    &--away { color: $color-warning; }
+
+    &--playing { color: $color-primary-light; }
 
     &--offline i { opacity: 0.5; }
   }

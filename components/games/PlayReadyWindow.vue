@@ -19,8 +19,8 @@ const props = defineProps<{
   decksLoading: boolean
   // Asked to join a pod, still waiting for the server to let you in.
   joining: boolean
-  // Online players you can invite: not in this pod or any other. Empty when you cannot invite.
-  invitable: PlayPresence[]
+  // Players you can invite, online or away: not in this pod or any other. Empty when you cannot invite.
+  invitable: Array<PlayPresence & { away: boolean }>
   // Members whose invitation, or place, you can take back.
   withdrawable: string[]
 }>()
@@ -153,7 +153,7 @@ const status = computed(() => {
         <ul v-else class="ready__invite-list">
           <li v-for="player in invitable" :key="player.key">
             <button type="button" class="ready__mini ready__mini--invite" :disabled="locked" @click="emit('invite', player.name)">
-              + {{ displayName(player.name) }}
+              + {{ displayName(player.name) }}{{ player.away ? ' (away)' : '' }}
             </button>
           </li>
         </ul>

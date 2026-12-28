@@ -41,11 +41,12 @@
 
 <script setup lang="ts">
 import { PUSH_CATEGORIES, type PushCategory, type PushPreferences } from '~/utils/missives'
+import type { PushAccess } from '~/composables/usePushNotifications'
 
 const props = defineProps<{ configured: boolean, preferences: PushPreferences }>()
 
 const { isAdmin } = useAuth()
-const { access, busy, refresh, enable, disable } = usePushNotifications()
+const { access, busy, inBrowser, refresh, enable, disable } = usePushNotifications()
 
 const shown = ref({ ...props.preferences })
 const saving = ref<PushCategory | null>(null)
@@ -54,9 +55,16 @@ const status = ref<{ tone: 'ok' | 'error', text: string } | null>(null)
 
 const categories = computed(() => PUSH_CATEGORIES.filter((category) => !('adminOnly' in category) || isAdmin.value))
 
-const device = computed(() => ({
+// A browser only gets game invitations; the app gets every category.
+const BROWSER_TEXTS: Partial<Record<PushAccess, { label: string, hint: string }>> = {
+  off: { label: 'Off in this browser', hint: 'Turn them on to hear about game invitations while you are away. Other missives need the Android app.' },
+  denied: { label: 'Blocked by the browser', hint: 'Allow notifications for this site in the browser\'s site settings.' },
+  on: { label: 'On in this browser', hint: 'Game invitations reach you while you are away. Other missives need the Android app.' },
+}
+
+const device = computed(() => (inBrowser.value && BROWSER_TEXTS[access.value]) || ({
   unknown: { label: 'Push notifications', hint: 'Checking this device…' },
-  website: { label: 'Only in the Android app', hint: 'Your choices below count for every phone you turn notifications on with.' },
+  website: { label: 'Not in this browser', hint: 'It cannot receive notifications; the Android app can. Your choices below count for every phone you turn notifications on with.' },
   outdated: { label: 'Update the app', hint: 'This version of the app cannot receive push notifications yet.' },
   unconfigured: { label: 'Not available yet', hint: 'The league organiser still has to set up push notifications on the server.' },
   off: { label: 'Off on this phone', hint: 'Turn them on to get missives while the app is closed.' },
@@ -93,7 +101,7 @@ async function sendTest() {
   testing.value = true
   await run(async () => {
     // Android shows nothing while the app itself is open, so the server waits a moment.
-    status.value = { tone: 'ok', text: 'It comes in 5 seconds. Leave the app now to see it.' }
+    status.value = { tone: 'ok', text: inBrowser.value ? 'It comes in 5 seconds.' : 'It comes in 5 seconds. Leave the app now to see it.' }
     await $fetch('/api/account/push/test', { method: 'POST' })
     status.value = { tone: 'ok', text: 'Sent.' }
   })

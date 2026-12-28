@@ -34,7 +34,7 @@
         </AccountPanel>
 
         <AccountPanel v-if="push" id="account-push" eyebrow="Missives" title="Push notifications">
-          <template #intro>Choose which missives also reach your phone. In the app you see all of them either way.</template>
+          <template #intro>Choose what also reaches your phone. In the app you see all of them either way.</template>
           <AccountPushForm :configured="push.configured" :preferences="push.preferences" />
         </AccountPanel>
 

@@ -6,6 +6,8 @@ import type { LiveTable, LobbyPod, PlayPresence, ReadyPod } from '~/utils/play'
 // else reads and acts through useReadyPod().
 const lobby = {
   active: ref<PlayPresence[]>([]),
+  // Keys of the players at the table of a running game.
+  playing: ref<string[]>([]),
   pod: ref<ReadyPod | null>(null),
   // Everyone else's pods: the open ones can be joined.
   pods: ref<LobbyPod[]>([]),
@@ -110,6 +112,7 @@ export function startPlayLobby() {
       lobby.pods.value = []
       lobby.joining.value = ''
       lobby.active.value = []
+      lobby.playing.value = []
       lobby.tables.value = []
       lobby.locallyReady.value = false
     },
@@ -126,6 +129,7 @@ export function startPlayLobby() {
         if (event.pod?.id === lobby.joining.value) lobby.joining.value = ''
         if (newInvitation(before, event.pod, normalizeDeckIdentityKey(user.value ?? ''))) playPingSound()
         lobby.active.value = event.active
+        lobby.playing.value = event.playing
         lobby.table.value = event.recent ?? ''
         lobby.tables.value = event.tables ?? []
         if (firstAcceptance(before, event.pod, normalizeDeckIdentityKey(user.value ?? ''))) openForHost()

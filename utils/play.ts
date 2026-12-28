@@ -271,7 +271,8 @@ export type TableAction =
 
 export type PlayEvent =
   | { type: 'pong' }
-  | { type: 'presence', active: PlayPresence[], pod: ReadyPod | null, pods?: LobbyPod[], recent?: string, tables?: LiveTable[] }
+  // active: the app is open and visible. playing: keys of players at the table of a running game.
+  | { type: 'presence', active: PlayPresence[], playing: string[], pod: ReadyPod | null, pods?: LobbyPod[], recent?: string, tables?: LiveTable[] }
   | { type: 'launched', table: string }
   | { type: 'table', state: TableView }
   // No gameId: the game ended without a record (fewer than MIN_RECORDED_PLAYERS players).

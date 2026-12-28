@@ -18,13 +18,13 @@
       class="players-widget__head"
       :aria-expanded="open"
       :aria-controls="listId"
-      :aria-label="`Players, ${onlineCount} online`"
+      :aria-label="`Players, ${onlineCount} online${awayCount ? `, ${awayCount} away` : ''}`"
       @click="onHeadClick"
     >
       <span class="players-widget__title">Players</span>
       <span class="players-widget__count" :class="{ 'players-widget__count--none': !onlineCount }">
         <span class="players-widget__dot" aria-hidden="true" />
-        {{ onlineCount }}<span class="players-widget__count-label">online</span>
+        {{ onlineCount }}<span class="players-widget__count-label">online<span v-if="awayCount" class="players-widget__count-away"> · {{ awayCount }} away</span></span>
       </span>
     </button>
 
@@ -34,21 +34,24 @@
           v-for="player in players"
           :key="player.name"
           class="players-widget__row"
-          :class="{ 'players-widget__row--online': player.online }"
+          :class="`players-widget__row--${player.presence}`"
         >
           <NuxtLink
             :to="player.path"
             class="players-widget__player"
             :class="{ 'players-widget__player--active': isActive(player.path, 'commanders') }"
-            :title="`${player.shownName}'s profile${player.online ? ' (online)' : ''}`"
-            :aria-label="`${player.shownName}'s profile${player.online ? ', online' : ''}`"
+            :title="`${player.shownName}'s profile${player.status ? ` (${player.status.toLowerCase()})` : ''}`"
+            :aria-label="`${player.shownName}'s profile${player.status ? `, ${player.status.toLowerCase()}` : ''}`"
             @click="open = false"
           >
             <span class="players-widget__portrait">
-              <PlayersPlayerPortrait :name="player.name" :size="32" :muted="!player.online" alt="" />
-              <span v-if="player.online" class="players-widget__dot players-widget__dot--portrait" aria-hidden="true" />
+              <PlayersPlayerPortrait :name="player.name" :size="32" :muted="!player.status" alt="" />
+              <span v-if="player.status" class="players-widget__dot players-widget__dot--portrait" :class="`players-widget__dot--${player.presence}`" aria-hidden="true" />
             </span>
-            <span class="players-widget__name">{{ player.shownName }}</span>
+            <span class="players-widget__name">
+              {{ player.shownName }}
+              <small v-if="player.presence === 'away' || player.presence === 'playing'" class="players-widget__status">{{ player.status }}</small>
+            </span>
           </NuxtLink>
           <NuxtLink
             :to="{ path: player.path, query: { tab: 'cardpool' } }"
@@ -76,7 +79,7 @@ const route = useRoute()
 const { user } = useAuth()
 const { displayName } = usePlayerNames()
 const { standings } = useLeagueState()
-const { onlinePlayers } = useRealtimeNotifications()
+const { presenceOf } = usePlayerPresence()
 
 const listId = useId()
 const root = ref<HTMLElement | null>(null)
@@ -85,19 +88,24 @@ const root = ref<HTMLElement | null>(null)
 // The order is fixed, so rows do not move under the pointer as players come and go.
 const players = computed(() => {
   const own = normalizeDeckIdentityKey(user.value ?? '')
-  const online = new Set(onlinePlayers.value)
   return standings.value
     .map(({ name }) => ({ name, key: normalizeDeckIdentityKey(name) }))
     .filter(({ key }) => key !== own)
-    .map(({ name, key }) => ({
-      name,
-      shownName: displayName(name),
-      path: `/players/${encodeURIComponent(name)}`,
-      online: online.has(key),
-    }))
+    .map(({ name }) => {
+      const presence = presenceOf(name)
+      return {
+        name,
+        shownName: displayName(name),
+        path: `/players/${encodeURIComponent(name)}`,
+        presence,
+        status: presence === 'offline' ? '' : PRESENCE_LABELS[presence],
+      }
+    })
     .sort((left, right) => left.shownName.localeCompare(right.shownName))
 })
-const onlineCount = computed(() => players.value.filter((player) => player.online).length)
+// Someone at a table is online too, only busy.
+const onlineCount = computed(() => players.value.filter(({ presence }) => presence === 'online' || presence === 'playing').length)
+const awayCount = computed(() => players.value.filter(({ presence }) => presence === 'away').length)
 
 function isActive(path: string, tab: 'commanders' | 'cardpool') {
   if (route.path !== path && route.path !== decodeURIComponent(path)) return false
@@ -238,6 +246,16 @@ $rail-from: 1560px;
     height: 9px;
     box-shadow: 0 0 0 2px #0f0d0b, 0 0 8px 2px rgba($online-color, 0.6);
   }
+
+  &--away {
+    background: $color-warning;
+    box-shadow: 0 0 0 2px #0f0d0b;
+  }
+
+  &--playing {
+    background: $color-primary-light;
+    box-shadow: 0 0 0 2px #0f0d0b;
+  }
 }
 
 .players-widget__body {
@@ -284,7 +302,8 @@ $rail-from: 1560px;
   @include ui-label(0.74rem);
   transition: color $transition-fast;
 
-  .players-widget__row--online & {
+  .players-widget__row--online &,
+  .players-widget__row--playing & {
     color: $color-text;
   }
 
@@ -311,6 +330,24 @@ $rail-from: 1560px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  text-align: right;
+}
+
+// Under the name, within the portrait's height: the rows keep theirs.
+.players-widget__status {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.56rem;
+  line-height: 1;
+  color: $color-warning;
+
+  .players-widget__row--playing & {
+    color: $color-primary-light;
+  }
+}
+
+.players-widget__count-away {
+  color: $color-warning;
 }
 
 .players-widget__cardpool {

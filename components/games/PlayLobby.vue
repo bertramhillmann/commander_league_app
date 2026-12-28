@@ -11,7 +11,8 @@ const {
   you, pod, pods, active, connected, canLaunch, locallyReady, error, notice, waitingTarget, invitation, isHost, joining,
   canInvite, canWithdraw, accept, decline, pick, toggleReady, act, invite, uninvite,
 } = useReadyPod()
-const { isDormant } = useLeagueState()
+const { isDormant, standings } = useLeagueState()
+const { presenceOf, isReachable } = usePlayerPresence()
 const { preloadCommanderImages, getCachedCommanderImage } = useImageCache()
 
 // Your own saved decks, loaded once you are in a pod, for the commander picker.
@@ -39,13 +40,17 @@ watch(() => pod.value?.id, async (id) => {
   }))
 }, { immediate: true })
 
-// Who the lobby window offers to invite: online, in no pod, and still in the league.
+// Who the lobby window offers to invite: online or away, in no pod, and still in the league.
 const invitable = computed(() => {
   if (!pod.value || !canInvite.value) return []
   const busy = new Set([...pod.value.members, ...pods.value.flatMap(entry => entry.members)].map(member => member.key))
-  return active.value
-    .filter(player => !busy.has(player.key) && !isDormant(player.name))
-    .sort((a, b) => displayName(a.name).localeCompare(displayName(b.name)))
+  // Players who are away are only known by key: the standings have their names.
+  const known = new Map(standings.value.map(({ name }) => [normalizeDeckIdentityKey(name), name]))
+  for (const { key, name } of active.value) known.set(key, name)
+  return [...known]
+    .map(([key, name]) => ({ key, name, away: presenceOf(name) === 'away' }))
+    .filter(player => player.key !== you.value && !busy.has(player.key) && !isDormant(player.name) && isReachable(player.name))
+    .sort((a, b) => Number(a.away) - Number(b.away) || displayName(a.name).localeCompare(displayName(b.name)))
 })
 const withdrawable = computed(() => pod.value?.members.map(member => member.key).filter(canWithdraw) ?? [])
 

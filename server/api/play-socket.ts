@@ -8,8 +8,9 @@ import {
   settleRestartVote, summarizePlayTable, viewPlayTable, voteFinish, type PlayTable,
 } from '../utils/playTable'
 import { loadTablePrefs, saveManualLands, savePlaymat, saveSleeve, saveTapLeft, sleeveKey } from '../utils/playmats'
-import { authenticateRealtimeMessage, authorizeRealtime, clearRealtimeAuthTimer, hasRealtimeSession, startRealtimeAuthTimer } from '../utils/realtime'
+import { authenticateRealtimeMessage, authorizeRealtime, clearRealtimeAuthTimer, hasRealtimeSession, isPlayerConnected, startRealtimeAuthTimer } from '../utils/realtime'
 import { isAdminUser } from '../utils/playerAuth'
+import { pushInvitation } from '../utils/push'
 import {
   CheckpointConflictError, PlayStateError, deletePlayCheckpoint, findRecordedPlayGame, insertPlayCheckpoint,
   listPlayCheckpoints, loadPlayCheckpoint, recordFinishedPlayTable, savedPlaySummary, savePlayCheckpoint, validatePlacements,
@@ -86,12 +87,21 @@ function liveTables() {
   return summaries.sort((a, b) => b.summary.savedAt - a.summary.savedAt)
 }
 
+// Still in a running game with its table open. Someone who conceded, or only watches, is free for a new pod.
+function isPlaying(key: string) {
+  return [...peers.values()].some((state) => {
+    const table = state.key === key && state.table && !state.spectator ? tables.get(state.table) : undefined
+    return Boolean(table && isPlayTableRunning(table) && table.players.some(player => player.key === key && !player.conceded))
+  })
+}
+
 function publishPresence(joined?: PlayPeer) {
   const activePlayers = new Map<string, PlayPresence>()
   for (const state of peers.values()) {
     if (!state.table && isActive(state)) activePlayers.set(state.key, { key: state.key, name: state.name })
   }
   const active = [...activePlayers.values()].sort((a, b) => a.key.localeCompare(b.key))
+  const playing = [...new Set([...peers.values()].map(state => state.key))].filter(isPlaying).sort()
   const readyByPod = new Map([...new Set(pods.values())].map(pod => [
     pod, [...pod.ready].filter(([, state]) => isActive(state)).map(([key]) => key),
   ]))
@@ -103,7 +113,7 @@ function publishPresence(joined?: PlayPeer) {
   }))
   const running = liveTables()
   const signature = JSON.stringify([
-    active, [...readyByPod].map(([pod, ready]) => [pod.id, pod.starting, ready, [...pod.members.values()]]), [...recentTable], running,
+    active, playing, [...readyByPod].map(([pod, ready]) => [pod.id, pod.starting, ready, [...pod.members.values()]]), [...recentTable], running,
   ])
   if (!joined && signature === lastPresence) return
   const recipients = signature === lastPresence && joined ? [joined] : peers.values()
@@ -112,7 +122,7 @@ function publishPresence(joined?: PlayPeer) {
     if (state.table) continue
     const pod = pods.get(state.key)
     send(state.peer, {
-      type: 'presence', active,
+      type: 'presence', active, playing,
       pod: pod ? { id: pod.id, host: pod.host, members: [...pod.members.values()], starting: pod.starting, ready: readyByPod.get(pod) ?? [] } : null,
       pods: lobbyPods.filter(entry => entry.id !== pod?.id),
       recent: recentTable.get(state.key),
@@ -156,7 +166,8 @@ function commanderFrom(value: unknown) {
   return commander.length <= 200 ? commander : ''
 }
 
-// Online means the app is open and visible somewhere, not only the Play page.
+// Online means the app is open and visible somewhere, not only the Play page. A player who is
+// connected but not online is away: they can be invited, and are told on their phone.
 function isOnline(key: string) {
   return [...peers.values()].some(entry => !entry.table && entry.key === key && isActive(entry))
 }
@@ -449,7 +460,9 @@ async function handlePod(state: PlayPeer, payload: Record<string, unknown>) {
     if (pod?.starting || pod?.committing) return
     if (pod?.members.has(target)) return publishPresence(state)
     if (pods.has(target)) return fail(`${name} is already in a pod.`)
-    if (!isOnline(target)) return fail(`${name} is not online right now.`)
+    const online = isOnline(target)
+    if (!online && isPlaying(target)) return fail(`${name} is in a game right now.`)
+    if (!online && !isPlayerConnected(target)) return fail(`${name} is not online right now.`)
     if (pod && pod.members.size >= MAX_POD) return fail('A pod holds at most five players.')
     const lobby = pod ?? openPod(state, commanderFrom(payload.commander))
     lobby.members.set(target, { key: target, name, commander: '', accepted: false, invitedBy: key })
@@ -457,6 +470,7 @@ async function handlePod(state: PlayPeer, payload: Record<string, unknown>) {
     lobby.updatedAt = Date.now()
     pods.set(target, lobby)
     publishPresence()
+    if (!online) void pushInvitation(target, state.name).catch(error => console.warn('[Push] Could not send an invitation', (error as Error)?.message))
     return
   }
   if (payload.type === 'join') {

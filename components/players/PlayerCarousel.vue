@@ -23,10 +23,9 @@ const props = defineProps<{
 const emit = defineEmits<{ pick: [playerName: string] }>()
 
 const { displayName } = usePlayerNames()
-const { you, active, connected } = useReadyPod()
+const { you, connected } = useReadyPod()
+const { presenceOf } = usePlayerPresence()
 const { settings } = useLeagueSettings()
-
-const onlineKeys = computed(() => new Set(active.value.map(player => player.key)))
 
 const cards = computed(() => props.entries.map((entry) => {
   const { player } = entry
@@ -36,7 +35,7 @@ const cards = computed(() => props.entries.map((entry) => {
   return {
     ...entry,
     name: displayName(player.name),
-    status: key === you.value ? 'you' as const : onlineKeys.value.has(key) ? 'online' as const : 'offline' as const,
+    status: key === you.value ? 'you' as const : presenceOf(player.name),
     games: player.gamesPlayed,
     winRate: played ? `${winRatePercent(player)}%` : '—',
     podDiff: podDiff?.value ?? '—',
@@ -48,7 +47,7 @@ const cards = computed(() => props.entries.map((entry) => {
 
 const hasSignals = computed(() => props.entries.some(entry => entry.signal || entry.player.provisional))
 
-const STATUS_LABELS = { you: 'You', online: 'Online', offline: 'Offline' }
+const STATUS_LABELS = { you: 'You', ...PRESENCE_LABELS }
 
 // ── Scrolling ──────────────────────────────────────────────────────────────────
 
@@ -418,13 +417,20 @@ watch(() => props.entries.length, measure, { flush: 'post' })
       box-shadow: 0 0 6px rgba($color-secondary, 0.7);
     }
 
+    &--away,
+    &--playing,
+    &--offline {
+      i { box-shadow: none; }
+    }
+
+    &--away { color: $color-warning; }
+
+    &--playing { color: $color-primary-light; }
+
     &--offline {
       color: $color-text-muted;
 
-      i {
-        box-shadow: none;
-        opacity: 0.5;
-      }
+      i { opacity: 0.5; }
     }
 
     // Not connected to Play: nobody's presence is known. The line keeps its height.

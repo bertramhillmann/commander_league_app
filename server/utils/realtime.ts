@@ -130,11 +130,13 @@ export function noteRealtimeActivity(peer: Peer) {
   peer.context.seenAt = Date.now()
 }
 
+/** The app is open somewhere, if only in the background. */
+export function isPlayerConnected(playerKey: string) {
+  return [...(connections.get(playerKey) ?? [])].some(hasRealtimeSession)
+}
+
 function onlinePlayersEvent(): RealtimeEvent {
-  const playerKeys = [...connections]
-    .filter(([, peers]) => [...peers].some(hasRealtimeSession))
-    .map(([playerKey]) => playerKey)
-    .sort()
+  const playerKeys = [...connections.keys()].filter(isPlayerConnected).sort()
   return { version: 1, type: 'players.online', data: { playerKeys } }
 }
 
