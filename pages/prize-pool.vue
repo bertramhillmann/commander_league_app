@@ -72,7 +72,8 @@ const phaseLabel = computed(() => (draft.value ? { draft: 'Draft', lottery: 'Lot
 const phaseHint = computed(() => (draft.value ? `${draft.value.left.length} items left` : 'prices and ranks can still change'))
 </script>
 
-<style lang="scss" scoped src="~/assets/styles/prize-pool.scss"></style>
+<!-- Not scoped: its pp- classes are for the tabs (components/prizepool) too. -->
+<style lang="scss" src="~/assets/styles/prize-pool.scss"></style>
 <style lang="scss" scoped>
 .page--prize-pool {
   max-width: 1240px;

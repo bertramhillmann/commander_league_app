@@ -384,7 +384,7 @@
 
                   <div class="purchase__price">
                     <span class="purchase__cost">{{ fmt(purchase.cost) }} <small>L-Pts</small></span>
-                    <span v-if="purchase.priceEuro > 0" class="purchase__euro">{{ fmtEuro(purchase.priceEuro) }}</span>
+                    <span v-if="purchase.priceEuro > 0" class="purchase__euro">{{ formatEuro(purchase.priceEuro) }}</span>
                   </div>
                 </header>
 
@@ -2160,13 +2160,6 @@ async function importPurchasesFromFile() {
 function fmt(value: number) {
   if (value === 0) return '0'
   return value % 1 === 0 ? String(value) : value.toFixed(3).replace(/\.?0+$/, '')
-}
-
-function fmtEuro(value: number) {
-  return new Intl.NumberFormat('de-DE', {
-    style: 'currency',
-    currency: 'EUR',
-  }).format(value)
 }
 
 function round3(value: number) {

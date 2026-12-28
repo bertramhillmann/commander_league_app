@@ -135,7 +135,6 @@ async function setStatus(id: string, select: HTMLSelectElement) {
 }
 </script>
 
-<style lang="scss" scoped src="~/assets/styles/prize-pool.scss"></style>
 <style lang="scss" scoped>
 .lock { margin-bottom: $spacing-6; }
 

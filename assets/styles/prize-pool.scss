@@ -1,4 +1,4 @@
-// Shared by the tabs of the admin page "Prize Pool" (components/prizepool, scoped).
+// The admin page "Prize Pool" and its tabs (components/prizepool). Loaded once, by the page.
 
 .pp-section {
   display: flex;
@@ -248,15 +248,6 @@
   flex-wrap: wrap;
   gap: 4px $spacing-3;
   font-size: $font-size-xs;
-}
-
-.pp-chip {
-  display: inline-block;
-  padding: 0 6px;
-  border: 1px solid $border-color-strong;
-  color: $color-accent;
-  @include ui-label(0.56rem);
-  white-space: nowrap;
 }
 
 .pp-up { color: $color-mmr; }

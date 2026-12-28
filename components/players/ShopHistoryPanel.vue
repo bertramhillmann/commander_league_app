@@ -16,7 +16,7 @@
         </div>
         <div class="ledger__summary-item">
           <dt>Spent</dt>
-          <dd>{{ fmtEuro(summary.euro) }}</dd>
+          <dd>{{ formatEuro(summary.euro) }}</dd>
         </div>
         <div class="ledger__summary-item">
           <dt>Cards</dt>
@@ -82,7 +82,7 @@
 
             <div class="ledger__price">
               <span class="ledger__cost">{{ fmtNumber(purchase.cost) }} <small>L-Pts</small></span>
-              <span v-if="purchase.priceEuro > 0" class="ledger__euro">{{ fmtEuro(purchase.priceEuro) }}</span>
+              <span v-if="purchase.priceEuro > 0" class="ledger__euro">{{ formatEuro(purchase.priceEuro) }}</span>
             </div>
           </div>
 
@@ -160,6 +160,7 @@
 <script setup lang="ts">
 import { fetchCardsByIdentifiers, fetchSetByCode, getCardImageUrl } from '~/services/scryfallService'
 import type { LoosterCardPrinting, LoosterPurchaseRecord } from '~/utils/loosterPurchases'
+import { formatEuro } from '~/utils/prizePoolDebt'
 import { describeReturnEffect, purchaseReturnBlock } from '~/utils/shopReturns'
 import { PURCHASE_CATEGORY_LABELS, purchaseCategory, type ShopItemCategory } from '~/utils/shopOptions'
 
@@ -286,10 +287,6 @@ function sortedCards(purchase: ShopHistoryPurchase) {
 
 function fmtNumber(value: number) {
   return Number.isInteger(value) ? String(value) : value.toFixed(2).replace(/\.?0+$/, '')
-}
-
-function fmtEuro(value: number) {
-  return new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(value)
 }
 
 async function loadCardImages(purchases: ShopHistoryPurchase[]) {

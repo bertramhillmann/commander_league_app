@@ -130,7 +130,6 @@ async function suggest() {
 }
 </script>
 
-<style lang="scss" scoped src="~/assets/styles/prize-pool.scss"></style>
 <style lang="scss" scoped>
 .product { min-width: 12rem; }
 .link { min-width: 11rem; }

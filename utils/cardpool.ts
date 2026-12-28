@@ -908,6 +908,16 @@ export function withComboMark(entry: Pick<CardpoolEntry, 'comboPartners'>, decor
   }
 }
 
+/** The listed combos of a card that count in a deck: the partner is played, and leads it where the combo asks for that. */
+export function comboPartnersPlayed(
+  entry: Pick<CardpoolEntry, 'comboPartners'> | undefined,
+  played: { has: (key: string) => boolean },
+  commanderName: string,
+): ComboPartner[] {
+  return (entry?.comboPartners ?? []).filter((partner) => played.has(cardNameKey(partner.name))
+    && (!partner.commander || isCommanderCard(partner.commander, commanderName)))
+}
+
 const comboPairKey = (left: string, right: string) => [cardNameKey(left), cardNameKey(right)].sort().join('|')
 
 export function deckSlotUse(
@@ -947,9 +957,8 @@ export function deckSlotUse(
   // Combos on the league's list. Numbered below zero, apart from the ones marked by hand.
   const listed = new Map<string, string[]>()
   for (const [key, name] of played) {
-    for (const partner of cardData.get(key)?.comboPartners ?? []) {
-      const other = played.get(cardNameKey(partner.name))
-      if (!other || (partner.commander && !isCommander(partner.commander))) continue
+    for (const partner of comboPartnersPlayed(cardData.get(key), played, commanderName)) {
+      const other = played.get(cardNameKey(partner.name))!
       const pair = comboPairKey(name, other)
       if (!listed.has(pair)) listed.set(pair, [name, other])
     }

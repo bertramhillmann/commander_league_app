@@ -41,7 +41,7 @@
                 </time>
               </p>
               <p class="return-entry__meta">
-                {{ fmt(entry.purchase.cost) }} L-Pts<template v-if="entry.purchase.priceEuro > 0"> · {{ fmtEuro(entry.purchase.priceEuro) }}</template>
+                {{ fmt(entry.purchase.cost) }} L-Pts<template v-if="entry.purchase.priceEuro > 0"> · {{ formatEuro(entry.purchase.priceEuro) }}</template>
                 · bought {{ entry.purchase.date || 'on an unknown date' }}
               </p>
               <p class="return-entry__effect">If confirmed: {{ describeReturnEffect(entry.purchase, displayName(entry.player)) }}</p>
@@ -132,6 +132,7 @@
 </template>
 
 <script setup lang="ts">
+import { formatEuro } from '~/utils/prizePoolDebt'
 import { describeReturnEffect, MAX_RETURN_NOTE_LENGTH, type ShopReturnEntry } from '~/utils/shopReturns'
 
 definePageMeta({ middleware: [] })
@@ -227,10 +228,6 @@ function playerLink(player: string) {
 
 function fmt(value: number) {
   return Number.isInteger(value) ? String(value) : value.toFixed(2).replace(/\.?0+$/, '')
-}
-
-function fmtEuro(value: number) {
-  return new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(value)
 }
 
 function formatTime(value: string) {

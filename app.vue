@@ -9,25 +9,14 @@
       <NuxtPage />
     </div>
     <UIAppFooter v-if="showTopMenu || showStarterBar || showPublicBar" />
-    <UINotifications v-if="user" />
-    <TradesTradeDialog v-if="user" />
-    <!-- Card scanner (user menu, dashboard, cardpool) and its "where do these cards come from?" question. -->
+    <!-- Missives, trades, the card scanner, chats and the Play lobby. -->
+    <LazyUISignedInLayer v-if="user" :players-widget="showTopMenu" :chat="!standalone" />
     <ClientOnly>
-      <ScannerImportHost v-if="user" />
-      <TradesPaperTradeHost v-if="user" />
-      <CardsCardSourcePrompt v-if="user" />
       <!-- Every "are you sure?" question (useConfirmDialog), in place of window.confirm. -->
       <UIConfirmDialog />
-      <!-- Desktop: every player and who is online, at the right edge. -->
-      <UIPlayersWidget v-if="user && showTopMenu" />
-      <!-- Chats with other players. The play table shows its own, to keep it under its popups. -->
-      <UIChatWindow v-if="user && !standalone && !route.path.startsWith('/play/table/')" />
       <!-- Hold Space to go to your own cardpool. -->
       <UICardpoolShortcut />
     </ClientOnly>
-    <!-- The Play lobby stays connected on every page so invitations arrive anywhere.
-         A table runs its own connection, so the lobby steps aside there. -->
-    <ClientOnly><GamesPlayLobby v-if="user && !starterLocked && !route.path.startsWith('/play/table/')" /></ClientOnly>
 
     <Transition name="app-boot">
       <div v-if="showBootOverlay" class="app-boot" aria-live="polite" aria-busy="true">

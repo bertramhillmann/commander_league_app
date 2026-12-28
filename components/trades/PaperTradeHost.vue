@@ -85,7 +85,7 @@ watch(active, async (isActive) => {
     closePaperTrade()
     showToast('Your cardpool could not be loaded. Check your connection and try again.')
   }
-})
+}, { immediate: true })
 
 // ── Who gets the cards ───────────────────────────────────────────────────────
 

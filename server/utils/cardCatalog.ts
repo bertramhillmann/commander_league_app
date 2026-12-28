@@ -32,10 +32,20 @@ type SeasonCombo = { cards: string[], commander?: string }
 const pairKey = (cards: string[]) => cards.map(normalizeName).sort().join('|')
 const addedCombos: SeasonCombo[] = comboOverrides.add as SeasonCombo[]
 const removedCombos = new Set((comboOverrides.remove as SeasonCombo[]).map(combo => pairKey(combo.cards)))
+/** How a listed card is looked up among a player's: its key, and its front face's when it has two. */
+type ListedName = { key: string, front?: string }
+const listedName = (name: string): ListedName => name.includes(' // ')
+  ? { key: normalizeName(name), front: normalizeName(name.split(' // ')[0]!) }
+  : { key: normalizeName(name) }
+// The names are prepared once here: the list is gone through for every cardpool and deck.
 const seasonCombos = [...new Map([...comboList.combos as SeasonCombo[], ...addedCombos]
   .map(combo => [pairKey(combo.cards), combo])).entries()]
   .filter(([key]) => !removedCombos.has(key))
-  .map(([, combo]) => combo)
+  .map(([, { cards, commander }]) => ({
+    left: listedName(cards[0]!),
+    right: listedName(cards[1]!),
+    commander: commander ? listedName(commander) : undefined,
+  }))
 
 /**
  * The listed 2-card combos among these cards: each card's partners, by card key.
@@ -48,8 +58,7 @@ export function comboPartners(names: Iterable<string>): Map<string, ComboPartner
     owned.set(normalizeName(name), name)
     if (name.includes(' // ')) fronts.set(normalizeName(name.split(' // ')[0]!), name)
   }
-  const find = (name: string) => owned.get(normalizeName(name))
-    ?? (name.includes(' // ') ? owned.get(normalizeName(name.split(' // ')[0]!)) : fronts.get(normalizeName(name)))
+  const find = ({ key, front }: ListedName) => owned.get(key) ?? (front ? owned.get(front) : fronts.get(key))
 
   const partners = new Map<string, ComboPartner[]>()
   const add = (name: string, partner: string, commander?: string) => {
@@ -57,8 +66,8 @@ export function comboPartners(names: Iterable<string>): Map<string, ComboPartner
     partners.set(key, [...(partners.get(key) ?? []), { name: partner, ...(commander ? { commander } : {}) }])
   }
   for (const combo of seasonCombos) {
-    const left = find(combo.cards[0]!)
-    const right = left && find(combo.cards[1]!)
+    const left = find(combo.left)
+    const right = left && find(combo.right)
     if (!left || !right) continue
     const commander = combo.commander && find(combo.commander)
     add(left, right, commander)

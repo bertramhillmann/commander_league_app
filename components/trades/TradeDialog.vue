@@ -325,7 +325,7 @@ async function load(id: string, quiet = false) {
   }
 }
 
-watch(openTradeId, (id) => {
+function show(id: string | null) {
   trade.value = null
   paperHalf.value = null
   actionError.value = ''
@@ -341,7 +341,10 @@ watch(openTradeId, (id) => {
   for (const item of notifications.value.filter((entry) => entry.tradeId === id)) {
     void dismiss(item.id).catch(() => {})
   }
-})
+}
+watch(openTradeId, show)
+// Opened before this component had loaded (it comes in a chunk of its own).
+onMounted(() => openTradeId.value && show(openTradeId.value))
 
 // Something changed on the other side (see useRealtimeNotifications).
 watch(tradeRevision, () => {

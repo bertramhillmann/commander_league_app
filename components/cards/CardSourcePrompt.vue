@@ -166,7 +166,7 @@ watch(question, async (current) => {
   } finally {
     loading.value = false
   }
-})
+}, { immediate: true })
 
 /** League drafts and sealed events that have begun: the ones an Event-Set can be for. */
 const events = computed(() => options.value?.events ?? [])

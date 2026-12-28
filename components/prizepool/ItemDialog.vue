@@ -130,7 +130,6 @@ async function submit() {
 }
 </script>
 
-<style lang="scss" scoped src="~/assets/styles/prize-pool.scss"></style>
 <style lang="scss" scoped>
 .form {
   display: flex;

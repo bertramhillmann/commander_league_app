@@ -112,7 +112,6 @@ async function remove(item: PrizePoolItemRecord) {
 }
 </script>
 
-<style lang="scss" scoped src="~/assets/styles/prize-pool.scss"></style>
 <style lang="scss" scoped>
 .item { min-width: 13rem; }
 .date { white-space: nowrap; }

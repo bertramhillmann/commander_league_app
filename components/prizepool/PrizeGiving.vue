@@ -278,7 +278,6 @@ function download() {
 }
 </script>
 
-<style lang="scss" scoped src="~/assets/styles/prize-pool.scss"></style>
 <style lang="scss" scoped>
 .turn {
   display: flex;

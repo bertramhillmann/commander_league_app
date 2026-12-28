@@ -854,7 +854,7 @@ import {
   DECK_COLOR_PALETTE,
   deckCardQuantity,
   deckCommanderName,
-  isCommanderCard,
+  comboPartnersPlayed,
   deckDisplayName,
   deckSkinImageUrl,
   deckSlotUse,
@@ -1335,28 +1335,25 @@ const mainDeckCards = computed(() => new Map(
     .map((card) => [cardNameKey(card.name), card]),
 ))
 
-/** Slots the deck on screen would need more with this card in it: itself, and each listed combo it completes. */
-function slotsNeededFor(card: CardpoolEntry) {
-  const deck = selectedDeck.value
-  if (!deck || !slotUse.value || mainDeckCards.value.has(card.id) || !(card.gameChanger || card.comboPartners?.length)) return 0
-  const cards = [...deck.cards.filter((entry) => cardNameKey(entry.name) !== card.id), { name: card.name, group: '' }]
-  return deckSlotUse({ ...deck, cards }, entriesByKey.value).used - slotUse.value.used
-}
-
-/** A game changer or combo piece the deck has no slot for anymore: greyed out, it cannot go in. */
-function isSlotBlocked(card: CardpoolEntry) {
-  const needed = slotsNeededFor(card)
-  return needed > 0 && slotUse.value!.used + needed > deckSlots.value
-}
+/** Everything the deck on screen plays, by card key: a commander counts even when the card list leaves it out. */
+const playedKeys = computed(() => new Set([
+  ...mainDeckCards.value.keys(),
+  ...(selectedDeck.value ? splitCommanderNames(deckCommanderName(selectedDeck.value)).map(cardNameKey) : []),
+]))
 
 /** The cards of the deck on screen this card makes a listed combo with. */
 function comboPartnersInDeck(card: CardpoolEntry) {
-  const deck = selectedDeck.value
-  if (!deck) return []
-  return (card.comboPartners ?? [])
-    .filter((partner) => mainDeckCards.value.has(cardNameKey(partner.name)))
-    .filter((partner) => !partner.commander || isCommanderCard(partner.commander, deckCommanderName(deck)))
-    .map((partner) => partner.name)
+  return selectedDeck.value ? comboPartnersPlayed(card, playedKeys.value, deckCommanderName(selectedDeck.value)) : []
+}
+
+/**
+ * A game changer or combo piece the deck has no slot for anymore: greyed out, it cannot go in.
+ * It takes one slot for itself as a game changer, and one for each listed combo it completes.
+ */
+function isSlotBlocked(card: CardpoolEntry) {
+  if (!slotUse.value || playedKeys.value.has(card.id)) return false
+  const needed = Number(Boolean(card.gameChanger)) + comboPartnersInDeck(card).length
+  return needed > 0 && slotUse.value.used + needed > deckSlots.value
 }
 
 /** What a card has to do with the deck's slots, on top of its usual decoration. */
@@ -1365,7 +1362,7 @@ function decorateDeckCard(card: CardpoolEntry): CardTileDecor {
   const slotMark = slotUse.value?.marks.get(card.id)
   if (slotMark) return { ...base, title: `${base.title}\n${slotMark.title}`, slotMark }
   const partners = comboPartnersInDeck(card)
-  const reasons = [...(card.gameChanger ? ['Game changer'] : []), ...(partners.length ? [`2-card combo with ${partners.join(', ')}`] : [])]
+  const reasons = [...(card.gameChanger ? ['Game changer'] : []), ...(partners.length ? [`2-card combo with ${partners.map((partner) => partner.name).join(', ')}`] : [])]
   if (!reasons.length) return base
   return isSlotBlocked(card)
     ? { ...base, title: `${base.title}\n${reasons.join('\n')}: this deck has no slot left for it`, blocked: true }

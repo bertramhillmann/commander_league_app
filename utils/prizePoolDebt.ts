@@ -17,8 +17,11 @@ export interface PrizePoolPurchase {
 
 const toCents = (value: number) => Math.round(value * 100) / 100
 
+// One for all calls: making the formatter takes far longer than formatting with it.
+const euroFormat = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' })
+
 export function formatEuro(value: number) {
-  return new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(value)
+  return euroFormat.format(value)
 }
 
 /** Contributed minus owed, in euro; only purchases dated before `before` (YYYY-MM-DD) when it is given. */

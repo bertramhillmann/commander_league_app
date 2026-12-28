@@ -337,7 +337,7 @@
               </td>
               <td v-if="showLoosterDetailColumns" class="looster-table__td looster-table__td--num">{{ fmtLooster(row.totalLoosterPoints) }}</td>
               <td class="looster-table__td looster-table__td--num" :class="row.prizePoolBalance < 0 ? 'looster-table__td--balance-negative' : 'looster-table__td--balance-positive'">
-                {{ fmtEuro(row.prizePoolBalance) }}
+                {{ formatEuro(row.prizePoolBalance) }}
               </td>
             </tr>
           </tbody>
@@ -347,10 +347,10 @@
 
     <div class="dashboard__prize-pool">
       <button type="button" class="dashboard__prize-pool-link" @click="prizePoolSidebarOpen = true">Prize Pool</button>
-      <strong class="dashboard__prize-pool-value">{{ fmtEuro(currentPrizePool) }}</strong>
+      <strong class="dashboard__prize-pool-value">{{ formatEuro(currentPrizePool) }}</strong>
       <span class="dashboard__prize-pool-divider" aria-hidden="true" />
       <span class="dashboard__prize-pool-label">Projected final</span>
-      <strong class="dashboard__prize-pool-value">{{ fmtEuro(projectedPrizePool) }}</strong>
+      <strong class="dashboard__prize-pool-value">{{ formatEuro(projectedPrizePool) }}</strong>
     </div>
 
     <section
@@ -859,7 +859,7 @@
             <h3>Recorded items</h3>
             <div v-for="item in prizePoolItems" :key="item.id" class="prize-pool-items__row">
               <div><strong>{{ contributorLabel(item, displayName) }}</strong><span>{{ formatSeasonDate(item.date) }} · {{ item.description }}</span></div>
-              <strong>{{ fmtEuro(item.priceEuro) }}</strong>
+              <strong>{{ formatEuro(item.priceEuro) }}</strong>
               <button type="button" class="prize-pool-items__delete" :disabled="deletingPrizePoolItemId === item.id" aria-label="Delete item" @click="deletePrizePoolItem(item)">×</button>
             </div>
           </div>
@@ -875,7 +875,7 @@
             <div>
               <p class="prize-pool-sidebar__eyebrow">Current inventory</p>
               <h2 id="prize-pool-sidebar-title">Prize Pool</h2>
-              <p>{{ prizePoolItems.length }} items · {{ fmtEuro(currentPrizePool) }}</p>
+              <p>{{ prizePoolItems.length }} items · {{ formatEuro(currentPrizePool) }}</p>
             </div>
             <button type="button" class="prize-pool-sidebar__close" @click="prizePoolSidebarOpen = false">Close</button>
           </header>
@@ -888,7 +888,7 @@
                   <td>{{ formatSeasonDate(item.date) }}</td>
                   <td>{{ contributorLabel(item, displayName) }}</td>
                   <td>{{ item.description }}</td>
-                  <td>{{ fmtEuro(item.priceEuro) }}</td>
+                  <td>{{ formatEuro(item.priceEuro) }}</td>
                 </tr>
                 <tr v-if="prizePoolItems.length === 0"><td colspan="4" class="prize-pool-sidebar__empty">No prize-pool items recorded.</td></tr>
               </tbody>
@@ -924,6 +924,7 @@ import { formatAveragePoints, toDisplayPoints } from '~/utils/averagePoints'
 import { formatLoosterPoints, roundLoosterPoints } from '~/utils/loosterPoints'
 import { formatPlayerName } from '~/utils/playerNames'
 import type { LoosterPurchaseRecord } from '~/utils/loosterPurchases'
+import { formatEuro } from '~/utils/prizePoolDebt'
 import { contributedEuroByPlayer, contributorLabel, type PrizePoolItemRecord } from '~/utils/prizePoolItems'
 
 const { displayName, withKnownDisplayNames } = usePlayerNames()
@@ -1419,13 +1420,6 @@ async function loadLoosterSetMeta() {
 //   for (const r of records) counts[r.commander] = (counts[r.commander] ?? 0) + 1
 //   return Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null
 // }
-
-function fmtEuro(value: number) {
-  return new Intl.NumberFormat('de-DE', {
-    style: 'currency',
-    currency: 'EUR',
-  }).format(value)
-}
 
 function joinNaturalLanguage(values: string[]) {
   if (values.length === 0) return ''

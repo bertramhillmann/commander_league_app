@@ -108,7 +108,6 @@ const comparison = computed(() => {
 })
 </script>
 
-<style lang="scss" scoped src="~/assets/styles/prize-pool.scss"></style>
 <style lang="scss" scoped>
 .problems { margin-bottom: $spacing-6; }
 </style>

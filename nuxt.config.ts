@@ -7,6 +7,8 @@ export default defineNuxtConfig({
     // Gzip and Brotli copies of the static files, made at build time: the card
     // scanner's OCR and OpenCV files shrink from about 25 MB to a third.
     compressPublicAssets: true,
+    // The introduction's clips and pictures have no hash in their names: kept for a day, then asked for again.
+    routeRules: { '/tour/**': { headers: { 'cache-control': 'public, max-age=86400' } } },
   },
 
   devServer: {
@@ -34,6 +36,16 @@ export default defineNuxtConfig({
   },
 
   css: ['~/assets/styles/main.scss'],
+
+  hooks: {
+    // Nuxt would have every page prefetch all pictures the app's entry refers to (portraits,
+    // rank badges), about 1 MB. They load where they are shown instead.
+    'build:manifest': (manifest) => {
+      for (const file of Object.values(manifest)) {
+        if (file.resourceType === 'image') file.prefetch = false
+      }
+    },
+  },
 
   vite: {
     css: {
