@@ -1,0 +1,274 @@
+// Shared by the tabs of the admin page "Prize Pool" (components/prizepool, scoped).
+
+.pp-section {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-4;
+
+  & + & {
+    margin-top: $spacing-12;
+  }
+}
+
+.pp-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: $spacing-3 $spacing-6;
+  padding-bottom: $spacing-2;
+  border-bottom: 1px solid rgba($color-accent, 0.18);
+}
+
+.pp-title {
+  font-size: $font-size-xl;
+}
+
+.pp-text {
+  max-width: 46rem;
+  color: $color-text-muted;
+  font-size: $font-size-sm;
+  line-height: 1.55;
+}
+
+.pp-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $spacing-3;
+}
+
+.pp-label {
+  @include ui-label(0.62rem);
+  color: $color-text-muted;
+}
+
+.pp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pp-input {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid $border-color-strong;
+  border-radius: 0;
+  background: rgba(3, 3, 3, 0.85);
+  color: $color-text;
+  color-scheme: dark;
+  font: inherit;
+  font-size: $font-size-sm;
+
+  &:focus {
+    outline: none;
+    border-color: $color-accent;
+  }
+
+  &:disabled {
+    border-color: $border-color;
+    color: $color-text-muted;
+    cursor: not-allowed;
+  }
+
+  &--short {
+    width: 6.5rem;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  &--auto {
+    width: auto;
+  }
+}
+
+.pp-btn {
+  padding: 7px 14px;
+  border: 1px solid $border-color-strong;
+  background: transparent;
+  color: $color-text;
+  @include ui-label(0.66rem);
+  cursor: pointer;
+  transition: color $transition-fast, border-color $transition-fast;
+
+  &:hover:not(:disabled),
+  &:focus-visible {
+    color: $color-accent;
+    border-color: $color-accent;
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  &--major {
+    @include button-major(0.7rem, 0.16em);
+  }
+
+  &--danger:hover:not(:disabled),
+  &--danger:focus-visible {
+    color: #e0605a;
+    border-color: #e0605a;
+  }
+
+  &--small {
+    padding: 3px 8px;
+    border-color: $border-color;
+    font-size: 0.6rem;
+  }
+}
+
+.pp-note {
+  padding: $spacing-3 $spacing-4;
+  border-left: 2px solid $color-accent;
+  background: rgba($color-accent, 0.06);
+  font-size: $font-size-sm;
+  line-height: 1.55;
+
+  &--warning {
+    border-color: $color-warning;
+    background: rgba($color-warning, 0.09);
+  }
+
+  &--good {
+    border-color: $color-success;
+    background: rgba($color-success, 0.12);
+  }
+
+  ul {
+    margin: 0;
+    padding-left: 1.1em;
+  }
+}
+
+.pp-empty {
+  padding: $spacing-6;
+  border: 1px dashed $border-color;
+  color: $color-text-muted;
+  font-size: $font-size-sm;
+  text-align: center;
+}
+
+.pp-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  gap: 1px;
+  border: 1px solid $border-color;
+  background: $border-color;
+}
+
+.pp-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: $spacing-3 $spacing-4;
+  background: #0b0908;
+
+  strong {
+    font-family: $font-family-ui;
+    font-size: $font-size-xl;
+    font-weight: $font-weight-medium;
+    color: $color-accent;
+    font-variant-numeric: tabular-nums;
+  }
+
+  small {
+    color: $color-text-muted;
+  }
+}
+
+.pp-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: $font-size-sm;
+
+  th {
+    padding: $spacing-3;
+    border-bottom: 1px solid rgba($color-accent, 0.3);
+    @include ui-label(0.62rem);
+    color: $color-text-muted;
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  td {
+    padding: $spacing-2 $spacing-3;
+    border-bottom: 1px solid $border-color;
+    vertical-align: middle;
+  }
+
+  tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  tfoot td {
+    border-top: 1px solid rgba($color-accent, 0.3);
+    border-bottom: 0;
+    font-weight: $font-weight-semibold;
+  }
+
+  .is-num {
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .is-name {
+    @include table-sticky-cell;
+    color: $color-text;
+    font-weight: $font-weight-medium;
+  }
+
+  .is-strong {
+    color: $color-accent;
+    font-weight: $font-weight-semibold;
+  }
+
+  .is-muted {
+    color: $color-text-muted;
+  }
+
+  .is-now td {
+    background-color: rgba($color-accent, 0.08);
+  }
+}
+
+.pp-sub {
+  display: block;
+  color: $color-text-muted;
+  font-size: $font-size-xs;
+  font-weight: $font-weight-normal;
+}
+
+.pp-links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px $spacing-3;
+  font-size: $font-size-xs;
+}
+
+.pp-chip {
+  display: inline-block;
+  padding: 0 6px;
+  border: 1px solid $border-color-strong;
+  color: $color-accent;
+  @include ui-label(0.56rem);
+  white-space: nowrap;
+}
+
+.pp-up { color: $color-mmr; }
+.pp-down { color: #e0605a; }
+
+@media (max-width: $breakpoint-sm) {
+  .pp-table th,
+  .pp-table td {
+    padding-inline: $spacing-2;
+  }
+
+  .pp-tools {
+    width: 100%;
+  }
+}

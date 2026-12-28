@@ -121,6 +121,17 @@ export async function findPrintings(db, name) {
   return results.map(result => result.card)
 }
 
+// The printings at these places (set code and collector number), as Scryfall has them now,
+// prices included. The catalog keeps no prices, so they are always asked anew.
+export async function fetchPrintingsByNumber(db, places) {
+  const cards = []
+  for (let start = 0; start < places.length; start += 75) {
+    const identifiers = places.slice(start, start + 75).map(({ set, number }) => ({ set: normalize(set), collector_number: String(number) }))
+    cards.push(...(await upstream(db, '/cards/collection', { identifiers })).data)
+  }
+  return cards
+}
+
 // Card names starting like the query (Scryfall's autocomplete), for fixing a misspelt card.
 export async function autocompleteCardNames(db, query) {
   const result = await upstream(db, '/cards/autocomplete?' + new URLSearchParams({ q: query }), undefined, true)
