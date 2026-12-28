@@ -171,4 +171,12 @@ function escapeHtml(value: string) {
 .rules-page__save:disabled { cursor: default; opacity: .5; }
 .rules-page__loading, .rules-page__error { color: $color-text-muted; }
 .rules-page__error { color: $color-danger; margin-top: $spacing-3; }
+
+// Page, wrapper and card padding add up on small screens. Keep their sum below
+// 10vw so the text itself still gets at least 90% of the viewport.
+@media (max-width: $breakpoint-md) {
+  .page--rules { padding-right: 2vw; padding-left: 2vw; }
+  .rules-page { padding: $spacing-4 0; }
+  .rules-section { padding: $spacing-4 2.5vw; }
+}
 </style>
