@@ -870,6 +870,7 @@ import {
   DRAG_DECK_CARD,
   DRAG_POOL_CARD,
   normalizeDeckCombos,
+  openDeckCombo,
   parseSetChecklistQuery,
   removeFromCombo,
   resolveDeckColors,
@@ -1349,37 +1350,56 @@ function decorateDeckCard(card: CardpoolEntry): CardTileDecor {
 function changeDeck(next: CardpoolDeck) {
   const current = decks.value.find((deck) => deck.commanderNameKey === next.commanderNameKey)
   const before = current ? deckSlotUse(current, entriesByKey.value) : null
-  const after = deckSlotUse({ cards: normalizeDeckCombos(next.cards) }, entriesByKey.value)
+  const after = deckSlotUse({ ...next, cards: normalizeDeckCombos(next.cards) }, entriesByKey.value)
   // A deck that is over the limit already (an import) can still be changed, just not further over it.
   if (after.used > deckSlots.value && after.used > (before?.used ?? 0)) {
-    showToast(`No game changer / combo slot left in this deck${before?.taken.length ? ` (taken by ${before.taken.join(', ')})` : ''}.`)
+    showToast(deckSlots.value === 0
+      ? 'Decks get their first game changer / combo slot with the start of Season 2.'
+      : `No game changer / combo slot left in this deck${before?.taken.length ? ` (taken by ${before.taken.join(', ')})` : ''}.`)
     return false
   }
   updateDeck(next)
   return true
 }
 
-/** Marks a card of the deck on screen as part of a 2-card combo, or takes the mark off. */
-function comboMenuItem(entry: CardpoolEntry): CardMenuItem | null {
-  if (!selectedDeck.value || isBasicLand(entry.name)) return null
-  const item = { key: 'combo', label: 'Part of a 2-card combo', icon: '∞' }
+/**
+ * The combo entries of a deck card's menu: one to mark it for a (further) 2-card
+ * combo, and one per combo it is part of, to undo that combo. A card can be in
+ * several combos (A + B, A + C); each takes a slot.
+ */
+function comboMenuItems(entry: CardpoolEntry): CardMenuItem[] {
+  if (!selectedDeck.value || isBasicLand(entry.name)) return []
   const card = mainDeckCards.value.get(entry.id)
-  if (!card) return { ...item, hint: 'Only for cards in the deck', disabled: true }
-  if (card.combo) {
-    const partner = selectedDeck.value.cards.find((other) => other !== card && other.combo === card.combo)
-    return { ...item, icon: '✓', done: true, hint: partner ? `With ${partner.name}. Click to undo` : 'Waiting for the second card. Click to undo' }
+  if (!card) return [{ key: 'combo', label: 'Part of a 2-card combo', icon: '∞', hint: 'Only for cards in the deck', disabled: true }]
+
+  const existing = slotUse.value?.combosByCard.get(entry.id) ?? []
+  const undo: CardMenuItem[] = existing.map(({ combo, partner }) => ({
+    key: `combo-remove:${combo}`, label: `Combo with ${partner}`, icon: '✓', done: true, hint: 'Takes a slot. Click to undo',
+  }))
+  const open = openDeckCombo(selectedDeck.value.cards)
+  const item = { key: 'combo', label: existing.length ? 'Part of another 2-card combo' : 'Part of a 2-card combo', icon: '∞' }
+  if (open?.key === entry.id) {
+    return [...undo, { key: `combo-remove:${open.combo}`, label: 'Part of a 2-card combo', icon: '✓', done: true, hint: 'Waiting for the second card. Click to undo' }]
   }
-  if (slotsFull.value) return { ...item, hint: 'No slot left in this deck', disabled: true }
-  const open = slotUse.value?.openCombo
-  return { ...item, hint: open ? `Completes the combo with ${open}` : 'Then mark the second card the same way' }
+  const openName = slotUse.value?.openCombo
+  if (open && existing.some(({ partner }) => cardNameKey(partner) === open.key)) {
+    return [...undo, { ...item, hint: `Already a combo with ${openName}`, disabled: true }]
+  }
+  if (slotsFull.value) {
+    return [...undo, { ...item, hint: deckSlots.value === 0 ? 'Slots open with Season 2' : 'No slot left in this deck', disabled: true }]
+  }
+  return [...undo, {
+    ...item,
+    hint: openName ? `Completes the combo with ${openName}` : 'Then mark the second card the same way',
+  }]
 }
 
-function toggleCombo(entry: CardpoolEntry) {
+function onComboAction(action: string, entry: CardpoolEntry) {
   const deck = selectedDeck.value
   const card = mainDeckCards.value.get(entry.id)
   if (!deck || !card) return
-  if (card.combo) {
-    changeDeck({ ...deck, cards: removeFromCombo(deck.cards, entry.id) })
+  if (action.startsWith('combo-remove:')) {
+    changeDeck({ ...deck, cards: removeFromCombo(deck.cards, entry.id, Number(action.slice('combo-remove:'.length))) })
     return
   }
   const open = slotUse.value?.openCombo
@@ -1387,6 +1407,10 @@ function toggleCombo(entry: CardpoolEntry) {
   showToast(open
     ? `${open} + ${entry.name} are a combo now: it takes a slot.`
     : `Marked ${entry.name}. Mark the second card of the combo the same way.`)
+}
+
+function isComboAction(action: string) {
+  return action === 'combo' || action.startsWith('combo-remove:')
 }
 
 const summaryItems = computed(() => {
@@ -1740,9 +1764,8 @@ function legalityMenuItems(entry: CardpoolEntry): CardMenuItem[] {
 function deckCardMenuItems(key: string): CardMenuItem[] {
   const entry = entriesByKey.value.get(key)
   if (!entry || !isOwner.value) return []
-  const combo = comboMenuItem(entry)
   const skin = skinMenuItem(entry)
-  return [...(combo ? [combo] : []), ...(skin ? [skin] : []), ...ownCardMenuItems(entry)]
+  return [...comboMenuItems(entry), ...(skin ? [skin] : []), ...ownCardMenuItems(entry)]
 }
 
 function onOwnCardAction(action: string, entry: CardpoolEntry) {
@@ -1787,7 +1810,7 @@ async function confirmLegality(entry: CardpoolEntry) {
 function onDeckCardAction(action: string, key: string) {
   const entry = entriesByKey.value.get(key)
   if (!entry) return
-  if (action === 'combo') toggleCombo(entry)
+  if (isComboAction(action)) onComboAction(action, entry)
   else onOwnCardAction(action, entry)
 }
 
@@ -1800,7 +1823,6 @@ const cardMenuItems = computed<CardMenuItem[]>(() => {
     if (!buildingDeck.value) return own
     const inDeck = buildingDeckCards.value.get(entry.id)
     const basic = isBasicLand(entry.name)
-    const combo = comboMenuItem(entry)
     const skin = skinMenuItem(entry)
     return [
       inDeck && inDeck.group !== MAYBEBOARD_GROUP && !basic
@@ -1811,7 +1833,7 @@ const cardMenuItems = computed<CardMenuItem[]>(() => {
       inDeck
         ? { key: 'remove-deck', label: 'Remove from deck', icon: '×', danger: true }
         : { key: 'add-maybe', label: 'Add to Maybeboard', icon: '◇' },
-      ...(combo ? [combo] : []),
+      ...comboMenuItems(entry),
       ...(skin ? [skin] : []),
       ...own,
     ]
@@ -1850,8 +1872,8 @@ function onCardMenuSelect(action: string) {
     addToBuildingDeck(entry.id, MAYBEBOARD_GROUP)
   } else if (action === 'remove-deck') {
     removeFromBuildingDeck(entry.id)
-  } else if (action === 'combo') {
-    toggleCombo(entry)
+  } else if (isComboAction(action)) {
+    onComboAction(action, entry)
   } else if (action === 'trade') {
     void requestTrade(entry)
   } else if (action === 'want' || action === 'unwant') {

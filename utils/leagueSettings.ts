@@ -18,7 +18,7 @@ export interface ShopRelease {
   date: string
 }
 
-export const DEFAULT_COMMANDER_SLOT_2_RELEASE: ShopRelease = { season: 2, date: '' }
+export const DEFAULT_COMMANDER_SLOT_2_RELEASE: ShopRelease = { season: 3, date: '' }
 export const DEFAULT_COMMANDER_SLOT_3_RELEASE: ShopRelease = { season: 4, date: '' }
 export const DEFAULT_PLAYER_RATING_MIN = 0
 export const DEFAULT_PLAYER_RATING_MAX = 4000
@@ -371,16 +371,18 @@ export function buildLeagueSeasonRanges(config?: Partial<SeasonConfig> | null): 
  * with fewer than SEASON_MINIMUM_GAMES games scores 0: it still counts, the player is not
  * disqualified. Null when the season has not started, ended before the player's first game,
  * or is still running and has no game of theirs yet.
+ * endsNow: the running season counts as over already (the "At League's End" view).
  */
 export function playerSeasonScore(
   points: number[],
   season: Pick<LeagueSeasonRange, 'startMs' | 'endMs'>,
   now: number,
   firstGameMs: number | null | undefined,
+  endsNow = false,
 ): number | null {
   if (season.startMs > now) return null
   if (typeof firstGameMs !== 'number' || !Number.isFinite(firstGameMs) || season.endMs < firstGameMs) return null
-  if (season.endMs < now && points.length < SEASON_MINIMUM_GAMES) return 0
+  if ((endsNow || season.endMs < now) && points.length < SEASON_MINIMUM_GAMES) return 0
   return points.length > 0 ? points.reduce((sum, value) => sum + value, 0) / points.length : null
 }
 

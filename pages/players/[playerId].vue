@@ -796,6 +796,7 @@ import { formatAveragePoints } from '~/utils/averagePoints'
 import { buildLeagueSeasonRanges, getResolvedLeagueSettings } from '~/utils/leagueSettings'
 import type { CardpoolResponse, CardPrinting } from '~/utils/cardpool'
 import { deckSlotCapacity } from '~/utils/shopOptions'
+import { winRatePercent } from '~/utils/winRate'
 import type { LoosterCardPrinting, LoosterPurchaseRecord } from '~/utils/loosterPurchases'
 import type { CommanderTitleId } from '~/utils/titles'
 import { getCommanderTierFromMMR, type CommanderMMRTier } from '~/composables/useCommanderMMR'
@@ -990,7 +991,7 @@ function openRatingSidebar() {
 
 const winRate = computed(() => {
   if (!player.value || player.value.gamesPlayed === 0) return 0
-  return Math.round((player.value.baseWins / player.value.gamesPlayed) * 100)
+  return winRatePercent(player.value)
 })
 
 const averageCommanderMmrTitle = computed(() => {
@@ -1311,7 +1312,10 @@ function getCommanderDeckEntry(commanderName: string) {
 
 /** Slots to show: those the player has, or more when an imported deck is over the limit. */
 function getCommanderSlotCount(commanderName: string) {
-  const capacity = deckSlotCapacity(playerPurchases.value.filter((purchase) => purchase.playerName === displayPlayerName.value))
+  const capacity = deckSlotCapacity(
+    playerPurchases.value.filter((purchase) => purchase.playerName === displayPlayerName.value),
+    reactiveLeagueSettings.value,
+  )
   return Math.max(capacity, getCommanderDeckEntry(commanderName)?.slotCards?.length ?? 0)
 }
 

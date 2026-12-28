@@ -3,7 +3,8 @@
  * colours of Magic must appear. Only commanders with the minimum number of games
  * count (the "minimum games per commander" of the player rating), and every such
  * commander counts, not just four. Whoever has not covered all five colours when
- * the league ends is disqualified.
+ * the league ends is not disqualified, but penalized: their lowest counted commander
+ * contributes 0 to the average commander MMR of their rating.
  */
 
 export type MagicColor = 'W' | 'U' | 'B' | 'R' | 'G'
@@ -36,7 +37,8 @@ export interface ColorCoverageEntry {
   commanders: CoverageCommander[]
 }
 
-export type ColorRuleStatus = 'complete' | 'open' | 'disqualified'
+/** penalized: the league is over and a colour is missing (see colorPenaltyPlayers). */
+export type ColorRuleStatus = 'complete' | 'open' | 'penalized'
 
 export interface PlayerColorCoverage {
   colors: ColorCoverageEntry[]
@@ -60,7 +62,7 @@ export function commanderColorKey(name: string) {
 /**
  * @param commanderGames games per commander of one player
  * @param identities colour identity by commanderColorKey(name); missing while unknown
- * @param leagueEnded once the league is over an incomplete player is disqualified
+ * @param leagueEnded once the league is over an incomplete player is penalized
  */
 export function buildPlayerColorCoverage(
   commanderGames: ReadonlyMap<string, number>,
@@ -90,7 +92,18 @@ export function buildPlayerColorCoverage(
     countedCount: MAGIC_COLORS.length - missing.length,
     missing,
     minimumGames: minimum,
-    status: missing.length === 0 ? 'complete' : leagueEnded ? 'disqualified' : 'open',
+    status: missing.length === 0 ? 'complete' : leagueEnded ? 'penalized' : 'open',
     unresolved: commanders.filter((commander) => commander.colors === null).map((commander) => commander.name),
   }
+}
+
+/**
+ * The colour rule's penalty: players whose counted commanders miss a colour. A
+ * player whose commanders are not all known yet is left out until they are, so
+ * a slow card lookup never costs anyone.
+ */
+export function colorPenaltyPlayers(coverage: ReadonlyMap<string, PlayerColorCoverage>) {
+  return new Set([...coverage]
+    .filter(([, entry]) => entry.missing.length > 0 && entry.unresolved.length === 0)
+    .map(([playerName]) => playerName))
 }

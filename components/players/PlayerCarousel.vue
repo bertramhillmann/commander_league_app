@@ -8,6 +8,7 @@ import type { LeagueStanding } from '~/composables/useLeagueState'
 import type { PlayerCommanderStats } from '~/composables/usePlayerCommanderStats'
 import type { FeaturedPlayerSignal } from '~/utils/featuredPlayer'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
+import { winRatePercent } from '~/utils/winRate'
 
 const props = defineProps<{
   /** Ordered by rank. */
@@ -37,7 +38,7 @@ const cards = computed(() => props.entries.map((entry) => {
     name: displayName(player.name),
     status: key === you.value ? 'you' as const : onlineKeys.value.has(key) ? 'online' as const : 'offline' as const,
     games: player.gamesPlayed,
-    winRate: played ? `${Math.round((player.baseWins / player.gamesPlayed) * 100)}%` : '—',
+    winRate: played ? `${winRatePercent(player)}%` : '—',
     podDiff: podDiff?.value ?? '—',
     podDiffTitle: podDiff?.title ?? POD_DIFF_TITLE,
     commanderMmr: played ? Math.round(entry.averageMmr.value) : '—',

@@ -50,7 +50,13 @@
     </div>
 
     <template v-else>
-    <UITableScroll v-if="activeTable === 'standings'" label="Standings">
+    <p v-if="atLeagueEnd" class="dashboard__league-end-note">
+      The table if the league ended right now, nothing projected: missing commander slots count 0 MMR
+      instead of {{ Math.round(settings.playerRating.missingCommanderMmr) }}, every started season (the current one too)
+      with fewer than {{ SEASON_MINIMUM_GAMES }} games scores 0, and a player whose commanders miss a colour
+      has their lowest counted commander count 0 MMR.
+    </p>
+    <UITableScroll v-if="activeTable === 'standings' || atLeagueEnd" :label="activeTableLabel ?? 'Standings'">
     <table class="standings">
       <thead>
         <tr>
@@ -909,7 +915,11 @@ import type { PlayerRatingBreakdownKey, RatingBreakdownEntry } from '~/composabl
 import {
   buildLeagueSeasonRanges,
   hasActiveSeasons,
+  SEASON_MINIMUM_GAMES,
 } from '~/utils/leagueSettings'
+import { usePlayerColorCoverage } from '~/composables/usePlayerColorCoverage'
+import { countWinsAndDraws, winRateOf, winRatePercent } from '~/utils/winRate'
+import { colorPenaltyPlayers } from '~/utils/commanderColors'
 import { formatAveragePoints, toDisplayPoints } from '~/utils/averagePoints'
 import { formatLoosterPoints, roundLoosterPoints } from '~/utils/loosterPoints'
 import { formatPlayerName } from '~/utils/playerNames'
@@ -918,13 +928,14 @@ import type { PrizePoolItemRecord } from '~/utils/prizePoolItems'
 
 const { displayName, withKnownDisplayNames } = usePlayerNames()
 
-const { gameRecords, games, leagueSnapshots, players, standings, isDormant, loading, loaded, progress, checkNewGames } = useLeagueState()
+const { gameRecords, games, leagueSnapshots, players, standings, leagueEndStandings, isDormant, loading, loaded, progress, checkNewGames } = useLeagueState()
 const { settings } = useLeagueSettings()
 const { user, isAdmin, ensureSession } = useAuth()
 const simulationMode = ref(false)
-type DashboardTable = 'standings' | 'commanders' | 'looster'
+type DashboardTable = 'standings' | 'leagueEnd' | 'commanders' | 'looster'
 const tableOptions: Array<{ key: DashboardTable, label: string }> = [
   { key: 'standings', label: 'Standings' },
+  { key: 'leagueEnd', label: "At League's End" },
   { key: 'commanders', label: 'Commanders' },
   { key: 'looster', label: 'Looster Points' }
 ]
@@ -932,6 +943,10 @@ const tableOptions: Array<{ key: DashboardTable, label: string }> = [
 const requestedTable = useRoute().query.table
 const activeTable = ref<DashboardTable>(tableOptions.find((option) => option.key === requestedTable)?.key ?? 'standings')
 const activeTableLabel = computed(() => tableOptions.find((option) => option.key === activeTable.value)?.label)
+/** The "At League's End" table: the standings as if the league ended right now. */
+const atLeagueEnd = computed(() => activeTable.value === 'leagueEnd')
+const colorCoverage = usePlayerColorCoverage()
+const penalizedPlayers = computed(() => colorPenaltyPlayers(colorCoverage.value))
 const checkingNewGames = ref(false)
 const newGameCheckMessage = ref('')
 const simulatedAverageCommanderMmrs = reactive<Record<string, number>>({})
@@ -1443,12 +1458,17 @@ function topCommanderByMmr(playerName: string) {
   )[0] ?? null
 }
 
-function averageCommanderMmr(playerName: string) {
+/**
+ * atLeagueEnd: as the "At League's End" table counts it, missing slots at 0 MMR and
+ * the colour rule's penalty applied.
+ */
+function averageCommanderMmr(playerName: string, atLeagueEnd = false) {
   const records = Object.values(gameRecords.value[playerName] ?? {})
   const slotReduction = calculateCommanderSlotReduction(records, chronologicalGames.value, settings.value)
   const topCount = Math.max(1, settings.value.playerRating.topCommandersForAverageMmr - slotReduction)
   const minimumGames = Math.max(1, settings.value.playerRating.minimumGamesForAverageCommanderMmr)
-  const fallbackMmr = settings.value.playerRating.missingCommanderMmr
+  const fallbackMmr = atLeagueEnd ? 0 : settings.value.playerRating.missingCommanderMmr
+  const colorPenalty = atLeagueEnd && penalizedPlayers.value.has(playerName)
   const usePeak = settings.value.playerRating.usePeakCommanderMmrForAverage
   const commanderStats = new Map<string, { games: number, current: number, peak: number }>()
 
@@ -1475,6 +1495,14 @@ function averageCommanderMmr(playerName: string) {
       fallback: false,
     }))
 
+  // The colour rule: the lowest counted commander contributes 0.
+  const lowest = entries.at(-1)
+  if (colorPenalty && lowest) {
+    lowest.label = `${lowest.label} (missing colour: counts 0)`
+    lowest.mmr = 0
+    lowest.contribution = 0
+  }
+
   while (entries.length < topCount) {
     const slot = entries.length + 1
     entries.push({
@@ -1490,13 +1518,15 @@ function averageCommanderMmr(playerName: string) {
     records,
     settings.value.playerRating.topCommandersForAverageMmr,
     settings.value.playerRating.minimumGamesForAverageCommanderMmr,
-    settings.value.playerRating.missingCommanderMmr,
+    fallbackMmr,
     settings.value.playerRating.usePeakCommanderMmrForAverage,
     slotReduction,
+    colorPenalty,
   )
   return {
     value: result.averageCommanderMMR,
-    estimated: result.fallbackSlots > 0,
+    // At league's end nothing is projected: missing slots are simply 0.
+    estimated: !atLeagueEnd && result.fallbackSlots > 0,
     entries,
     slotCount: topCount,
     mmrSum: entries.reduce((sum, entry) => sum + entry.mmr, 0),
@@ -1511,7 +1541,7 @@ const table = computed(() => {
     const records = Object.values(gameRecords.value[player.name] ?? {})
     const totalPoints = r3(records.reduce((sum, record) => sum + record.finalPoints, 0))
     const gamesPlayed = records.length
-    const baseWins = records.filter((record) => record.placement === 1).length
+    const { wins: baseWins, draws } = countWinsAndDraws(records)
     const totalLPoints = player.totalLPoints
 
     return {
@@ -1519,18 +1549,20 @@ const table = computed(() => {
       totalPoints,
       gamesPlayed,
       baseWins,
+      draws,
       totalLPoints,
     }
   })
 
-  const standingsMap = new Map(standings.value.map((standing) => [standing.name, standing]))
+  const shownStandings = atLeagueEnd.value ? leagueEndStandings.value : standings.value
+  const standingsMap = new Map(shownStandings.map((standing) => [standing.name, standing]))
 
   const rows = playerSummaries.map((player) => {
     const avgPerGame = player.gamesPlayed > 0 ? r3(player.totalPoints / player.gamesPlayed) : 0
-    const winRate = player.gamesPlayed > 0 ? Math.round((player.baseWins / player.gamesPlayed) * 100) : 0
+    const winRate = winRatePercent(player)
     const standing = standingsMap.get(player.name)
     const topCommanderEntry = topCommanderByMmr(player.name)
-    const averageCommanderMmrResult = averageCommanderMmr(player.name)
+    const averageCommanderMmrResult = averageCommanderMmr(player.name, atLeagueEnd.value)
     const averageCommanderMmrValue = averageCommanderMmrResult.value
     const firstGame = chronologicalGames.value.find((game) => Boolean(gameRecords.value[player.name]?.[game.gameId]))
     const firstGameTimestamp = firstGame ? new Date(firstGame.date).getTime() : null
@@ -1641,7 +1673,7 @@ const honorableMentions = computed(() =>
         rank: standing ? standings.value.findIndex((entry) => entry.name === player.name) + 1 : null,
         rankLabel: standing ? `League #${standings.value.findIndex((entry) => entry.name === player.name) + 1}` : 'League spotlight',
         gamesPlayed: standing?.gamesPlayed ?? 0,
-        winRate: standing?.gamesPlayed ? Math.round((standing.baseWins / standing.gamesPlayed) * 100) : 0,
+        winRate: standing?.gamesPlayed ? winRatePercent(standing) : 0,
         avgPerGame: standing?.gamesPlayed ? standing.totalPoints / standing.gamesPlayed : 0,
       }
     }),
@@ -1655,9 +1687,9 @@ const spotlightStatTiles = computed<SpotlightStatTile[]>(() => {
       .map((playerName) => {
         const records = Object.values(gameRecords.value[playerName] ?? {})
           .filter((record) => record.playerCount === playerCount)
-        const wins = records.filter((record) => record.placement === 1).length
+        const { wins, draws } = countWinsAndDraws(records)
         const gamesPlayed = records.length
-        const winRate = gamesPlayed > 0 ? wins / gamesPlayed : 0
+        const winRate = winRateOf({ gamesPlayed, baseWins: wins, draws })
 
         return {
           name: playerName,
@@ -1935,10 +1967,12 @@ const scoreChartData = computed<{ labels: string[], series: PerformancePlayerSer
       const partialPlayers = Object.fromEntries(
         playerNames.map((playerName) => {
           const records = Object.values(partialRecordMap[playerName] ?? {})
+          const { wins, draws } = countWinsAndDraws(records)
           return [playerName, {
             name: playerName,
             gamesPlayed: records.length,
-            baseWins: records.filter((record) => record.placement === 1).length,
+            baseWins: wins,
+            draws,
             totalPoints: r3(records.reduce((sum, record) => sum + record.finalPoints, 0)),
           }]
         }),
@@ -2962,6 +2996,14 @@ $table-row-height: 52px;
     padding: 4px 10px;
     font-size: 0.62rem;
   }
+}
+
+.dashboard__league-end-note {
+  max-width: 72ch;
+  margin: 0 0 12px;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  opacity: 0.75;
 }
 
 .dashboard__title {

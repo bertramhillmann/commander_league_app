@@ -15,7 +15,7 @@ export type DeckState = {
   commander: string
   /** The player's own name for the deck ('' = called after its commander). */
   name?: string
-  cards: Array<{ name: string, group: string, quantity: number, combo?: number, skin?: string }>
+  cards: Array<{ name: string, group: string, quantity: number, combos?: number[], skin?: string }>
 }
 
 export interface TradeSideState {

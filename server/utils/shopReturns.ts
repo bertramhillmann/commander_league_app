@@ -6,7 +6,7 @@ import { Notification } from '../models/Notification'
 import { loadCardpoolCards, removePurchaseCards } from './cardpoolCards'
 import { removeCardsCopies } from './cardpoolRemoval'
 import { parseAdmins } from './playerAuth'
-import { deckSlotCapacity } from '~/utils/shopOptions'
+import { purchasedDeckSlots } from '~/utils/shopOptions'
 import { formatPurchaseDate } from '~/utils/loosterPurchases'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { isLoosterPending } from '~/utils/loosterWitness'
@@ -210,7 +210,8 @@ async function claimPending(returnId: string, update: Record<string, unknown>) {
  */
 async function trimHandFilledSlots(player: { _id: unknown, nameKey: string }) {
   const fresh = await Player.findById(player._id).select('purchases.type').lean()
-  const capacity = deckSlotCapacity(fresh?.purchases)
+  // The free slot counts whatever the season: a return should not wipe it.
+  const capacity = 1 + purchasedDeckSlots(fresh?.purchases)
   await Decklist.updateMany(
     { playerNameKey: player.nameKey, [`gameChangerSlots.${capacity}`]: { $exists: true } },
     [{ $set: { gameChangerSlots: { $slice: ['$gameChangerSlots', capacity] } } }],

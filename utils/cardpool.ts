@@ -411,7 +411,12 @@ export interface DeckCard {
   group: string
   /** Copies in the deck. Only basic lands may have more than one. */
   quantity?: number
-  /** Part of a 2-card combo: the two cards with the same number belong together. */
+  /**
+   * The 2-card combos the card is part of: two cards sharing a number belong together.
+   * One card can be in several (A + B and A + C), and each combo takes a slot.
+   */
+  combos?: number[]
+  /** Older decks: a single combo number. Read as `combos`, never written again. */
   combo?: number
   /**
    * Skin: the Scryfall id of a printing this deck shows the card in, whatever
@@ -726,49 +731,109 @@ export function availableCopies(quantity: number, usage: CardDeckUsage | undefin
 }
 
 // ── Game changer / combo slots ───────────────────────────────────────────────
-// Every deck has a number of slots (one, more from the shop). A game changer
-// takes one, and so does a 2-card combo. The Maybeboard is not part of the deck,
-// so its cards take none.
+// Every deck has a number of slots (from Season 2 one, more from the shop). A
+// game changer takes one, the commander too, and so does each 2-card combo. A
+// card may be part of several combos (A + B, A + C), each taking its own slot,
+// and a game changer in a combo takes two: one for itself, one for the combo.
+// The Maybeboard is not part of the deck, so its cards take none.
 
 /** A combo is two cards; a marked card without its second one is still open and takes no slot. */
 export const COMBO_SIZE = 2
 
+/** The combos a deck card is part of, by number; older decks stored only one. */
+export function deckCardCombos(card: Pick<DeckCard, 'combo' | 'combos'>): number[] {
+  const numbers = [...(Array.isArray(card.combos) ? card.combos : []), ...(card.combo !== undefined && card.combo !== null ? [card.combo] : [])]
+    .map(Number)
+    .filter((combo) => Number.isInteger(combo) && combo > 0)
+  return [...new Set(numbers)]
+}
+
+function withCombos<T extends DeckCard>(card: T, combos: number[]): T {
+  const { combo: _legacy, combos: _old, ...rest } = card
+  return (combos.length ? { ...rest, combos } : rest) as T
+}
+
+/** Card keys of each combo, by combo number. */
+function comboMembers(cards: DeckCard[]) {
+  const members = new Map<number, string[]>()
+  for (const card of cards) {
+    for (const combo of deckCardCombos(card)) members.set(combo, [...(members.get(combo) ?? []), cardNameKey(card.name)])
+  }
+  return members
+}
+
 /**
  * Keeps combo marks sound: only on cards that are in the deck (no Maybeboard,
- * no basic lands), and at most two cards per combo.
+ * no basic lands), at most two cards per combo, and the same two cards only once.
  */
 export function normalizeDeckCombos<T extends DeckCard>(cards: T[]): T[] {
   const sizes = new Map<number, number>()
-  return cards.map((card) => {
-    if (card.combo === undefined) return card
-    const combo = Number(card.combo)
-    const size = sizes.get(combo) ?? 0
-    if (Number.isInteger(combo) && combo > 0 && size < COMBO_SIZE && card.group !== MAYBEBOARD_GROUP && !isBasicLand(card.name)) {
-      sizes.set(combo, size + 1)
-      return card
-    }
-    const { combo: _dropped, ...rest } = card
-    return rest as T
+  const kept = cards.map((card) => {
+    const eligible = card.group !== MAYBEBOARD_GROUP && !isBasicLand(card.name)
+    const combos = eligible
+      ? deckCardCombos(card).filter((combo) => {
+          const size = sizes.get(combo) ?? 0
+          if (size >= COMBO_SIZE) return false
+          sizes.set(combo, size + 1)
+          return true
+        })
+      : []
+    return withCombos(card, combos)
   })
-}
 
-/** Marks a deck card as part of a combo: it joins the one still waiting for its second card, else starts one. */
-export function addToCombo(cards: DeckCard[], key: string): DeckCard[] {
-  const members = new Map<number, number>()
-  for (const card of cards) {
-    if (card.combo) members.set(card.combo, (members.get(card.combo) ?? 0) + 1)
+  // The same pair marked twice is one combo.
+  const seenPairs = new Set<string>()
+  const duplicates = new Set<number>()
+  for (const [combo, keys] of comboMembers(kept)) {
+    if (keys.length < COMBO_SIZE) continue
+    const pair = [...keys].sort().join('|')
+    if (seenPairs.has(pair)) duplicates.add(combo)
+    else seenPairs.add(pair)
   }
-  const open = [...members].find(([, size]) => size < COMBO_SIZE)?.[0]
-  const combo = open ?? Math.max(0, ...members.keys()) + 1
-  return cards.map((card) => (cardNameKey(card.name) === key ? { ...card, combo } : card))
+  if (duplicates.size === 0) return kept
+  return kept.map((card) => withCombos(card, deckCardCombos(card).filter((combo) => !duplicates.has(combo))))
 }
 
-/** Takes the mark off again; the combo's other card waits for a new second card. */
-export function removeFromCombo(cards: DeckCard[], key: string): DeckCard[] {
-  return cards.map((card) => {
-    if (cardNameKey(card.name) !== key) return card
-    const { combo: _dropped, ...rest } = card
-    return rest
+/** The combo still waiting for its second card, if any: its number and the card's key. */
+export function openDeckCombo(cards: DeckCard[]): { combo: number, key: string } | null {
+  for (const [combo, keys] of comboMembers(cards)) {
+    if (keys.length < COMBO_SIZE && keys[0]) return { combo, key: keys[0] }
+  }
+  return null
+}
+
+/**
+ * Marks a deck card as part of a combo: it completes the combo still waiting for
+ * its second card, else it starts a new one. A card already in other combos can
+ * start or join another one (A + B, then A + C). Nothing changes when the card is
+ * the one waiting, or when the two already are a combo.
+ */
+export function addToCombo(cards: DeckCard[], key: string): DeckCard[] {
+  const members = comboMembers(cards)
+  const open = openDeckCombo(cards)
+  if (open?.key === key) return cards
+  if (open) {
+    const pair = [open.key, key].sort().join('|')
+    const exists = [...members.values()].some((keys) => keys.length >= COMBO_SIZE && [...keys].sort().join('|') === pair)
+    if (exists) return cards
+  }
+  const combo = open?.combo ?? Math.max(0, ...members.keys()) + 1
+  return cards.map((card) => (cardNameKey(card.name) === key ? withCombos(card, [...deckCardCombos(card), combo]) : card))
+}
+
+/**
+ * Takes a card out of a combo (or, without a number, out of all of its combos).
+ * The combo is gone then: its other card keeps its other combos only.
+ */
+export function removeFromCombo(cards: DeckCard[], key: string, combo?: number): DeckCard[] {
+  const card = cards.find((entry) => cardNameKey(entry.name) === key)
+  if (!card) return cards
+  const dropped = new Set(combo === undefined ? deckCardCombos(card) : [combo])
+  return cards.map((entry) => {
+    const combos = deckCardCombos(entry)
+    return combos.some((number) => dropped.has(number))
+      ? withCombos(entry, combos.filter((number) => !dropped.has(number)))
+      : entry
   })
 }
 
@@ -784,7 +849,7 @@ export interface DeckSlotMark {
 }
 
 export interface DeckSlotUse {
-  /** Slots taken: game changers plus complete combos. */
+  /** Slots taken: game changers (the commander included) plus complete combos. */
   used: number
   /** Marked cards by card key. */
   marks: Map<string, DeckSlotMark>
@@ -794,9 +859,12 @@ export interface DeckSlotUse {
   slots: string[][]
   /** The card waiting for the second card of its combo, if any. */
   openCombo?: string
+  /** Each card's complete combos: the combo's number and the other card's name, by card key. */
+  combosByCard: Map<string, Array<{ combo: number, partner: string }>>
 }
 
 const GAME_CHANGER_MARK: DeckSlotMark = { kind: 'game-changer', label: 'Game changer', short: 'GC', title: 'Game changer: takes a slot' }
+const COMMANDER_GAME_CHANGER_MARK: DeckSlotMark = { kind: 'game-changer', label: 'Game changer', short: 'GC', title: 'Game changer as commander: takes a slot' }
 
 /**
  * A game changer outside deck building gets the same mark as one in a deck's
@@ -808,43 +876,78 @@ export function withGameChangerMark(entry: Pick<CardpoolEntry, 'gameChanger'>, d
 }
 
 export function deckSlotUse(
-  deck: Pick<CardpoolDeck, 'cards'>,
+  deck: Pick<CardpoolDeck, 'cards'> & Partial<Pick<CardpoolDeck, 'commanderName' | 'commander'>>,
   cardData: Map<string, Pick<CardpoolEntry, 'gameChanger'>>,
 ): DeckSlotUse {
   const marks = new Map<string, DeckSlotMark>()
   const slots: string[][] = []
   const combos = new Map<number, string[]>()
   const changers = new Set<string>()
-  for (const card of deck.cards) {
-    if (card.group === MAYBEBOARD_GROUP) continue
-    const key = cardNameKey(card.name)
-    if (cardData.get(key)?.gameChanger) {
-      changers.add(key)
-      slots.push([card.name])
-      marks.set(key, GAME_CHANGER_MARK)
-    }
-    if (card.combo) combos.set(card.combo, [...(combos.get(card.combo) ?? []), card.name])
+  const commanderName = deck.commanderName ? deckCommanderName({ commanderName: deck.commanderName, commander: deck.commander }) : ''
+  const isCommander = (name: string) => Boolean(commanderName) && isCommanderCard(name, commanderName)
+  const addChanger = (name: string) => {
+    const key = cardNameKey(name)
+    if (changers.has(key)) return
+    changers.add(key)
+    slots.push([name])
+    marks.set(key, isCommander(name) ? COMMANDER_GAME_CHANGER_MARK : GAME_CHANGER_MARK)
   }
 
-  const complete = [...combos.values()].filter((names) => names.length >= COMBO_SIZE)
-  let openCombo: string | undefined
-  for (const names of combos.values()) {
-    const isComplete = names.length >= COMBO_SIZE
-    if (isComplete) slots.push(names)
-    else openCombo ??= names[0]
-    for (const name of names) {
-      const key = cardNameKey(name)
-      const label = isComplete && complete.length > 1 ? `Combo ${complete.indexOf(names) + 1}` : isComplete ? 'Combo' : 'Combo: 1 of 2'
-      const title = isComplete
-        ? `2-card combo with ${names.filter((other) => other !== name).join(', ')}: takes a slot`
-        : 'Part of a 2-card combo: mark the second card to complete it'
-      // A game changer in a combo is both: the card itself takes a slot, and so does the combo.
-      marks.set(key, changers.has(key)
-        ? { kind: 'game-changer', label: `Game changer · ${label}`, short: `GC · ${label}`, title: `Game changer: takes a slot\n${title}` }
-        : { kind: isComplete ? 'combo' : 'combo-open', label, short: label, title })
+  for (const card of deck.cards) {
+    if (card.group === MAYBEBOARD_GROUP) continue
+    if (cardData.get(cardNameKey(card.name))?.gameChanger) addChanger(card.name)
+    for (const combo of deckCardCombos(card)) combos.set(combo, [...(combos.get(combo) ?? []), card.name])
+  }
+  // A game changer as commander takes a slot, also when its card is not in the deck list.
+  if (commanderName) {
+    for (const name of splitCommanderNames(commanderName)) {
+      if (cardData.get(cardNameKey(name))?.gameChanger) addChanger(name)
     }
   }
-  return { used: slots.length, marks, taken: slots.map((names) => names.join(' + ')), slots, ...(openCombo ? { openCombo } : {}) }
+
+  const complete = [...combos.entries()].filter(([, names]) => names.length >= COMBO_SIZE)
+  const comboLabel = (combo: number) => complete.length > 1 ? `Combo ${complete.findIndex(([number]) => number === combo) + 1}` : 'Combo'
+  const combosByCard = new Map<string, Array<{ combo: number, partner: string }>>()
+  const openByCard = new Set<string>()
+  let openCombo: string | undefined
+  for (const [combo, names] of combos) {
+    if (names.length >= COMBO_SIZE) {
+      slots.push(names)
+      for (const name of names) {
+        const key = cardNameKey(name)
+        combosByCard.set(key, [...(combosByCard.get(key) ?? []), { combo, partner: names.find((other) => other !== name) ?? '' }])
+      }
+    } else if (names[0]) {
+      openCombo ??= names[0]
+      openByCard.add(cardNameKey(names[0]))
+    }
+  }
+
+  for (const key of new Set([...combosByCard.keys(), ...openByCard])) {
+    const cardCombos = combosByCard.get(key) ?? []
+    const labels = cardCombos.map(({ combo }) => comboLabel(combo))
+    const lines = cardCombos.map(({ combo, partner }) => `${comboLabel(combo)}: 2-card combo with ${partner}, takes a slot`)
+    if (openByCard.has(key)) {
+      labels.push('Combo: 1 of 2')
+      lines.push('Part of a 2-card combo: mark the second card to complete it')
+    }
+    const label = labels.length > 2 ? `${cardCombos.length} combos${openByCard.has(key) ? ' + 1 open' : ''}` : labels.join(' · ')
+    const title = lines.join('\n')
+    // A game changer in a combo is both: the card itself takes a slot, and so does each combo.
+    const changerMark = marks.get(key)
+    marks.set(key, changerMark
+      ? { kind: 'game-changer', label: `Game changer · ${label}`, short: `GC · ${label}`, title: `${changerMark.title}\n${title}` }
+      : { kind: cardCombos.length ? 'combo' : 'combo-open', label, short: label, title })
+  }
+
+  return {
+    used: slots.length,
+    marks,
+    taken: slots.map((names) => names.join(' + ')),
+    slots,
+    ...(openCombo ? { openCombo } : {}),
+    combosByCard,
+  }
 }
 
 // ── Card tile decoration ─────────────────────────────────────────────────────
@@ -1015,7 +1118,7 @@ export function validateDeck(
   }
   if (irregular) issues.push(`${irregular} pending card${irregular === 1 ? '' : 's'} waiting for an admin's confirmation`)
 
-  // Game changers and combos: as many as the deck has slots.
+  // Game changers (the commander included) and combos: as many as the deck has slots.
   const slotUse = deckSlotUse(deck, cardData)
   if (slotUse.used > slots) {
     issues.push(`${slotUse.used} game changers / combos, ${slots} slot${slots === 1 ? '' : 's'}: ${slotUse.taken.join(', ')}`)

@@ -16,6 +16,9 @@ import {
 } from '~/utils/league/engine'
 import { runLeagueComputation } from '~/utils/league/runner'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
+import { colorPenaltyPlayers } from '~/utils/commanderColors'
+import { getResolvedLeagueSettings } from '~/utils/leagueSettings'
+import { isLeagueOver, useColorCoverageOf } from '~/composables/usePlayerColorCoverage'
 
 // The league engine lives in ~/utils/league/engine so it can run inside a Web Worker.
 // Everything it exports stays importable from here.
@@ -70,6 +73,7 @@ let pendingLeagueInit: Promise<void> | null = null
 const sharedComputeds = new WeakMap<NuxtApp, {
   standings: ComputedRef<LeagueStanding[]>
   allStandings: ComputedRef<LeagueStanding[]>
+  leagueEndStandings: ComputedRef<LeagueStanding[]>
   dormantKeys: ComputedRef<Set<string>>
 }>()
 
@@ -178,25 +182,44 @@ export function useLeagueState() {
   if (!shared) {
     shared = effectScope(true).run(() => {
       const dormantKeys = computed(() => new Set<string>(dormantPlayers.value.map((name) => normalizeDeckIdentityKey(name))))
+      const resolvedSettings = computed(() => getResolvedLeagueSettings(rawSettings.value))
+      const standingsContext = computed(() => ({
+        games: [...games.value].sort(compareGamesChronological),
+        gameRecords: gameRecords.value,
+      }))
+      // The colour rule: players missing a colour, whose lowest counted commander counts 0.
+      const colorCoverage = useColorCoverageOf(gameRecords, resolvedSettings)
+      const penalizedPlayers = computed(() => colorPenaltyPlayers(colorCoverage.value))
       // Ratings are computed over everyone who played (opponents give each game its context);
       // dormant players are only left out of what is shown, and the others ranked without them.
+      // The colour rule only bites once the league is over.
       const rated = computed(() => buildLeagueStandings(
         players.value,
         rawSettings.value,
-        { games: [...games.value].sort(compareGamesChronological), gameRecords: gameRecords.value },
+        standingsContext.value,
+        isLeagueOver(resolvedSettings.value) ? { colorPenaltyPlayers: penalizedPlayers.value } : {},
       ))
-      const standings = computed(() => rated.value
+      const activeOnly = (entries: LeagueStanding[]) => entries
         .filter((entry) => !dormantKeys.value.has(normalizeDeckIdentityKey(entry.name)))
-        .map((entry, index) => ({ ...entry, rank: index + 1 })))
+        .map((entry, index) => ({ ...entry, rank: index + 1 }))
+      const standings = computed(() => activeOnly(rated.value))
       const allStandings = computed(() => {
         const activeRanks = new Map(standings.value.map((entry) => [entry.name, entry.rank]))
         return rated.value.map((entry) => ({ ...entry, rank: activeRanks.get(entry.name) ?? 0 }))
       })
-      return { standings, allStandings, dormantKeys }
+      // "At League's End": the table if the league ended right now, nothing projected.
+      // Worked out only when something reads it.
+      const leagueEndStandings = computed(() => activeOnly(buildLeagueStandings(
+        players.value,
+        rawSettings.value,
+        standingsContext.value,
+        { atLeagueEnd: true, colorPenaltyPlayers: penalizedPlayers.value },
+      )))
+      return { standings, allStandings, leagueEndStandings, dormantKeys }
     })!
     sharedComputeds.set(nuxtApp, shared)
   }
-  const { standings, allStandings, dormantKeys } = shared
+  const { standings, allStandings, leagueEndStandings, dormantKeys } = shared
 
   /** True for a player an admin set dormant: shown with their old games, but in no table. */
   function isDormant(playerName: string) {
@@ -234,6 +257,12 @@ export function useLeagueState() {
     standings,
     /** Everyone with a rating, dormant players included (rank 0), for looking up one player. */
     allStandings,
+    /**
+     * The current league's table as if the league ended right now: no fallback MMR for
+     * missing commanders, every started season under the minimum games at 0, and the
+     * colour rule's penalty applied.
+     */
+    leagueEndStandings,
     dormantPlayers,
     isDormant,
     progress,

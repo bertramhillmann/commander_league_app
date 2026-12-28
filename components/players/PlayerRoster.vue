@@ -174,6 +174,7 @@ import { getFeaturedPlayers, type FeaturedPlayerCandidate } from '~/utils/featur
 import { compareGamesChronological, type LeagueStanding } from '~/composables/useLeagueState'
 import type { CommanderMMRTier } from '~/composables/useCommanderMMR'
 import { formatAveragePoints } from '~/utils/averagePoints'
+import { winRatePercent } from '~/utils/winRate'
 import { averageSeasonScore, buildLeagueSeasonRanges, hasActiveSeasons, type LeagueSeasonRange } from '~/utils/leagueSettings'
 import { formatPlayerName } from '~/utils/playerNames'
 
@@ -388,13 +389,14 @@ const columns = computed((): RosterColumn[] => [
   {
     label: 'Colours',
     class: 'roster__col--num',
-    title: 'Colours covered by commanders with enough games. All five are needed by the end of the league, or the player is disqualified.',
+    title: 'Colours covered by commanders with enough games. All five are needed by the end of the league; a player missing one has their lowest counted commander count 0 MMR in the rating.',
   },
   { label: 'Top Commander' },
 ])
 
-function winRate(player: Pick<LeagueStanding, 'gamesPlayed' | 'baseWins'>): number {
-  return player.gamesPlayed > 0 ? Math.round((player.baseWins / player.gamesPlayed) * 100) : 0
+/** Draws (shared 1st places) count as neither wins nor games. */
+function winRate(player: Pick<LeagueStanding, 'gamesPlayed' | 'baseWins' | 'draws'>): number {
+  return winRatePercent(player)
 }
 
 /** The figure a player is sorted by; null when they have none. */

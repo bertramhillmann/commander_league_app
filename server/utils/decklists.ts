@@ -8,6 +8,7 @@ import {
   DEFAULT_DECK_GROUPS,
   MAYBEBOARD_GROUP,
   deckCardQuantity,
+  deckCommanderName,
   deckSlotUse,
   FREE_BASIC_LANDS,
   isBasicLand,
@@ -15,6 +16,7 @@ import {
   isValidDeckColor,
   MAX_DECK_NAME_LENGTH,
   normalizeDeckCombos,
+  deckCardCombos,
   normalizeDeckGroups,
   normalizeDeckSkin,
   splitCommanderNames,
@@ -79,7 +81,7 @@ type StoredCardpoolDeck = {
   commanderNameKey: string
   archidektDeckId?: string
   retired?: boolean
-  cards?: Array<{ name: string, group?: string, quantity?: number, combo?: number, skin?: string }>
+  cards?: Array<{ name: string, group?: string, quantity?: number, combos?: number[], combo?: number, skin?: string }>
   groups?: string[]
   sortKey?: string
   color?: string
@@ -99,6 +101,12 @@ export function normalizeDeckSortKey(value: unknown): DeckSortKey {
   return DECK_SORT_KEYS.includes(value as DeckSortKey) ? value as DeckSortKey : 'name'
 }
 
+/** A deck card's combos as stored: `combos`, or nothing; older single `combo` numbers are read too. */
+function comboField(card: { combo?: unknown, combos?: unknown }) {
+  const combos = deckCardCombos({ combo: card.combo as number | undefined, combos: card.combos as number[] | undefined })
+  return combos.length ? { combos } : {}
+}
+
 export function formatCardpoolDeck(deck: StoredCardpoolDeck): CardpoolDeck {
   return {
     commanderName: deck.commanderName,
@@ -109,7 +117,7 @@ export function formatCardpoolDeck(deck: StoredCardpoolDeck): CardpoolDeck {
       name: card.name,
       group: card.group ?? '',
       ...(isBasicLand(card.name) ? { quantity: deckCardQuantity(card) } : {}),
-      ...(card.combo ? { combo: card.combo } : {}),
+      ...comboField(card),
       ...skinField(card.skin),
     }))),
     groups: normalizeDeckGroups(deck.groups),
@@ -127,9 +135,14 @@ export function formatCardpoolDeck(deck: StoredCardpoolDeck): CardpoolDeck {
  */
 export function deckSlotCards(deck: StoredCardpoolDeck & { gameChangerSlots?: string[] }, changers: Set<string>): string[][] {
   if (!deck.cards?.length) {
-    return (deck.gameChangerSlots ?? [])
+    const handFilled = (deck.gameChangerSlots ?? [])
       .map((slot) => (slot ?? '').split(',').map((name) => name.trim()).filter(Boolean).slice(0, 2))
       .filter((names) => names.length > 0)
+    // A game changer as commander takes a slot of its own, filled in or not.
+    const commanders = splitCommanderNames(deckCommanderName(formatCardpoolDeck(deck)))
+      .filter((name) => changers.has(cardNameKey(name)))
+      .filter((name) => !handFilled.some((names) => names.length === 1 && cardNameKey(names[0]!) === cardNameKey(name)))
+    return [...commanders.map((name) => [name]), ...handFilled]
   }
   const cardData = new Map([...changers].map((key) => [key, { gameChanger: true }]))
   return deckSlotUse(formatCardpoolDeck(deck), cardData).slots
@@ -185,7 +198,7 @@ export function sanitizeDeckCards(
   groups: string[],
 ) {
   const seen = new Set<string>()
-  const result: Array<{ name: string, group: string, quantity: number, combo?: number, skin?: string }> = []
+  const result: Array<{ name: string, group: string, quantity: number, combos?: number[], skin?: string }> = []
   for (const raw of Array.isArray(cards) ? cards : []) {
     const key = cardNameKey(String(raw?.name ?? ''))
     const poolCard = poolCopies.get(key)
@@ -196,7 +209,7 @@ export function sanitizeDeckCards(
       name: poolCard.name,
       group: groups.includes(group) ? group : '',
       quantity: deckCardQuantity({ name: poolCard.name, quantity: Number(raw?.quantity ?? 1) }),
-      ...(raw?.combo ? { combo: Number(raw.combo) } : {}),
+      ...comboField(raw ?? {}),
       ...skinField(raw?.skin),
     })
   }

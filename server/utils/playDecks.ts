@@ -1,5 +1,6 @@
 import { Decklist } from '../models/Decklist'
 import { Player } from '../models/Player'
+import { Settings } from '../models/Settings'
 import { decklistIdentity, loadCardpoolWithDecks, type CardpoolCopies } from './decklists'
 import { connectToDatabase } from './mongoose'
 import { resolveCatalogCards } from './cardCatalog'
@@ -19,15 +20,16 @@ type RuleData = ReturnType<typeof deckRuleData>
 // Each player's cardpool, decks and game changer / combo slots.
 async function loadPlayerDecks(playerNameKeys: string[]) {
   const keys = [...new Set(playerNameKeys)]
-  const [pools, players] = await Promise.all([
+  const [pools, players, settingsDoc] = await Promise.all([
     Promise.all(keys.map(key => loadCardpoolWithDecks(key))),
     Player.find({ nameKey: { $in: keys } }).select('nameKey purchases.type').lean(),
+    Settings.findOne({ key: 'league' }).select('standings').lean(),
   ])
   const purchases = new Map(players.map(player => [player.nameKey, player.purchases]))
   return new Map<string, PlayerDecks>(keys.map((key, index) => [key, {
     copies: new Map(pools[index]!.copies.map(card => [cardNameKey(card.name), card])),
     decks: pools[index]!.decks,
-    slots: deckSlotCapacity(purchases.get(key)),
+    slots: deckSlotCapacity(purchases.get(key), settingsDoc),
   }]))
 }
 

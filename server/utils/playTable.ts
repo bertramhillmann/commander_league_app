@@ -74,7 +74,12 @@ export type PlayTable = {
   finishVote?: FinishVote
   // Older snapshots have none: tracking starts with their next action, marked partial.
   stats?: TableStats
+  // Hands shown to other players: `by` shows `to` the cards its hand held then, by id.
+  reveals?: HandReveal[]
+  // Hand cards marked by a player the hand was shown to: card id → that player's key.
+  marks?: Record<string, string>
 }
+type HandReveal = { by: string, to: string, cards: string[] }
 
 const MAX_EVENTS = 12
 const MAX_LOG = 150
@@ -144,11 +149,12 @@ function latestLook(table: PlayTable, by: Seat) {
   return undefined
 }
 
-function logEvent(table: PlayTable, by: Seat, text: string) {
+// parts: the log line, when it names cards; the toast reads as its plain text.
+function logEvent(table: PlayTable, by: Seat, text: string, parts: LogPart[] = [text]) {
   const events = table.events ??= []
   events.push({ id: randomUUID(), at: Date.now(), by: shown(by.name), text })
   if (events.length > MAX_EVENTS) events.splice(0, events.length - MAX_EVENTS)
-  addLog(table, by, [text])
+  addLog(table, by, parts)
 }
 
 const BASIC_LANDS = new Set(['plains', 'island', 'swamp', 'mountain', 'forest', 'wastes'].flatMap(name => [name, `snow-covered ${name}`]))
@@ -453,6 +459,7 @@ function restartPlayTable(table: PlayTable, by: Seat) {
   table.turnNumber = 1
   table.stackOpen = false
   table.areas = []
+  endRound(table)
   table.restartVote = undefined
   // A new game starts a new log.
   table.log = []
@@ -511,6 +518,33 @@ export function settleFinishVote(table: PlayTable, online: Set<string>): PlayPla
   return vote.required.every(key => vote.accepted.includes(key)) ? vote.placements : undefined
 }
 
+// ── Hands shown to other players ────────────────────────────────────────────
+
+function inHandOf(table: PlayTable, id: string, owner: string) {
+  const card = table.cards.get(id)
+  return card?.zone === 'hand' && card.owner === owner ? card : undefined
+}
+
+// Marks and shown hands last until the round is over.
+function endRound(table: PlayTable) {
+  table.reveals = []
+  table.marks = {}
+}
+
+// After every change: a card that left the hand loses its mark and drops out of what was
+// shown, and a shown hand ends once none of its cards are left or either player conceded.
+function tidyReveals(table: PlayTable) {
+  for (const id of Object.keys(table.marks ?? {})) {
+    if (table.cards.get(id)?.zone !== 'hand') delete table.marks![id]
+  }
+  if (!table.reveals?.length) return
+  const playing = (key: string) => table.players.some(player => player.key === key && !player.conceded)
+  table.reveals = table.reveals.flatMap((reveal) => {
+    const cards = reveal.cards.filter(id => inHandOf(table, id, reveal.by))
+    return cards.length && playing(reveal.by) && playing(reveal.to) ? [{ ...reveal, cards }] : []
+  })
+}
+
 // Anyone without a seat is a spectator: they see only public cards, never a hand,
 // the scry zone, a library or the face of a face-down card.
 export function viewPlayTable(
@@ -519,6 +553,16 @@ export function viewPlayTable(
 ): TableView {
   const seat = table.players.find(player => player.key === viewer)
   const cards = [...table.cards.values()]
+  // Only a seated player is ever shown a hand.
+  const reveals = seat ? table.reveals ?? [] : []
+  const revealed = reveals.filter(reveal => reveal.to === viewer).map(reveal => ({
+    by: reveal.by,
+    cards: reveal.cards.flatMap(id => inHandOf(table, id, reveal.by) ?? []),
+  }))
+  const shownTo = reveals.filter(reveal => reveal.by === viewer).map(reveal => reveal.to)
+  // The marks on your own hand, and on the hands shown to you.
+  const marks = Object.fromEntries(Object.entries(seat ? table.marks ?? {} : {}).filter(([id]) =>
+    inHandOf(table, id, viewer) || revealed.some(reveal => reveal.cards.some(card => card.id === id))))
   return {
     you: seat ? viewer : '',
     spectator: !seat,
@@ -558,6 +602,9 @@ export function viewPlayTable(
     stackOpen: Boolean(table.stackOpen),
     ...(seat?.searching ? { library: [...seat.library] } : {}),
     ...(seat ? { basics: basicsIn(seat.library) } : {}),
+    ...(revealed.length ? { revealed } : {}),
+    ...(shownTo.length ? { shownTo } : {}),
+    ...(Object.keys(marks).length ? { marks } : {}),
   }
 }
 
@@ -675,7 +722,10 @@ function advanceTurn(table: PlayTable) {
     const next = (table.turnIndex + offset) % count
     if (table.players[next]!.conceded) continue
     // Every player has had a turn once play wraps back around to the first seat.
-    if (seatInRound(next) <= seatInRound(table.turnIndex)) table.turnNumber++
+    if (seatInRound(next) <= seatInRound(table.turnIndex)) {
+      table.turnNumber++
+      endRound(table)
+    }
     table.turnIndex = next
     break
   }
@@ -684,7 +734,10 @@ function advanceTurn(table: PlayTable) {
 // online: the players who have the table open right now, for the restart vote.
 export function applyTableAction(table: PlayTable, actorKey: string, payload: unknown, online = new Set<string>()): boolean {
   const applied = applyAction(table, actorKey, payload, online)
-  if (applied) trackStats(table)
+  if (applied) {
+    tidyReveals(table)
+    trackStats(table)
+  }
   return applied
 }
 
@@ -888,6 +941,44 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
       }
       const where = to === stack.length - 1 ? ' to the top of the stack' : to === 0 ? ' to the bottom of the stack' : to > from ? ' up the stack' : ' down the stack'
       addLog(table, seat, ['moved ', card.faceDown ? 'a face-down card' : cardPart(card), where])
+      return true
+    }
+    case 'discardRandom': {
+      // The table picks, so everyone can trust the card was not chosen.
+      const cards = seat.kept ? hand() : []
+      const card = cards[randomInt(Math.max(1, cards.length))]
+      if (!card || !moveCard(table, seat, card, { zone: 'graveyard' }, false, true)) return false
+      logEvent(table, seat, `discarded ${card.name} at random`, ['discarded ', cardPart(card), ' at random'])
+      return true
+    }
+    case 'revealHand': {
+      const viewer = table.players.find(player => player.key === action.to && player.key !== seat.key && !player.conceded)
+      const cards = hand()
+      if (!viewer || !cards.length) return false
+      // Showing it again shows the hand as it is now.
+      table.reveals = [
+        ...(table.reveals ?? []).filter(reveal => reveal.by !== seat.key || reveal.to !== viewer.key),
+        { by: seat.key, to: viewer.key, cards: cards.map(entry => entry.id) },
+      ]
+      logEvent(table, seat, `showed their hand to ${shown(viewer.name)}`)
+      return true
+    }
+    case 'endReveal': {
+      // Either side ends it: the player showing their hand, or the one looking at it.
+      const reveals = table.reveals ?? []
+      const rest = reveals.filter(reveal => reveal.by !== action.by || reveal.to !== action.to || (seat.key !== reveal.by && seat.key !== reveal.to))
+      if (rest.length === reveals.length) return false
+      table.reveals = rest
+      return true
+    }
+    case 'markHandCard': {
+      const id = typeof action.id === 'string' ? action.id : ''
+      const card = table.cards.get(id)
+      const shownToYou = card?.zone === 'hand' && table.reveals?.some(reveal => reveal.to === seat.key && reveal.by === card.owner && reveal.cards.includes(id))
+      if (!shownToYou) return false
+      const marks = table.marks ??= {}
+      if (marks[id]) delete marks[id]
+      else marks[id] = seat.key
       return true
     }
     case 'token': {

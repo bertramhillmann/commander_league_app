@@ -3,6 +3,7 @@ import { getMissedGameLoosterPoints, roundLoosterPoints } from '~/utils/loosterP
 import { formatPlayerName } from '~/utils/playerNames'
 import { leagueDayOf } from '~/utils/timeZone'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
+import { countWinsAndDraws, isDrawnWin, placementShares } from '~/utils/winRate'
 import {
   buildLeagueSeasonRanges,
   getResolvedLeagueSettings,
@@ -21,8 +22,12 @@ import {
 } from '~/composables/useCommanderMMR'
 import {
   calculatePlayerRatings,
+  calculatePlayerRatingTiebreakers,
   calculatePlayerRatingValues,
+  comparePlayerRatingTiebreaks,
+  type PlayerRatingOptions,
   type PlayerRatingResult,
+  type PlayerRatingTiebreak,
 } from '~/composables/usePlayerRating'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -61,6 +66,8 @@ export interface PlayerGameRecord {
   playerName: string
   commander: string
   placement: number
+  /** Players who finished on this placement, this one included (1 = alone, 2+ = a draw). */
+  placementShare: number
   basePoints: number
   lPoints: number
   lPointModifier?: LPointModifierResult | null
@@ -94,7 +101,10 @@ export interface PlayerState {
   totalPoints: number
   totalLPoints: number
   totalBasePoints: number
+  /** Outright wins: a shared 1st place (a draw) is neither a win nor a loss. */
   baseWins: number
+  /** Games with a shared 1st place; left out of the win rate. */
+  draws: number
   gamesPlayed: number
   wins: number
   /** Current MMR tier for every commander this player has played (keys = commander names). */
@@ -133,6 +143,8 @@ export interface LeagueStanding {
   totalPoints: number
   gamesPlayed: number
   baseWins: number
+  /** Shared 1st places: neither wins nor losses. */
+  draws: number
   avgPerGame: number
   totalLPoints: number
   /** Average points per configured season (null = no games / not started). */
@@ -181,6 +193,7 @@ function createEmptyPlayerState(name: string): PlayerState {
     totalLPoints: 0,
     totalBasePoints: 0,
     baseWins: 0,
+    draws: 0,
     gamesPlayed: 0,
     wins: 0,
     commanderTiers: {},
@@ -262,6 +275,8 @@ export function compareGamesForDisplay(
 
 export interface SeasonAverageCache {
   active: boolean
+  /** The running season counts as over (the "At League's End" view). */
+  endsNow?: boolean
   seasons: LeagueSeasonRange[]
   timestampByGameId: Map<string, number | null>
 }
@@ -269,10 +284,12 @@ export interface SeasonAverageCache {
 function buildSeasonAverageCache(
   games: ProcessedGame[],
   resolvedSettings: ReturnType<typeof getResolvedLeagueSettings>,
+  endsNow = false,
 ): SeasonAverageCache {
   const active = hasActiveSeasons(resolvedSettings.seasons)
   return {
     active,
+    endsNow,
     seasons: active ? buildLeagueSeasonRanges(resolvedSettings.seasons) : [],
     timestampByGameId: active
       ? new Map(games.map((game) => {
@@ -311,6 +328,7 @@ export function calculatePlayerSeasonAverages(
     season,
     referenceMs,
     firstGameMs,
+    cache.endsNow,
   ))
 }
 
@@ -535,6 +553,7 @@ export async function computeLeagueState(
     const playerCount = game.players.length
 
     const computed = computeGamePoints(game.players) as ProcessedGamePlayer[]
+    const shares = placementShares(computed)
     const commanderMMRParticipants = computed.map((player, index) => ({
       participantId: `${player.name}::${player.commander}::${index}`,
       commanderId: getCommanderId(player.name, player.commander),
@@ -630,6 +649,7 @@ export async function computeLeagueState(
         playerName: p.name,
         commander: p.commander,
         placement: p.placement,
+        placementShare: shares.get(p.placement) ?? 1,
         basePoints: p.points,
         lPoints: adjustedLPoints,
         lPointModifier,
@@ -649,8 +669,13 @@ export async function computeLeagueState(
       ps.totalLPoints = roundLoosterPoints(ps.totalLPoints + adjustedLPoints)
       ps.totalBasePoints = round3(ps.totalBasePoints + p.points)
       if (p.placement === 1) {
-        ps.baseWins++
-        ps.wins++
+        // A shared 1st place is a draw: neither a win nor a loss.
+        if (isDrawnWin({ placement: p.placement, placementShare: shares.get(p.placement) })) {
+          ps.draws++
+        } else {
+          ps.baseWins++
+          ps.wins++
+        }
       }
       ps.gamesPlayed++
 
@@ -751,15 +776,18 @@ export function buildLeagueStandings(
   playerMap: Record<string, PlayerState>,
   settings?: LeagueSettingsDocument | null,
   context?: StandingsContext,
+  /** E.g. the "At League's End" view, or the colour rule's penalty. */
+  ratingOptions: PlayerRatingOptions = {},
 ): LeagueStanding[] {
   const resolvedSettings = getResolvedLeagueSettings(settings)
   const gameRecords = context?.gameRecords ?? {}
+  const ratingStates = buildPlayerRatingStatesFromRecords(playerMap, gameRecords)
   const playerRatings = context
-    ? calculatePlayerRatings(buildPlayerRatingStatesFromRecords(playerMap, gameRecords), gameRecords, context.games, settings)
+    ? calculatePlayerRatings(ratingStates, gameRecords, context.games, settings, ratingOptions)
     : null
-  const seasonCache = buildSeasonAverageCache(context?.games ?? [], resolvedSettings)
+  const seasonCache = buildSeasonAverageCache(context?.games ?? [], resolvedSettings, ratingOptions.atLeagueEnd)
 
-  return Object.values(playerMap)
+  const standings = Object.values(playerMap)
     .map((player) => {
       const ratingResult = playerRatings?.[player.name]
       return {
@@ -772,12 +800,17 @@ export function buildLeagueStandings(
         totalPoints: player.totalPoints,
         gamesPlayed: player.gamesPlayed,
         baseWins: player.baseWins,
+        draws: player.draws,
         avgPerGame: player.gamesPlayed > 0 ? player.totalPoints / player.gamesPlayed : 0,
         totalLPoints: player.totalLPoints,
         seasonScores: calculatePlayerSeasonAverages(player.name, gameRecords, seasonCache),
       }
     })
     .sort(compareStandingEntries)
+
+  return breakRatingTies(standings, (names) => context
+    ? calculatePlayerRatingTiebreakers(names, ratingStates, gameRecords, context.games, settings, undefined, ratingOptions)
+    : {})
     .map((player, index) => ({ ...player, rank: index + 1 }))
 }
 
@@ -793,24 +826,46 @@ export function buildLeagueRankings(
   settings?: LeagueSettingsDocument | null,
   context?: StandingsContext,
 ): LeagueRanking[] {
-  const ratings = context
-    ? calculatePlayerRatingValues(
-      buildPlayerRatingStatesFromRecords(playerMap, context.gameRecords),
-      context.gameRecords,
-      context.games,
-      settings,
-    )
+  const ratingStates = context ? buildPlayerRatingStatesFromRecords(playerMap, context.gameRecords) : null
+  const ratings = context && ratingStates
+    ? calculatePlayerRatingValues(ratingStates, context.gameRecords, context.games, settings)
     : null
 
-  return Object.values(playerMap)
+  const rankings = Object.values(playerMap)
     .map((player) => ({ name: player.name, totalScore: ratings?.[player.name] ?? 0, rank: 0 }))
     .sort(compareStandingEntries)
+
+  return breakRatingTies(rankings, (names) => context && ratingStates
+    ? calculatePlayerRatingTiebreakers(names, ratingStates, context.gameRecords, context.games, settings)
+    : {})
     .map((player, index) => ({ ...player, rank: index + 1 }))
 }
 
 function compareStandingEntries(a: { name: string; totalScore: number }, b: { name: string; totalScore: number }) {
   if (b.totalScore !== a.totalScore) return b.totalScore - a.totalScore
   return a.name.localeCompare(b.name)
+}
+
+/**
+ * Players with the same rating: the one with more average season points leads,
+ * then the one with the higher average commander MMR, then the higher win rate.
+ * Name order stays the last resort. Tiebreakers are only worked out for ties.
+ * Expects entries already sorted by compareStandingEntries.
+ */
+function breakRatingTies<T extends { name: string; totalScore: number }>(
+  sorted: T[],
+  tiebreakersFor: (names: string[]) => Record<string, PlayerRatingTiebreak>,
+): T[] {
+  const tiedNames = sorted
+    .filter((entry, index) =>
+      sorted[index - 1]?.totalScore === entry.totalScore || sorted[index + 1]?.totalScore === entry.totalScore)
+    .map((entry) => entry.name)
+  if (tiedNames.length === 0) return sorted
+  const tiebreakers = tiebreakersFor(tiedNames)
+  return [...sorted].sort((a, b) =>
+    (b.totalScore - a.totalScore)
+    || comparePlayerRatingTiebreaks(tiebreakers[a.name], tiebreakers[b.name])
+    || a.name.localeCompare(b.name))
 }
 
 function buildPlayerRatingStatesFromRecords(
@@ -820,14 +875,16 @@ function buildPlayerRatingStatesFromRecords(
   return Object.fromEntries(
     Object.keys(playerMap).map((playerName) => {
       const records = Object.values(gameRecords[playerName] ?? {})
+      const { wins, draws } = countWinsAndDraws(records)
       return [playerName, {
         name: playerName,
         gamesPlayed: records.length,
-        baseWins: records.filter((record) => record.placement === 1).length,
+        baseWins: wins,
+        draws,
         totalPoints: records.reduce((sum, record) => sum + record.finalPoints, 0),
       }]
     }),
-  ) as Record<string, { name: string; gamesPlayed: number; baseWins: number; totalPoints: number }>
+  ) as Record<string, { name: string; gamesPlayed: number; baseWins: number; draws: number; totalPoints: number }>
 }
 
 // Game ids and dates are compared constantly while sorting; parsing them once

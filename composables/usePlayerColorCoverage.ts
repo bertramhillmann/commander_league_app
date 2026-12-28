@@ -1,12 +1,13 @@
 import { cardIdentifierKey, fetchCardsByIdentifiers } from '~/services/scryfallService'
-import { getLeagueWindow } from '~/utils/leagueSettings'
+import type { Ref } from 'vue'
+import { getLeagueWindow, type ResolvedLeagueSettings } from '~/utils/leagueSettings'
 import { buildPlayerColorCoverage, commanderColorKey, type PlayerColorCoverage } from '~/utils/commanderColors'
 
 // Commanders being looked up right now, so a second component does not ask again.
 const inFlight = new Set<string>()
 
 /** Colour identities of commanders, by commanderColorKey(name). Unknown names are absent. */
-function useCommanderColorIdentities() {
+export function useCommanderColorIdentities() {
   const identities = useState<Record<string, string[]>>('commander-colors:identities', () => ({}))
 
   async function ensure(names: string[]) {
@@ -33,10 +34,15 @@ function useCommanderColorIdentities() {
   return { identities, ensure }
 }
 
-/** Per player, by league name: which of the five colours their commanders cover (utils/commanderColors). */
-export function usePlayerColorCoverage() {
-  const { gameRecords } = useLeagueState()
-  const { settings } = useLeagueSettings()
+/**
+ * Every player's colour coverage from their game records. The league state uses
+ * this too (for the colour rule's rating penalty), so it takes its inputs instead
+ * of reading useLeagueState.
+ */
+export function useColorCoverageOf(
+  gameRecords: Ref<Record<string, Record<string, { commander: string }>>>,
+  settings: Ref<ResolvedLeagueSettings>,
+) {
   const { identities, ensure } = useCommanderColorIdentities()
 
   const gamesByPlayer = computed(() => {
@@ -59,10 +65,7 @@ export function usePlayerColorCoverage() {
     watch(commanderNames, (names) => { void ensure(names) }, { immediate: true })
   }
 
-  const leagueEnded = computed(() => {
-    const { endMs } = getLeagueWindow(settings.value.seasons)
-    return endMs !== null && Date.now() > endMs
-  })
+  const leagueEnded = computed(() => isLeagueOver(settings.value))
 
   return computed(() => {
     const minimumGames = settings.value.playerRating.minimumGamesForAverageCommanderMmr
@@ -71,4 +74,17 @@ export function usePlayerColorCoverage() {
       buildPlayerColorCoverage(games, identities.value, minimumGames, leagueEnded.value),
     ]))
   })
+}
+
+/** Whether the league's last season is over. */
+export function isLeagueOver(settings: ResolvedLeagueSettings, now = Date.now()) {
+  const { endMs } = getLeagueWindow(settings.seasons)
+  return endMs !== null && now > endMs
+}
+
+/** Per player, by league name: which of the five colours their commanders cover (utils/commanderColors). */
+export function usePlayerColorCoverage() {
+  const { gameRecords } = useLeagueState()
+  const { settings } = useLeagueSettings()
+  return useColorCoverageOf(gameRecords, settings)
 }

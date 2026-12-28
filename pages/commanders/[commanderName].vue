@@ -180,6 +180,7 @@
 import { compareGamesChronological } from '~/composables/useLeagueState'
 import { buildCommanderPlacementTimeline, type PlacementTimelinePoint } from '~/utils/commanderTimeline'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
+import { winRateOf } from '~/utils/winRate'
 import { formatAveragePoints } from '~/utils/averagePoints'
 import { formatLoosterPoints } from '~/utils/loosterPoints'
 import { TIER_META, blendScore, getTier, smoothedTierScore } from '~/utils/tiers'
@@ -285,7 +286,7 @@ const playerRows = computed((): PlayerRow[] => {
       ? players.value[playerName].totalBasePoints / players.value[playerName].gamesPlayed
       : 0
     const playerWinRate = players.value[playerName]?.gamesPlayed
-      ? players.value[playerName].baseWins / players.value[playerName].gamesPlayed
+      ? winRateOf(players.value[playerName])
       : 0
     const projectedScore = plays > 0
       ? smoothedTierScore(totalPts, first, plays, playerAvgPts, playerWinRate)

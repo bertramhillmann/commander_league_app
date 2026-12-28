@@ -98,10 +98,40 @@ export const PURCHASE_CATEGORY_LABELS: Record<ShopItemCategory, string> = {
   card: 'Single card',
 }
 
-/** Game changer / combo slots of each of a player's decks: one for everyone, more from the shop. */
-export function deckSlotCapacity(purchases: Array<{ type?: string }> | undefined | null) {
+/** The season from which every deck has its free game changer / combo slot. */
+export const FREE_DECK_SLOT_SEASON = 2
+
+/**
+ * Whether the free game changer / combo slot is open yet: from the start of
+ * Season 2. A league without seasons has nothing to wait for, so it always is.
+ */
+export function hasFreeDeckSlot(
+  settings?: LeagueSettingsDocument | ResolvedLeagueSettings | null,
+  now = Date.now(),
+) {
+  const seasonalRanking = settings && 'seasons' in settings
+    ? settings.seasons
+    : (settings as LeagueSettingsDocument | null | undefined)?.standings?.seasonalRanking
+  if (!hasActiveSeasons(seasonalRanking)) return true
+  return getStartedSeasonCount(settings, now) >= FREE_DECK_SLOT_SEASON
+}
+
+/** Slots bought in the shop (the second and third slot). */
+export function purchasedDeckSlots(purchases: Array<{ type?: string }> | undefined | null) {
   const owned = new Set((purchases ?? []).map((purchase) => purchase.type))
-  return 1 + SHOP_ITEMS.filter((item) => item.category === 'upgrade' && owned.has(item.purchaseType)).length
+  return SHOP_ITEMS.filter((item) => item.category === 'upgrade' && owned.has(item.purchaseType)).length
+}
+
+/**
+ * Game changer / combo slots of each of a player's decks: none in Season 1,
+ * the free one from Season 2, plus those bought in the shop (from Season 3 and 4).
+ */
+export function deckSlotCapacity(
+  purchases: Array<{ type?: string }> | undefined | null,
+  settings: LeagueSettingsDocument | ResolvedLeagueSettings | null | undefined,
+  now = Date.now(),
+) {
+  return (hasFreeDeckSlot(settings, now) ? 1 : 0) + purchasedDeckSlots(purchases)
 }
 
 /** Takes the stored settings (server) or the resolved ones (useLeagueSettings), which carry `seasons`. */

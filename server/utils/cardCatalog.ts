@@ -1,16 +1,26 @@
 import mongoose from 'mongoose'
 import { connectToDatabase } from './mongoose'
-import { gameChangerNames, lookupCards, queueMissingCards, requestCards } from './scryfallCatalog.mjs'
+import { lookupCards, queueMissingCards, requestCards } from './scryfallCatalog.mjs'
 import type { ScryfallCardIdentifier } from '~/services/scryfallService'
+import gameChangerList from '../data/gameChangers.json'
 
 export async function cardCatalogDatabase() {
   await connectToDatabase()
   return mongoose.connection.db!
 }
 
-/** Names of the official game changers, as card keys. Empty until Scryfall has answered once. */
+const normalizeName = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase()
+
+// The league's game changers for the season: the official list as Scryfall had it when
+// the season's snapshot was taken (scripts/fetchGameChangers.mjs). Changes to the official
+// list during the season do not count; a card's own Scryfall data is never asked.
+const seasonCards: { name: string, faces?: string[] }[] = gameChangerList.cards
+const seasonGameChangers: ReadonlySet<string> = new Set(seasonCards.flatMap(card =>
+  [card.name, ...card.name.split(' // '), ...(card.faces ?? [])].map(normalizeName)))
+
+/** Names of the season's game changers, as card keys (every face name, normalized). */
 export async function gameChangers(): Promise<Set<string>> {
-  return new Set(await gameChangerNames(await cardCatalogDatabase()))
+  return new Set(seasonGameChangers)
 }
 
 export async function enqueueCardNames(names: string[]) {

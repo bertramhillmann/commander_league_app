@@ -10,7 +10,7 @@
     <template v-if="detailed">
       <span class="color-coverage__label">Colours</span>
       <span class="color-coverage__count">{{ coverage.countedCount }}/5</span>
-      <span v-if="coverage.status === 'disqualified'" class="color-coverage__badge">Disqualified</span>
+      <span v-if="coverage.status === 'penalized'" class="color-coverage__badge" title="A colour is missing: the lowest counted commander counts 0 MMR in the rating">Colour penalty</span>
       <span v-else-if="coverage.status === 'complete'" class="color-coverage__badge">All colours covered</span>
       <!-- The commanders behind a colour show only on hover (or focus / tap) of its symbol. -->
       <ul class="color-coverage__list">
@@ -63,7 +63,7 @@
         :style="symbolStyle"
         draggable="false"
       />
-      <span v-if="coverage.status === 'disqualified'" class="color-coverage__badge">DQ</span>
+      <span v-if="coverage.status === 'penalized'" class="color-coverage__badge" title="A colour is missing: the lowest counted commander counts 0 MMR in the rating">−MMR</span>
     </template>
   </div>
 </template>
@@ -183,7 +183,7 @@ onBeforeUnmount(() => window.removeEventListener('scroll', onScroll, { capture: 
     line-height: 1.5;
   }
 
-  &--disqualified &__badge {
+  &--penalized &__badge {
     color: $color-alert;
   }
 
@@ -209,7 +209,7 @@ onBeforeUnmount(() => window.removeEventListener('scroll', onScroll, { capture: 
 
   // Not enough colours (yet, or for good): red. All five covered: green.
   &--detailed#{&}--open,
-  &--detailed#{&}--disqualified {
+  &--detailed#{&}--penalized {
     border-bottom-color: $color-alert;
 
     .color-coverage__count {

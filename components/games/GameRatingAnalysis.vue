@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   buildPlayerRatingDetail,
+  COMMANDER_MMR_TIE_RANGE,
   formatPodDiff,
   type PlayerRatingBreakdownKey,
   type PlayerRatingSnapshot,
@@ -176,7 +177,7 @@ const FACTOR_VALUES: Record<PlayerRatingBreakdownKey, string> = {
   recentPerformance: 'Average game points: last 10 games × 0.3, last 25 × 0.6, this season × 0.1.',
   allTimePerformance: 'Average game points over all games, counted in full from 20 games on.',
   seasonPoints: 'Average game points per season, averaged over the seasons played.',
-  winRate: 'Wins ÷ games played.',
+  winRate: 'Wins ÷ games played. A draw (shared 1st place) counts as neither.',
   commanderMMRContext: 'Starts at 0. Every game adds the placements finished above the one commander MMR predicted, or takes those below it.',
   averageCommanderMMR: 'Average MMR of the best commanders played.',
   activityPoints: 'Games played.',
@@ -242,10 +243,10 @@ function factorValueExplanation(
           title: 'This game',
           rows: [
             { label: 'Expected', detail: 'by commander MMR in this pod', value: num(values.lastExpectedPlacement ?? 0, 1) },
-            { label: 'Finished', value: num(values.lastPlacement ?? 0, 0) },
+            { label: 'Finished', detail: (values.lastPlacement ?? 0) % 1 !== 0 ? 'average of the places a tie shares' : undefined, value: num(values.lastPlacement ?? 0, (values.lastPlacement ?? 0) % 1 !== 0 ? 1 : 0) },
             { label: 'Pod diff', value: formatPodDiff(change), tone: toneOf(change), total: true },
           ],
-          notes: (values.lastExpectedPlacement ?? 0) % 1 !== 0 ? ['Commanders with the same MMR share their expected places.'] : undefined,
+          notes: (values.lastExpectedPlacement ?? 0) % 1 !== 0 ? [`Commanders within ${COMMANDER_MMR_TIE_RANGE} MMR of each other count as equally strong; where that does not hold through the pod, the weaker one is half a place back.`] : undefined,
         },
         { title: 'Pod diff', rows: valueRows },
       ],

@@ -2,6 +2,7 @@ import type { PlayerGameRecord, PlayerState, ProcessedGame } from '~/utils/leagu
 import { calculatePlayerRatingValues, type PlayerRatingGame, type PlayerRatingPlayerState } from '~/composables/usePlayerRating'
 import { calculateCommanderMMRChanges, getInitialCommanderMMR } from '~/composables/useCommanderMMR'
 import { computeGamePoints } from '~/utils/placements'
+import { countWinsAndDraws, placementShares } from '~/utils/winRate'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { leagueDayEnd, leagueYearOf } from '~/utils/timeZone'
 import {
@@ -164,6 +165,7 @@ export async function buildLeagueProjection(
       const pod = pace.drawPod(random)
       const gameId = `projected-${index}`
       const placed = computeGamePoints(drawPlacements(pod, strengths, random))
+      const shares = placementShares(placed)
       // Ids per seat: the same deck may sit in a pod twice.
       const mmrChanges = new Map(calculateCommanderMMRChanges(placed.map((entry, seat) => ({
         commanderId: `${entry.deckKey}::${seat}`,
@@ -181,6 +183,7 @@ export async function buildLeagueProjection(
           playerName: entry.name,
           commander: entry.commander,
           placement: entry.placement,
+          placementShare: shares.get(entry.placement) ?? 1,
           basePoints: entry.points,
           lPoints: entry.lPoints,
           finalPoints: entry.points,
@@ -400,10 +403,12 @@ function rankByRating(ratings: Record<string, number>) {
 function buildRatingStates(names: string[], records: Record<string, PlayerGameRecord[]>) {
   return Object.fromEntries(names.map((name) => {
     const list = records[name] ?? []
+    const { wins, draws } = countWinsAndDraws(list)
     return [name, {
       name,
       gamesPlayed: list.length,
-      baseWins: list.filter((record) => record.placement === 1).length,
+      baseWins: wins,
+      draws,
       totalPoints: list.reduce((sum, record) => sum + record.finalPoints, 0),
     } satisfies PlayerRatingPlayerState]
   })) as Record<string, PlayerRatingPlayerState>

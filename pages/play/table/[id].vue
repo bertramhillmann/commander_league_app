@@ -41,6 +41,7 @@ const { connected, send } = usePlaySocket({
       cursorLayer.value?.receive(event)
     } else if (event.type === 'table') {
       if (state.value?.savedAt !== event.state.savedAt) savingTurn.value = false
+      noteRandomDiscard(event.state)
       settleMoves(event.state)
       state.value = event.state
       // A result put to the table, yours or someone else's, replaces the form.
@@ -52,6 +53,7 @@ const { connected, send } = usePlaySocket({
       message.value = withKnownDisplayNames(event.message)
       // Refused: the cards go back to where the table has them.
       forgetMoves()
+      if (randomDiscard.value && !randomDiscard.value.chosen) finishRandomDiscard()
       savingTurn.value = false
       recording.value = false
     } else if (event.type === 'finished') {
@@ -72,6 +74,7 @@ const { connected, send } = usePlaySocket({
     savingTurn.value = false
     recording.value = false
     forgetMoves()
+    finishRandomDiscard()
     closeMenu()
     // Whoever was pointing will point again once the table is back.
     cursorLayer.value?.clear()
@@ -130,10 +133,19 @@ function settleMoves(view: TableView) {
   }).map(([id]) => id))
 }
 
+// Discarding at random: your hand turns face down while a light skips across it, then stops on
+// the card the table picked. ids: your hand when you asked; chosen: the picked card, which stays
+// in your hand on your screen until the light has stopped on it; lit: the fan slot lit up.
+type RandomDiscard = { ids: string[], chosen: string, lit: number, landed: boolean }
+const randomDiscard = ref<RandomDiscard>()
+
 // The table as the server sent it, with your unanswered moves already made, the way the server
 // makes them: a card that changes zones comes untapped and turned face up, at the end of its pile.
 const cards = computed(() => {
-  const list = state.value?.cards ?? []
+  const held = randomDiscard.value?.chosen
+  const list = held
+    ? (state.value?.cards ?? []).map(card => card.id === held ? { ...card, zone: 'hand' as const } : card)
+    : state.value?.cards ?? []
   const pending = pendingMoves.value
   if (!pending.size) return list
   const kept: TableCard[] = []
@@ -446,8 +458,13 @@ watch(() => state.value?.events, (events) => {
   if (!events) return
   const fresh = seenEvents ? events.filter(event => !seenEvents!.has(event.id)) : []
   seenEvents = new Set(events.map(event => event.id))
-  for (const event of fresh) showToast(event)
+  // While your hand is picking a card at random, the toast naming it waits for the light to stop.
+  for (const event of fresh) {
+    if (randomDiscard.value) heldToasts.push(event)
+    else showToast(event)
+  }
 })
+let heldToasts: TableEvent[] = []
 // A short note only you see, such as "Copied".
 let noteId = 0
 function notify(text: string) {
@@ -770,6 +787,137 @@ function toggleBack(card: TableCard) {
 }
 function shown(card: TableCard): TableCard {
   return card.zone === 'hand' && handBack.value.has(card.id) ? { ...card, transformed: true } : card
+}
+
+// ── Discard at random ───────────────────────────────────────────────────────
+
+// The light skips for this long before it may stop, then rests on the card for the rest of the two seconds.
+const DISCARD_SPIN_MS = 1550
+const DISCARD_REST_MS = 450
+// No answer from the table by then: the hand turns back up and nothing is discarded.
+const DISCARD_GIVE_UP_MS = 6000
+let discardTimer: ReturnType<typeof setTimeout> | undefined
+
+function discardAtRandom() {
+  closeMenu()
+  if (!canPlay.value || randomDiscard.value || opening.value || !hand.value.length) return
+  const ids = hand.value.map(card => card.id)
+  message.value = ''
+  if (!send({ type: 'action', action: { type: 'discardRandom' } })) return
+  randomDiscard.value = { ids, chosen: '', lit: -1, landed: false }
+  skipLight(Date.now())
+}
+
+// The table's answer names the card: the one from your hand that is now in your graveyard.
+function noteRandomDiscard(view: TableView) {
+  const run = randomDiscard.value
+  if (!run || run.chosen) return
+  const chosen = run.ids.find(id => view.cards.some(card => card.id === id && card.zone === 'graveyard'))
+  if (chosen) run.chosen = chosen
+}
+
+function skipLight(started: number) {
+  const run = randomDiscard.value
+  if (!run) return
+  const elapsed = Date.now() - started
+  const count = hand.value.length
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  if (run.chosen && (elapsed >= DISCARD_SPIN_MS || reduced)) {
+    run.lit = hand.value.findIndex(card => card.id === run.chosen)
+    run.landed = true
+    discardTimer = setTimeout(finishRandomDiscard, DISCARD_REST_MS)
+    return
+  }
+  if (elapsed > DISCARD_GIVE_UP_MS || !count) return finishRandomDiscard()
+  // Never the same card twice in a row, and slower the longer it runs.
+  let next = Math.floor(Math.random() * count)
+  if (count > 1 && next === run.lit) next = (next + 1) % count
+  run.lit = reduced ? -1 : next
+  discardTimer = setTimeout(() => skipLight(started), 55 + 210 * Math.min(1, elapsed / DISCARD_SPIN_MS) ** 2)
+}
+
+function finishRandomDiscard() {
+  clearTimeout(discardTimer)
+  const run = randomDiscard.value
+  if (!run) return
+  // The picked card flies from the fan to your graveyard.
+  const card = run.chosen ? cards.value.find(entry => entry.id === run.chosen) : undefined
+  const from = run.chosen ? document.querySelector(`.hand-fan__slot[data-card-id="${CSS.escape(run.chosen)}"] .table-card`) : null
+  const to = viewport.value?.querySelector(`[data-seat="${CSS.escape(you.value)}"] [data-zone="graveyard"]`)
+  if (card?.image && from && to && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) flyFace(from, to, card.image)
+  randomDiscard.value = undefined
+  const toasts = heldToasts
+  heldToasts = []
+  for (const event of toasts) showToast(event)
+}
+onBeforeUnmount(() => clearTimeout(discardTimer))
+
+// A card's face flying from one place to another, drawn outside Vue for the length of the flight.
+function flyFace(from: Element, to: Element, image: string) {
+  const a = from.getBoundingClientRect()
+  const b = to.getBoundingClientRect()
+  if (!a.width || !b.width) return
+  const img = document.createElement('img')
+  Object.assign(img, { src: image, alt: '' })
+  Object.assign(img.style, {
+    position: 'fixed', left: `${a.left}px`, top: `${a.top}px`, width: `${a.width}px`, height: `${a.height}px`,
+    zIndex: '60', borderRadius: '5%', pointerEvents: 'none', boxShadow: '0 10px 24px rgba(0,0,0,0.85)',
+  })
+  document.body.append(img)
+  const dx = b.left + b.width / 2 - (a.left + a.width / 2)
+  const dy = b.top + b.height / 2 - (a.top + a.height / 2)
+  const scale = Math.min(1, b.width / a.width)
+  img.animate([
+    { transform: 'translate(0, 0) rotate(0deg) scale(1)', opacity: 1 },
+    { transform: `translate(${dx}px, ${dy}px) rotate(-8deg) scale(${scale})`, opacity: 0.2 },
+  ], { duration: 520, easing: 'cubic-bezier(0.3, 0.7, 0.4, 1)', fill: 'both' })
+    .finished.catch(() => undefined).finally(() => img.remove())
+}
+
+// While the light skips, every card in your fan lies face down: no name strip, only the sleeve.
+// Once it stops, the picked card turns face up.
+function fanFace(card: TableCard): TableCard {
+  const run = randomDiscard.value
+  if (!run || (run.landed && card.id === run.chosen)) return shown(card)
+  return { ...card, name: undefined, faceDown: true, transformed: false }
+}
+
+// ── Showing your hand, and marks on it ──────────────────────────────────────
+
+const handMenu = ref<{ x: number, y: number }>()
+// Whom the hand menu shows your hand to.
+const revealTo = ref('')
+// Anyone still playing but you.
+const revealTargets = computed(() => players.value.filter(player => player.key !== you.value && !player.conceded))
+const shownTo = computed(() => state.value?.shownTo ?? [])
+const marks = computed(() => state.value?.marks ?? {})
+// The hands other players show you, each fanned out in the middle of the screen.
+const revealed = computed(() => (state.value?.revealed ?? []).filter(reveal => reveal.cards.length))
+
+// Right-click your hand, or Show hand… on a card in it.
+function openHandMenu(event: MouseEvent) {
+  if (!canPlay.value || opening.value || randomDiscard.value) return
+  closeMenu()
+  // The player on turn, or, on your own turn, the player after you.
+  const turn = revealTargets.value.find(player => player.key === state.value?.turn)
+  revealTo.value = (turn ?? revealTargets.value.find(player => player.key === nextPlayer.value?.key) ?? revealTargets.value[0])?.key ?? ''
+  handMenu.value = {
+    x: Math.max(8, Math.min(event.clientX || window.innerWidth / 2, window.innerWidth - 284)),
+    y: Math.max(8, Math.min(event.clientY || window.innerHeight / 2, window.innerHeight - 320)),
+  }
+}
+
+function revealHand() {
+  if (revealTo.value) act({ type: 'revealHand', to: revealTo.value })
+  closeMenu()
+}
+
+function stopShowing(to: string) {
+  act({ type: 'endReveal', by: you.value, to })
+}
+
+function markRevealed(card: TableCard) {
+  act({ type: 'markHandCard', id: card.id })
 }
 
 // ── Camera ──────────────────────────────────────────────────────────────────
@@ -1425,11 +1573,12 @@ function sortField() {
 }
 
 // Fan the hand out along a shallow arc: wider and steeper the more cards you hold.
-const fan = computed(() => {
-  const count = hand.value.length
+const fan = computed(() => fanOut(hand.value))
+function fanOut(list: TableCard[]) {
+  const count = list.length
   const spread = Math.min(16, count * 2.5)
   const overlap = Math.min(0.62, Math.max(0.1, 0.1 + (count - 4) * 0.055))
-  return hand.value.map((card, index) => {
+  return list.map((card, index) => {
     const t = count > 1 ? (index - (count - 1) / 2) / ((count - 1) / 2) : 0
     return {
       card,
@@ -1440,7 +1589,7 @@ const fan = computed(() => {
       },
     }
   })
-})
+}
 
 // A big hand squeezes together so it always fits its column, and Pass turn beside it stays
 // on screen: --fit-overlap is the least overlap that makes every card fit.
@@ -1486,7 +1635,7 @@ let dragGroup: string[] = []
 const grab = { x: 0.5, y: 0.5 }
 function startDrag(card: TableCard, event: DragEvent) {
   // Any spell on the stack can be picked up, to put it in another place on the stack.
-  if (!canPlay.value || !(mine(card) || card.zone === 'stack') || !event.dataTransfer) return event.preventDefault()
+  if (!canPlay.value || !(mine(card) || card.zone === 'stack') || !event.dataTransfer || (randomDiscard.value && card.zone === 'hand')) return event.preventDefault()
   closeMenu()
   dragging.value = card
   dragGroup = selected.value.has(card.id) && selected.value.size > 1 ? [...selected.value] : []
@@ -1736,7 +1885,8 @@ function trackPointer(event: MouseEvent) {
   pointer.y = event.clientY
   if (event.type === 'mousemove') settling.value = false
 }
-const allVisibleCards = computed(() => [...cards.value, ...(library.value ?? [])])
+// Hands shown to you count too, so Alt shows their cards.
+const allVisibleCards = computed(() => [...cards.value, ...(library.value ?? []), ...revealed.value.flatMap(reveal => reveal.cards)])
 const menuCard = computed(() => allVisibleCards.value.find(card => card.id === menu.value.id))
 const hovered = computed(() => allVisibleCards.value.find(card => card.id === (hoveredId.value || menu.value.id)))
 // The commander damage chip under the pointer: Alt shows that commander's card.
@@ -1792,7 +1942,10 @@ function openMenu(card: TableCard, event: MouseEvent) {
     return
   }
   if (!card.name && !mine(card)) return
+  // Your hand is busy picking a card at random.
+  if (randomDiscard.value && card.zone === 'hand') return
   libraryMenu.value = undefined
+  handMenu.value = undefined
   note.value = card.note ?? ''
   counterName.value = ''
   const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect()
@@ -1806,6 +1959,7 @@ function openMenu(card: TableCard, event: MouseEvent) {
 function closeMenu() {
   menu.value.id = ''
   libraryMenu.value = undefined
+  handMenu.value = undefined
   // The menu goes before the pointer can leave its Paste button.
   pasteHover.value = false
 }
@@ -2127,6 +2281,7 @@ onBeforeUnmount(() => {
             <p>Hold the left button on your graveyard or exile to select the whole pile</p>
             <p>Click a graveyard, exile or your library to list it in order</p>
             <p>Click or right-click a card for actions</p>
+            <p>Right-click your hand (or <kbd>⋯</kbd> beside it) to discard at random or show it to a player</p>
             <p>Drag cards between zones and seats · drag within your hand to reorder it</p>
             <p>Drag your library to move its top card · right-click it to shuffle, scry, surveil or search for a basic land</p>
             <p><kbd>Ctrl</kbd>+<kbd>C</kbd> copy the hovered card · <kbd>Ctrl</kbd>+<kbd>V</kbd> put a copy on your battlefield</p>
@@ -2278,6 +2433,13 @@ onBeforeUnmount(() => {
           <span class="selection-bar__rule" aria-hidden="true" />
           <button type="button" @click="clearSelection">Clear · Esc</button>
         </div>
+        <div v-else-if="shownTo.length" class="selection-bar shown-bar" role="status" @click.stop>
+          <strong>Hand shown to</strong>
+          <span v-for="key in shownTo" :key="key" class="shown-bar__who">
+            {{ nameOfKey(key) }}
+            <button type="button" :disabled="!canPlay" :aria-label="`Stop showing your hand to ${nameOfKey(key)}`" title="Stop showing" @click="stopShowing(key)">✕</button>
+          </span>
+        </div>
 
         <!-- Your name, life and commander damage, left of the fan. -->
         <section v-if="self" class="self-panel" aria-label="Your life" @click.stop>
@@ -2301,21 +2463,31 @@ onBeforeUnmount(() => {
         </section>
 
         <!-- The fan stays centred in the middle column and squeezes together rather than grow out of it. -->
-        <div ref="handFan" class="hand-fan">
+        <div ref="handFan" class="hand-fan" :class="{ 'hand-fan--discarding': randomDiscard }">
           <div class="hand-fan__cards" :style="{ '--fit-overlap': fitOverlap.toFixed(3) }">
             <div
-              v-for="slot in opening ? [] : fan" :key="slot.card.id" class="hand-fan__slot"
-              :class="{ 'hand-fan__slot--dragging': dragging?.id === slot.card.id }" :data-card-id="slot.card.id" :style="slot.style"
+              v-for="(slot, index) in opening ? [] : fan" :key="slot.card.id" class="hand-fan__slot"
+              :class="{
+                'hand-fan__slot--dragging': dragging?.id === slot.card.id,
+                'hand-fan__slot--marked': Boolean(marks[slot.card.id]) && !randomDiscard,
+                'hand-fan__slot--lit': randomDiscard?.lit === index,
+                'hand-fan__slot--picked': randomDiscard?.landed && randomDiscard.lit === index,
+              }"
+              :data-card-id="slot.card.id" :style="slot.style"
             >
               <GamesPlayCard
-                :card="shown(slot.card)" :movable="canPlay" :tokens="canPlay ? tokensOf(slot.card) : undefined"
+                :card="fanFace(slot.card)" :movable="canPlay && !randomDiscard" :tokens="canPlay && !randomDiscard ? tokensOf(slot.card) : undefined"
                 @click.stop="openMenu(slot.card, $event); settleHandCard($event)"
                 @contextmenu.prevent.stop="openMenu(slot.card, $event); settleHandCard($event)"
                 @mouseenter="hover(slot.card)" @mouseleave="hover(null)" @dragstart="startDrag(slot.card, $event)"
                 @token="createTokenFrom(slot.card, $event)"
               />
+              <span
+                v-if="marks[slot.card.id] && !randomDiscard" class="hand-mark"
+                :title="`${nameOfKey(marks[slot.card.id]!)} marked this card`"
+              >{{ nameOfKey(marks[slot.card.id]!) }}</span>
             </div>
-            <p v-if="!hand.length" class="hand-fan__empty">Your hand is empty</p>
+            <p v-if="!hand.length" class="hand-fan__empty" @contextmenu.prevent.stop="openHandMenu">Your hand is empty</p>
             <p v-else-if="opening" class="hand-fan__empty">Opening hand</p>
           </div>
         </div>
@@ -2360,7 +2532,11 @@ onBeforeUnmount(() => {
         </section>
 
         <div class="hand-bar">
-          <h2>Hand <span>{{ hand.length }}</span></h2>
+          <h2 title="Right-click your hand for more: discard at random, show it to a player" @contextmenu.prevent.stop="openHandMenu">Hand <span>{{ hand.length }}</span></h2>
+          <button
+            type="button" class="hand-bar__more" :disabled="!canPlay || opening || Boolean(randomDiscard)" aria-label="Hand actions" title="Hand actions: discard at random, show your hand"
+            @click.stop="openHandMenu" @contextmenu.prevent.stop="openHandMenu"
+          >⋯</button>
           <span class="hand-bar__rule" aria-hidden="true" />
           <button type="button" :disabled="!canPlay" @click="act({ type: 'untap' })">Untap all</button>
           <button type="button" :disabled="!canPlay || !self?.libraryCount || state.bottomRemaining > 0" @click="act({ type: 'draw' })">Draw</button>
@@ -2590,6 +2766,10 @@ onBeforeUnmount(() => {
             Show {{ handBack.has(menuCard.id) ? 'front' : 'back' }} · F
           </button>
         </div>
+        <div v-if="canPlay && menuCard.zone === 'hand' && menuCard.owner === you" class="card-menu__actions card-menu__hand">
+          <button type="button" @click="discardAtRandom">Discard at random</button>
+          <button type="button" :disabled="!revealTargets.length" @click.stop="openHandMenu">Show hand…</button>
+        </div>
         <div v-if="canPlay && menuCard.zone === 'stack' && menuCard.name" class="card-menu__actions">
           <button type="button" @click="act({ type: 'clone', id: menuCard.id, zone: 'stack' }); closeMenu()">Copy onto the stack</button>
         </div>
@@ -2683,6 +2863,65 @@ onBeforeUnmount(() => {
           </div>
         </details>
       </aside>
+
+      <aside
+        v-if="handMenu && canPlay" class="table-panel card-menu hand-menu" aria-label="Hand actions"
+        :style="{ left: `${handMenu.x}px`, top: `${handMenu.y}px` }" @click.stop @contextmenu.prevent
+      >
+        <header>
+          <h2>Your hand <span>{{ hand.length }}</span></h2>
+          <button type="button" class="table-close" aria-label="Close" title="Close" @click="closeMenu">✕</button>
+        </header>
+        <div class="card-menu__actions">
+          <button type="button" :disabled="!hand.length" title="The table picks one card of your hand at random and puts it into your graveyard" @click="discardAtRandom">Discard at random</button>
+        </div>
+        <form class="hand-menu__show" @submit.prevent="revealHand">
+          <label>
+            <span>Show your hand to</span>
+            <select v-model="revealTo" :disabled="!revealTargets.length">
+              <option v-for="player in revealTargets" :key="player.key" :value="player.key">
+                {{ displayName(player.name) }}{{ player.key === state.turn ? ' · on turn' : '' }}
+              </option>
+            </select>
+          </label>
+          <button type="submit" class="tbtn--primary" :disabled="!hand.length || !revealTo">Show hand</button>
+          <p>Only they see it. They can mark cards in it, to show you which to discard.</p>
+        </form>
+        <div v-if="shownTo.length" class="hand-menu__shown">
+          <p v-for="key in shownTo" :key="key">
+            <span>Shown to {{ nameOfKey(key) }}</span>
+            <button type="button" @click="stopShowing(key)">Stop</button>
+          </p>
+        </div>
+      </aside>
+
+      <!-- Hands other players show you, fanned out in the middle of the screen. -->
+      <section
+        v-for="reveal in revealed" :key="reveal.by" v-draggable-panel class="table-panel reveal-panel"
+        :aria-label="`${nameOfKey(reveal.by)}'s hand`" @click.stop @contextmenu.prevent
+      >
+        <header>
+          <h2>{{ nameOfKey(reveal.by) }}'s hand <span>{{ reveal.cards.length }}</span></h2>
+          <button type="button" class="table-close" aria-label="Close" title="Close" :disabled="!canPlay" @click="act({ type: 'endReveal', by: reveal.by, to: you })">✕</button>
+        </header>
+        <p class="reveal-panel__hint">Click a card to mark it for {{ nameOfKey(reveal.by) }} · click again to take the mark off</p>
+        <div class="reveal-panel__cards">
+          <div
+            v-for="slot in fanOut(reveal.cards)" :key="slot.card.id" class="reveal-panel__slot"
+            :class="{ 'reveal-panel__slot--marked': Boolean(marks[slot.card.id]) }" :style="slot.style"
+          >
+            <GamesPlayCard
+              :card="slot.card" :movable="false" :aria-pressed="Boolean(marks[slot.card.id])"
+              :title="marks[slot.card.id] ? 'Marked · click to take the mark off' : 'Click to mark'"
+              @click.stop="markRevealed(slot.card)" @contextmenu.prevent.stop
+              @mouseenter="hover(slot.card)" @mouseleave="hover(null)"
+            />
+            <span v-if="marks[slot.card.id]" class="hand-mark">
+              {{ marks[slot.card.id] === you ? 'Marked' : nameOfKey(marks[slot.card.id]!) }}
+            </span>
+          </div>
+        </div>
+      </section>
 
       <figure v-if="preview" class="card-preview" :style="previewStyle">
         <img v-if="previewImage" :src="previewImage" :alt="preview.name">
@@ -3461,6 +3700,23 @@ kbd {
   background: rgba($color-accent, 0.25);
 }
 
+// Floats above the hand while someone is looking at it.
+.shown-bar strong { color: $color-text-muted; }
+
+.shown-bar__who {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: $color-accent-light;
+  @include ui-label(0.62rem);
+  white-space: nowrap;
+
+  .commander-table & button {
+    min-height: 20px;
+    padding: 0 6px;
+  }
+}
+
 .marquee {
   position: fixed;
   z-index: 25;
@@ -3515,6 +3771,59 @@ kbd {
         0 0 22px rgba($color-accent, 0.3),
         0 18px 30px -8px rgba(0, 0, 0, 0.95);
     }
+  }
+}
+
+// Marked by a player you showed your hand to: a red ring, and their name over the card.
+.hand-fan__slot--marked > .table-card {
+  box-shadow: 0 0 0 2px $color-primary-light, 0 0 18px rgba($color-primary-light, 0.55), -4px 2px 12px -2px rgba(0, 0, 0, 0.9);
+}
+
+.hand-mark {
+  position: absolute;
+  z-index: 2;
+  top: calc(var(--card-w) * -0.06);
+  left: 50%;
+  max-width: calc(var(--card-w) * 1.1);
+  padding: 1px 6px;
+  overflow: hidden;
+  transform: translateX(-50%);
+  border: 1px solid $color-primary-light;
+  background: rgba($color-primary-dark, 0.96);
+  color: $color-text;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.85);
+  @include ui-label(0.55rem);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+// Discarding at random: the light skips from card to card, then rests on the one picked.
+// Hovering the fan raises nothing meanwhile, so only the light moves.
+.hand-fan--discarding .hand-fan__slot {
+  &:is(:hover, :focus-within) {
+    z-index: auto;
+
+    > .table-card {
+      transform: none;
+      box-shadow: -4px 2px 12px -2px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(0, 0, 0, 0.7);
+    }
+  }
+
+  &.hand-fan__slot--lit {
+    z-index: 30;
+
+    > .table-card {
+      transform: translateY(calc(var(--card-w) * -0.2));
+      box-shadow: 0 0 0 2px $color-accent-light, 0 0 24px rgba($color-accent, 0.6), 0 14px 24px -8px rgba(0, 0, 0, 0.95);
+      transition-duration: 70ms;
+    }
+  }
+
+  &.hand-fan__slot--picked > .table-card {
+    transform: rotate(calc(var(--angle) * -1)) translateY(calc(var(--card-w) * -0.42)) scale(1.18);
+    box-shadow: 0 0 0 2px $color-primary-light, 0 0 30px rgba($color-primary-light, 0.7), 0 18px 30px -8px rgba(0, 0, 0, 0.95);
+    transition-duration: 200ms;
   }
 }
 
@@ -3662,6 +3971,15 @@ kbd {
     span { color: $color-text-muted; }
   }
 }
+
+.commander-table .hand-bar button.hand-bar__more {
+  min-width: 28px;
+  padding-inline: 6px;
+  font-size: 0.9rem;
+  letter-spacing: 0;
+}
+
+.hand-bar h2 { cursor: context-menu; }
 
 .hand-bar__rule {
   flex: 1;
@@ -4177,6 +4495,99 @@ kbd {
   header h2 span {
     color: $color-text-muted;
     font-size: $font-size-sm;
+  }
+}
+
+.hand-menu header h2 span {
+  color: $color-text-muted;
+  font-size: $font-size-sm;
+}
+
+.hand-menu__show {
+  display: grid;
+  gap: 6px;
+  padding-top: $spacing-2;
+  border-top: 1px solid rgba($color-accent, 0.14);
+
+  label {
+    display: grid;
+    gap: 4px;
+  }
+
+  span {
+    color: $color-text-muted;
+    @include ui-label(0.58rem);
+  }
+
+  p {
+    color: $color-text-muted;
+    font-size: 0.75rem;
+  }
+}
+
+.hand-menu__shown {
+  display: grid;
+  gap: 4px;
+  padding-top: $spacing-2;
+  border-top: 1px solid rgba($color-accent, 0.14);
+
+  p {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $spacing-2;
+    color: $color-accent-light;
+    font-size: $font-size-sm;
+  }
+}
+
+// A hand shown to you, fanned out in the middle of the screen. Centred by its auto margins
+// until you drag it somewhere else by its title.
+.reveal-panel {
+  --card-w: clamp(84px, min(9vw, 21vh), 170px);
+  inset: 0;
+  z-index: 32;
+  width: fit-content;
+  max-width: calc(100vw - 2rem);
+  height: fit-content;
+  margin: auto;
+  justify-items: center;
+
+  h2 span { color: $color-text-muted; }
+  header { width: 100%; }
+}
+
+.reveal-panel__hint {
+  color: $color-text-muted;
+  font-size: $font-size-sm;
+}
+
+.reveal-panel__cards {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  max-width: calc(100vw - 4rem);
+  padding: calc(var(--card-w) * 0.25) calc(var(--card-w) * 0.2) calc(var(--card-w) * 0.14);
+}
+
+.reveal-panel__slot {
+  position: relative;
+  margin-inline: calc(var(--card-w) * var(--overlap) * -0.35);
+  transform: translateY(calc(var(--card-w) * var(--drop) * 0.7)) rotate(calc(var(--angle) * 0.6));
+  transform-origin: 50% 120%;
+
+  > .table-card {
+    box-shadow: 0 12px 26px -8px rgba(0, 0, 0, 0.95), 0 0 0 1px rgba(0, 0, 0, 0.7);
+  }
+
+  &:hover {
+    z-index: 5;
+
+    > .table-card { transform: translateY(calc(var(--card-w) * -0.14)) scale(1.08); }
+  }
+
+  &--marked > .table-card {
+    box-shadow: 0 0 0 3px $color-primary-light, 0 0 22px rgba($color-primary-light, 0.6), 0 12px 26px -8px rgba(0, 0, 0, 0.95);
   }
 }
 

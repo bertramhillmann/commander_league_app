@@ -195,6 +195,10 @@ export type LiveTable = {
   players: Array<{ key: string, name: string, commander: string, conceded: boolean, online: boolean }>
 }
 
+// A hand another player is showing you: the cards it held when they showed it, as long as
+// they are still in that hand. Showing ends when either of you closes it, or with the round.
+export type HandReveal = { by: string, cards: TableCard[] }
+
 export type TableView = {
   // Empty for a spectator, who has no seat.
   you: string
@@ -219,6 +223,13 @@ export type TableView = {
   areas?: TableArea[]
   restartVote?: RestartVote
   finishVote?: FinishVote
+  // Hands other players are showing you.
+  revealed?: HandReveal[]
+  // The players your own hand is shown to, by key.
+  shownTo?: string[]
+  // Marked hand cards you can see, your own and those shown to you: card id → key of the
+  // player who marked it. Marks go when the card leaves the hand, and with the round.
+  marks?: Record<string, string>
 }
 
 export type TableAction =
@@ -250,6 +261,13 @@ export type TableAction =
   | { type: 'rollStart' | 'shuffleSeats' | 'restart' }
   | { type: 'stack', open: boolean }
   | { type: 'stackOrder', id: string, index: number }
+  // The table picks one card of your hand at random and puts it into your graveyard.
+  | { type: 'discardRandom' }
+  // Show your hand to another player; either of you can end it.
+  | { type: 'revealHand', to: string }
+  | { type: 'endReveal', by: string, to: string }
+  // Mark a card in a hand shown to you, or take the mark off again.
+  | { type: 'markHandCard', id: string }
 
 export type PlayEvent =
   | { type: 'pong' }

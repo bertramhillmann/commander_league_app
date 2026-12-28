@@ -1,5 +1,6 @@
 import { connectToDatabase } from '../../../utils/mongoose'
 import { Player } from '../../../models/Player'
+import { Settings } from '../../../models/Settings'
 import { buildPlayerLookup } from '../../../utils/playerData'
 import { getPlayerSession } from '../../../utils/playerAuth'
 import { pinCardpoolPrintings } from '../../../utils/cardpoolCards'
@@ -38,7 +39,8 @@ export default defineEventHandler(async (event): Promise<CardpoolResponse> => {
 
   const { copies, decks } = await loadCardpoolWithDecks(playerNameKey)
   if (isOwner) {
-    return { playerName, isOwner, cards: copies, decks, deckSlots: deckSlotCapacity(player?.purchases) }
+    const settingsDoc = await Settings.findOne({ key: 'league' }).select('standings').lean()
+    return { playerName, isOwner, cards: copies, decks, deckSlots: deckSlotCapacity(player?.purchases, settingsDoc) }
   }
   return { playerName, isOwner, cards: publicCardpoolCards(copies, decks) }
 })
