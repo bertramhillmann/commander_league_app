@@ -97,15 +97,17 @@
           {{ pending ? 'Opening the vaults…' : 'No player has any cards yet.' }}
         </p>
         <p v-else-if="visibleCards.length === 0" class="pool__empty">No cards match these filters.</p>
-        <!-- Right-click a card of another player to put it on your wantlist. -->
+        <!-- Right-click a card: its owners, and the wantlist. A tap on a touch screen shows the owners. -->
         <PlayersCardpoolGrid
           v-else-if="viewMode === 'cards'"
           :cards="visibleCards"
           :decorate="decorateCard"
           class="pool__grid"
           @contextmenu="onCardContextMenu"
+          @pointerdown="onCardPointerDown"
+          @click="onCardClick"
         />
-        <div v-else @contextmenu="onCardContextMenu">
+        <div v-else @contextmenu="onCardContextMenu" @pointerdown="onCardPointerDown" @click="onCardClick">
           <PlayersCardpoolListView :groups="listGroups" />
         </div>
       </div>
@@ -159,10 +161,20 @@
       :open="cardMenu.key !== null"
       :title="cardMenuEntry?.name ?? ''"
       :items="cardMenuItems"
+      :owners="cardMenuOwners"
       :x="cardMenu.x"
       :y="cardMenu.y"
       @select="onCardMenuSelect"
       @close="cardMenu.key = null"
+    />
+
+    <PlayersCardpoolOwnerPopover
+      :open="ownerTapEntry !== null"
+      :title="ownerTapEntry?.name ?? ''"
+      :owners="ownerTapOwners"
+      :x="ownerTap.x"
+      :y="ownerTap.y"
+      @close="ownerTap.key = null"
     />
 
     <Teleport to="body">
@@ -183,6 +195,7 @@ import {
   groupEntriesByType,
   sortCardpool,
   type CardMenuItem,
+  type CardOwnerRow,
   type CardpoolColorFilter,
   type CardpoolEntry,
   type CardpoolOverviewResponse,
@@ -430,6 +443,28 @@ provide('cardpool-list-preview', computed(() =>
 
 // ── Tiles: the owners' colours and the "In deck" tag ─────────────────────────
 
+/** An owner's copies, and where they are: "2× · in a deck". */
+function ownerNote(owner: CardOwner) {
+  return [
+    `${owner.quantity}×`,
+    owner.inDeck ? 'in a deck' : owner.reserved ? 'on a Maybeboard' : '',
+    owner.irregular ? `${owner.irregular} pending` : '',
+  ].filter(Boolean).join(' · ')
+}
+
+/** Everyone who owns the card, also players the filter leaves out. */
+function ownerRows(key: string): CardOwnerRow[] {
+  return (poolCards.value.get(key)?.owners ?? []).map((owner) => {
+    const player = playerByKey.value.get(owner.key)
+    return {
+      key: owner.key,
+      name: `${player?.shownName ?? owner.key}${player?.isSelf ? ' (you)' : ''}`,
+      color: player?.color ?? DECK_COLOR_PALETTE[0]!,
+      note: ownerNote(owner),
+    }
+  })
+}
+
 /**
  * One owner: the tile is edged in their colour. Several: the neutral edge, a
  * dot per owner tells whose it is. "In deck" when any owner's deck plays it.
@@ -440,13 +475,8 @@ function decorateCard(entry: CardpoolEntry): CardTileDecor {
     const player = playerByKey.value.get(owner.key)
     return { color: player?.color ?? DECK_COLOR_PALETTE[0]!, label: player?.shownName ?? owner.key }
   })
-  const lines = [entry.name, ...owners.map((owner) => {
-    const notes = [
-      owner.inDeck ? 'in a deck' : owner.reserved ? 'on a Maybeboard' : '',
-      owner.irregular ? `${owner.irregular} pending` : '',
-    ].filter(Boolean)
-    return `${playerByKey.value.get(owner.key)?.shownName ?? owner.key}: ${owner.quantity}×${notes.length ? ` · ${notes.join(' · ')}` : ''}`
-  })]
+  const lines = [entry.name, ...owners.map((owner) =>
+    `${playerByKey.value.get(owner.key)?.shownName ?? owner.key}: ${ownerNote(owner)}`)]
   const inDeckOwners = owners.filter((owner) => owner.inDeck).length
   return withGameChangerMark(entry, {
     wanted: wantlist.has(entry.name),
@@ -460,15 +490,21 @@ function decorateCard(entry: CardpoolEntry): CardTileDecor {
 
 const listGroups = computed(() => groupEntriesByType(visibleCards.value, decorateCard))
 
-// ── Right-click: the wantlist ────────────────────────────────────────────────
+// ── Right-click: the owners and the wantlist ────────────────────────────────────────────────
 
 const cardMenu = reactive({ key: null as string | null, x: 0, y: 0 })
 const cardMenuEntry = computed(() => (cardMenu.key ? entriesByKey.value.get(cardMenu.key) ?? null : null))
+const cardMenuOwners = computed(() => (cardMenu.key ? ownerRows(cardMenu.key) : []))
+
+function cardKeyAt(event: Event) {
+  return (event.target as Element | null)?.closest?.('[data-card-key]')?.getAttribute('data-card-key') ?? null
+}
 
 function onCardContextMenu(event: MouseEvent) {
-  const key = (event.target as Element | null)?.closest?.('[data-card-key]')?.getAttribute('data-card-key')
+  const key = cardKeyAt(event)
   if (!key) return
   event.preventDefault()
+  ownerTap.key = null
   cardMenu.key = key
   cardMenu.x = event.clientX
   cardMenu.y = event.clientY
@@ -518,6 +554,26 @@ async function onCardMenuSelect(action: string) {
   } catch (error: any) {
     showToast(error?.data?.statusMessage ?? 'Could not change your wantlist.')
   }
+}
+
+// ── Tap (touch screens): the owners, beside the finger ───────────────────────
+
+const ownerTap = reactive({ key: null as string | null, x: 0, y: 0 })
+const ownerTapEntry = computed(() => (ownerTap.key ? entriesByKey.value.get(ownerTap.key) ?? null : null))
+const ownerTapOwners = computed(() => (ownerTap.key ? ownerRows(ownerTap.key) : []))
+
+// Not every browser tells on the click itself whether it was a finger or a mouse.
+let lastPointerType = ''
+function onCardPointerDown(event: PointerEvent) {
+  lastPointerType = event.pointerType
+}
+
+function onCardClick(event: MouseEvent) {
+  const key = lastPointerType === 'touch' ? cardKeyAt(event) : null
+  // A second tap on the same card closes it again.
+  ownerTap.key = key === ownerTap.key ? null : key
+  ownerTap.x = event.clientX
+  ownerTap.y = event.clientY
 }
 
 const toast = ref('')

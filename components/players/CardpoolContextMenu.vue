@@ -10,6 +10,7 @@
       @keydown="onKeydown"
     >
       <p class="card-menu__title">{{ title }}</p>
+      <PlayersCardpoolOwnerList v-if="owners?.length" :owners="owners" class="card-menu__owners" />
       <button
         v-for="item in items"
         :key="item.key"
@@ -31,12 +32,14 @@
 </template>
 
 <script setup lang="ts">
-import type { CardMenuItem } from '~/utils/cardpool'
+import type { CardMenuItem, CardOwnerRow } from '~/utils/cardpool'
 
 const props = defineProps<{
   open: boolean
   title: string
   items: CardMenuItem[]
+  /** Players who own the card, listed under its name. */
+  owners?: CardOwnerRow[]
   /** Viewport coordinates of the right click. */
   x: number
   y: number
@@ -127,6 +130,12 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.card-menu__owners {
+  padding: 4px 10px 8px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid $border-color;
 }
 
 .card-menu__item {

@@ -1313,6 +1313,15 @@ export function splitCardReferences(text: string): Array<{ text: string, card?: 
 }
 
 /** An entry of the card context menu. */
+/** A player who owns a card, as listed in the all-players Cardpool. */
+export interface CardOwnerRow {
+  key: string
+  name: string
+  color: string
+  /** Copies, and where they are: "2× · in a deck". */
+  note: string
+}
+
 export interface CardMenuItem {
   key: string
   label: string
