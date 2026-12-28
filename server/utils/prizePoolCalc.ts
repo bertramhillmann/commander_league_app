@@ -10,7 +10,8 @@ function toState(doc: Partial<PrizePoolAdminState> | null): PrizePoolAdminState 
   return {
     rules: { ...DEFAULT_PRIZE_POOL_RULES, ...doc?.rules },
     valuationDate: doc?.valuationDate ?? '',
-    players: doc?.players ?? [],
+    // "Not qualified" is no status any more: the rules know no qualification.
+    players: (doc?.players ?? []).map((entry) => (entry.status === 'waived' ? entry : { ...entry, status: 'active' })),
     prices: doc?.prices ?? [],
     ceremony: doc?.ceremony ?? null,
   }

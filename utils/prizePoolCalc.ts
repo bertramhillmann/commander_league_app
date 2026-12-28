@@ -7,7 +7,7 @@
 
 export type PrizePoolModel = 'progressive' | 'classic' | 'none'
 export type PrizePoolCurve = 'linear' | 'geometric'
-export type PrizePoolStatus = 'active' | 'nonqualified' | 'waived'
+export type PrizePoolStatus = 'active' | 'waived'
 
 export const PRIZE_POOL_MODEL_LABELS: Record<PrizePoolModel, string> = {
   progressive: 'Progressive by rank',
@@ -15,9 +15,7 @@ export const PRIZE_POOL_MODEL_LABELS: Record<PrizePoolModel, string> = {
   none: 'Contributions only',
 }
 export const PRIZE_POOL_CURVE_LABELS: Record<PrizePoolCurve, string> = { linear: 'Linear', geometric: 'Exponential' }
-export const PRIZE_POOL_STATUS_LABELS: Record<PrizePoolStatus, string> = {
-  active: 'Active', nonqualified: 'Not qualified', waived: 'Waived',
-}
+export const PRIZE_POOL_STATUS_LABELS: Record<PrizePoolStatus, string> = { active: 'Active', waived: 'Waived' }
 
 export interface PrizePoolRules {
   model: PrizePoolModel
@@ -82,8 +80,8 @@ export interface PrizePoolResult {
   marketTotal: number
   missingPrices: number
   bonusPool: number | null
-  /** The part of the bonus pool from players who waived or did not qualify. */
-  statusPool: number
+  /** The part of the bonus pool from players who waived. */
+  waivedPool: number
   rows: PrizePoolBudgetRow[]
   /** Nobody active in the upper half: the best active player gets the whole bonus. */
   fallbackBonus: boolean
@@ -124,7 +122,7 @@ export function calcPrizePool(players: PrizePoolPlayer[], items: PrizePoolProduc
 
   let sport: SportResult | null = null
   if (!problems.length) {
-    sport = ranked.every((player) => player.status === 'active') ? sportAllActive(ranked, paid, rules) : sportWithStatuses(ranked, paid, rules)
+    sport = ranked.every((player) => player.status === 'active') ? sportAllActive(ranked, paid, rules) : sportWithWaivers(ranked, paid, rules)
     if (sport.problem) {
       problems.push(sport.problem)
       sport = null
@@ -138,7 +136,7 @@ export function calcPrizePool(players: PrizePoolPlayer[], items: PrizePoolProduc
     marketTotal,
     missingPrices,
     bonusPool: sport ? sumOf(sport.levies) : null,
-    statusPool: sport ? sumOf(sport.levies.filter((_levy, index) => ranked[index]!.status !== 'active')) : 0,
+    waivedPool: sport ? sumOf(sport.levies.filter((_levy, index) => ranked[index]!.status !== 'active')) : 0,
     fallbackBonus: sport?.fallbackBonus ?? false,
     calculable: Boolean(sport),
     ready: problems.length === 0,
@@ -228,14 +226,14 @@ function sportAllActive(players: PrizePoolPlayer[], paid: number[], rules: Prize
   return { rates, levies, shares, bonuses, claims, exactClaims, weights }
 }
 
-/** Someone waived or did not qualify: they keep their rank, so nobody else's levy changes. */
-function sportWithStatuses(players: PrizePoolPlayer[], paid: number[], rules: PrizePoolRules): SportResult {
+/** Someone waived: they keep their rank, so nobody else's levy changes. */
+function sportWithWaivers(players: PrizePoolPlayer[], paid: number[], rules: PrizePoolRules): SportResult {
   const count = players.length
   const maxLevy = 1 - rules.baseShare
   const progressive = rules.model === 'progressive' && count > 1
   const rates = players.map((player) => {
     if (player.status === 'waived') return 1
-    if (player.status === 'nonqualified' || rules.model === 'classic') return maxLevy
+    if (rules.model === 'classic') return maxLevy
     return progressive ? levyRate(player.rank, count, rules) : 0
   })
 

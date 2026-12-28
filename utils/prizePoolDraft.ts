@@ -43,10 +43,9 @@ export interface PrizePoolDraftRow extends PrizePoolBudgetRow {
 
 export type PrizePoolPhase = 'draft' | 'lottery' | 'done' | 'blocked'
 
-/** Active players by rank, then those who did not qualify by rank. */
+/** Everyone who takes part in the draft, by rank. */
 export function draftOrder<T extends PrizePoolPlayer>(players: T[]) {
-  return players.filter(canReceive).sort((a, b) =>
-    Number(a.status !== 'active') - Number(b.status !== 'active') || a.rank - b.rank)
+  return players.filter(canReceive).sort((a, b) => a.rank - b.rank)
 }
 
 export function prizePoolDraft(ceremony: PrizePoolCeremony) {

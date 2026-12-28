@@ -13,14 +13,6 @@
         <button v-if="isAdmin && simulationMode" type="button" class="dashboard__simulation-button" @click="resetSimulation">Reset</button>
         <span v-if="newGameCheckMessage" class="dashboard__new-game-status">{{ newGameCheckMessage }}</span>
         -->
-        <button
-          v-if="isAdmin && activeTable === 'looster'"
-          type="button"
-          class="dashboard__simulation-button"
-          @click="openPrizePoolModal"
-        >
-          Add prize-pool item
-        </button>
         <div class="dashboard__view-toggle" role="group" aria-label="Switch table">
           <div class="dashboard__view-toggle-options">
             <button
@@ -819,55 +811,6 @@
     <GamesGameModal :game-id="openGameModalId" @close="closeGameModal" />
 
     <Teleport to="body">
-      <div v-if="prizePoolModalOpen" class="prize-pool-modal-overlay" @click.self="closePrizePoolModal">
-        <section class="prize-pool-modal" role="dialog" aria-modal="true" aria-labelledby="prize-pool-modal-title">
-          <button type="button" class="prize-pool-modal__close" aria-label="Close" @click="closePrizePoolModal">×</button>
-          <p class="prize-pool-modal__eyebrow">Prize Pool</p>
-          <h2 id="prize-pool-modal-title" class="prize-pool-modal__title">Add contributed item</h2>
-          <p class="prize-pool-modal__subtitle">Record an item a player contributed to the prize pool.</p>
-
-          <form class="prize-pool-form" @submit.prevent="submitPrizePoolItem">
-            <p v-if="prizePoolError" class="prize-pool-form__error">{{ prizePoolError }}</p>
-            <label class="form-field">
-              <span class="form-label">Player</span>
-              <select v-model="prizePoolForm.playerName" class="form-input" required>
-                <option value="" disabled>Select a player</option>
-                <option v-for="name in prizePoolPlayerOptions" :key="name" :value="name">{{ displayName(name) }}</option>
-              </select>
-            </label>
-            <label class="form-field">
-              <span class="form-label">Description</span>
-              <input v-model="prizePoolForm.description" type="text" class="form-input" maxlength="200" placeholder="e.g. Collector booster" required>
-            </label>
-            <label class="form-field">
-              <span class="form-label">Date</span>
-              <input v-model="prizePoolForm.date" type="date" class="form-input" required>
-            </label>
-            <label class="form-field">
-              <span class="form-label">Value in euro</span>
-              <input v-model.number="prizePoolForm.priceEuro" type="number" class="form-input" min="0.01" step="0.01" placeholder="0.00" required>
-            </label>
-            <div class="prize-pool-form__actions">
-              <button type="button" class="btn btn--ghost btn--sm" @click="closePrizePoolModal">Cancel</button>
-              <button type="submit" class="btn btn--muted btn--sm" :disabled="savingPrizePoolItem">
-                {{ savingPrizePoolItem ? 'Saving…' : 'Add item' }}
-              </button>
-            </div>
-          </form>
-
-          <div v-if="prizePoolItems.length" class="prize-pool-items">
-            <h3>Recorded items</h3>
-            <div v-for="item in prizePoolItems" :key="item.id" class="prize-pool-items__row">
-              <div><strong>{{ contributorLabel(item, displayName) }}</strong><span>{{ formatSeasonDate(item.date) }} · {{ item.description }}</span></div>
-              <strong>{{ formatEuro(item.priceEuro) }}</strong>
-              <button type="button" class="prize-pool-items__delete" :disabled="deletingPrizePoolItemId === item.id" aria-label="Delete item" @click="deletePrizePoolItem(item)">×</button>
-            </div>
-          </div>
-        </section>
-      </div>
-    </Teleport>
-
-    <Teleport to="body">
       <div v-if="prizePoolSidebarOpen" class="prize-pool-sidebar">
         <button type="button" class="prize-pool-sidebar__scrim" aria-label="Close prize pool" @click="prizePoolSidebarOpen = false" />
         <aside class="prize-pool-sidebar__panel" aria-labelledby="prize-pool-sidebar-title">
@@ -901,7 +844,7 @@
 </template>
 
 <script setup lang="ts">
-import { leagueDayOf, leagueToday } from '~/utils/timeZone'
+import { leagueDayOf } from '~/utils/timeZone'
 import { RATING_FACTOR_LABELS, ratingFactorPoints, ratingFactorWeight } from '~/utils/ratingFactorPoints'
 import { computed, reactive, ref, toRaw, watch } from 'vue'
 import { compareGamesChronological, type PlayerGameRecord } from '~/composables/useLeagueState'
@@ -1018,18 +961,8 @@ const showLoosterDetailColumns = false
 const showHighlights = false
 const purchases = ref<LoosterPurchaseRecord[]>([])
 const prizePoolItems = ref<PrizePoolItemRecord[]>([])
-const prizePoolModalOpen = ref(false)
 const prizePoolSidebarOpen = ref(false)
-useScrollLock(() => prizePoolModalOpen.value || prizePoolSidebarOpen.value)
-const savingPrizePoolItem = ref(false)
-const deletingPrizePoolItemId = ref('')
-const prizePoolError = ref('')
-const prizePoolForm = reactive({
-  playerName: '',
-  description: '',
-  priceEuro: null as number | null,
-  date: leagueToday(),
-})
+useScrollLock(prizePoolSidebarOpen)
 const loosterSetMeta = ref<Record<string, DashboardSetMeta>>({})
 const pageLoading = computed(() => !hasMounted.value || loading.value || !loaded.value)
 const progressPercent = computed(() => {
@@ -1051,7 +984,6 @@ function owedToPrizePool(purchases: LoosterPurchaseRecord[]) {
 const projectedPrizePool = computed(() =>
   Math.abs(currentPrizePool.value - owedToPrizePool(purchases.value)),
 )
-const prizePoolPlayerOptions = computed(() => table.value.map((row) => row.name).sort((a, b) => a.localeCompare(b)))
 const loosterCost = computed(() => Number(settings.value.shop.loosterCost ?? 0))
 const chronologicalGames = computed(() => [...games.value].sort(compareGamesChronological))
 const playerPortraitModules = import.meta.glob('../assets/img/*.webp', { eager: true, import: 'default' })
@@ -1338,47 +1270,6 @@ async function loadPrizePool() {
     purchases.value = []
     prizePoolItems.value = []
     loosterSetMeta.value = {}
-  }
-}
-
-function openPrizePoolModal() {
-  prizePoolError.value = ''
-  if (!prizePoolForm.playerName) prizePoolForm.playerName = prizePoolPlayerOptions.value[0] ?? ''
-  prizePoolModalOpen.value = true
-}
-
-function closePrizePoolModal() {
-  if (savingPrizePoolItem.value) return
-  prizePoolModalOpen.value = false
-  prizePoolError.value = ''
-}
-
-async function submitPrizePoolItem() {
-  prizePoolError.value = ''
-  savingPrizePoolItem.value = true
-  try {
-    await $fetch('/api/prize-pool-items', { method: 'POST', body: prizePoolForm })
-    prizePoolForm.description = ''
-    prizePoolForm.priceEuro = null
-    const response = await $fetch<{ items: PrizePoolItemRecord[] }>('/api/prize-pool-items')
-    prizePoolItems.value = response.items ?? []
-  } catch (error: any) {
-    prizePoolError.value = error?.data?.statusMessage ?? 'Could not save the prize-pool item.'
-  } finally {
-    savingPrizePoolItem.value = false
-  }
-}
-
-async function deletePrizePoolItem(item: PrizePoolItemRecord) {
-  deletingPrizePoolItemId.value = item.id
-  prizePoolError.value = ''
-  try {
-    await $fetch(`/api/prize-pool-items/${encodeURIComponent(item.id)}`, { method: 'DELETE' })
-    prizePoolItems.value = prizePoolItems.value.filter((entry) => entry.id !== item.id)
-  } catch (error: any) {
-    prizePoolError.value = error?.data?.statusMessage ?? 'Could not delete the prize-pool item.'
-  } finally {
-    deletingPrizePoolItemId.value = ''
   }
 }
 
@@ -4122,17 +4013,6 @@ $table-row-height: 52px;
   }
 }
 
-.prize-pool-modal-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 250;
-  display: grid;
-  place-items: center;
-  padding: $spacing-4;
-  background: rgba(0, 0, 0, 0.78);
-  backdrop-filter: blur(8px);
-}
-
 .prize-pool-sidebar {
   position: fixed;
   inset: 0;
@@ -4223,106 +4103,6 @@ $table-row-height: 52px;
         padding: $spacing-2;
       }
     }
-  }
-}
-
-.prize-pool-modal {
-  position: relative;
-  width: min(560px, 100%);
-  max-height: 90vh;
-  overflow-y: auto;
-  padding: $spacing-6;
-  border: 1px solid rgba($color-primary-light, 0.32);
-  border-radius: $border-radius-xl;
-  background: linear-gradient(180deg, rgba(26, 12, 10, 0.99), rgba(9, 7, 6, 0.99));
-  box-shadow: 0 32px 80px rgba(0, 0, 0, 0.75);
-
-  &__close {
-    position: absolute;
-    top: $spacing-4;
-    right: $spacing-4;
-    width: 28px;
-    height: 28px;
-    border: 1px solid rgba($color-primary-light, 0.2);
-    border-radius: 50%;
-    background: rgba($color-primary-light, 0.1);
-    color: $color-text-muted;
-    cursor: pointer;
-  }
-
-  &__eyebrow {
-    margin: 0 0 $spacing-2;
-    color: $color-accent;
-    font-size: 10px;
-    font-weight: $font-weight-semibold;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-  }
-
-  &__title {
-    margin: 0 0 $spacing-2;
-    color: $color-text;
-    font-size: $font-size-2xl;
-  }
-
-  &__subtitle {
-    margin: 0 0 $spacing-4;
-    color: $color-text-muted;
-    font-size: $font-size-sm;
-  }
-}
-
-.prize-pool-form {
-  display: grid;
-  gap: $spacing-4;
-
-  &__error {
-    margin: 0;
-    color: $color-danger;
-    font-size: $font-size-sm;
-  }
-
-  &__actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: $spacing-3;
-  }
-}
-
-.prize-pool-items {
-  display: grid;
-  gap: $spacing-2;
-  margin-top: $spacing-6;
-  padding-top: $spacing-4;
-  border-top: 1px solid rgba($color-primary-light, 0.14);
-
-  h3 {
-    margin: 0 0 $spacing-2;
-    color: $color-text;
-    font-size: $font-size-sm;
-  }
-
-  &__row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
-    align-items: center;
-    gap: $spacing-3;
-    padding: $spacing-2 $spacing-3;
-    border-radius: $border-radius-md;
-    background: rgba($color-primary-light, 0.06);
-    color: $color-text;
-    font-size: $font-size-sm;
-
-    div { display: grid; min-width: 0; }
-    span { overflow: hidden; color: $color-text-muted; text-overflow: ellipsis; white-space: nowrap; }
-  }
-
-  &__delete {
-    border: 0;
-    background: transparent;
-    color: $color-danger;
-    font-size: $font-size-lg;
-    cursor: pointer;
   }
 }
 </style>

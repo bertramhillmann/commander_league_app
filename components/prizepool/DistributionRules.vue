@@ -81,7 +81,6 @@
       </UITableScroll>
       <p class="pp-text">
         <strong>Waived</strong>: everything they contributed goes to the bonus, they receive nothing.
-        <strong>Not qualified</strong>: they give up the full levy, get no bonus and pick after everyone else.
       </p>
     </section>
   </div>
@@ -126,9 +125,7 @@ async function setStatus(id: string, select: HTMLSelectElement) {
   const status = select.value as PrizePoolStatus
   const confirmed = status === 'active' || await askConfirm({
     title: `Set ${nameOf(id)} to “${PRIZE_POOL_STATUS_LABELS[status]}”?`,
-    message: status === 'waived'
-      ? 'Everything they contributed goes to the bonus pool, and they receive no prizes.'
-      : 'They give up the full levy, get no bonus and pick after everyone else.',
+    message: 'Everything they contributed goes to the bonus pool, and they receive no prizes.',
     confirmLabel: PRIZE_POOL_STATUS_LABELS[status],
   })
   if (!confirmed || !await save({ player: { ...setting(id), status } })) select.value = before

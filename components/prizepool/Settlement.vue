@@ -17,7 +17,7 @@
       </header>
 
       <div class="pp-metrics">
-        <div class="pp-metric"><span class="pp-label">Bonus pool</span><strong>{{ formatCents(result.bonusPool) }}</strong><small>{{ result.statusPool ? `${formatCents(result.statusPool)} of it waived or not qualified` : 'from the levies' }}</small></div>
+        <div class="pp-metric"><span class="pp-label">Bonus pool</span><strong>{{ formatCents(result.bonusPool) }}</strong><small>{{ result.waivedPool ? `${formatCents(result.waivedPool)} of it waived` : 'from the levies' }}</small></div>
         <div class="pp-metric"><span class="pp-label">Pool at purchase</span><strong>{{ formatCents(result.costTotal) }}</strong></div>
         <div class="pp-metric"><span class="pp-label">Pool today</span><strong>{{ formatCents(result.marketTotal) }}</strong></div>
         <div class="pp-metric"><span class="pp-label">Market factor</span><strong>{{ factor }}</strong><small>the same for everyone</small></div>
