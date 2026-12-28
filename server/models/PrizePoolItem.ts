@@ -5,6 +5,8 @@ export interface IPrizePoolItem extends Document {
   description: string
   priceEuro: number
   date: Date
+  /** Items several players contributed together: who paid how much of priceEuro. */
+  shares?: Array<{ playerName: string, amountEuro: number }>
   sourceKey?: string
   createdAt: Date
   updatedAt: Date
@@ -16,6 +18,10 @@ const PrizePoolItemSchema = new Schema<IPrizePoolItem>(
     description: { type: String, required: true, trim: true },
     priceEuro: { type: Number, required: true, min: 0 },
     date: { type: Date, required: true, default: Date.now, index: true },
+    shares: {
+      type: [{ _id: false, playerName: { type: String, required: true }, amountEuro: { type: Number, required: true, min: 0 } }],
+      default: undefined,
+    },
     sourceKey: { type: String, sparse: true, unique: true },
   },
   { timestamps: true },

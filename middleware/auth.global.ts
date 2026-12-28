@@ -5,7 +5,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
     return
   }
 
-  const { ensureSession, mustChangePassword } = useAuth()
+  const { ensureSession, mustChangePassword, isAdmin } = useAuth()
   const user = await ensureSession()
 
   // Pages with `definePageMeta({ public: true })` (the rules) open for everyone: signed out,
@@ -18,6 +18,10 @@ export default defineNuxtRouteMiddleware(async (to) => {
 
   // A temporary password from an admin has to be replaced before anything else.
   if (mustChangePassword.value && !isPublic && to.path !== '/account') return navigateTo('/account')
+
+  // Pages with `definePageMeta({ admin: true })` (the prize pool) are for admins only. Like the
+  // pages under /admin they stay open while the league is being started.
+  if (to.meta.admin === true) return isAdmin.value ? undefined : navigateTo('/dashboard')
 
   // While an admin starts the league, a player whose starting display is not complete
   // sees only their account, the rules and the starting display page (admin pages stay open above).

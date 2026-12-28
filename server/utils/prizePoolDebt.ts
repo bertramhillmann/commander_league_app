@@ -16,6 +16,7 @@ import {
   upcomingSeasonChange,
   type PrizePoolPurchase,
 } from '~/utils/prizePoolDebt'
+import { contributedEuroByPlayer } from '~/utils/prizePoolItems'
 
 interface PrizePoolLedger {
   contributedEuro: number
@@ -23,22 +24,14 @@ interface PrizePoolLedger {
 }
 
 /** Euro each player (by key) contributed to the prize pool. */
-async function contributedByPlayer(playerName?: string) {
-  const items = await PrizePoolItem.find({}).select('playerName priceEuro').lean()
-  const wanted = playerName ? normalizeDeckIdentityKey(playerName) : null
-  const totals = new Map<string, number>()
-  for (const item of items) {
-    const key = normalizeDeckIdentityKey(String(item.playerName ?? ''))
-    if (wanted && key !== wanted) continue
-    totals.set(key, (totals.get(key) ?? 0) + Number(item.priceEuro ?? 0))
-  }
-  return totals
+async function contributedByPlayer() {
+  return contributedEuroByPlayer(await PrizePoolItem.find({}).select('playerName priceEuro shares').lean())
 }
 
 async function playerLedger(playerName: string): Promise<PrizePoolLedger> {
   const [player, contributed] = await Promise.all([
     Player.findOne({ name: playerName }).select('name purchases').lean(),
-    contributedByPlayer(playerName),
+    contributedByPlayer(),
   ])
   return {
     contributedEuro: contributed.get(normalizeDeckIdentityKey(playerName)) ?? 0,

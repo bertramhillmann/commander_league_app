@@ -801,7 +801,7 @@ import { isStandardSet, STANDARD_SETS } from '~/utils/standardSets'
 import { draftLockedSets, draftLockMessage, findDraftLockedSet } from '~/utils/leagueEvents'
 import { describeReturnEffect, purchaseReturnBlock } from '~/utils/shopReturns'
 import { formatEuro, loosterDebtBlock, loosterDebtMessage, prizePoolBalance, upcomingSeasonChange } from '~/utils/prizePoolDebt'
-import type { PrizePoolItemRecord } from '~/utils/prizePoolItems'
+import { contributedEuroByPlayer, type PrizePoolItemRecord } from '~/utils/prizePoolItems'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { relativeDay } from '~/utils/leagueTimeline'
 import { awaitsWitness } from '~/utils/loosterWitness'
@@ -1177,9 +1177,7 @@ const prizePoolLoaded = ref(false)
 function prizePoolLedger(playerName: string) {
   const key = normalizeDeckIdentityKey(playerName)
   return {
-    contributedEuro: prizePoolItems.value
-      .filter((item) => normalizeDeckIdentityKey(item.playerName) === key)
-      .reduce((sum, item) => sum + item.priceEuro, 0),
+    contributedEuro: contributedEuroByPlayer(prizePoolItems.value).get(key) ?? 0,
     purchases: purchases.value.filter((purchase) => normalizeDeckIdentityKey(purchase.playerName) === key),
   }
 }

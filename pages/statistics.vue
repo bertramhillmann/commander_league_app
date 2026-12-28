@@ -858,7 +858,7 @@
           <div v-if="prizePoolItems.length" class="prize-pool-items">
             <h3>Recorded items</h3>
             <div v-for="item in prizePoolItems" :key="item.id" class="prize-pool-items__row">
-              <div><strong>{{ displayName(item.playerName) }}</strong><span>{{ formatSeasonDate(item.date) }} · {{ item.description }}</span></div>
+              <div><strong>{{ contributorLabel(item, displayName) }}</strong><span>{{ formatSeasonDate(item.date) }} · {{ item.description }}</span></div>
               <strong>{{ fmtEuro(item.priceEuro) }}</strong>
               <button type="button" class="prize-pool-items__delete" :disabled="deletingPrizePoolItemId === item.id" aria-label="Delete item" @click="deletePrizePoolItem(item)">×</button>
             </div>
@@ -886,7 +886,7 @@
               <tbody>
                 <tr v-for="item in prizePoolItems" :key="item.id">
                   <td>{{ formatSeasonDate(item.date) }}</td>
-                  <td>{{ displayName(item.playerName) }}</td>
+                  <td>{{ contributorLabel(item, displayName) }}</td>
                   <td>{{ item.description }}</td>
                   <td>{{ fmtEuro(item.priceEuro) }}</td>
                 </tr>
@@ -924,7 +924,7 @@ import { formatAveragePoints, toDisplayPoints } from '~/utils/averagePoints'
 import { formatLoosterPoints, roundLoosterPoints } from '~/utils/loosterPoints'
 import { formatPlayerName } from '~/utils/playerNames'
 import type { LoosterPurchaseRecord } from '~/utils/loosterPurchases'
-import type { PrizePoolItemRecord } from '~/utils/prizePoolItems'
+import { contributedEuroByPlayer, contributorLabel, type PrizePoolItemRecord } from '~/utils/prizePoolItems'
 
 const { displayName, withKnownDisplayNames } = usePlayerNames()
 
@@ -1179,13 +1179,7 @@ const purchasesByPlayer = computed(() => {
   return grouped
 })
 
-const prizePoolValueByPlayer = computed(() => {
-  const grouped = new Map<string, number>()
-  for (const item of prizePoolItems.value) {
-    grouped.set(item.playerName, (grouped.get(item.playerName) ?? 0) + Number(item.priceEuro ?? 0))
-  }
-  return grouped
-})
+const prizePoolValueByPlayer = computed(() => contributedEuroByPlayer(prizePoolItems.value))
 
 const missedLoosterBreakdownByPlayer = computed(() => {
   const grouped = new Map<string, { counts: Record<3 | 4 | 5, number>, total: number }>()
@@ -1237,7 +1231,7 @@ const loosterTable = computed<LoosterTableRow[]>(() =>
     )
     const currentLoosterPoints = roundLoosterPoints(totalLoosterPoints - spentLoosterPoints)
     const owedEuro = owedToPrizePool(playerPurchases)
-    const contributedEuro = prizePoolValueByPlayer.value.get(playerName) ?? 0
+    const contributedEuro = prizePoolValueByPlayer.value.get(normalizeDeckIdentityKey(playerName)) ?? 0
     const prizePoolBalance = Math.round((contributedEuro - owedEuro) * 100) / 100
     const availableLoosters = loosterCost.value > 0
       ? Math.max(0, Math.floor(currentLoosterPoints / loosterCost.value))

@@ -5,13 +5,14 @@
       <nav class="app-footer__links" aria-label="Footer">
         <NuxtLink to="/rules" class="app-footer__link" active-class="app-footer__link--active">Rules</NuxtLink>
         <NuxtLink v-if="user" to="/tickets" class="app-footer__link" active-class="app-footer__link--active">Tickets</NuxtLink>
+        <NuxtLink v-if="isAdmin" to="/prize-pool" class="app-footer__link" active-class="app-footer__link--active">Prize Pool</NuxtLink>
       </nav>
     </div>
   </footer>
 </template>
 
 <script setup lang="ts">
-const { user } = useAuth()
+const { user, isAdmin } = useAuth()
 </script>
 
 <style lang="scss" scoped>
