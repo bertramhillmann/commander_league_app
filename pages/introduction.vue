@@ -1,7 +1,7 @@
 <template>
   <!-- A guided tour for people thinking about joining: ten chapters side by side, one per screen,
        to swipe through. Reached by its link only: nothing in the app points here. -->
-  <main class="intro" @keydown.left="onArrow($event, -1)" @keydown.right="onArrow($event, 1)">
+  <main class="intro">
     <ClientOnly>
       <LazyUIFirestormBackground v-if="burning" class="intro__fire" />
     </ClientOnly>
@@ -138,15 +138,19 @@ function goTo(position: number, smooth = true) {
   element.scrollTo({ left: position * element.clientWidth, behavior: smooth && near && !calm ? 'smooth' : 'instant' })
 }
 
-function onArrow(event: KeyboardEvent, delta: number) {
-  // The display slider uses the arrow keys itself.
-  if (event.defaultPrevented) return
+// On the window, so the keys work without clicking into the page first.
+function onKey(event: KeyboardEvent) {
+  const delta = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
+  // The display slider and the range inputs use the arrow keys themselves.
+  if (!delta || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return
+  if (event.target instanceof HTMLInputElement) return
   event.preventDefault()
   goTo(index.value + delta)
 }
 
 let resize: ResizeObserver | undefined
 onMounted(() => {
+  window.addEventListener('keydown', onKey)
   const wanted = chapters.findIndex(chapter => `#${chapter.id}` === location.hash)
   if (wanted > 0) {
     show(wanted)
@@ -164,7 +168,10 @@ onMounted(() => {
   })
   resize.observe(track.value!)
 })
-onBeforeUnmount(() => resize?.disconnect())
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKey)
+  resize?.disconnect()
+})
 </script>
 
 <style lang="scss" scoped>
