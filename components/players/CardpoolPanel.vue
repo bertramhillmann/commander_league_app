@@ -854,6 +854,7 @@ import {
   DECK_COLOR_PALETTE,
   deckCardQuantity,
   deckCommanderName,
+  isCommanderCard,
   deckDisplayName,
   deckSkinImageUrl,
   deckSlotUse,
@@ -891,6 +892,7 @@ import {
   type CardMenuItem,
   type CardPrinting,
   type CardTileDecor,
+  withComboMark,
   withGameChangerMark,
   type TradeRecord,
   type CardTileDot,
@@ -1049,6 +1051,7 @@ function toEntry(card: CardpoolResponse['cards'][number]): CardpoolEntry {
     unlimited: card.unlimited,
     irregular: card.irregular,
     gameChanger: card.gameChanger,
+    comboPartners: card.comboPartners,
     // Looked up and not found (only known once the card data has loaded).
     missing: scryfallCards.value.has(key) && scryfall === null,
     printing: printingOverrides.value.get(key) ?? card.printing,
@@ -1332,9 +1335,28 @@ const mainDeckCards = computed(() => new Map(
     .map((card) => [cardNameKey(card.name), card]),
 ))
 
-/** A game changer the deck has no slot for anymore: greyed out, it cannot go in. */
+/** Slots the deck on screen would need more with this card in it: itself, and each listed combo it completes. */
+function slotsNeededFor(card: CardpoolEntry) {
+  const deck = selectedDeck.value
+  if (!deck || !slotUse.value || mainDeckCards.value.has(card.id) || !(card.gameChanger || card.comboPartners?.length)) return 0
+  const cards = [...deck.cards.filter((entry) => cardNameKey(entry.name) !== card.id), { name: card.name, group: '' }]
+  return deckSlotUse({ ...deck, cards }, entriesByKey.value).used - slotUse.value.used
+}
+
+/** A game changer or combo piece the deck has no slot for anymore: greyed out, it cannot go in. */
 function isSlotBlocked(card: CardpoolEntry) {
-  return Boolean(card.gameChanger) && slotsFull.value && !mainDeckCards.value.has(card.id)
+  const needed = slotsNeededFor(card)
+  return needed > 0 && slotUse.value!.used + needed > deckSlots.value
+}
+
+/** The cards of the deck on screen this card makes a listed combo with. */
+function comboPartnersInDeck(card: CardpoolEntry) {
+  const deck = selectedDeck.value
+  if (!deck) return []
+  return (card.comboPartners ?? [])
+    .filter((partner) => mainDeckCards.value.has(cardNameKey(partner.name)))
+    .filter((partner) => !partner.commander || isCommanderCard(partner.commander, deckCommanderName(deck)))
+    .map((partner) => partner.name)
 }
 
 /** What a card has to do with the deck's slots, on top of its usual decoration. */
@@ -1342,8 +1364,12 @@ function decorateDeckCard(card: CardpoolEntry): CardTileDecor {
   const base = decorateBaseCard(card)
   const slotMark = slotUse.value?.marks.get(card.id)
   if (slotMark) return { ...base, title: `${base.title}\n${slotMark.title}`, slotMark }
-  if (isSlotBlocked(card)) return { ...base, title: `${base.title}\nGame changer: this deck has no slot left for it`, blocked: true }
-  return card.gameChanger ? { ...base, title: `${base.title}\nGame changer: takes a slot` } : base
+  const partners = comboPartnersInDeck(card)
+  const reasons = [...(card.gameChanger ? ['Game changer'] : []), ...(partners.length ? [`2-card combo with ${partners.join(', ')}`] : [])]
+  if (!reasons.length) return base
+  return isSlotBlocked(card)
+    ? { ...base, title: `${base.title}\n${reasons.join('\n')}: this deck has no slot left for it`, blocked: true }
+    : { ...base, title: `${base.title}\n${reasons.join('\n')}: takes a slot` }
 }
 
 /** Saves a changed deck, unless the change needs a slot the deck does not have. */
@@ -1373,9 +1399,9 @@ function comboMenuItems(entry: CardpoolEntry): CardMenuItem[] {
   if (!card) return [{ key: 'combo', label: 'Part of a 2-card combo', icon: '∞', hint: 'Only for cards in the deck', disabled: true }]
 
   const existing = slotUse.value?.combosByCard.get(entry.id) ?? []
-  const undo: CardMenuItem[] = existing.map(({ combo, partner }) => ({
-    key: `combo-remove:${combo}`, label: `Combo with ${partner}`, icon: '✓', done: true, hint: 'Takes a slot. Click to undo',
-  }))
+  const undo: CardMenuItem[] = existing.map(({ combo, partner, listed }) => (listed
+    ? { key: `combo-listed:${combo}`, label: `Combo with ${partner}`, icon: '✓', done: true, hint: 'Recognised automatically, takes a slot', disabled: true }
+    : { key: `combo-remove:${combo}`, label: `Combo with ${partner}`, icon: '✓', done: true, hint: 'Takes a slot. Click to undo' }))
   const open = openDeckCombo(selectedDeck.value.cards)
   const item = { key: 'combo', label: existing.length ? 'Part of another 2-card combo' : 'Part of a 2-card combo', icon: '∞' }
   if (open?.key === entry.id) {
@@ -1433,13 +1459,13 @@ const summaryItems = computed(() => {
   ]
 })
 
-/** A card tile in the cardpool (not deck building): game changers carry their mark. */
+/** A card tile in the cardpool (not deck building): game changers and combo pieces carry their mark. */
 function decorateCard(card: CardpoolEntry): CardTileDecor {
   if (isChecklistEntry(card)) {
     const owner = isOwner.value ? 'your' : `${shownPlayerName.value}'s`
     return { highlight: null, label: '', title: `${card.name}\nNot in ${owner} cardpool`, dots: [], blocked: true }
   }
-  return withGameChangerMark(card, decorateBaseCard(card))
+  return withComboMark(card, withGameChangerMark(card, decorateBaseCard(card)))
 }
 
 /**

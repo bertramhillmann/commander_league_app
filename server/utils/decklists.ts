@@ -21,11 +21,12 @@ import {
   normalizeDeckSkin,
   splitCommanderNames,
   type CardPrinting,
+  type ComboPartner,
   type CardpoolDeck,
   type DeckSortKey,
 } from '~/utils/cardpool'
 import type { ArchidektNormalizedCard } from './archidekt'
-import { gameChangers } from './cardCatalog'
+import { comboPartners, gameChangers } from './cardCatalog'
 import { normalizeStoredCards } from './cardpoolCards'
 
 export function decklistIdentity(player: { nameKey: string }, commanderName: string) {
@@ -144,8 +145,11 @@ export function deckSlotCards(deck: StoredCardpoolDeck & { gameChangerSlots?: st
       .filter((name) => !handFilled.some((names) => names.length === 1 && cardNameKey(names[0]!) === cardNameKey(name)))
     return [...commanders.map((name) => [name]), ...handFilled]
   }
-  const cardData = new Map([...changers].map((key) => [key, { gameChanger: true }]))
-  return deckSlotUse(formatCardpoolDeck(deck), cardData).slots
+  const formatted = formatCardpoolDeck(deck)
+  const names = [...formatted.cards.map((card) => card.name), ...splitCommanderNames(deckCommanderName(formatted))]
+  const partners = comboPartners(names)
+  const cardData = new Map(names.map(cardNameKey).map((key) => [key, { gameChanger: changers.has(key), comboPartners: partners.get(key) }]))
+  return deckSlotUse(formatted, cardData).slots
 }
 
 /** A deck name sent by a client: one line, trimmed, at most MAX_DECK_NAME_LENGTH characters. */
@@ -157,7 +161,7 @@ export function sanitizeDeckName(value: unknown) {
  * irregular: copies still waiting for an admin's confirmation.
  * printings: every printing owned, when the copies are of several.
  */
-export type CardpoolCopies = { name: string, quantity: number, printing?: CardPrinting, printings?: CardPrinting[], unlimited?: boolean, irregular?: number, gameChanger?: boolean }
+export type CardpoolCopies = { name: string, quantity: number, printing?: CardPrinting, printings?: CardPrinting[], unlimited?: boolean, irregular?: number, gameChanger?: boolean, comboPartners?: ComboPartner[] }
 
 /**
  * Copies per card name, with the printing of the first copy (stored cards may
@@ -261,9 +265,17 @@ export async function loadCardpoolWithDecks(playerNameKey: string) {
       .lean(),
     gameChangers(),
   ])
+  const copies = [...countCardpoolCopies(pool?.cards).values()]
+  const partners = comboPartners(copies.map((card) => card.name))
   return {
-    copies: [...countCardpoolCopies(pool?.cards).values()]
-      .map((card) => (changers.has(cardNameKey(card.name)) ? { ...card, gameChanger: true } : card)),
+    copies: copies.map((card): CardpoolCopies => {
+      const key = cardNameKey(card.name)
+      return {
+        ...card,
+        ...(changers.has(key) ? { gameChanger: true } : {}),
+        ...(partners.has(key) ? { comboPartners: partners.get(key) } : {}),
+      }
+    }),
     decks: storedDecks
       .map(formatCardpoolDeck)
       .sort((left, right) => left.commanderName.localeCompare(right.commanderName)),
@@ -319,6 +331,7 @@ export function publicCardpoolCards(copies: CardpoolCopies[], decks: CardpoolDec
       ...(card.printing ? { printing: card.printing } : {}),
       // Public catalog data: everyone sees which cards are game changers.
       ...(card.gameChanger ? { gameChanger: true } : {}),
+      ...(card.comboPartners ? { comboPartners: card.comboPartners } : {}),
     }
   })
 }

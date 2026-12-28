@@ -548,6 +548,7 @@ onBeforeUnmount(() => {
 
 const slotsTitle = computed(() => [
   'Game changers and 2-card combos take one slot each.',
+  'Combos of bracket 4 and up are recognised automatically (data: Commander Spellbook and EDHREC).',
   ...(props.slots?.taken.length ? ['In slots:', ...props.slots.taken] : []),
 ].join('\n'))
 

@@ -61,6 +61,7 @@ function deckFault(deck: CardpoolDeck, player: PlayerDecks, rules: Map<string, R
     cardData.set(key, {
       typeLine: rule?.typeLine, colorIdentity: rule?.colorIdentity, canBeCommander: rule?.canBeCommander, pairing: rule?.pairing,
       quantity: copy?.quantity ?? 0, irregular: copy?.irregular, unlimited: copy?.unlimited, gameChanger: copy?.gameChanger,
+      comboPartners: copy?.comboPartners,
     })
   }
   const lost = deck.cards.find(card => card.group !== MAYBEBOARD_GROUP && !player.copies.has(cardNameKey(card.name)))

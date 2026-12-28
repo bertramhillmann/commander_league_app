@@ -101,6 +101,15 @@ export interface CardpoolEntry {
   pairing?: CommanderPairing
   /** On the official game changer list: takes a slot in every deck that plays it. */
   gameChanger?: boolean
+  /** The pool's cards this one makes a listed 2-card combo with: each pair takes a slot in a deck that plays both. */
+  comboPartners?: ComboPartner[]
+}
+
+/** The other half of a 2-card combo on the league's list. */
+export interface ComboPartner {
+  name: string
+  /** The pair is only a combo when this one of the two leads the deck. */
+  commander?: string
 }
 
 // ── Two commanders: Partner and its relatives ───────────────────────────────
@@ -580,6 +589,8 @@ export interface CardpoolResponse {
     printings?: CardPrinting[]
     /** On the official game changer list. */
     gameChanger?: boolean
+    /** Cards of the same pool it makes a listed 2-card combo with. */
+    comboPartners?: ComboPartner[]
   }>
   decks?: CardpoolDeck[]
   /** Owner only: game changers and 2-card combos each deck may hold (one, plus those bought in the shop). */
@@ -736,6 +747,9 @@ export function availableCopies(quantity: number, usage: CardDeckUsage | undefin
 // card may be part of several combos (A + B, A + C), each taking its own slot,
 // and a game changer in a combo takes two: one for itself, one for the combo.
 // The Maybeboard is not part of the deck, so its cards take none.
+// Combos on the league's list (server/data/combos.json) count as soon as both
+// cards are in the deck; they are worked out here and never stored. Any other
+// combo is marked by hand, which is what a deck card's `combos` holds.
 
 /** A combo is two cards; a marked card without its second one is still open and takes no slot. */
 export const COMBO_SIZE = 2
@@ -859,8 +873,11 @@ export interface DeckSlotUse {
   slots: string[][]
   /** The card waiting for the second card of its combo, if any. */
   openCombo?: string
-  /** Each card's complete combos: the combo's number and the other card's name, by card key. */
-  combosByCard: Map<string, Array<{ combo: number, partner: string }>>
+  /**
+   * Each card's complete combos: the combo's number and the other card's name, by card key.
+   * listed: on the league's combo list, so it cannot be undone (its number is negative).
+   */
+  combosByCard: Map<string, Array<{ combo: number, partner: string, listed?: boolean }>>
 }
 
 const GAME_CHANGER_MARK: DeckSlotMark = { kind: 'game-changer', label: 'Game changer', short: 'GC', title: 'Game changer: takes a slot' }
@@ -875,14 +892,34 @@ export function withGameChangerMark(entry: Pick<CardpoolEntry, 'gameChanger'>, d
   return { ...decor, slotMark: { ...GAME_CHANGER_MARK, title: 'Game changer: takes a slot in a deck' }, title: `${decor.title}\nGame changer: takes a slot in a deck` }
 }
 
+/** The same for a card that makes a listed 2-card combo with another card of its pool. */
+export function withComboMark(entry: Pick<CardpoolEntry, 'comboPartners'>, decor: CardTileDecor): CardTileDecor {
+  if (!entry.comboPartners?.length) return decor
+  const names = entry.comboPartners.map((partner) => partner.name)
+  const shown = names.length > 5 ? `${names.slice(0, 5).join(', ')} and ${names.length - 5} more` : names.join(', ')
+  const line = `2-card combo with ${shown}: takes a slot in a deck that plays both`
+  const mark = decor.slotMark
+  return {
+    ...decor,
+    slotMark: mark
+      ? { ...mark, label: `${mark.label} · Combo`, short: `${mark.short} · Combo`, title: `${mark.title}\n${line}` }
+      : { kind: 'combo', label: 'Combo', short: 'Combo', title: line },
+    title: `${decor.title}\n${line}`,
+  }
+}
+
+const comboPairKey = (left: string, right: string) => [cardNameKey(left), cardNameKey(right)].sort().join('|')
+
 export function deckSlotUse(
   deck: Pick<CardpoolDeck, 'cards'> & Partial<Pick<CardpoolDeck, 'commanderName' | 'commander'>>,
-  cardData: Map<string, Pick<CardpoolEntry, 'gameChanger'>>,
+  cardData: Map<string, Pick<CardpoolEntry, 'gameChanger' | 'comboPartners'>>,
 ): DeckSlotUse {
   const marks = new Map<string, DeckSlotMark>()
   const slots: string[][] = []
   const combos = new Map<number, string[]>()
   const changers = new Set<string>()
+  /** The deck's cards, the commanders included, by card key. */
+  const played = new Map<string, string>()
   const commanderName = deck.commanderName ? deckCommanderName({ commanderName: deck.commanderName, commander: deck.commander }) : ''
   const isCommander = (name: string) => Boolean(commanderName) && isCommanderCard(name, commanderName)
   const addChanger = (name: string) => {
@@ -895,19 +932,38 @@ export function deckSlotUse(
 
   for (const card of deck.cards) {
     if (card.group === MAYBEBOARD_GROUP) continue
+    played.set(cardNameKey(card.name), card.name)
     if (cardData.get(cardNameKey(card.name))?.gameChanger) addChanger(card.name)
     for (const combo of deckCardCombos(card)) combos.set(combo, [...(combos.get(combo) ?? []), card.name])
   }
   // A game changer as commander takes a slot, also when its card is not in the deck list.
   if (commanderName) {
     for (const name of splitCommanderNames(commanderName)) {
+      if (!played.has(cardNameKey(name))) played.set(cardNameKey(name), name)
       if (cardData.get(cardNameKey(name))?.gameChanger) addChanger(name)
     }
   }
 
+  // Combos on the league's list. Numbered below zero, apart from the ones marked by hand.
+  const listed = new Map<string, string[]>()
+  for (const [key, name] of played) {
+    for (const partner of cardData.get(key)?.comboPartners ?? []) {
+      const other = played.get(cardNameKey(partner.name))
+      if (!other || (partner.commander && !isCommander(partner.commander))) continue
+      const pair = comboPairKey(name, other)
+      if (!listed.has(pair)) listed.set(pair, [name, other])
+    }
+  }
+  // The same pair marked by hand (before the list knew it) is one combo, not two.
+  for (const [combo, names] of combos) {
+    if (names.length >= COMBO_SIZE && listed.has(comboPairKey(names[0]!, names[1]!))) combos.delete(combo)
+  }
+  let listedNumber = 0
+  for (const names of listed.values()) combos.set(--listedNumber, names)
+
   const complete = [...combos.entries()].filter(([, names]) => names.length >= COMBO_SIZE)
   const comboLabel = (combo: number) => complete.length > 1 ? `Combo ${complete.findIndex(([number]) => number === combo) + 1}` : 'Combo'
-  const combosByCard = new Map<string, Array<{ combo: number, partner: string }>>()
+  const combosByCard: DeckSlotUse['combosByCard'] = new Map()
   const openByCard = new Set<string>()
   let openCombo: string | undefined
   for (const [combo, names] of combos) {
@@ -915,7 +971,9 @@ export function deckSlotUse(
       slots.push(names)
       for (const name of names) {
         const key = cardNameKey(name)
-        combosByCard.set(key, [...(combosByCard.get(key) ?? []), { combo, partner: names.find((other) => other !== name) ?? '' }])
+        combosByCard.set(key, [...(combosByCard.get(key) ?? []), {
+          combo, partner: names.find((other) => other !== name) ?? '', ...(combo < 0 ? { listed: true } : {}),
+        }])
       }
     } else if (names[0]) {
       openCombo ??= names[0]
@@ -988,7 +1046,7 @@ export interface CardTileDecor {
 // ── Commander rules ──────────────────────────────────────────────────────────
 
 export type DeckCardData = Pick<CardpoolEntry, 'typeLine' | 'colorIdentity' | 'canBeCommander' | 'pairing'>
-  & Partial<Pick<CardpoolEntry, 'quantity' | 'irregular' | 'unlimited' | 'gameChanger'>>
+  & Partial<Pick<CardpoolEntry, 'quantity' | 'irregular' | 'unlimited' | 'gameChanger' | 'comboPartners'>>
 
 const CARD_COLORS: CardpoolColor[] = ['W', 'U', 'B', 'R', 'G']
 
