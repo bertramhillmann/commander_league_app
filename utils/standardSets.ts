@@ -171,6 +171,16 @@ export function isStandardSet(code: string | null | undefined) {
   return STANDARD_SET_CODES.has((code ?? '').trim().toLowerCase())
 }
 
+/** The set's page on Scryfall, with all its cards. */
+export function scryfallSetUrl(code: string) {
+  return `https://scryfall.com/sets/${code}`
+}
+
+/** The set's symbol, an SVG from Scryfall. The Timeshifted sheet has none of its own: it shows Time Spiral's. */
+export function setSymbolUrl(code: string) {
+  return `https://svgs.scryfall.io/sets/${code === 'tsb' ? 'tsp' : code}.svg`
+}
+
 export function standardSetName(code: string | null | undefined) {
   const key = (code ?? '').trim().toLowerCase()
   return STANDARD_SETS.find((set) => set.code === key)?.name ?? ''

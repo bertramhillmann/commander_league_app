@@ -1,0 +1,346 @@
+<template>
+  <div class="page page--sets">
+    <UIOrnateHeading
+      tag="h1"
+      eyebrow="Regelwerk"
+      title="Erlaubte Sets"
+      subtitle="Aus diesen Sets dürft ihr Looster öffnen: alle Core Sets und Expansions, die einmal in Standard legal waren. Andere Sets nimmt die App nicht an."
+    />
+
+    <p class="sets-note">
+      Ein Klick öffnet das Set auf Scryfall. Stichtage für Event-Sets und ausgeschlossene Bonus-Sheets stehen in den
+      <NuxtLink to="/rules">Regeln</NuxtLink>.
+    </p>
+
+    <div class="sets-tools">
+      <input
+        v-model="query"
+        type="search"
+        class="sets-tools__search"
+        placeholder="Name oder Setkürzel, z. B. OTJ"
+        aria-label="Sets durchsuchen"
+        autocomplete="off"
+        spellcheck="false"
+      />
+      <div class="sets-tools__kinds" role="group" aria-label="Art des Sets">
+        <button
+          v-for="option in KINDS"
+          :key="option.id"
+          type="button"
+          class="sets-tools__kind"
+          :class="{ 'sets-tools__kind--active': kind === option.id }"
+          :aria-pressed="kind === option.id"
+          @click="kind = option.id"
+        >
+          {{ option.label }} <span class="sets-tools__count">{{ option.count }}</span>
+        </button>
+      </div>
+    </div>
+
+    <p class="sets-empty" role="status">{{ years.length ? '' : 'Kein erlaubtes Set passt zu dieser Suche.' }}</p>
+
+    <section v-for="group in years" :key="group.year" class="sets-year" :aria-labelledby="`sets-${group.year}`">
+      <h2 :id="`sets-${group.year}`" class="sets-year__title">{{ group.year }}</h2>
+      <ul class="sets-year__list">
+        <li v-for="set in group.sets" :key="set.code">
+          <a
+            :href="scryfallSetUrl(set.code)"
+            target="_blank"
+            rel="noopener"
+            class="set-tile"
+            :class="{ 'set-tile--waiting': set.waiting }"
+            :title="`${set.name} auf Scryfall öffnen`"
+          >
+            <span class="set-tile__symbol" :style="{ '--symbol': `url('${setSymbolUrl(set.code)}')` }" aria-hidden="true" />
+            <span class="set-tile__text">
+              <span class="set-tile__name">{{ set.name }}</span>
+              <span class="set-tile__meta">
+                <span class="set-tile__code">{{ set.code.toUpperCase() }}</span>
+                <span>{{ set.month }}</span>
+                <span v-if="set.core" class="set-tile__core">Core Set</span>
+              </span>
+              <span v-if="set.waiting" class="set-tile__waiting">{{ set.waiting }}</span>
+            </span>
+            <span class="set-tile__arrow" aria-hidden="true">↗</span>
+          </a>
+        </li>
+      </ul>
+    </section>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { draftLockedSets, findDraftLockedSet } from '~/utils/leagueEvents'
+import { CORE_SETS, EXPANSION_SETS, scryfallSetUrl, setSymbolUrl, STANDARD_SETS } from '~/utils/standardSets'
+
+// Readable without signing in, like the rules (middleware/auth.global.ts).
+definePageMeta({ public: true })
+useHead({ title: 'Erlaubte Sets · LCL 2027' })
+
+type Kind = 'all' | 'core' | 'expansion'
+
+const KINDS: { id: Kind, label: string, count: number }[] = [
+  { id: 'all', label: 'Alle', count: STANDARD_SETS.length },
+  { id: 'core', label: 'Core Sets', count: CORE_SETS.length },
+  { id: 'expansion', label: 'Expansions', count: EXPANSION_SETS.length },
+]
+const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember']
+const CORE_CODES = new Set(CORE_SETS.map((set) => set.code))
+
+const query = ref('')
+const kind = ref<Kind>('all')
+
+const { settings, init: initLeagueSettings } = useLeagueSettings()
+const now = useLeagueClock()
+const lockedSets = computed(() => draftLockedSets(settings.value.dates, now.value))
+
+/** Newest first, as STANDARD_SETS is. */
+const sets = computed(() => STANDARD_SETS.map((set) => ({
+  ...set,
+  core: CORE_CODES.has(set.code),
+  month: MONTHS[Number(set.released.slice(5, 7)) - 1],
+  waiting: waitingText(set.code, set.released),
+})))
+
+const years = computed(() => {
+  const typed = searchKey(query.value)
+  const groups: { year: string, sets: typeof sets.value }[] = []
+  for (const set of sets.value) {
+    if (kind.value !== 'all' && set.core !== (kind.value === 'core')) continue
+    if (typed && set.code !== typed && !searchKey(set.name).includes(typed)) continue
+    const year = set.released.slice(0, 4)
+    if (groups.at(-1)?.year !== year) groups.push({ year, sets: [] })
+    groups.at(-1)!.sets.push(set)
+  }
+  return groups
+})
+
+/** Why a listed set cannot be opened yet: the league's draft of it, or its release, is still to come. */
+function waitingText(code: string, released: string) {
+  const lock = findDraftLockedSet(lockedSets.value, code)
+  if (lock) return lock.date ? `Erlaubt ab ${germanDate(lock.date)}` : 'Noch nicht freigegeben'
+  return Date.parse(released) > now.value ? `Erscheint am ${germanDate(released)}` : ''
+}
+
+function germanDate(day: string) {
+  return day.split('-').reverse().join('.')
+}
+
+/** Found without typing the punctuation: "urzas saga", "avatar the last". */
+function searchKey(value: string) {
+  return value.toLowerCase().replace(/[^a-z0-9]/g, '')
+}
+
+onMounted(() => initLeagueSettings())
+</script>
+
+<style lang="scss" scoped>
+.sets-note {
+  max-width: 46rem;
+  margin: 0 auto $spacing-6;
+  color: $color-text-muted;
+  font-size: $font-size-sm;
+  text-align: center;
+
+  a {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+
+.sets-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: $spacing-3 $spacing-6;
+  padding-bottom: $spacing-4;
+  border-bottom: 1px solid rgba($color-accent, 0.18);
+
+  &__search {
+    flex: 1 1 260px;
+    max-width: 420px;
+    min-width: 0;
+    padding: $spacing-2 $spacing-3;
+    border: 1px solid rgba($color-accent, 0.28);
+    border-radius: 0;
+    outline: none;
+    background: $color-bg-sunken;
+    color: $color-text;
+    font: inherit;
+    font-size: $font-size-base; // smaller, and iPhones zoom in on focus
+    transition: border-color $transition-fast;
+
+    &::placeholder {
+      color: $color-text-muted;
+    }
+
+    &:focus {
+      border-color: $color-accent;
+    }
+  }
+
+  &__kinds {
+    @include sort-toggle-group;
+  }
+
+  &__kind {
+    @include sort-toggle;
+
+    &--active {
+      @include sort-toggle-active;
+    }
+  }
+
+  &__count {
+    opacity: 0.65;
+  }
+}
+
+.sets-empty:not(:empty) {
+  padding: $spacing-12 0;
+  color: $color-text-muted;
+  text-align: center;
+}
+
+// ── A year: its number on the left, its sets on the right ─────────────────────
+
+.sets-year {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr);
+  gap: $spacing-3 $spacing-6;
+  padding: $spacing-6 0;
+  border-bottom: 1px solid rgba($color-accent, 0.1);
+  // Set symbols of years off the screen load once they come near it.
+  content-visibility: auto;
+  contain-intrinsic-size: auto 210px;
+
+  &:last-child {
+    border-bottom: 0;
+  }
+
+  &__title {
+    font-family: $font-family-ornament;
+    font-size: $font-size-4xl;
+    font-weight: $font-weight-normal;
+    line-height: 1;
+    padding-top: $spacing-3;
+  }
+
+  &__list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+    gap: $spacing-3;
+    list-style: none;
+  }
+}
+
+.set-tile {
+  display: flex;
+  align-items: center;
+  gap: $spacing-4;
+  height: 100%;
+  padding: $spacing-3 $spacing-4;
+  border: 1px solid rgba($color-accent, 0.16);
+  background:
+    radial-gradient(90% 120% at 0% 50%, rgba($color-accent, 0.07), transparent 60%),
+    linear-gradient(180deg, #14110e, #0a0908);
+  color: $color-text;
+  transition: border-color $transition-fast, background-color $transition-fast;
+
+  // The symbol is a stencil for the gilt behind it; one that does not load stays invisible.
+  &__symbol {
+    flex: none;
+    width: 2.2rem;
+    height: 2.2rem;
+    background: linear-gradient(160deg, $color-accent-light, $color-accent 50%, $color-accent-dark);
+    -webkit-mask: var(--symbol) center / contain no-repeat;
+    mask: var(--symbol) center / contain no-repeat;
+    transition: transform $transition-base;
+  }
+
+  &__text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  &__name {
+    font-weight: $font-weight-semibold;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+
+  &__meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 $spacing-3;
+    color: $color-text-muted;
+    font-size: $font-size-xs;
+  }
+
+  &__code {
+    font-family: $font-family-ui;
+    font-weight: $font-weight-semibold;
+    letter-spacing: 0.1em;
+    color: $color-accent;
+  }
+
+  &__core {
+    color: rgba($color-accent-light, 0.75);
+  }
+
+  &__waiting {
+    color: $color-warning;
+    font-size: $font-size-xs;
+    font-weight: $font-weight-semibold;
+  }
+
+  &__arrow {
+    flex: none;
+    color: rgba($color-text-muted, 0.55);
+    font-size: $font-size-sm;
+    transition: color $transition-fast;
+  }
+
+  &--waiting &__symbol {
+    opacity: 0.45;
+  }
+
+  &:hover,
+  &:focus-visible {
+    border-color: rgba($color-accent, 0.6);
+    color: $color-text;
+    outline: none;
+  }
+
+  &:hover &__arrow,
+  &:focus-visible &__arrow {
+    color: $color-accent-light;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    &:hover &__symbol {
+      transform: scale(1.1);
+    }
+  }
+}
+
+@media (max-width: $breakpoint-md) {
+  .sets-tools__search {
+    max-width: none;
+  }
+
+  .sets-year {
+    grid-template-columns: minmax(0, 1fr);
+    padding: $spacing-4 0;
+
+    &__title {
+      padding-top: 0;
+      font-size: $font-size-2xl;
+    }
+  }
+}
+</style>

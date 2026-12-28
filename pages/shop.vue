@@ -103,7 +103,10 @@
       <section v-if="viewMode === 'shop'" class="shop-section" aria-labelledby="shop-wares-title">
         <header class="shop-section__head">
           <h2 id="shop-wares-title" class="shop-section__title">Available items</h2>
-          <p class="shop-section__hint">Booster packs open the purchase dialog. Upgrades unlock instantly for your own account.</p>
+          <p class="shop-section__hint">
+            Booster packs open the purchase dialog. Upgrades unlock instantly for your own account.
+            <NuxtLink v-if="standardSetsOnly" to="/rules/sets" class="shop-sets-link">Which sets are allowed?</NuxtLink>
+          </p>
         </header>
 
         <div class="shop-floor">
@@ -594,6 +597,8 @@
                         <datalist v-if="standardSetsOnly" id="shop-standard-sets">
                           <option v-for="set in openStandardSets" :key="set.code" :value="set.code.toUpperCase()">{{ set.name }}</option>
                         </datalist>
+                        <!-- In a new tab: what is typed here stays. -->
+                        <NuxtLink v-if="standardSetsOnly" to="/rules/sets" target="_blank" class="shop-sets-link">See all allowed sets</NuxtLink>
                         <span v-if="formSetLock && !editingPurchaseId" class="shop-field__error" role="alert">{{ draftLockMessage(formSetLock) }}</span>
                       </label>
 
@@ -2476,6 +2481,12 @@ $faulty-color: #e0605a;
 .shop-section__hint {
   font-size: $font-size-xs;
   color: $color-text-muted;
+}
+
+.shop-sets-link {
+  font-size: $font-size-xs;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 // Only where there is a mouse to hover with.

@@ -20,6 +20,7 @@
           @input="dirty = true"
         />
         <div v-else class="rules-page__subtitle rules-page__rich-text" v-html="withValues(editableRules.subtitle)" />
+        <NuxtLink to="/rules/sets" class="rules-page__sets-link">Erlaubte Sets ansehen <span aria-hidden="true">→</span></NuxtLink>
         <div v-if="isAdmin" class="rules-page__admin-actions">
           <span>{{ actionsHint }}</span>
           <div class="rules-page__admin-buttons">
@@ -53,7 +54,17 @@
             @input="dirty = true"
           />
           <div v-else-if="section.body" class="rules-section__body">
-            <div class="rules-page__rich-text" v-html="withValues(section.body)" />
+            <template v-for="(part, partIndex) in splitAtSetRule(withValues(section.body))" :key="partIndex">
+              <!-- Right below the text that says which sets are allowed. -->
+              <NuxtLink v-if="partIndex > 0" to="/rules/sets" class="rules-section__sets">
+                <span>
+                  <strong>Alle {{ STANDARD_SETS.length }} erlaubten Sets</strong>
+                  <small>Die Liste der App, mit Suche und Links zu Scryfall</small>
+                </span>
+                <span aria-hidden="true">→</span>
+              </NuxtLink>
+              <div v-if="part" class="rules-page__rich-text" v-html="part" />
+            </template>
           </div>
         </article>
       </div>
@@ -64,6 +75,7 @@
 
 <script setup lang="ts">
 import { listRuleVariables, renderRuleVariables } from '~/utils/ruleVariables'
+import { STANDARD_SETS } from '~/utils/standardSets'
 
 // Readable without signing in (middleware/auth.global.ts).
 definePageMeta({ public: true })
@@ -109,6 +121,23 @@ const ruleVariables = computed(() => leagueSettingsLoaded.value ? listRuleVariab
 
 function withValues(html: string) {
   return renderRuleVariables(html, ruleVariables.value)
+}
+
+/**
+ * The text up to and including the paragraph that names the allowed set categories
+ * ("Expansion sets"), and the rest: the link to the list of sets goes between them.
+ * A text without such a paragraph stays whole.
+ */
+function splitAtSetRule(html: string) {
+  for (const paragraph of html.matchAll(/<p>[\s\S]*?<\/p>/g)) {
+    if (!/Expansion[\s-]Sets?\b/i.test(paragraph[0])) continue
+    const end = paragraph.index + paragraph[0].length
+    const before = html.slice(0, end)
+    // Inside a list the text cannot be cut in two.
+    if ((before.match(/<[uo]l>/g)?.length ?? 0) !== (before.match(/<\/[uo]l>/g)?.length ?? 0)) continue
+    return [before, html.slice(end)]
+  }
+  return [html]
 }
 
 onMounted(async () => {
@@ -181,6 +210,10 @@ function escapeHtml(value: string) {
 }
 .rules-section__title { display: block; width: 100%; margin: 0 0 $spacing-3; color: $color-accent; font: inherit; font-size: $font-size-lg; font-weight: $font-weight-bold; letter-spacing: .01em; }
 .rules-section__body { display: block; width: 100%; margin: 0; color: rgba($color-text, .7); font: inherit; font-size: $font-size-sm; line-height: 1.7; }
+.rules-page__sets-link { display: inline-block; margin-top: $spacing-3; font-size: $font-size-sm; font-weight: $font-weight-semibold; }
+.rules-section__sets { display: flex; align-items: center; justify-content: space-between; gap: $spacing-4; margin: $spacing-3 0 $spacing-4; padding: $spacing-3 $spacing-4; border: 1px solid rgba($color-accent, .35); background: rgba($color-accent, .06); color: $color-accent; transition: background $transition-fast, border-color $transition-fast; }
+.rules-section__sets:hover, .rules-section__sets:focus-visible { border-color: $color-accent; background: rgba($color-accent, .12); }
+.rules-section__sets small { display: block; color: $color-text-muted; font-size: $font-size-xs; }
 .rules-page__rich-text :deep(p), .rules-page__rich-text :deep(h3) { margin: 0 0 $spacing-3; }
 .rules-page__rich-text :deep(p:last-child), .rules-page__rich-text :deep(h3:last-child) { margin-bottom: 0; }
 .rules-page__rich-text :deep(ul), .rules-page__rich-text :deep(ol) { margin: 0 0 $spacing-3; padding-left: 1.4rem; }
