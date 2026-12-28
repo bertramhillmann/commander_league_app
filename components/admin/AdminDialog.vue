@@ -91,6 +91,58 @@ useScrollLock(() => props.open)
   font-size: $font-size-sm;
 }
 
+// A highlighted warning under the note, e.g. buying a card one has already.
+:slotted(.admin-dialog__notice) {
+  padding: $spacing-2 $spacing-3;
+  border: 1px solid rgba($color-warning, 0.45);
+  border-left: 3px solid $color-warning;
+  background: rgba($color-warning, 0.08);
+  font-size: $font-size-sm;
+  color: $color-text;
+  text-align: left;
+}
+
+// The modal's buttons: square, outlined labels (the game card's admin buttons).
+:slotted(.admin-dialog__btn) {
+  padding: 5px 10px;
+  border: 1px solid $border-color-strong;
+  border-radius: 0;
+  background: $color-bg-sunken;
+  color: $color-text-muted;
+  @include ui-label(0.6rem);
+  cursor: pointer;
+  transition: color $transition-fast, border-color $transition-fast, background $transition-fast;
+
+  &:hover:not(:disabled),
+  &:focus-visible {
+    color: $color-accent-light;
+    border-color: $color-accent;
+    outline: none;
+  }
+
+  &:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+}
+
+:slotted(.admin-dialog__btn--primary) {
+  border-color: rgba($color-accent, 0.55);
+  color: $color-accent-light;
+}
+
+:slotted(.admin-dialog__btn--danger) {
+  border-color: rgba($color-danger, 0.55);
+  color: #f18a8a;
+
+  &:hover:not(:disabled),
+  &:focus-visible {
+    color: #fff;
+    border-color: $color-danger;
+    background: rgba($color-danger, 0.2);
+  }
+}
+
 .admin-dialog-enter-active,
 .admin-dialog-leave-active {
   transition: opacity 0.2s ease;

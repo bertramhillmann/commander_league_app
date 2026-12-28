@@ -11,36 +11,58 @@
     <!-- Desktop nav links -->
     <div class="top-menu__links">
       <!-- Players are in the widget at the right edge (UIPlayersWidget). -->
-      <NuxtLink
+      <div
         v-for="item in desktopItems"
         :key="item.to"
-        :to="item.to"
-        class="top-menu__link"
-        :class="{ 'top-menu__link--active': isActive(item), 'top-menu__play': item.to === '/play' }"
+        class="top-menu__item"
+        @pointerenter="onItemEnter($event, item)"
+        @pointerleave="onItemLeave"
+        @focusin="onItemFocus($event, item)"
+        @focusout="onItemBlur"
       >
-        <template v-if="item.to === '/play'">
-          <UIPlayEmbers />
-          <span class="top-menu__play-label">{{ item.label }}</span>
-        </template>
-        <template v-else>{{ item.label }}</template>
-        <span
-          v-if="item.to === '/trades' && openTradeCount > 0"
-          class="top-menu__badge"
-          :aria-label="`${openTradeCount} open trade${openTradeCount === 1 ? '' : 's'}`"
-        >{{ openTradeCount }}</span>
-        <span
-          v-if="item.to === '/trades' && unexchangedCount > 0"
-          class="top-menu__badge top-menu__badge--exchange"
-          :aria-label="unexchangedLabel"
-          :title="unexchangedLabel"
-        >{{ unexchangedCount }}</span>
-        <span
-          v-if="item.to === '/shop' && witnessCount > 0"
-          class="top-menu__badge top-menu__badge--exchange"
-          :aria-label="witnessLabel"
-          :title="witnessLabel"
-        >{{ witnessCount }}</span>
-      </NuxtLink>
+        <NuxtLink
+          :to="item.to"
+          class="top-menu__link"
+          :class="{ 'top-menu__link--active': isActive(item), 'top-menu__play': item.to === '/play' }"
+        >
+          <template v-if="item.to === '/play'">
+            <UIPlayEmbers />
+            <span class="top-menu__play-label">{{ item.label }}</span>
+          </template>
+          <template v-else>{{ item.label }}</template>
+          <span
+            v-if="item.to === '/trades' && openTradeCount > 0"
+            class="top-menu__badge"
+            :aria-label="`${openTradeCount} open trade${openTradeCount === 1 ? '' : 's'}`"
+          >{{ openTradeCount }}</span>
+          <span
+            v-if="item.to === '/trades' && unexchangedCount > 0"
+            class="top-menu__badge top-menu__badge--exchange"
+            :aria-label="unexchangedLabel"
+            :title="unexchangedLabel"
+          >{{ unexchangedCount }}</span>
+          <span
+            v-if="item.to === '/shop' && witnessCount > 0"
+            class="top-menu__badge top-menu__badge--exchange"
+            :aria-label="witnessLabel"
+            :title="witnessLabel"
+          >{{ witnessCount }}</span>
+        </NuxtLink>
+        <!-- Hovering "Cardpool" offers the player's own one; the link itself still opens /cardpool. -->
+        <Transition name="submenu-pop">
+          <div v-if="item.to === '/cardpool' && user && cardpoolMenuOpen" class="top-menu__submenu">
+            <NuxtLink
+              :to="ownCardpoolRoute"
+              class="top-menu__submenu-link"
+              :class="{ 'top-menu__submenu-link--active': isOwnCardpool }"
+              @click="cardpoolMenuOpen = false"
+            >
+              <svg class="menu-icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="item.icon" /></svg>
+              My Cardpool
+            </NuxtLink>
+          </div>
+        </Transition>
+      </div>
     </div>
 
     <!-- Desktop auth -->
@@ -221,8 +243,11 @@ const profileRoute = computed(() =>
   user.value ? `/players/${encodeURIComponent(formatPlayerName(user.value))}` : '/players',
 )
 
-// Close the drawer on any navigation, a change of profile tab included.
-watch(() => route.fullPath, () => { menuOpen.value = false })
+// Close the drawer and the dropdown on any navigation, a change of profile tab included.
+watch(() => route.fullPath, () => {
+  menuOpen.value = false
+  cardpoolMenuOpen.value = false
+})
 
 // The page behind the open drawer stays put.
 useScrollLock(menuOpen)
@@ -290,6 +315,41 @@ function isActive(item: NavItem) {
   if (myLen === 0) return false
   return [...items, adminItem].every((other) => matchLen(other) <= myLen)
 }
+
+// ── Desktop: "My Cardpool" below the Cardpool link ──────────────────────────
+// Opens on mouse hover or keyboard focus. A tap just follows the link.
+
+const cardpoolMenuOpen = ref(false)
+
+const ownCardpoolRoute = computed(() => ({ path: profileRoute.value, query: { tab: 'cardpool' } }))
+const isOwnCardpool = computed(() => route.path === profileRoute.value && route.query.tab === 'cardpool')
+
+function onItemEnter(event: PointerEvent, item: NavItem) {
+  if (event.pointerType === 'mouse') cardpoolMenuOpen.value = item.to === '/cardpool'
+}
+
+function onItemLeave(event: PointerEvent) {
+  if (event.pointerType === 'mouse') cardpoolMenuOpen.value = false
+}
+
+function onItemFocus(event: FocusEvent, item: NavItem) {
+  // Not on a click or tap, which focuses the link too.
+  if (item.to === '/cardpool' && (event.target as HTMLElement).matches(':focus-visible')) cardpoolMenuOpen.value = true
+}
+
+function onItemBlur(event: FocusEvent) {
+  if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) cardpoolMenuOpen.value = false
+}
+
+function closeCardpoolMenuOnEscape(event: KeyboardEvent) {
+  if (event.key === 'Escape') cardpoolMenuOpen.value = false
+}
+
+watch(cardpoolMenuOpen, (isOpen) => {
+  if (isOpen) document.addEventListener('keydown', closeCardpoolMenuOnEscape)
+  else document.removeEventListener('keydown', closeCardpoolMenuOnEscape)
+})
+onBeforeUnmount(() => document.removeEventListener('keydown', closeCardpoolMenuOnEscape))
 
 // ── Mobile drawer: two panes, swiped between ────────────────────────────────
 // The showing pane follows the finger; the other one rides in beside it from
@@ -626,6 +686,11 @@ async function signOut() {
   gap: 0;
 }
 
+.top-menu__item {
+  position: relative;
+  display: flex;
+}
+
 .top-menu__link {
   position: relative;
   display: inline-flex;
@@ -663,6 +728,56 @@ async function signOut() {
       box-shadow: 0 0 10px rgba($color-primary-light, 0.6);
     }
   }
+}
+
+// Dropdown below a link, styled like the player menu's panel. It touches the link,
+// so the pointer can move into it without leaving the entry.
+.top-menu__submenu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 50;
+  min-width: 100%;
+  padding: $spacing-1 0;
+  border: 1px solid rgba($color-accent, 0.3);
+  background: linear-gradient(180deg, #15120f, #0a0908);
+  box-shadow: 0 1.2rem 3rem rgba(0, 0, 0, 0.7);
+}
+
+.top-menu__submenu-link {
+  display: flex;
+  align-items: center;
+  gap: $spacing-2;
+  padding: 10px $spacing-4;
+  border-left: 2px solid transparent;
+  color: $color-text-muted;
+  text-decoration: none;
+  white-space: nowrap;
+  @include ui-label(0.74rem);
+  transition: color $transition-fast, background $transition-fast, border-color $transition-fast;
+
+  &:hover,
+  &:focus-visible {
+    color: $color-text;
+    background: rgba($color-primary, 0.12);
+    border-left-color: $color-primary-light;
+    outline: none;
+  }
+
+  &--active {
+    color: $color-accent;
+    border-left-color: $color-accent;
+  }
+}
+
+.submenu-pop-enter-active,
+.submenu-pop-leave-active {
+  transition: opacity 140ms ease;
+}
+
+.submenu-pop-enter-from,
+.submenu-pop-leave-to {
+  opacity: 0;
 }
 
 .menu-icon {

@@ -1,5 +1,5 @@
 <template>
-  <!-- The app's confirm question (useConfirmDialog): the same look as the admin dialogs. -->
+  <!-- The app's confirm question (useConfirmDialog): the standard modal (AdminDialog). -->
   <AdminDialog
     id="confirm-dialog"
     :open="Boolean(question)"
@@ -9,11 +9,18 @@
     @close="answer(false)"
   >
     <p v-if="current?.message" class="admin-dialog__note">{{ current.message }}</p>
+    <p v-if="current?.notice" class="admin-dialog__notice" role="note">{{ current.notice }}</p>
     <template #actions>
-      <button type="button" class="confirm-btn confirm-btn--muted" @click="answer(false)">
+      <button type="button" class="admin-dialog__btn" @click="answer(false)">
         {{ current?.cancelLabel ?? 'Cancel' }}
       </button>
-      <button ref="confirmButton" type="button" class="confirm-btn confirm-btn--primary" @click="answer(true)">
+      <button
+        ref="confirmButton"
+        type="button"
+        class="admin-dialog__btn"
+        :class="current?.danger ? 'admin-dialog__btn--danger' : 'admin-dialog__btn--primary'"
+        @click="answer(true)"
+      >
         {{ current?.confirmLabel ?? 'Confirm' }}
       </button>
     </template>
@@ -39,37 +46,3 @@ function answer(confirmed: boolean) {
   question.value?.resolve(confirmed)
 }
 </script>
-
-<style lang="scss" scoped>
-.confirm-btn {
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 8px 14px;
-  border: 1px solid transparent;
-  border-radius: $border-radius-md;
-  font: inherit;
-  font-size: $font-size-sm;
-  font-weight: $font-weight-semibold;
-  white-space: nowrap;
-  cursor: pointer;
-
-  &:focus-visible {
-    outline: 2px solid rgba($color-accent, 0.7);
-    outline-offset: 2px;
-  }
-}
-
-.confirm-btn--muted {
-  background: rgba($color-bg-elevated, 0.68);
-  border-color: rgba($border-color, 0.75);
-  color: $color-text-muted;
-}
-
-.confirm-btn--primary {
-  background: $color-primary;
-  border-color: rgba($color-primary-light, 0.4);
-  color: $color-text;
-}
-</style>

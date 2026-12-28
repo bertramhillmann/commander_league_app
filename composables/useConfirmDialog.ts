@@ -4,6 +4,10 @@ export interface ConfirmQuestion {
   title: string
   /** What happens if the player agrees. */
   message?: string
+  /** A highlighted warning under the message, e.g. "You own this card already". */
+  notice?: string
+  /** A red confirm button, for actions that remove or decline something. */
+  danger?: boolean
   /** Shown above the title; "Please confirm" by default. */
   eyebrow?: string
   /** The confirm button's text; "Confirm" by default. */

@@ -30,6 +30,24 @@
         >✕</button>
       </span>
       <button
+        type="button"
+        class="rich-text-editor__image"
+        title="Insert picture (or paste / drop one into the text)"
+        aria-label="Insert picture"
+        :disabled="addingImages"
+        @mousedown.prevent
+        @click="chooseImages"
+      >{{ addingImages ? 'Adding…' : 'Picture' }}</button>
+      <input
+        ref="imageInput"
+        type="file"
+        :accept="RICH_TEXT_IMAGE_TYPES.join(',')"
+        multiple
+        hidden
+        @input.stop
+        @change.stop="onImagesChosen"
+      />
+      <button
         v-if="variables.length"
         ref="linkButton"
         type="button"
@@ -86,12 +104,17 @@
       :aria-label="ariaLabel"
       @input="emitValue"
       @blur="emitValue"
+      @paste="onPaste"
+      @dragover="onDragOver"
+      @drop="onDrop"
     />
+    <p v-if="imageError" class="rich-text-editor__error" role="alert">{{ imageError }}</p>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ruleVariableHtml, type RuleVariable } from '~/utils/ruleVariables'
+import { RICH_TEXT_IMAGE_TYPES, toRichTextImage } from '~/utils/richTextImage'
 
 const props = withDefaults(defineProps<{
   modelValue: string
@@ -148,12 +171,17 @@ const groupedVariables = computed(() => {
   return [...groups].map(([name, items]) => ({ name, items }))
 })
 
+/** The selection, when it is in this editor. */
+function currentRange() {
+  const selection = window.getSelection()
+  const range = selection?.rangeCount ? selection.getRangeAt(0) : null
+  return range && editor.value?.contains(range.commonAncestorContainer) ? range.cloneRange() : null
+}
+
 function toggleVariableMenu() {
   if (variableMenuOpen.value) return closeVariableMenu(true)
   // The search field takes the focus: remember where the value goes.
-  const selection = window.getSelection()
-  const range = selection?.rangeCount ? selection.getRangeAt(0) : null
-  savedRange = range && editor.value?.contains(range.commonAncestorContainer) ? range.cloneRange() : null
+  savedRange = currentRange()
   variableQuery.value = ''
   variableMenuOpen.value = true
   nextTick(() => variableSearch.value?.focus())
@@ -164,13 +192,12 @@ function closeVariableMenu(refocus = false) {
   if (refocus) restoreSelection()
 }
 
-function restoreSelection() {
+function restoreSelection(range = savedRange) {
   const target = editor.value
   if (!target) return
   target.focus()
   const selection = window.getSelection()
   if (!selection) return
-  let range = savedRange
   if (!range) {
     range = document.createRange()
     range.selectNodeContents(target)
@@ -189,6 +216,79 @@ function insertVariable(variable: RuleVariable) {
   refreshVariableChips()
   emitValue()
   savedRange = null
+}
+
+const imageInput = ref<HTMLInputElement | null>(null)
+const addingImages = ref(false)
+const imageError = ref('')
+let imageRange: Range | null = null
+
+function chooseImages() {
+  imageRange = currentRange()
+  imageInput.value?.click()
+}
+
+function onImagesChosen(event: Event) {
+  const input = event.target as HTMLInputElement
+  void insertImages([...(input.files ?? [])], imageRange)
+  // The same file can be chosen again.
+  input.value = ''
+}
+
+function onPaste(event: ClipboardEvent) {
+  const files = imageFiles(event.clipboardData)
+  // Office apps add a picture of the copied text: that is a text paste.
+  if (!files.length || event.clipboardData?.getData('text/plain')) return
+  event.preventDefault()
+  void insertImages(files, currentRange())
+}
+
+function onDragOver(event: DragEvent) {
+  if (event.dataTransfer?.types.includes('Files')) event.preventDefault()
+}
+
+function onDrop(event: DragEvent) {
+  if (!event.dataTransfer?.files.length) return
+  // Also for other files: the browser would open them and leave the page.
+  event.preventDefault()
+  const files = imageFiles(event.dataTransfer)
+  if (files.length) void insertImages(files, rangeFromPoint(event.clientX, event.clientY))
+  else imageError.value = 'Only pictures can be added to the text.'
+}
+
+function imageFiles(data: DataTransfer | null) {
+  return [...(data?.files ?? [])].filter((file) => file.type.startsWith('image/'))
+}
+
+function rangeFromPoint(x: number, y: number) {
+  const position = document.caretPositionFromPoint?.(x, y)
+  let range: Range | null = null
+  if (position) {
+    range = document.createRange()
+    range.setStart(position.offsetNode, position.offset)
+  } else {
+    range = document.caretRangeFromPoint?.(x, y) ?? null
+  }
+  return range && editor.value?.contains(range.startContainer) ? range : null
+}
+
+async function insertImages(files: File[], range: Range | null) {
+  if (!files.length || addingImages.value) return
+  imageError.value = ''
+  addingImages.value = true
+  try {
+    const images = await Promise.allSettled(files.map(toRichTextImage))
+    const html = images.map((image) => image.status === 'fulfilled' ? `<img src="${image.value}" alt="">` : '').join('')
+    if (images.some((image) => image.status === 'rejected')) {
+      imageError.value = 'A picture could not be read. Use PNG, JPEG, WebP or GIF.'
+    }
+    if (!html || !editor.value) return
+    restoreSelection(range)
+    document.execCommand('insertHTML', false, html)
+    emitValue()
+  } finally {
+    addingImages.value = false
+  }
 }
 
 function escapeText(value: string) {
@@ -295,6 +395,10 @@ onBeforeUnmount(() => document.removeEventListener('selectionchange', refreshAct
 .rich-text-editor__variables-item:hover, .rich-text-editor__variables-item:focus-visible { background: rgba($color-primary, .2); outline: none; }
 .rich-text-editor__variables-value { flex-shrink: 0; color: $color-accent; white-space: nowrap; }
 .rich-text-editor__variables-empty { margin: 0; padding: 6px; color: $color-text-muted; }
+.rich-text-editor__toolbar .rich-text-editor__image { margin-left: 4px; }
+.rich-text-editor__toolbar button:disabled { cursor: default; opacity: .5; }
+.rich-text-editor__error { margin: $spacing-2 0 0; color: $color-danger; font-size: $font-size-xs; }
+.rich-text-editor__content :deep(img) { display: block; max-width: 100%; height: auto; margin: $spacing-2 0; border-radius: $border-radius-sm; }
 .rich-text-editor__content :deep(.rule-var) { padding: 0 4px; border: 1px dashed rgba($color-accent, .6); border-radius: $border-radius-sm; background: rgba($color-accent, .12); color: $color-accent; white-space: nowrap; cursor: default; }
 .rich-text-editor__content:hover, .rich-text-editor__content:focus { border-color: rgba($color-primary-light, .68); background: rgba($color-primary, .09); }
 .rich-text-editor__content :deep(p), .rich-text-editor__content :deep(h3) { margin: 0 0 $spacing-3; }

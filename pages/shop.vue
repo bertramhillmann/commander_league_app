@@ -777,49 +777,6 @@
         @close="scannerOpen = false"
       />
 
-      <!-- ─── A yes/no question (unlocking an upgrade, deleting a purchase) ─── -->
-      <Transition name="shop-dialog">
-        <div v-if="confirmRequest" class="shop-dialog shop-dialog--confirm" @mousedown.self="answerConfirm(false)">
-          <section
-            ref="confirmPanel"
-            class="shop-dialog__panel shop-dialog__panel--narrow"
-            :class="{ 'shop-dialog__panel--danger': confirmRequest.danger }"
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby="shop-confirm-title"
-            aria-describedby="shop-confirm-text"
-            tabindex="-1"
-          >
-            <span class="shop-dialog__corner shop-dialog__corner--tl" aria-hidden="true" />
-            <span class="shop-dialog__corner shop-dialog__corner--tr" aria-hidden="true" />
-            <span class="shop-dialog__corner shop-dialog__corner--bl" aria-hidden="true" />
-            <span class="shop-dialog__corner shop-dialog__corner--br" aria-hidden="true" />
-
-            <button type="button" class="shop-dialog__close" aria-label="Close" @click="answerConfirm(false)">×</button>
-
-            <div class="shop-dialog__scroll">
-              <header class="shop-dialog__head">
-                <p class="shop-dialog__eyebrow">{{ confirmRequest.eyebrow }}</p>
-                <h2 id="shop-confirm-title" class="shop-dialog__title shop-dialog__title--small">{{ confirmRequest.title }}</h2>
-                <p id="shop-confirm-text" class="shop-dialog__status">{{ confirmRequest.text }}</p>
-                <p v-if="confirmRequest.notice" class="shop-dialog__notice" role="note">{{ confirmRequest.notice }}</p>
-              </header>
-              <div class="shop-dialog__buttons shop-dialog__buttons--center">
-                <button type="button" class="shop-button shop-button--quiet" @click="answerConfirm(false)">Cancel</button>
-                <button
-                  type="button"
-                  class="shop-button"
-                  :class="confirmRequest.danger ? 'shop-button--danger' : 'shop-button--primary'"
-                  @click="answerConfirm(true)"
-                >
-                  {{ confirmRequest.confirmLabel }}
-                </button>
-              </div>
-            </div>
-          </section>
-        </div>
-      </Transition>
-
       <img
         v-if="cardPreview.url"
         :src="cardPreview.url"
@@ -912,22 +869,11 @@ const { data: allPlayers } = await useFetch<string[]>('/api/players')
 
 const showModal = ref(false)
 
-/** A yes/no question in the shop's own dialog frame (instead of window.confirm). */
-type ConfirmRequest = {
-  eyebrow: string
-  title: string
-  text: string
-  confirmLabel: string
-  danger?: boolean
-  /** A highlighted warning above the buttons. */
-  notice?: string
-  resolve: (confirmed: boolean) => void
-}
-const confirmRequest = ref<ConfirmRequest | null>(null)
-const confirmPanel = ref<HTMLElement | null>(null)
+// Yes/no questions (unlocking an upgrade, deleting a purchase) use the app's standard modal.
+const { askConfirm, question: confirmQuestion } = useConfirmDialog()
 const purchasePanel = ref<HTMLElement | null>(null)
 
-useScrollLock(() => showModal.value || Boolean(confirmRequest.value))
+useScrollLock(() => showModal.value)
 // ?view=history opens the purchase history (a return's notification links there).
 const viewMode = ref<'shop' | 'history'>(useRoute().query.view === 'history' ? 'history' : 'shop')
 const purchases = ref<LoosterPurchaseRecord[]>([])
@@ -1160,7 +1106,7 @@ async function decideWitness(purchase: LoosterPurchaseRecord, action: 'confirm' 
     const confirmed = await askConfirm({
       eyebrow: 'Witness',
       title: `Decline ${displayName(purchase.playerName)}'s Looster?`,
-      text: 'You say you did not see it opened. It stays pending, and an admin decides whether to confirm it.',
+      message: 'You say you did not see it opened. It stays pending, and an admin decides whether to confirm it.',
       confirmLabel: 'Decline',
       danger: true,
     })
@@ -1319,34 +1265,19 @@ onBeforeUnmount(() => {
 
 // ── Dialogs ──────────────────────────────────────────────────────────────────
 
-function askConfirm(request: Omit<ConfirmRequest, 'resolve'>) {
-  return new Promise<boolean>((resolve) => {
-    confirmRequest.value = { ...request, resolve }
-  })
-}
-
-function answerConfirm(confirmed: boolean) {
-  const request = confirmRequest.value
-  confirmRequest.value = null
-  request?.resolve(confirmed)
-}
-
-// Escape closes the topmost layer: the question, the printing chooser, then the dialog.
+// Escape closes the topmost layer: the printing chooser, then the dialog.
+// An open confirm question handles its own Escape (components/UI/ConfirmDialog.vue).
 function onKeydown(event: KeyboardEvent) {
   if (event.key !== 'Escape') return
   // The scanner handles its own Escape (finish scanning, then review).
   if (scannerOpen.value) return
-  if (confirmRequest.value) answerConfirm(false)
-  else if (printingPicker.open) closePrintingPicker()
+  if (confirmQuestion.value) return
+  if (printingPicker.open) closePrintingPicker()
   else if (showModal.value) closePurchaseModal()
 }
 
 watch(showModal, (open) => {
   if (open) void nextTick(() => purchasePanel.value?.focus())
-})
-
-watch(confirmRequest, (request) => {
-  if (request) void nextTick(() => confirmPanel.value?.focus())
 })
 
 // ── History: the diamonds' key and the card preview ──────────────────────────
@@ -1550,7 +1481,7 @@ async function buyShopItem(item: ShopItem) {
   const confirmed = await askConfirm({
     eyebrow: isCard ? 'Single card' : 'Commander upgrade',
     title: item.name,
-    text: `${verb} it for ${fmt(item.cost)} L-Points. You keep ${fmt(round3(ownRemainingBalance.value - item.cost))} L-Points afterwards.`,
+    message: `${verb} it for ${fmt(item.cost)} L-Points. You keep ${fmt(round3(ownRemainingBalance.value - item.cost))} L-Points afterwards.`,
     notice: isCard && isOnceOnlyShopCard(item.name)
       ? `You can buy ${item.name} only once, and it cannot be traded.`
       : copies > 0
@@ -2105,7 +2036,7 @@ async function requestReturn(purchase: LoosterPurchaseRecord) {
   const confirmed = await askConfirm({
     eyebrow: 'Return a purchase',
     title: `Return ${purchase.name}?`,
-    text: `An admin confirms or denies the return. If they confirm, ${describeReturnEffect(purchase)}`,
+    message: `An admin confirms or denies the return. If they confirm, ${describeReturnEffect(purchase)}`,
     confirmLabel: 'Request return',
   })
   if (!confirmed) return
@@ -2145,7 +2076,7 @@ async function deletePurchase(purchase: LoosterPurchaseRecord) {
   const confirmed = await askConfirm({
     eyebrow: 'Purchase history',
     title: 'Delete this purchase?',
-    text: `${displayName(purchase.playerName)}'s ${purchase.name} from ${purchase.date} is removed from the history.`,
+    message: `${displayName(purchase.playerName)}'s ${purchase.name} from ${purchase.date} is removed from the history.`,
     confirmLabel: 'Delete purchase',
     danger: true,
   })
@@ -3503,10 +3434,6 @@ $faulty-color: #e0605a;
   background:
     radial-gradient(80% 60% at 50% 0%, rgba($color-primary-dark, 0.35), transparent 70%),
     rgba(3, 3, 3, 0.82);
-
-  &--confirm {
-    z-index: 1350;
-  }
 }
 
 .shop-dialog__panel {
@@ -3524,22 +3451,6 @@ $faulty-color: #e0605a;
     inset 0 0 0 4px rgba(10, 9, 8, 0.9),
     inset 0 0 0 5px rgba($color-accent, 0.12);
   outline: none;
-
-  &--narrow {
-    width: min(100%, 480px);
-  }
-
-  &--danger {
-    border-color: rgba($faulty-color, 0.45);
-
-    .shop-dialog__corner {
-      border-color: rgba($faulty-color, 0.7);
-    }
-
-    .shop-dialog__eyebrow {
-      color: $faulty-color;
-    }
-  }
 }
 
 // The scrollbar runs between the corner brackets, inside the frame, never over them.
@@ -3614,29 +3525,12 @@ $faulty-color: #e0605a;
   font-weight: $font-weight-normal;
   letter-spacing: 0.03em;
   color: $color-text;
-
-  &--small {
-    margin-top: 0;
-    font-size: $font-size-2xl;
-  }
 }
 
 .shop-dialog__status {
   max-width: 36rem;
   font-size: $font-size-sm;
   color: $color-text-muted;
-}
-
-// A warning in the yes/no dialog, e.g. buying a card one has already.
-.shop-dialog__notice {
-  max-width: 36rem;
-  padding: $spacing-2 $spacing-3;
-  border: 1px solid rgba($color-warning, 0.45);
-  border-left: 3px solid $color-warning;
-  background: rgba($color-warning, 0.08);
-  font-size: $font-size-sm;
-  color: $color-text;
-  text-align: left;
 }
 
 .shop-dialog__form {
@@ -3951,10 +3845,6 @@ select.shop-field__input {
   display: flex;
   flex-wrap: wrap;
   gap: $spacing-2;
-
-  &--center {
-    justify-content: center;
-  }
 }
 
 .shop-dialog__error {
@@ -4146,12 +4036,7 @@ select.shop-field__input {
     place-items: stretch;
   }
 
-  .shop-dialog--confirm {
-    padding: $spacing-4;
-    place-items: center;
-  }
-
-  .shop-dialog__panel:not(.shop-dialog__panel--narrow) {
+  .shop-dialog__panel {
     width: 100%;
     max-height: 100vh;
     min-height: 100vh;

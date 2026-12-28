@@ -2,6 +2,9 @@ import { connectToDatabase } from '../utils/mongoose'
 import { Rules } from '../models/Rules'
 import { getPlayerSession, isAdminUser } from '../utils/playerAuth'
 
+// Pictures are stored in the texts, and MongoDB takes documents up to 16 MB.
+const MAX_TEXT_BYTES = 15 * 1024 * 1024
+
 type RuleSection = { title?: string; body?: string }
 
 export default defineEventHandler(async (event) => {
@@ -24,6 +27,10 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: 'Every rule heading is required.' })
   }
 
+  if (Buffer.byteLength(JSON.stringify({ title, subtitle, sections })) > MAX_TEXT_BYTES) {
+    throw createError({ statusCode: 413, statusMessage: 'The rules are too large to save: remove some pictures.' })
+  }
+
   await connectToDatabase()
   const updated = await Rules.findOneAndUpdate(
     { key: 'league' },
@@ -43,6 +50,9 @@ export default defineEventHandler(async (event) => {
 
 const ALLOWED_TAGS = new Set(['p', 'br', 'strong', 'b', 'em', 'i', 'h3', 'ul', 'ol', 'li'])
 
+/** Only pictures inside the text itself; an SVG or a link to another site is dropped. */
+const IMAGE_SOURCE = /\bsrc\s*=\s*"(data:image\/(?:png|jpeg|webp|gif);base64,[a-z0-9+/]+={0,2})"/i
+
 function sanitizeRichText(value: string) {
   const withoutDangerousBlocks = value
     .replace(/<\s*(script|style)[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '')
@@ -60,9 +70,13 @@ function sanitizeRichText(value: string) {
         openSpans.push(Boolean(key))
         return key ? `<span data-setting="${key}">` : ''
       }
+      if (name === 'img') {
+        const source = closing ? undefined : IMAGE_SOURCE.exec(attributes)?.[1]
+        return source ? `<img src="${source}" alt="">` : ''
+      }
       return ALLOWED_TAGS.has(name) ? `<${closing}${name}>` : ''
     })
     // Anything else in angle brackets (`<!-- -->`, `< /p>`, …).
-    .replace(/<(?!(?:\/?(?:p|br|strong|b|em|i|h3|ul|ol|li)|\/span|span data-setting="[\w.-]+")>)[^>]*>/gi, '')
+    .replace(/<(?!(?:\/?(?:p|br|strong|b|em|i|h3|ul|ol|li)|\/span|span data-setting="[\w.-]+"|img src="data:image\/(?:png|jpeg|webp|gif);base64,[a-z0-9+/=]+" alt="")>)[^>]*>/gi, '')
     .trim()
 }

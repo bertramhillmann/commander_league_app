@@ -172,6 +172,7 @@ function escapeHtml(value: string) {
 .rules-section__body :deep(strong), .rules-section__body :deep(b),
 .rules-page__subtitle :deep(strong), .rules-page__subtitle :deep(b) { color: $color-text; font-weight: $font-weight-semibold; }
 
+.rules-page__rich-text :deep(img) { display: block; max-width: 100%; height: auto; margin: $spacing-2 0; border-radius: $border-radius-sm; }
 .rules-page__rich-text :deep(.rule-var) { white-space: nowrap; }
 
 .rules-section:nth-of-type(3n+1) .rules-page__rich-text :deep(h3) { color: $color-primary-light; }
