@@ -272,3 +272,39 @@ $tier-silver-min:         0.7; // silver: 0.7 – 1.2× avg
     $size 100%, 0 calc(100% - #{$size}), 0 $size
   );
 }
+
+// ── Cast gilt ────────────────────────────────────────────────────────────────
+// Big display lettering (starting display, introduction): gilt-line on each line,
+// cast-gilt-shadow on the element around them.
+
+// Cast metal (login page title): a top-edge highlight, three stacked dark steps, a soft cast shadow.
+@mixin cast-gilt-shadow {
+  text-shadow: none;
+  filter:
+    drop-shadow(0 -1px 0 rgba(255, 236, 190, 0.35))
+    drop-shadow(0 1px 0 #6b4415)
+    drop-shadow(0 1px 0 #4a2d0c)
+    drop-shadow(0 1px 0 #2e1b06)
+    drop-shadow(0 6px 8px rgba(0, 0, 0, 0.85));
+}
+
+// Polished gilt with a hard bevel break across the middle of the caps (as on the login page).
+@mixin gilt-line {
+  display: block;
+  white-space: nowrap;
+  background: linear-gradient(
+    180deg,
+    #fff3d1 0%,
+    #f6d28a 24%,
+    #e3a654 47%,
+    #8f5218 52%,
+    #c4843a 66%,
+    #f0c27a 82%,
+    #8a5520 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-stroke: 0.5px rgba(70, 38, 8, 0.55);
+  margin-right: -0.06em;
+}

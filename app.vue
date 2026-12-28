@@ -21,7 +21,7 @@
       <!-- Desktop: every player and who is online, at the right edge. -->
       <UIPlayersWidget v-if="user && showTopMenu" />
       <!-- Chats with other players. The play table shows its own, to keep it under its popups. -->
-      <UIChatWindow v-if="user && !route.path.startsWith('/play/table/')" />
+      <UIChatWindow v-if="user && !standalone && !route.path.startsWith('/play/table/')" />
       <!-- Hold Space to go to your own cardpool. -->
       <UICardpoolShortcut />
     </ClientOnly>
@@ -61,13 +61,17 @@ const route = useRoute()
 const { user } = useAuth()
 const { init, loaded, error } = useLeagueState()
 
+// Pages with `definePageMeta({ standalone: true })` (the introduction) fill the screen on their own:
+// no bars, footer or chat, signed in or not.
+const standalone = computed(() => route.meta.standalone === true)
+
 function usesLeagueShell(path: string) {
-  return !path.startsWith('/admin') && path !== '/login' && !path.startsWith('/play/table/')
+  return !standalone.value && !path.startsWith('/admin') && path !== '/login' && !path.startsWith('/play/table/')
 }
 
 const { locked: starterLocked } = useStarterStatus()
-const showStarterBar = computed(() => Boolean(user.value) && starterLocked.value && isOpenWhileStarting(route.path))
-const showPublicBar = computed(() => !user.value && route.meta.public === true)
+const showStarterBar = computed(() => !standalone.value && Boolean(user.value) && starterLocked.value && isOpenWhileStarting(route.path))
+const showPublicBar = computed(() => !standalone.value && !user.value && route.meta.public === true)
 const showTopMenu = computed(() => usesLeagueShell(route.path) && !showStarterBar.value && !showPublicBar.value)
 // League data is computed in the browser, so protected pages start behind this
 // overlay. It is part of the server render too, which avoids a flash of empty pages
