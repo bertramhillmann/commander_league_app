@@ -1,6 +1,10 @@
 import { connectToDatabase } from '../utils/mongoose'
-import { Player } from '../models/Player'
-import { buildPlayerLookup, ensurePlayerExists } from '../utils/playerData'
+import { Cardpool } from '../models/Cardpool'
+import { Decklist } from '../models/Decklist'
+import { gameChangers } from '../utils/cardCatalog'
+import { countCardpoolCopies, deckSlotCards, formatDeckLink } from '../utils/decklists'
+import { ensurePlayerExists } from '../utils/playerData'
+import { cardNameKey, type CardPrinting } from '~/utils/cardpool'
 
 export default defineEventHandler(async (event) => {
   const query = getQuery(event)
@@ -11,24 +15,23 @@ export default defineEventHandler(async (event) => {
   }
 
   await connectToDatabase()
-  const ensuredPlayer = await ensurePlayerExists(playerName)
-  const { query: playerLookup } = buildPlayerLookup(playerName)
+  const player = await ensurePlayerExists(playerName)
+  const [decks, changers, pool] = await Promise.all([
+    Decklist.find({ playerNameKey: player.nameKey }).lean(),
+    gameChangers(),
+    Cardpool.findOne({ playerNameKey: player.nameKey }).select('cards').lean(),
+  ])
+  const copies = countCardpoolCopies(pool?.cards)
 
-  const player = await Player.findOne(playerLookup).lean()
-  const commanderDecks = player?.commanderDecks ?? []
-
-  return commanderDecks
-    .map((link) => ({
-      playerName: player?.name ?? ensuredPlayer.name,
-      playerNameKey: player?.nameKey ?? ensuredPlayer.nameKey,
-      commanderName: link.commanderName,
-      commanderNameKey: link.commanderNameKey,
-      archidektUrl: link.archidektUrl,
-      archidektDeckId: link.archidektDeckId,
-      selectedTitle: link.selectedTitle || undefined,
-      gameChangerSlots: Array.isArray(link.gameChangerSlots) ? link.gameChangerSlots : [],
-      retired: Boolean(link.retired),
-      updatedAt: link.updatedAt,
-    }))
+  return decks.map((deck) => {
+    const slotCards = deckSlotCards(deck, changers)
+    // The slot cards show the printing the cardpool shows, not the newest one.
+    const slotPrintings: Record<string, CardPrinting> = {}
+    for (const name of slotCards.flat()) {
+      const printing = copies.get(cardNameKey(name))?.printing
+      if (printing) slotPrintings[name] = printing
+    }
+    return { ...formatDeckLink(deck), slotCards, slotPrintings }
+  })
     .sort((a, b) => a.commanderName.localeCompare(b.commanderName))
 })

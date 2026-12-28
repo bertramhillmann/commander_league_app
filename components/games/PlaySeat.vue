@@ -1,0 +1,1173 @@
+<script setup lang="ts">
+import { PLAY_ZONES, canHandle, isLandCard, landOrder, landSlots, type CardToken, type PlayZone, type TableArea, type TableCard, type TableFelt, type TablePlayer } from '~/utils/play'
+
+const { displayName } = usePlayerNames()
+
+const props = defineProps<{
+  player: TablePlayer
+  you: string
+  cards: TableCard[]
+  current: boolean
+  // Seats in the upper row keep their name plate on the outer (top) edge.
+  top?: boolean
+  // Your own seat shows no name plate: your name and life sit beside your hand.
+  headless?: boolean
+  // Seats across the table: their battlefield is turned to face yours, so their front row is nearest you.
+  mirrored?: boolean
+  // The viewer's choice: this seat's cards face their owner, upside down from where you sit, as in paper.
+  turned?: boolean
+  // Which edge of the seat holds the graveyard, exile, library and command zone.
+  zones?: 'left' | 'right'
+  canPlay: boolean
+  // The viewer's own choice of battlefield cloth, and the seat's playing mat if it is shown.
+  felt?: TableFelt
+  playmat?: string
+  // Battlefield cards picked with the selection rectangle or Ctrl-click.
+  selected?: ReadonlySet<string>
+  // The zones folded into one narrow column, each pile showing only its top card.
+  compact?: boolean
+  // Labelled rectangles this player drew on their battlefield.
+  areas?: TableArea[]
+  // The card being dragged right now, dimmed where it was picked up.
+  draggingId?: string
+  // Cards another player is dragging: dimmed the same way while their cursor carries them.
+  lifted?: ReadonlySet<string>
+  // Cards that move to where they were just dropped instead of gliding there: everyone
+  // already watched them travel under a cursor.
+  still?: ReadonlySet<string>
+  tokensOf?: (card: TableCard) => CardToken[]
+  // Room below the row of lands, in percent of the play area's height: on your own seat it
+  // clears your hand, which reaches up into your battlefield.
+  landBottom?: number
+  // Your own seat at the start of your turn: the permanents that trigger at the beginning of
+  // your upkeep. The battlefield flashes a reminder while it is set.
+  upkeep?: string[]
+}>()
+const emit = defineEmits<{
+  menu: [card: TableCard, event: MouseEvent]
+  hover: [card: TableCard | null]
+  drag: [card: TableCard, event: DragEvent]
+  drop: [event: DragEvent, zone: PlayZone, player: string]
+  view: [zone: 'graveyard' | 'exile' | 'library', player: string]
+  dragTop: [event: DragEvent]
+  // Right-clicking your own library: shuffle, scry, surveil, search for a basic land.
+  libraryMenu: [event: MouseEvent]
+  compact: [value: boolean]
+  token: [card: TableCard, token: CardToken]
+  areaEdit: [area: TableArea]
+  areaDelete: [id: string]
+  areaMove: [id: string, x: number, y: number]
+  selectPile: [zone: PlayZone]
+}>()
+
+// Holding the left button on your graveyard or exile selects the whole pile, to move it at once.
+const HOLD_MS = 450
+const holding = ref<PlayZone>()
+let holdTimer: ReturnType<typeof setTimeout> | undefined
+// The click that ends a hold opens no card menu.
+let held = false
+const holdable = (zone: PlayZone) => mine.value && props.canPlay && (zone === 'graveyard' || zone === 'exile')
+function startHold(event: PointerEvent, zone: PlayZone) {
+  if (event.button !== 0 || !holdable(zone)) return
+  cancelHold()
+  held = false
+  holding.value = zone
+  holdTimer = setTimeout(() => {
+    holding.value = undefined
+    held = true
+    emit('selectPile', zone)
+  }, HOLD_MS)
+}
+function cancelHold() {
+  clearTimeout(holdTimer)
+  holding.value = undefined
+}
+function clickPileCard(card: TableCard, event: MouseEvent) {
+  if (held) {
+    held = false
+    return
+  }
+  emit('menu', card, event)
+}
+onBeforeUnmount(cancelHold)
+
+// A mat that does not load leaves the felt showing instead of a broken image.
+const matFailed = ref(false)
+watch(() => props.playmat, () => { matFailed.value = false })
+
+const mine = computed(() => props.player.key === props.you)
+// The backs of this player's hand and library show their sleeve, if they put one on.
+const sleeveOf = useSleeveOf()
+const sleeve = computed(() => sleeveOf(props.player.key))
+const field = computed(() => props.cards.filter(card => card.zone === 'battlefield' && card.controller === props.player.key))
+const ZONE_ORDER = ['command', 'graveyard', 'exile'] as const
+const SHORT: Record<PlayZone, string> = { ...PLAY_ZONES, command: 'Command', graveyard: 'Graveyard' }
+const piles = computed(() => ZONE_ORDER.map((zone) => {
+  const cards = props.cards.filter(card => card.zone === zone && card.owner === props.player.key).reverse()
+  // Folded piles show only the newest card; the count and the list still cover the whole pile.
+  return { zone, cards, shown: props.compact ? cards.slice(0, 1) : cards }
+}))
+// Commander names with their current tax, when the commander card is visible to you.
+const commanderLine = computed(() => props.player.commanders.map((commander) => {
+  const card = props.cards.find(entry => entry.commander && entry.owner === props.player.key && entry.name === commander.name)
+  return card?.casts ? `${commander.name} (tax +${card.casts * 2})` : commander.name
+}).join(' / '))
+
+// The card backs in the name plate fan along a shallow arc, like your own hand: up to seven
+// backs, wider and steeper the more cards are held.
+const handBacks = computed(() => {
+  const count = Math.min(props.player.handCount, 7)
+  const spread = Math.min(14, count * 2.5)
+  return Array.from({ length: count }, (_, index) => {
+    const t = count > 1 ? (index - (count - 1) / 2) / ((count - 1) / 2) : 0
+    return {
+      '--angle': `${(t * spread).toFixed(2)}deg`,
+      '--drop': `${(t * t * spread * 0.12).toFixed(2)}px`,
+    }
+  })
+})
+
+// Positions are percentages of the play area. A mirrored seat measures from the bottom edge
+// instead of the top, so the card nearest its owner is nearest you.
+const edge = computed(() => props.mirrored ? 'bottom' : 'top')
+function cardStyle(card: TableCard, index: number) {
+  const spot = landSpots.value.get(card.id)
+  if (spot) return { left: `${spot.x}%`, [edge.value]: `${spot.y}%`, zIndex: spot.z }
+  return { left: `${card.x ?? (index % 6) * 15}%`, [edge.value]: `${card.y ?? Math.min(58, Math.floor(index / 6) * 29)}%` }
+}
+
+// ── Labelled areas: the owner drags one by its label to move it ─────────────
+
+const area = ref<HTMLElement>()
+const areaDrag = ref<{ id: string, x0: number, y0: number, dx: number, dy: number, pointer: number }>()
+// A dropped area stays where it was let go until the table confirms the move, instead of
+// jumping back to its old place for a moment.
+const placed = ref<Record<string, { x: number, y: number }>>({})
+watch(() => props.areas, (areas) => {
+  for (const [id, spot] of Object.entries(placed.value)) {
+    const entry = areas?.find(item => item.id === id)
+    if (!entry || (Math.abs(entry.x - spot.x) < 0.05 && Math.abs(entry.y - spot.y) < 0.05)) {
+      const { [id]: _, ...rest } = placed.value
+      placed.value = rest
+    }
+  }
+})
+function areaStyle(entry: TableArea) {
+  const shift = areaDrag.value?.id === entry.id ? areaDrag.value : undefined
+  const spot = placed.value[entry.id] ?? entry
+  return {
+    left: `${spot.x + (shift?.dx ?? 0)}%`, [edge.value]: `${spot.y + (shift?.dy ?? 0)}%`,
+    width: `${entry.w}%`, height: `${entry.h}%`,
+  }
+}
+function startAreaDrag(entry: TableArea, event: PointerEvent) {
+  if (event.button !== 0 || !mine.value || !props.canPlay) return
+  event.stopPropagation()
+  event.preventDefault()
+  ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+  areaDrag.value = { id: entry.id, x0: event.clientX, y0: event.clientY, dx: 0, dy: 0, pointer: event.pointerId }
+}
+function moveAreaDrag(entry: TableArea, event: PointerEvent) {
+  const drag = areaDrag.value
+  const bounds = area.value?.getBoundingClientRect()
+  if (drag?.pointer !== event.pointerId || !bounds?.width) return
+  const start = placed.value[entry.id] ?? entry
+  const dy = (event.clientY - drag.y0) / bounds.height * 100
+  drag.dx = Math.min(100 - entry.w - start.x, Math.max(-start.x, (event.clientX - drag.x0) / bounds.width * 100))
+  drag.dy = Math.min(100 - entry.h - start.y, Math.max(-start.y, props.mirrored ? -dy : dy))
+}
+function endAreaDrag(entry: TableArea, event: PointerEvent) {
+  const drag = areaDrag.value
+  if (drag?.pointer !== event.pointerId) return
+  areaDrag.value = undefined
+  if (Math.abs(drag.dx) + Math.abs(drag.dy) > 0.5) {
+    const round = (value: number) => Math.round(value * 100) / 100
+    const start = placed.value[entry.id] ?? entry
+    const spot = { x: round(start.x + drag.dx), y: round(start.y + drag.dy) }
+    placed.value = { ...placed.value, [entry.id]: spot }
+    emit('areaMove', entry.id, spot.x, spot.y)
+    // Refused or never answered: give the area back its saved place.
+    setTimeout(() => {
+      if (placed.value[entry.id] !== spot) return
+      const { [entry.id]: _, ...rest } = placed.value
+      placed.value = rest
+    }, 3000)
+  }
+}
+
+// ── Lands in a row, unless the player places them by hand ───────────────────
+
+// A card's size in percent of the play area, measured: it scales with the area.
+const cardSize = ref<{ w: number, h: number }>()
+function measureCard() {
+  const probe = area.value?.querySelector<HTMLElement>('.seat__probe')
+  const width = area.value?.offsetWidth
+  const height = area.value?.offsetHeight
+  cardSize.value = probe && width && height ? { w: probe.offsetWidth / width * 100, h: probe.offsetHeight / height * 100 } : undefined
+}
+let resizer: ResizeObserver | undefined
+onMounted(() => {
+  measureCard()
+  resizer = new ResizeObserver(measureCard)
+  if (area.value) resizer.observe(area.value)
+})
+onBeforeUnmount(() => resizer?.disconnect())
+
+// Each land's place in the row; the one further right lies on top.
+const landSpots = computed(() => {
+  const size = cardSize.value
+  if (props.player.manualLands || !size) return new Map<string, { x: number, y: number, z: number }>()
+  const lands = landOrder(field.value.filter(isLandCard))
+  const slots = landSlots(lands.length, size.w, size.h, props.landBottom)
+  return new Map(lands.map((card, index) => [card.id, { ...slots[index]!, z: index + 1 }]))
+})
+
+// ── Shuffles: everyone sees the library riffle ──────────────────────────────
+
+const shuffling = ref(false)
+let shuffleTimer: ReturnType<typeof setTimeout> | undefined
+watch(() => props.player.shuffles, (now, before) => {
+  if (before === undefined || now === before) return
+  shuffling.value = false
+  clearTimeout(shuffleTimer)
+  // Restart the animation even when shuffles come in quick succession.
+  requestAnimationFrame(() => {
+    shuffling.value = true
+    shuffleTimer = setTimeout(() => { shuffling.value = false }, 1300)
+  })
+})
+onBeforeUnmount(() => clearTimeout(shuffleTimer))
+</script>
+
+<template>
+  <section
+    class="seat" :data-seat="player.key"
+    :class="{ 'seat--top': top, 'seat--headless': headless, 'seat--zones-left': zones === 'left', 'seat--current': current, 'seat--out': player.conceded, 'seat--self': mine, 'seat--blue': felt === 'blue', 'seat--slate': felt === 'slate', 'seat--ember': felt === 'ember', 'seat--compact': compact }"
+  >
+    <header v-if="!headless" class="seat__head">
+      <PlayersPlayerPortrait
+        class="seat__portrait" :name="player.name" :size="38" alt=""
+        :tone="current ? 'gold' : 'default'" :muted="player.conceded || player.online === false"
+      />
+      <div class="seat__who">
+        <h2>
+          {{ displayName(player.name) }}
+          <span v-if="mine" class="seat__tag seat__tag--you">You</span>
+          <span v-if="player.conceded" class="seat__tag">Conceded</span>
+          <span v-else-if="player.online === false" class="seat__tag seat__tag--offline" title="This player's table is closed. They can rejoin from Play.">Disconnected</span>
+          <span v-else-if="current" class="seat__tag seat__tag--turn">On turn</span>
+        </h2>
+        <p>{{ commanderLine }}</p>
+      </div>
+
+      <!-- The table fills in this player's life and commander damage, right beside the name. -->
+      <slot name="life" />
+
+      <div class="seat__hand" :data-hand="player.key" data-zone="hand" :title="`${player.handCount} card(s) in hand`">
+        <span class="seat__hand-backs" :class="{ 'seat__hand-backs--sleeved': sleeve }" aria-hidden="true">
+          <i v-for="(style, n) in handBacks" :key="n" :style="style"><GamesPlaySleeve :sleeve="sleeve" /></i>
+        </span>
+        <span class="seat__stat-label">Hand</span>
+        <strong>{{ player.handCount }}</strong>
+      </div>
+    </header>
+
+    <div
+      class="seat__field" :class="{ 'seat__field--mat': playmat && !matFailed }"
+      @dragover.prevent @drop.prevent.stop="emit('drop', $event, 'battlefield', player.key)"
+    >
+      <span v-if="playmat && !matFailed" class="seat__mat" aria-hidden="true">
+        <img :src="playmat" alt="" referrerpolicy="no-referrer" draggable="false" @error="matFailed = true">
+      </span>
+      <span class="seat__mark" aria-hidden="true">{{ displayName(player.name) }}</span>
+      <!-- Every battlefield shares one shape, so a layout reads the same at every seat. Where
+           this seat is wider or taller than that shape, the dashed outline marks the play area. -->
+      <div ref="area" class="seat__area" :class="{ 'seat__area--mirrored': mirrored }">
+        <i class="seat__probe" aria-hidden="true" />
+        <div
+          v-for="entry in areas" :key="entry.id" class="node-area" :class="{ 'node-area--moving': areaDrag?.id === entry.id }"
+          :style="areaStyle(entry)"
+        >
+          <span
+            class="node-area__label" :class="{ 'node-area__label--mine': mine && canPlay }"
+            :title="mine && canPlay ? 'Drag to move · double-click to edit' : undefined"
+            @pointerdown="startAreaDrag(entry, $event)" @pointermove="moveAreaDrag(entry, $event)"
+            @pointerup="endAreaDrag(entry, $event)" @pointercancel="areaDrag = undefined"
+            @dblclick.stop="mine && canPlay && emit('areaEdit', entry)"
+          >{{ entry.text || 'Area' }}</span>
+          <span v-if="mine && canPlay" class="node-area__tools">
+            <button type="button" aria-label="Edit the area's text" title="Edit" @click.stop="emit('areaEdit', entry)">✎</button>
+            <button type="button" aria-label="Remove the area" title="Remove" @click.stop="emit('areaDelete', entry.id)">×</button>
+          </span>
+        </div>
+        <div
+          v-for="(card, index) in field"
+          :key="card.id"
+          class="seat__card" :data-card-id="card.id"
+          :class="{ 'seat__card--selected': selected?.has(card.id), 'seat__card--dragging': draggingId === card.id || lifted?.has(card.id), 'seat__card--still': still?.has(card.id) }"
+          :style="cardStyle(card, index)"
+        >
+          <GamesPlayCard
+            :card="card" :movable="canHandle(card, you)" :tap-left="player.tapLeft" :turned="turned"
+            :tokens="canPlay && canHandle(card, you) ? tokensOf?.(card) : undefined"
+            @contextmenu.prevent.stop="emit('menu', card, $event)" @click.stop="emit('menu', card, $event)"
+            @mouseenter="emit('hover', card)" @mouseleave="emit('hover', null)"
+            @dragstart="emit('drag', card, $event)" @token="emit('token', card, $event)"
+          />
+        </div>
+      </div>
+      <Transition name="seat-upkeep">
+        <div v-if="upkeep?.length" class="seat__upkeep" role="alert">
+          <strong>Upkeep trigger?</strong>
+          <span>{{ upkeep.join(' · ') }}</span>
+        </div>
+      </Transition>
+    </div>
+
+    <!-- The dock keeps the collapsed column's width; expanded zones float over the battlefield's
+         edge so opening them never resizes the boards. -->
+    <div class="seat__dock">
+    <div class="seat__zones">
+      <section
+        v-for="pile in piles" :key="pile.zone" class="zone" :data-zone="pile.zone"
+        :class="[`zone--${pile.zone}`, {
+          'zone--selected': pile.cards.some(card => selected?.has(card.id)),
+          'zone--holding': holding === pile.zone,
+        }]"
+        @dragover.prevent @drop.prevent.stop="emit('drop', $event, pile.zone, player.key)"
+      >
+        <h3 v-if="pile.zone === 'command'">{{ compact ? SHORT[pile.zone] : PLAY_ZONES[pile.zone] }} <span>{{ pile.cards.length }}</span></h3>
+        <h3 v-else>
+          <button type="button" class="zone__open" :title="`Show ${displayName(player.name)}'s ${PLAY_ZONES[pile.zone].toLowerCase()} in order`" @click.stop="emit('view', pile.zone, player.key)">
+            {{ compact ? SHORT[pile.zone] : PLAY_ZONES[pile.zone] }} <span>{{ pile.cards.length }}</span>
+          </button>
+        </h3>
+        <div class="zone__cards">
+          <GamesPlayCard
+            v-for="(card, index) in pile.shown" :key="card.id" :card="card" :movable="canHandle(card, you)" :turned="turned"
+            :class="{ 'table-card--dragging': draggingId === card.id || lifted?.has(card.id) }"
+            :style="{ '--z': pile.shown.length - index }"
+            :tokens="canPlay && pile.zone === 'command' && canHandle(card, you) ? tokensOf?.(card) : undefined"
+            @contextmenu.prevent.stop="emit('menu', card, $event)" @click.stop="clickPileCard(card, $event)"
+            @mouseenter="emit('hover', card)" @mouseleave="emit('hover', null); cancelHold()"
+            @pointerdown="startHold($event, pile.zone)" @pointerup="cancelHold" @pointercancel="cancelHold"
+            @dragstart="cancelHold(); emit('drag', card, $event)" @token="emit('token', card, $event)"
+          />
+          <span v-if="!pile.cards.length" class="zone__empty" />
+        </div>
+      </section>
+      <section
+        class="zone zone--library" data-zone="library"
+        @dragover.prevent @drop.prevent.stop="emit('drop', $event, 'library', player.key)"
+        @contextmenu.prevent.stop="mine && canPlay && emit('libraryMenu', $event)"
+      >
+        <h3 v-if="!mine || !canPlay">Library <span>{{ player.libraryCount }}</span></h3>
+        <h3 v-else>
+          <button type="button" class="zone__open" title="Show your library in order" @click.stop="emit('view', 'library', player.key)">
+            Library <span>{{ player.libraryCount }}</span>
+          </button>
+        </h3>
+        <div class="zone__cards">
+          <component
+            :is="player.libraryCount && mine && canPlay ? 'button' : 'span'"
+            v-if="player.libraryCount"
+            :type="mine && canPlay ? 'button' : undefined"
+            class="zone__deck" :data-library="player.key"
+            :class="{ 'zone__deck--thin': player.libraryCount < 10, 'zone__deck--shuffling': shuffling, 'zone__deck--sleeved': sleeve, 'zone__deck--turned': turned }"
+            :draggable="mine && canPlay ? 'true' : undefined"
+            :aria-label="mine && canPlay ? 'Your library: click to list it in order, or drag the top card anywhere' : undefined"
+            :title="mine && canPlay ? 'Click to list your library · drag to move the top card · right-click for more' : undefined"
+            @click.stop="mine && canPlay && emit('view', 'library', player.key)"
+            @dragstart="mine && canPlay && emit('dragTop', $event)"
+          >
+            <GamesPlaySleeve :sleeve="sleeve" />
+            <template v-if="shuffling">
+              <span class="zone__riffle zone__riffle--left"><GamesPlaySleeve :sleeve="sleeve" /></span>
+              <span class="zone__riffle zone__riffle--right"><GamesPlaySleeve :sleeve="sleeve" /></span>
+            </template>
+          </component>
+          <span v-else class="zone__empty" :data-library="player.key" />
+        </div>
+      </section>
+      <button
+        type="button" class="seat__compact" :aria-pressed="Boolean(compact)"
+        :title="compact ? 'Expand the zones' : 'Collapse the zones into one narrow column'"
+        :aria-label="compact ? 'Expand the zones' : 'Collapse the zones'"
+        @click.stop="emit('compact', !compact)"
+      >
+        <span aria-hidden="true">{{ (zones === 'left') === Boolean(compact) ? '›' : '‹' }}</span><template v-if="!compact"> Collapse</template>
+      </button>
+    </div>
+    </div>
+  </section>
+</template>
+
+<style lang="scss" scoped>
+.seat {
+  container: seat / size;
+  position: relative;
+  display: grid;
+  grid-template-areas: 'field zones' 'head head';
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  min-width: 0;
+  min-height: 0;
+  padding: 6px;
+  background: linear-gradient(180deg, rgba(16, 14, 12, 0.92), rgba(8, 7, 6, 0.94));
+  border: 1px solid rgba($color-accent, 0.16);
+  box-shadow: inset 0 0 0 3px rgba(8, 7, 6, 0.9), inset 0 0 0 4px rgba($color-accent, 0.06);
+  transition: border-color $transition-base, box-shadow $transition-base, opacity $transition-base;
+
+  &--top {
+    grid-template-areas: 'head head' 'field zones';
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  &--zones-left {
+    grid-template-areas: 'zones field' 'head head';
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  &--top.seat--zones-left { grid-template-areas: 'head head' 'zones field'; }
+
+  // Your own seat: no name plate, the battlefield takes the whole height.
+  &.seat--headless {
+    grid-template-areas: 'field zones';
+    grid-template-rows: minmax(0, 1fr);
+
+    &.seat--zones-left { grid-template-areas: 'zones field'; }
+  }
+
+  // On turn: a blood-red frame, like the "Play a game" button. Every 5s a tongue of fire
+  // runs round it once and the glow flares; in between the frame rests.
+  &--current {
+    border-color: rgba($color-primary-light, 0.6);
+    animation: seat-smoulder 5s ease-in-out infinite;
+
+    &::before {
+      content: '';
+      position: absolute;
+      inset: -1px;
+      z-index: 4;
+      padding: 2px;
+      background: conic-gradient(
+        from var(--seat-flame-angle),
+        transparent 0deg,
+        transparent 160deg,
+        rgba($color-primary-dark, 0.6) 230deg,
+        rgba($color-primary, 0.9) 290deg,
+        $color-primary-light 330deg,
+        #f48034 352deg,
+        transparent 360deg
+      );
+      -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+      -webkit-mask-composite: xor;
+      mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+      opacity: 0;
+      animation: seat-flame 5s linear infinite;
+      pointer-events: none;
+    }
+  }
+
+  &--out {
+    opacity: 0.5;
+    filter: grayscale(0.7);
+  }
+}
+
+@property --seat-flame-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+// One lap in the first 2s of the cycle, fading in and out; hidden for the other 3s.
+@keyframes seat-flame {
+  0% { --seat-flame-angle: 0deg; opacity: 0; }
+  5% { opacity: 1; }
+  35% { opacity: 1; }
+  40%, 100% { --seat-flame-angle: 360deg; opacity: 0; }
+}
+
+// The red glow flares unevenly, like a forge, while the flame runs, then rests;
+// the dark inner rings stay put.
+@keyframes seat-smoulder {
+  0%, 45%, 100% {
+    box-shadow: inset 0 0 0 3px rgba(8, 7, 6, 0.9), inset 0 0 0 4px rgba($color-primary-light, 0.2), 0 0 10px rgba($color-primary, 0.35);
+  }
+  14% {
+    box-shadow: inset 0 0 0 3px rgba(8, 7, 6, 0.9), inset 0 0 0 4px rgba($color-primary-light, 0.4), 0 0 24px rgba($color-primary-light, 0.5);
+  }
+  22% {
+    box-shadow: inset 0 0 0 3px rgba(8, 7, 6, 0.9), inset 0 0 0 4px rgba($color-primary-light, 0.25), 0 0 14px rgba($color-primary, 0.4);
+  }
+  32% {
+    box-shadow: inset 0 0 0 3px rgba(8, 7, 6, 0.9), inset 0 0 0 4px rgba(#f48034, 0.35), 0 0 28px rgba($color-primary-light, 0.55);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seat--current,
+  .seat--current::before {
+    animation: none;
+  }
+
+  .seat--current {
+    box-shadow: inset 0 0 0 3px rgba(8, 7, 6, 0.9), inset 0 0 0 4px rgba($color-primary-light, 0.3), 0 0 18px rgba($color-primary, 0.45);
+  }
+}
+
+// ── Name plate ──────────────────────────────────────────────────────────────
+
+.seat__head {
+  grid-area: head;
+  display: flex;
+  align-items: center;
+  gap: $spacing-3;
+  min-width: 0;
+  padding: 2px 4px;
+}
+
+.seat__portrait {
+  margin-right: -4px;
+}
+
+.seat__who {
+  flex: 0 1 auto;
+  min-width: 0;
+  // A long name or a row of tags gives way before the life strip beside it.
+  overflow: hidden;
+
+  h2 {
+    display: flex;
+    align-items: center;
+    gap: $spacing-2;
+    margin: 0;
+    font-size: 0.95rem;
+    color: $color-accent-light;
+    white-space: nowrap;
+  }
+
+  p {
+    margin: 0;
+    overflow: hidden;
+    color: $color-text-muted;
+    font-size: $font-size-xs;
+    line-height: 1.3;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}
+
+.seat__tag {
+  padding: 1px 6px;
+  border: 1px solid rgba($color-text-muted, 0.4);
+  color: $color-text-muted;
+  @include ui-label(0.58rem);
+
+  &--you {
+    border-color: rgba($color-primary-light, 0.6);
+    background: rgba($color-primary, 0.35);
+    color: $color-text;
+  }
+
+  &--offline {
+    border-color: rgba($color-primary-light, 0.55);
+    color: $color-primary-light;
+  }
+
+  &--turn {
+    border-color: rgba($color-accent, 0.7);
+    background: rgba($color-accent, 0.12);
+    color: $color-accent-light;
+  }
+}
+
+.seat__stat-label {
+  @include ui-label(0.55rem);
+  color: $color-text-muted;
+}
+
+.seat__hand {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+
+  strong {
+    font-family: $font-family-ui;
+    font-size: 0.95rem;
+    color: $color-text;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.seat__hand-backs {
+  display: flex;
+  align-items: flex-end;
+  // Room for the outer backs to tilt without reaching into the label beside them.
+  padding: 0 4px;
+
+  i {
+    display: block;
+    flex: none;
+    width: 20px;
+    height: 28px;
+    border-radius: 2px;
+    overflow: hidden;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.8), 1px 1px 3px rgba(0, 0, 0, 0.45);
+    transform-origin: 50% 120%;
+    transform: translateY(var(--drop, 0)) rotate(var(--angle, 0deg));
+
+    & + i { margin-left: -11px; }
+  }
+
+  &--sleeved i { border-radius: 0; }
+}
+
+// ── Battlefield ─────────────────────────────────────────────────────────────
+
+.seat__field {
+  grid-area: field;
+  container-type: size;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  // Matte green felt: a soft centre light, fine grain and a dark rim.
+  background:
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.1  0 0 0 0 0.16  0 0 0 0 0.12  0 0 0 0.35 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"),
+    radial-gradient(ellipse at 50% 50%, #34503f, #263b2f 62%, #1c2c23);
+  border: 1px solid rgba(0, 0, 0, 0.55);
+  box-shadow: inset 0 0 36px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba($color-accent, 0.08);
+}
+
+// The shared play area: the largest box of the table's common shape (--play-ratio, width
+// over height, set on the board) that fits this battlefield, centred in it. Cards scale
+// with it, so a layout looks the same on every seat.
+.seat__area {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: min(100cqw, calc(100cqh * var(--play-ratio, 1000)));
+  height: min(100cqh, calc(100cqw / var(--play-ratio, 0.001)));
+  container-type: size;
+  --card-w: clamp(30px, min(20cqh, 11cqw), 140px);
+  // Only visible where the battlefield is larger than the play area.
+  outline: 1px dashed rgba($color-accent, 0.32);
+  outline-offset: -1px;
+  // Dims the felt outside the play area.
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.22);
+}
+
+// Blue felt: the green cloth's light and grain, dyed a deep navy.
+.seat--blue .seat__field {
+  background:
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.08  0 0 0 0 0.12  0 0 0 0 0.2  0 0 0 0.35 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"),
+    radial-gradient(ellipse at 50% 50%, #33506f, #253c56 62%, #1b2b40);
+
+  .seat__mark { color: rgba(#e4ecf6, 0.06); }
+}
+
+// Slate: a dark grey cloth fading to black at the rim, with no tint at all.
+.seat--slate .seat__field {
+  background:
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.14  0 0 0 0 0.14  0 0 0 0 0.15  0 0 0 0.35 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"),
+    radial-gradient(ellipse at 50% 50%, #34363a, #222326 62%, #111213);
+  box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.7), inset 0 0 0 1px rgba($color-accent, 0.08);
+
+  .seat__mark { color: rgba(#ffffff, 0.05); }
+}
+
+// Embers and ash: a charcoal cloth with a dim red glow, for players who prefer it to the felt.
+.seat--ember .seat__field {
+  background:
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.16  0 0 0 0 0.06  0 0 0 0 0.05  0 0 0 0.4 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"),
+    radial-gradient(ellipse at 50% 55%, rgba($color-primary, 0.32), transparent 70%),
+    radial-gradient(ellipse at 50% 50%, #1d1110, #120b0a 62%, #0a0706);
+  box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.7), inset 0 0 0 1px rgba($color-primary-light, 0.12);
+
+  .seat__mark { color: rgba($color-accent, 0.05); }
+}
+
+// The player's own mat fills the battlefield, dimmed at the rim so cards stay readable.
+.seat__mat {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+
+  img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    user-select: none;
+  }
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse at 50% 50%, rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.5));
+    box-shadow: inset 0 0 36px rgba(0, 0, 0, 0.6);
+  }
+}
+
+.seat__field--mat .seat__mark { display: none; }
+
+.seat__mark {
+  position: absolute;
+  inset: 50% 0 auto;
+  transform: translateY(-50%);
+  overflow: hidden;
+  color: rgba(#e8f0e4, 0.06);
+  font-family: $font-family-ornament;
+  font-size: clamp(1.5rem, 22cqh, 7rem);
+  line-height: 1;
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+}
+
+// Measured on drop, so a dropped card lands where the pointer let go of it.
+.seat__probe {
+  position: absolute;
+  width: var(--card-w);
+  height: calc(var(--card-w) * 1.397);
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.seat__card {
+  position: absolute;
+  // Moved from a menu, by another player's selection or by the table: the card glides to its new place.
+  transition: left 0.35s cubic-bezier(0.2, 0.7, 0.3, 1), top 0.35s cubic-bezier(0.2, 0.7, 0.3, 1), bottom 0.35s cubic-bezier(0.2, 0.7, 0.3, 1);
+
+  &--still { transition: none; }
+
+  @media (prefers-reduced-motion: reduce) { transition: none; }
+
+  // Above lands in a row, which lie on top of each other from left to right.
+  &:is(:hover, :focus-within) { z-index: 500; }
+
+  // A selected card wears a bright gilt ring until the selection is cleared.
+  &--selected > .table-card {
+    box-shadow:
+      0 0 0 2px $color-accent-light,
+      0 0 16px 2px rgba($color-accent, 0.6),
+      0 6px 14px -4px rgba(0, 0, 0, 0.9);
+  }
+
+  // Picked up: a faint ghost stays behind until the card is dropped or the drag is cancelled.
+  &--dragging { opacity: 0.35; }
+}
+
+.table-card--dragging { opacity: 0.35; }
+
+// ── Labelled areas ──────────────────────────────────────────────────────────
+
+.node-area {
+  position: absolute;
+  border: 1px dashed rgba($color-accent-light, 0.55);
+  background: rgba($color-accent, 0.07);
+  box-shadow: inset 0 0 24px rgba($color-accent, 0.08);
+  pointer-events: none;
+
+  &--moving { border-style: solid; background: rgba($color-accent, 0.14); }
+
+  &:hover .node-area__tools { opacity: 1; }
+}
+
+.node-area__label {
+  position: absolute;
+  top: 3px;
+  left: 4px;
+  max-width: calc(100% - 8px);
+  max-height: calc(100% - 6px);
+  overflow: hidden;
+  padding: 1px 4px;
+  color: $color-accent-light;
+  // No plate behind the text: a dark halo keeps it readable on felt, mats and cards.
+  text-shadow: 0 0 3px rgba(0, 0, 0, 0.95), 0 1px 2px rgba(0, 0, 0, 0.9);
+  font-family: $font-family-ui;
+  font-size: clamp(9px, 4.2cqh, 15px);
+  font-weight: $font-weight-semibold;
+  line-height: 1.25;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+  user-select: none;
+
+  &--mine { cursor: move; }
+}
+
+.node-area__tools {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  pointer-events: auto;
+  transition: opacity $transition-fast;
+
+  button {
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: 1px solid rgba($color-accent, 0.4);
+    background: rgba(8, 7, 6, 0.85);
+    color: $color-accent-light;
+    font-size: 0.75rem;
+    line-height: 1;
+    cursor: var(--cursor-pointer, pointer);
+
+    &:hover { border-color: $color-accent; }
+  }
+}
+
+// ── Graveyard, exile, command zone, library ─────────────────────────────────
+
+.seat__dock {
+  grid-area: zones;
+  position: relative;
+  // Above the battlefield, so the expanded zones can lie over its edge.
+  z-index: 4;
+  --card-w: clamp(26px, 9cqh, 54px);
+  width: calc(var(--card-w) + 14px);
+  min-height: 0;
+}
+
+.seat__field { isolation: isolate; }
+
+// Over the whole battlefield, above its cards, without catching the pointer: the click that
+// dismisses it still lands on whatever is underneath.
+.seat__upkeep {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 12px;
+  pointer-events: none;
+  text-align: center;
+  animation: seat-upkeep-flash 1s ease-in-out infinite;
+
+  strong {
+    font-family: $font-family-ornament;
+    font-size: clamp(22px, 9cqh, 64px);
+    line-height: 1;
+    color: #ff4d4d;
+    text-shadow: 0 0 18px rgba(255, 40, 40, 0.75), 0 2px 4px rgba(0, 0, 0, 0.9);
+  }
+
+  span {
+    max-width: 80%;
+    font-family: $font-family-ui;
+    font-size: clamp(11px, 3cqh, 16px);
+    color: #ffd6d6;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+  }
+}
+
+@keyframes seat-upkeep-flash {
+  0%, 100% {
+    background: rgba(200, 20, 20, 0.12);
+    box-shadow: inset 0 0 0 2px rgba(255, 60, 60, 0.45), inset 0 0 30px rgba(255, 30, 30, 0.25);
+  }
+  50% {
+    background: rgba(200, 20, 20, 0.34);
+    box-shadow: inset 0 0 0 3px rgba(255, 70, 70, 0.95), inset 0 0 60px rgba(255, 30, 30, 0.6);
+  }
+}
+
+.seat-upkeep-leave-active { transition: opacity 0.2s ease; }
+.seat-upkeep-leave-to { opacity: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .seat__upkeep {
+    animation: none;
+    background: rgba(200, 20, 20, 0.28);
+    box-shadow: inset 0 0 0 3px rgba(255, 70, 70, 0.9);
+  }
+}
+
+.seat__zones {
+  --card-w: clamp(26px, 10cqh, 68px);
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  grid-template-areas: 'command library' 'graveyard graveyard' 'exile exile' 'toggle toggle';
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: start;
+  gap: 4px;
+  width: clamp(130px, 22cqw, 260px);
+  max-height: 100%;
+  padding: 4px;
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  background: rgba(10, 9, 8, 0.94);
+  border: 1px solid rgba($color-accent, 0.3);
+  box-shadow: -10px 0 24px -8px rgba(0, 0, 0, 0.85);
+  transform-origin: right center;
+  animation: zones-open 0.14s ease-out;
+}
+
+.seat--zones-left .seat__zones {
+  right: auto;
+  left: 0;
+  transform-origin: left center;
+  box-shadow: 10px 0 24px -8px rgba(0, 0, 0, 0.85);
+}
+
+@keyframes zones-open {
+  from { opacity: 0; transform: scaleX(0.9); }
+}
+
+.seat--zones-left .seat__zones {
+  grid-template-areas: 'library command' 'graveyard graveyard' 'exile exile' 'toggle toggle';
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.seat__compact {
+  grid-area: toggle;
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 0;
+  padding: 2px 7px;
+  border: 1px solid rgba($color-accent, 0.22);
+  border-radius: $border-radius-md;
+  background: rgba(3, 3, 3, 0.5);
+  color: $color-text-muted;
+  @include ui-label(0.55rem);
+  white-space: nowrap;
+  cursor: var(--cursor-pointer, pointer);
+  transition: border-color $transition-fast, color $transition-fast;
+
+  span { font-size: 0.85rem; line-height: 1; }
+
+  &:hover {
+    border-color: $color-accent;
+    color: $color-accent-light;
+  }
+
+  .seat--zones-left & { justify-self: start; }
+}
+
+// Collapsed: the zones keep their side of the battlefield but shrink to one narrow column,
+// command zone over library, each pile showing only its top card.
+.seat.seat--compact .seat__zones {
+  --card-w: clamp(26px, 9cqh, 54px);
+  position: static;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  padding: 0;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  animation: none;
+
+  .zone--command { order: -2; }
+  .zone--library { order: -1; }
+
+  .zone {
+    flex: none;
+    padding: 2px 3px 3px;
+
+    h3 {
+      flex-direction: column;
+      align-items: center;
+      gap: 0;
+      margin-bottom: 2px;
+      font-size: 0.48rem;
+      letter-spacing: 0.04em;
+      text-align: center;
+    }
+  }
+
+  .zone__open {
+    flex-direction: column;
+    align-items: center;
+    gap: 0;
+  }
+
+  .zone__cards { justify-content: center; }
+
+  .zone__deck { margin-right: 0; }
+
+  .seat__compact {
+    order: 99;
+    justify-content: center;
+    align-self: stretch;
+    padding: 2px 0;
+  }
+}
+
+.zone {
+  min-width: 0;
+  padding: 3px 5px 5px;
+  background: rgba(3, 3, 3, 0.65);
+  border: 1px solid rgba($color-accent, 0.12);
+
+  h3 {
+    display: flex;
+    justify-content: space-between;
+    gap: 4px;
+    margin: 0 0 3px;
+    color: $color-text-muted;
+    @include ui-label(0.55rem);
+    line-height: 1.4;
+
+    span { color: $color-accent; }
+  }
+
+  // Held down: a gilt ring grows around the pile until it is selected.
+  &--holding {
+    border-color: rgba($color-accent, 0.6);
+    box-shadow: 0 0 0 1px rgba($color-accent, 0.5), 0 0 14px rgba($color-accent, 0.35);
+    transition: border-color 0.45s ease-in, box-shadow 0.45s ease-in;
+  }
+
+  // The whole pile is selected: it wears the bright ring of selected battlefield cards.
+  &--selected {
+    border-color: $color-accent-light;
+    box-shadow: 0 0 0 1px $color-accent-light, 0 0 16px 2px rgba($color-accent, 0.6);
+  }
+
+  &--command { grid-area: command; }
+  &--library { grid-area: library; }
+  &--graveyard { grid-area: graveyard; }
+  &--exile { grid-area: exile; }
+}
+
+.zone__open {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: var(--cursor-pointer, pointer);
+
+  &:hover { color: $color-accent-light; }
+}
+
+.zone__cards {
+  display: flex;
+  min-height: calc(var(--card-w) * 1.397);
+  overflow-x: auto;
+  scrollbar-width: thin;
+
+  // A pile fans its cards; the newest sits on the left, fully visible.
+  > .table-card {
+    z-index: var(--z);
+
+    & + .table-card { margin-left: calc(var(--card-w) * -0.66); }
+
+    &:is(:hover, :focus-visible) { z-index: 99; }
+  }
+}
+
+// The library holds a single deck, which needs room to riffle.
+.zone--library .zone__cards { overflow: visible; }
+
+.zone__empty {
+  display: block;
+  width: var(--card-w);
+  height: calc(var(--card-w) * 1.397);
+  border: 1px dashed rgba($color-accent, 0.18);
+  border-radius: calc(var(--card-w) * 0.05);
+}
+
+.zone__deck {
+  position: relative;
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: var(--cursor-default, default);
+
+  &:is(button) { cursor: grab; }
+  &:is(button):hover { outline: 1px solid $color-accent; }
+
+  // The deck's top sleeve faces its owner across the table, like the cards.
+  &--turned > :is(.sleeve, .sleeve-plain) { transform: rotate(180deg); }
+
+  width: var(--card-w);
+  height: calc(var(--card-w) * 1.397);
+  margin-right: 4px;
+  border-radius: calc(var(--card-w) * 0.05);
+  box-shadow: 1px 1px 0 #1a1612, 2px 2px 0 #0b0a08, 3px 3px 0 #1a1612, 4px 4px 0 #0b0a08, 4px 6px 10px rgba(0, 0, 0, 0.8);
+
+  &--thin { box-shadow: 1px 1px 0 #1a1612, 2px 2px 0 #0b0a08, 2px 4px 8px rgba(0, 0, 0, 0.8); }
+
+  // A sleeved deck has the square corners of its sleeves.
+  &--sleeved { border-radius: 0; }
+
+  // A riffle shuffle: the deck splits into two halves that fan out, then interleave back.
+  &--shuffling {
+    z-index: 5;
+    animation: deck-settle 0.62s ease-in-out 2;
+  }
+}
+
+.zone__riffle {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.75);
+  pointer-events: none;
+
+  &--left {
+    transform-origin: 100% 100%;
+    animation: riffle-left 0.62s ease-in-out 2;
+  }
+
+  &--right {
+    transform-origin: 0% 100%;
+    animation: riffle-right 0.62s ease-in-out 2;
+    animation-delay: 0.03s;
+  }
+}
+
+@keyframes riffle-left {
+  0%, 100% { transform: none; }
+  30% { transform: translate(-42%, -8%) rotate(-14deg); }
+  55% { transform: translate(-36%, -4%) rotate(-6deg); }
+  80% { transform: translate(-6%, 0) rotate(-1deg); }
+}
+
+@keyframes riffle-right {
+  0%, 100% { transform: none; }
+  30% { transform: translate(42%, -8%) rotate(14deg); }
+  55% { transform: translate(36%, -4%) rotate(6deg); }
+  80% { transform: translate(6%, 0) rotate(1deg); }
+}
+
+@keyframes deck-settle {
+  0%, 100% { transform: none; }
+  30% { transform: scale(0.94, 0.9); }
+  85% { transform: scale(1.03, 0.98); }
+}
+</style>

@@ -81,8 +81,8 @@
               <span class="commander-row__stat-lbl">Win %</span>
             </div>
             <div class="commander-row__stat" :class="{ 'commander-row__stat--sorted': sortKey === 'avgPoints' }">
-              <span class="commander-row__stat-val commander-row__stat-val--secondary">{{ fmt(displayAvgPoints(row)) }}</span>
-              <span class="commander-row__stat-lbl">Avg Pts</span>
+              <span class="commander-row__stat-val commander-row__stat-val--secondary">{{ formatAveragePoints(displayAvgPoints(row)) }}</span>
+              <span class="commander-row__stat-lbl">Avg Game</span>
             </div>
             <div class="commander-row__stat">
               <span class="commander-row__stat-val">{{ displayWins(row) }}</span>
@@ -107,7 +107,7 @@
                 class="commander-row__leader-name"
                 :to="`/players/${encodeURIComponent(selectedLeader(row)!.playerName)}`"
               >
-                {{ selectedLeader(row)!.playerName }}
+                {{ displayName(selectedLeader(row)!.playerName) }}
               </NuxtLink>
               <span v-if="selectedLeader(row)!.tier" class="commander-row__leader-tier">
                 <IconsTierIcon :tier="selectedLeader(row)!.tier!" :size="12" />
@@ -127,7 +127,7 @@
                     class="commander-row__leader-other-name"
                     :to="`/players/${encodeURIComponent(player.playerName)}`"
                   >
-                    {{ player.playerName }}
+                    {{ displayName(player.playerName) }}
                   </NuxtLink>
                   <span v-if="index < otherPlayers(row).length - 1" class="commander-row__leader-others-separator">, </span>
                 </template>
@@ -155,9 +155,12 @@
 </template>
 
 <script setup lang="ts">
+import { formatAveragePoints } from '~/utils/averagePoints'
 import { formatLoosterPoints, roundLoosterPoints } from '~/utils/loosterPoints'
 
 import { TIER_META, blendScore, getTier, computeGlobalCommanderBaseline, computePlayerCommanderTier, type Tier } from '~/utils/tiers'
+
+const { displayName } = usePlayerNames()
 
 type SortKey = 'plays' | 'winRate' | 'avgPoints'
 type LeaderMode = 'overall' | 'pairing'
@@ -185,13 +188,13 @@ interface CommanderRow {
   leaders: LeaderRow[]
 }
 
-const { commanders, gameRecords } = useLeagueState()
+const { commanders, gameRecords, isDormant } = useLeagueState()
 const { preloadCommanderImages, getCachedCommanderImage } = useImageCache()
 
 const sortOptions: Array<{ key: SortKey; label: string }> = [
   { key: 'plays', label: 'Plays' },
   { key: 'winRate', label: 'Win %' },
-  { key: 'avgPoints', label: 'Avg Pts' },
+  { key: 'avgPoints', label: 'Avg Game' },
 ]
 
 const sortKey = ref<SortKey>('plays')
@@ -203,7 +206,8 @@ const globalCommanderBaseline = computed(() =>
 
 const commanderRows = computed((): CommanderRow[] => {
   return Object.values(commanders.value)
-    .filter((commander) => commander.gamesPlayed > 0)
+    // Decks of dormant players stay in their games, but not in the current league's list.
+    .filter((commander) => commander.gamesPlayed > 0 && !isDormant(commander.playerName))
     .map((commander) => {
       const avgPoints = commander.gamesPlayed > 0
         ? round3(commander.totalBasePoints / commander.gamesPlayed)
@@ -288,7 +292,7 @@ const sortedCommanders = computed(() => {
 const leaderLabel = computed(() => {
   switch (sortKey.value) {
     case 'winRate': return 'Win %'
-    case 'avgPoints': return 'Avg Pts'
+    case 'avgPoints': return 'Avg Game'
     default: return 'Plays'
   }
 })
@@ -377,7 +381,7 @@ function displayLPoints(row: CommanderRow) {
 function metricsLabel(row: CommanderRow) {
   const leader = selectedLeader(row)
   if (!leader) return 'Best pairing for this commander'
-  return `${leader.playerName}: ${leader.plays} plays · ${fmt(leader.avgPoints)} avg pts · ${leader.winRate}% wins`
+  return `${leader.playerName}: ${leader.plays} plays · ${formatAveragePoints(leader.avgPoints)} avg game · ${leader.winRate}% wins`
 }
 
 function playerCommanderRoute(row: CommanderRow) {
@@ -385,11 +389,6 @@ function playerCommanderRoute(row: CommanderRow) {
     path: '/players/' + encodeURIComponent(row.playerName),
     hash: '#commander-' + row.name.trim().toLowerCase().replace(/[\s,]+/g, ''),
   }
-}
-
-function fmt(n: number) {
-  if (n === 0) return '0'
-  return n % 1 === 0 ? String(n) : n.toFixed(3).replace(/\.?0+$/, '')
 }
 
 function fmtLooster(n: number) {
@@ -518,7 +517,6 @@ function onCardPreviewLeave() {
   display: flex;
   gap: $spacing-4;
   background: $color-bg-card;
-  border: 1px solid $border-color;
   border-radius: $border-radius-lg;
   overflow: hidden;
   transition: border-color $transition-fast;
@@ -609,7 +607,6 @@ function onCardPreviewLeave() {
     min-width: 66px;
     padding: $spacing-2 $spacing-3;
     background: rgba(0,0,0,0.25);
-    border: 1px solid $border-color;
     border-radius: $border-radius-md;
 
     &--sorted {

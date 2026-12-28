@@ -1,0 +1,747 @@
+import { randomUUID } from 'node:crypto'
+import type { Peer } from 'crossws'
+import { normalizeDeckIdentityKey } from '../../utils/deckLinks'
+import { normalizeCursor, normalizePlaymat, normalizeSleeve, type LiveTable, type LobbyPod, type PlayEvent, type PlayPresence, type PodMember, type PodPick } from '../../utils/play'
+import { importPlayDecks } from '../utils/playDecks'
+import {
+  applyTableAction, applyTablePrefs, createPlayTable, isPlayTableRunning, notePlayActivity, proposeFinish, settleFinishVote,
+  settleRestartVote, summarizePlayTable, viewPlayTable, voteFinish, type PlayTable,
+} from '../utils/playTable'
+import { loadTablePrefs, saveManualLands, savePlaymat, saveSleeve, saveTapLeft, sleeveKey } from '../utils/playmats'
+import { authenticateRealtimeMessage, authorizeRealtime, clearRealtimeAuthTimer, hasRealtimeSession, isPlayerConnected, startRealtimeAuthTimer } from '../utils/realtime'
+import { isAdminUser } from '../utils/playerAuth'
+import { pushInvitation } from '../utils/push'
+import {
+  CheckpointConflictError, PlayStateError, deletePlayCheckpoint, findRecordedPlayGame, insertPlayCheckpoint,
+  listPlayCheckpoints, loadPlayCheckpoint, recordFinishedPlayTable, savedPlaySummary, savePlayCheckpoint, validatePlacements,
+} from '../utils/runningGameStates'
+
+type PlayPeer = PlayPresence & { peer: Peer, active: boolean, seenAt: number, table?: string, spectator?: boolean, admin: boolean, cursorAt?: number, cursorCount?: number, cursorShown?: boolean, cursorDragging?: boolean }
+type Pod = {
+  id: string
+  host: string
+  // In invitation order, the host first.
+  members: Map<string, PodMember>
+  ready: Map<string, PlayPeer>
+  starting: boolean
+  committing?: boolean
+  pendingTable?: PlayTable
+  updatedAt: number
+}
+
+const peers = new Map<string, PlayPeer>()
+const pods = new Map<string, Pod>()
+const tables = new Map<string, PlayTable>()
+const recentTable = new Map<string, string>()
+const checkpoints = new Map<string, LiveTable>()
+const pendingWrites = new Set<string>()
+const finishedIds = new Set<string>()
+const PRESENCE_TTL = 35_000
+const POD_TTL = 30 * 60_000
+const MAX_POD = 5
+const TABLE_TTL = 24 * 60 * 60_000
+// A running game nobody has touched for this long drops off the public list; its
+// players still see it, so they can always get back in.
+const LISTED_IDLE = 3 * 60 * 60_000
+// Browsers send a cursor at most 20 times a second; past twice that, the rest of the second is dropped.
+const CURSOR_BUDGET = 40
+// Actions that change who is playing or reset the game: each is saved to MongoDB before anyone sees it.
+const CHECKPOINTED = new Set(['pass', 'concede', 'unconcede', 'restart', 'restartVote'])
+let lastPresence = ''
+
+function send(peer: Peer, event: PlayEvent) {
+  try {
+    if (hasRealtimeSession(peer)) peer.send(JSON.stringify(event))
+    else peer.close(1008, 'Session expired')
+  } catch {
+    peer.close()
+  }
+}
+
+function isActive(state: PlayPeer) {
+  return state.active && Date.now() - state.seenAt < PRESENCE_TTL && hasRealtimeSession(state.peer)
+}
+
+// Who has a table open: seated players by key, and how many people are watching.
+function audienceOf(table: PlayTable) {
+  const online = new Set<string>()
+  let spectators = 0
+  for (const state of peers.values()) {
+    if (state.table !== table.id) continue
+    if (state.spectator) spectators++
+    else online.add(state.key)
+  }
+  return { online, spectators }
+}
+
+function liveTables() {
+  const now = Date.now()
+  const summaries = [...tables.values()].map((table) => {
+    const summary = summarizePlayTable(table, audienceOf(table))
+    const listed = isPlayTableRunning(table) && (summary.players.some(player => player.online) || now - table.updatedAt < LISTED_IDLE)
+    return { summary, listed }
+  })
+  for (const summary of checkpoints.values()) {
+    if (!tables.has(summary.id)) summaries.push({ summary: { ...summary, paused: true }, listed: false })
+  }
+  return summaries.sort((a, b) => b.summary.savedAt - a.summary.savedAt)
+}
+
+// Still in a running game with its table open. Someone who conceded, or only watches, is free for a new pod.
+function isPlaying(key: string) {
+  return [...peers.values()].some((state) => {
+    const table = state.key === key && state.table && !state.spectator ? tables.get(state.table) : undefined
+    return Boolean(table && isPlayTableRunning(table) && table.players.some(player => player.key === key && !player.conceded))
+  })
+}
+
+function publishPresence(joined?: PlayPeer) {
+  const activePlayers = new Map<string, PlayPresence>()
+  for (const state of peers.values()) {
+    if (!state.table && isActive(state)) activePlayers.set(state.key, { key: state.key, name: state.name })
+  }
+  const active = [...activePlayers.values()].sort((a, b) => a.key.localeCompare(b.key))
+  const playing = [...new Set([...peers.values()].map(state => state.key))].filter(isPlaying).sort()
+  const readyByPod = new Map([...new Set(pods.values())].map(pod => [
+    pod, [...pod.ready].filter(([, state]) => isActive(state)).map(([key]) => key),
+  ]))
+  // Everyone sees the other pods, to join one that is still choosing commanders.
+  const lobbyPods: LobbyPod[] = [...readyByPod.keys()].map(pod => ({
+    id: pod.id, host: pod.host,
+    members: [...pod.members.values()].map(({ key, name, accepted }) => ({ key, name, accepted })),
+    joinable: !pod.starting && pod.members.size < MAX_POD,
+  }))
+  const running = liveTables()
+  const signature = JSON.stringify([
+    active, playing, [...readyByPod].map(([pod, ready]) => [pod.id, pod.starting, ready, [...pod.members.values()]]), [...recentTable], running,
+  ])
+  if (!joined && signature === lastPresence) return
+  const recipients = signature === lastPresence && joined ? [joined] : peers.values()
+  lastPresence = signature
+  for (const state of recipients) {
+    if (state.table) continue
+    const pod = pods.get(state.key)
+    send(state.peer, {
+      type: 'presence', active, playing,
+      pod: pod ? { id: pod.id, host: pod.host, members: [...pod.members.values()], starting: pod.starting, ready: readyByPod.get(pod) ?? [] } : null,
+      pods: lobbyPods.filter(entry => entry.id !== pod?.id),
+      recent: recentTable.get(state.key),
+      // Everyone sees the listed games; players also see their own unlisted ones.
+      tables: running
+        .filter(({ summary, listed }) => listed || state.admin || summary.players.some(player => player.key === state.key))
+        .map(({ summary }) => summary),
+    })
+  }
+}
+
+function removePod(pod: Pod) {
+  for (const key of pod.members.keys()) {
+    if (pods.get(key) === pod) pods.delete(key)
+  }
+}
+
+function openPod(host: PlayPeer, commander: string): Pod {
+  const pod: Pod = {
+    id: randomUUID(), host: host.key, ready: new Map(), starting: false, updatedAt: Date.now(),
+    members: new Map([[host.key, { key: host.key, name: host.name, commander, accepted: true }]]),
+  }
+  pods.set(host.key, pod)
+  return pod
+}
+
+// Take one player out. The pod lives on with the host, who can invite someone else.
+function dropMember(pod: Pod, key: string) {
+  pod.members.delete(key)
+  pod.ready.delete(key)
+  pod.pendingTable = undefined
+  if (pods.get(key) === pod) pods.delete(key)
+}
+
+function podPicks(pod: Pod): PodPick[] {
+  return [...pod.members.values()].map(({ name, commander }) => ({ name, commander }))
+}
+
+function commanderFrom(value: unknown) {
+  const commander = typeof value === 'string' ? value.trim() : ''
+  return commander.length <= 200 ? commander : ''
+}
+
+// Online means the app is open and visible somewhere, not only the Play page. A player who is
+// connected but not online is away: they can be invited, and are told on their phone.
+function isOnline(key: string) {
+  return [...peers.values()].some(entry => !entry.table && entry.key === key && isActive(entry))
+}
+
+function prune() {
+  const now = Date.now()
+  for (const pod of new Set(pods.values())) {
+    if (!pod.starting && now - pod.updatedAt > POD_TTL) removePod(pod)
+  }
+  for (const [id, table] of tables) {
+    if (now - table.updatedAt <= TABLE_TTL || pendingWrites.has(id) || audienceOf(table).online.size) continue
+    tables.delete(id)
+    for (const player of table.players) {
+      if (recentTable.get(player.key) === id) recentTable.delete(player.key)
+    }
+  }
+}
+
+// Cursors are relayed as they come: never stored, saved or checked against the game.
+function relayCursor(state: PlayPeer, table: PlayTable, payload: Record<string, unknown>) {
+  if (state.spectator) return
+  const cursor = normalizeCursor(payload, table.players.map(player => player.key))
+  if (!cursor) return
+  const now = Date.now()
+  // Moving over the table counts as playing: it keeps the game's play time running.
+  notePlayActivity(table, now)
+  if (now - (state.cursorAt ?? 0) >= 1000) {
+    state.cursorAt = now
+    state.cursorCount = 0
+  }
+  // A cursor leaving the table, or picking up or letting go of a card, always goes through,
+  // so no cursor or dragged card lingers on other screens.
+  const changes = !cursor.spot || Boolean(cursor.drag) !== Boolean(state.cursorDragging)
+  state.cursorCount = (state.cursorCount ?? 0) + 1
+  if (!changes && state.cursorCount > CURSOR_BUDGET) return
+  state.cursorShown = Boolean(cursor.spot)
+  state.cursorDragging = Boolean(cursor.drag)
+  // One frame for everyone: the message is the same for every viewer.
+  const frame = JSON.stringify({ type: 'cursor', player: state.key, ...cursor } satisfies PlayEvent)
+  for (const other of peers.values()) {
+    if (other.table !== table.id || other === state) continue
+    try {
+      if (hasRealtimeSession(other.peer)) other.peer.send(frame)
+    } catch {
+      other.peer.close()
+    }
+  }
+}
+
+function hideCursor(state: PlayPeer) {
+  if (!state.cursorShown || !state.table) return
+  state.cursorShown = false
+  for (const other of peers.values()) {
+    if (other.table === state.table && other !== state) send(other.peer, { type: 'cursor', player: state.key, spot: null })
+  }
+}
+
+function broadcastTable(table: PlayTable) {
+  const audience = audienceOf(table)
+  for (const state of peers.values()) {
+    if (state.table === table.id) send(state.peer, { type: 'table', state: viewPlayTable(table, state.key, audience) })
+  }
+}
+
+// A table that ended, recorded or deleted, never comes back from memory or a stale list.
+function closeTable(id: string, event: PlayEvent) {
+  finishedIds.add(id)
+  tables.delete(id)
+  checkpoints.delete(id)
+  for (const [key, recent] of recentTable) {
+    if (recent === id) recentTable.delete(key)
+  }
+  for (const state of peers.values()) {
+    if (state.table === id) send(state.peer, event)
+  }
+}
+
+function finishedTable(id: string, gameId?: string) {
+  closeTable(id, gameId ? { type: 'finished', gameId } : { type: 'finished' })
+}
+
+async function deleteTable(state: PlayPeer, id: unknown) {
+  const fail = (message: string) => send(state.peer, { type: 'error', message })
+  if (!state.admin) return fail('Only a league admin can delete a running game.')
+  if (typeof id !== 'string' || !/^[\da-f-]{36}$/i.test(id)) return fail('That game is unavailable.')
+  if (pendingWrites.has(id)) return fail('The game is saving. Try deleting it again in a moment.')
+  pendingWrites.add(id)
+  try {
+    await deletePlayCheckpoint(id)
+  } catch (error) {
+    console.error('Could not delete Commander game state', error)
+    return fail('Could not delete the game. Try again.')
+  } finally {
+    pendingWrites.delete(id)
+  }
+  closeTable(id, { type: 'deleted' })
+  publishPresence()
+}
+
+const TURN_UNSAVED = 'The turn could not be saved. Try the action again.'
+const RESULT_UNSAVED = 'The result could not be saved. Try again.'
+
+// change works on a copy of the table, given the seated players who have it open; false
+// refuses the action. state is missing when the server itself settles something, such as a
+// vote completing because a player left; errors then go nowhere.
+async function checkpointAction(
+  state: PlayPeer | undefined, table: PlayTable,
+  change: (next: PlayTable, online: Set<string>) => boolean, failure = TURN_UNSAVED,
+) {
+  const reply = (event: PlayEvent) => state && send(state.peer, event)
+  pendingWrites.add(table.id)
+  try {
+    // Publish the next turn only after its complete snapshot is safe in MongoDB.
+    const next = structuredClone(table)
+    const online = audienceOf(table).online
+    if (!change(next, online)) {
+      return reply({ type: 'error', message: 'That action is unavailable.' })
+    }
+    // A result every player at the table confirmed is recorded, and the table closes.
+    const placements = settleFinishVote(next, online)
+    if (placements) {
+      failure = RESULT_UNSAVED
+      return finishedTable(table.id, await recordFinishedPlayTable(next, placements))
+    }
+    next.updatedAt = next.savedAt = Date.now()
+    next.revision++
+    await savePlayCheckpoint(next)
+    tables.set(next.id, next)
+    checkpoints.set(next.id, savedPlaySummary(next))
+    broadcastTable(next)
+  } catch (error) {
+    if (error instanceof CheckpointConflictError) {
+      try {
+        const latest = await loadPlayCheckpoint(table.id)
+        if (latest) {
+          tables.set(latest.id, latest)
+          checkpoints.set(latest.id, savedPlaySummary(latest))
+          broadcastTable(latest)
+        } else {
+          const gameId = await findRecordedPlayGame(table.id)
+          if (gameId) return finishedTable(table.id, gameId)
+        }
+      } catch {
+        return reply({ type: 'error', message: 'Could not restore the saved table. Try reopening it from Play.' })
+      }
+    }
+    if (!(error instanceof PlayStateError)) console.error('Could not write Commander game state', error)
+    reply({
+      type: 'error',
+      message: error instanceof PlayStateError ? error.message : failure,
+    })
+  } finally {
+    pendingWrites.delete(table.id)
+    publishPresence()
+  }
+}
+
+// Mats are cosmetic: a table still opens when they cannot be read.
+async function refreshTablePrefs(table: PlayTable) {
+  try {
+    return applyTablePrefs(table, await loadTablePrefs(table.players))
+  } catch (error) {
+    console.error('Could not load table preferences', error)
+    return false
+  }
+}
+
+async function setPlaymat(state: PlayPeer, value: unknown) {
+  const url = normalizePlaymat(value)
+  if (url === null) return send(state.peer, { type: 'error', message: 'Use an http or https image link of at most 500 characters.' })
+  try {
+    await savePlaymat(state.name, url)
+  } catch (error) {
+    console.error('Could not save playing mat', error)
+    return send(state.peer, { type: 'error', message: 'Could not save your playing mat. Try again.' })
+  }
+  // Every open table you sit at shows the new mat right away.
+  for (const table of tables.values()) {
+    const seat = table.players.find(player => player.key === state.key)
+    if (!seat) continue
+    seat.playmat = url || undefined
+    broadcastTable(table)
+  }
+}
+
+async function setTapLeft(state: PlayPeer, value: unknown) {
+  if (typeof value !== 'boolean') return send(state.peer, { type: 'error', message: 'That action is unavailable.' })
+  try {
+    await saveTapLeft(state.name, value)
+  } catch (error) {
+    console.error('Could not save tap direction', error)
+    return send(state.peer, { type: 'error', message: 'Could not save your tap direction. Try again.' })
+  }
+  // Every open table you sit at turns your tapped cards the new way right away.
+  for (const table of tables.values()) {
+    const seat = table.players.find(player => player.key === state.key)
+    if (!seat) continue
+    seat.tapLeft = value || undefined
+    broadcastTable(table)
+  }
+}
+
+// The sleeve goes with the commander you play at this table, not with every deck you own.
+async function setSleeve(state: PlayPeer, table: PlayTable, value: unknown) {
+  const sleeve = normalizeSleeve(value)
+  if (sleeve === null) return send(state.peer, { type: 'error', message: 'Use an http or https image link of at most 500 characters.' })
+  const commanderName = table.players.find(player => player.key === state.key)?.commanderName ?? ''
+  const commander = sleeveKey(commanderName)
+  if (!commander) return send(state.peer, { type: 'error', message: 'That action is unavailable.' })
+  try {
+    await saveSleeve(state.name, commanderName, sleeve)
+  } catch (error) {
+    console.error('Could not save card sleeve', error)
+    return send(state.peer, { type: 'error', message: 'Could not save your card sleeve. Try again.' })
+  }
+  // Every open table where you play this commander shows the new sleeve right away.
+  for (const room of tables.values()) {
+    const seat = room.players.find(player => player.key === state.key)
+    if (!seat || sleeveKey(seat.commanderName) !== commander) continue
+    seat.sleeve = sleeve
+    broadcastTable(room)
+  }
+}
+
+async function setManualLands(state: PlayPeer, value: unknown) {
+  if (typeof value !== 'boolean') return send(state.peer, { type: 'error', message: 'That action is unavailable.' })
+  try {
+    await saveManualLands(state.name, value)
+  } catch (error) {
+    console.error('Could not save land placement', error)
+    return send(state.peer, { type: 'error', message: 'Could not save how your lands are placed. Try again.' })
+  }
+  // Every open table you sit at lines up, or frees, your lands right away.
+  for (const table of tables.values()) {
+    const seat = table.players.find(player => player.key === state.key)
+    if (!seat) continue
+    seat.manualLands = value || undefined
+    broadcastTable(table)
+  }
+}
+
+function readyToLaunch(pod: Pod) {
+  return pod.members.size >= 2 && [...pod.members.values()].every((member) => {
+    const state = pod.ready.get(member.key)
+    return member.accepted && member.commander && state && isActive(state)
+  })
+}
+
+function notifyPod(pod: Pod, message: string, except?: string) {
+  for (const state of peers.values()) {
+    if (!state.table && state.key !== except && pods.get(state.key) === pod) send(state.peer, { type: 'error', message })
+  }
+}
+
+function notifyPlayer(key: string, message: string) {
+  for (const state of peers.values()) {
+    if (!state.table && state.key === key) send(state.peer, { type: 'notice', message })
+  }
+}
+
+// A notice for everyone who accepted a place in the pod, but one player.
+function noticePod(pod: Pod, message: string, except: string) {
+  for (const member of pod.members.values()) {
+    if (member.key !== except && member.accepted) notifyPlayer(member.key, message)
+  }
+}
+
+// The host can take anyone out; other members only withdraw open invitations they sent.
+function canRemove(pod: Pod, key: string, target: PodMember) {
+  return key === pod.host || (!target.accepted && target.invitedBy === key)
+}
+
+async function handlePod(state: PlayPeer, payload: Record<string, unknown>) {
+  const { peer, key } = state
+  const fail = (message: string) => send(peer, { type: 'error', message })
+  if (payload.type === 'presence') {
+    state.active = payload.active === true
+    publishPresence()
+    send(peer, { type: 'pong' })
+    return
+  }
+  if (payload.type === 'delete-table') return await deleteTable(state, payload.id)
+  const pod = pods.get(key)
+  if (payload.type === 'invite') {
+    // The pod is built one player at a time, by anyone in it; each invitee decides for themselves.
+    const name = typeof payload.name === 'string' ? payload.name.trim() : ''
+    const target = normalizeDeckIdentityKey(name)
+    if (!target || name.length > 100 || target === key) return fail('Choose another player to invite.')
+    if (pod && !pod.members.get(key)?.accepted) return fail('Accept the invitation before you invite others.')
+    if (pod?.starting || pod?.committing) return
+    if (pod?.members.has(target)) return publishPresence(state)
+    if (pods.has(target)) return fail(`${name} is already in a pod.`)
+    const online = isOnline(target)
+    if (!online && isPlaying(target)) return fail(`${name} is in a game right now.`)
+    if (!online && !isPlayerConnected(target)) return fail(`${name} is not online right now.`)
+    if (pod && pod.members.size >= MAX_POD) return fail('A pod holds at most five players.')
+    const lobby = pod ?? openPod(state, commanderFrom(payload.commander))
+    lobby.members.set(target, { key: target, name, commander: '', accepted: false, invitedBy: key })
+    lobby.pendingTable = undefined
+    lobby.updatedAt = Date.now()
+    pods.set(target, lobby)
+    publishPresence()
+    if (!online) void pushInvitation(target, state.name).catch(error => console.warn('[Push] Could not send an invitation', (error as Error)?.message))
+    return
+  }
+  if (payload.type === 'join') {
+    // An open pod takes anyone until its game starts: they join accepted and choose a commander.
+    const target = [...new Set(pods.values())].find(entry => entry.id === payload.id)
+    if (pod) return fail(pod === target ? 'You are already in this pod.' : 'Leave your pod before you join another.')
+    if (!target || target.starting || target.committing) return fail('That pod is no longer open.')
+    if (target.members.size >= MAX_POD) return fail('That pod is full.')
+    target.members.set(key, { key, name: state.name, commander: '', accepted: true })
+    target.pendingTable = undefined
+    target.updatedAt = Date.now()
+    pods.set(key, target)
+    noticePod(target, `${state.name} joined the pod.`, key)
+    publishPresence()
+    return
+  }
+  if (!pod || payload.id !== pod.id) return fail('This invitation has ended.')
+  if (pod.committing || (pod.starting && !['unready', 'leave', 'decline'].includes(payload.type as string))) return
+  const member = pod.members.get(key)!
+  pod.updatedAt = Date.now()
+  if (payload.type === 'uninvite') {
+    const target = normalizeDeckIdentityKey(typeof payload.name === 'string' ? payload.name : '')
+    const removed = pod.members.get(target)
+    if (target === key || !removed || !canRemove(pod, key, removed)) return publishPresence(state)
+    notifyPlayer(target, removed.accepted ? 'You were taken out of the pod.' : 'The invitation was withdrawn.')
+    dropMember(pod, target)
+  } else if (payload.type === 'leave' || payload.type === 'decline') {
+    if (key === pod.host) {
+      notifyPod(pod, 'The host cancelled the pod.', key)
+      removePod(pod)
+    } else {
+      // Everyone left in the pod hears it, as any of them can invite someone in their place.
+      noticePod(pod, `${member.name} ${member.accepted ? 'left the pod' : 'declined the invitation'}.`, key)
+      dropMember(pod, key)
+    }
+  } else if (payload.type === 'accept') {
+    member.accepted = true
+  } else if (payload.type === 'pick') {
+    const commander = commanderFrom(payload.commander)
+    if (!member.accepted || !commander) return fail('Accept the invitation, then choose a commander.')
+    // A different commander means a different deck: ready up again with it.
+    member.commander = commander
+    pod.ready.delete(key)
+    pod.pendingTable = undefined
+  } else if (payload.type === 'ready') {
+    // Readying up answers the invitation too, so it works from any tab, not only the notification.
+    member.accepted = true
+    const commander = commanderFrom(payload.commander)
+    if (commander && commander !== member.commander) {
+      member.commander = commander
+      pod.pendingTable = undefined
+    }
+    if (!member.commander) {
+      publishPresence()
+      return fail('Choose your commander before you ready up.')
+    }
+    if (!isActive(state)) return fail('Keep the app or its waiting window visible to ready up.')
+    pod.ready.set(key, state)
+  } else if (payload.type === 'unready') {
+    if (pod.ready.get(key) === state) pod.ready.delete(key)
+  } else if (payload.type === 'launch') {
+    if (!readyToLaunch(pod)) return fail('Everyone needs to accept, choose a commander and be ready.')
+    pod.starting = true
+    publishPresence()
+    const picks = podPicks(pod)
+    try {
+      let table = pod.pendingTable
+      if (!table) {
+        table = createPlayTable(await importPlayDecks(picks))
+        await refreshTablePrefs(table)
+      }
+      if (pods.get(key) !== pod) return
+      if (!readyToLaunch(pod)) return notifyPod(pod, 'A player became unavailable while the decks were loading.')
+      pod.committing = true
+      const ready = [...pod.ready]
+      pod.pendingTable = table
+      await insertPlayCheckpoint(table)
+      tables.set(table.id, table)
+      checkpoints.set(table.id, savedPlaySummary(table))
+      for (const [player, entry] of ready) {
+        recentTable.set(player, table.id)
+        send(entry.peer, { type: 'launched', table: table.id })
+      }
+      removePod(pod)
+    } catch (error) {
+      const expected = error instanceof Error && picks.some(pick => error.message.startsWith(pick.name + ' '))
+      if (!expected) console.error('Unable to load table decks', error)
+      notifyPod(pod, expected ? (error as Error).message : pod.committing
+        ? 'Could not save the starting table. Try creating the table again.'
+        : 'Could not load the cardpool decks. Try creating the table again.')
+    } finally {
+      pod.starting = false
+      pod.committing = false
+      publishPresence()
+    }
+    return
+  }
+  publishPresence()
+}
+
+// Which table the socket opens, once the player is known. A Response is the refusal.
+async function prepareTable(context: Record<string, unknown>, url: string): Promise<Response | undefined> {
+  const admin = isAdminUser(useRuntimeConfig().admins, context.playerName as string)
+  context.playAdmin = admin
+  prune()
+  const tableId = new URL(url).searchParams.get('table')
+  if (!tableId) return
+  if (!/^[\da-f-]{36}$/i.test(tableId)) return new Response('Table unavailable', { status: 404 })
+  let table = tables.get(tableId)
+  if (!table) {
+    try {
+      const saved = await loadPlayCheckpoint(tableId)
+      table = finishedIds.has(tableId) ? undefined : tables.get(tableId) ?? saved
+      if (!table) {
+        const gameId = await findRecordedPlayGame(tableId)
+        if (!gameId) return new Response('Table unavailable', { status: 404 })
+        context.recordedGame = gameId
+        return
+      }
+      if (!admin && !table.players.some(player => player.key === context.playerKey)) {
+        return new Response('Table unavailable', { status: 404 })
+      }
+      await refreshTablePrefs(table)
+      tables.set(tableId, tables.get(tableId) ?? table)
+      table = tables.get(tableId)!
+      checkpoints.set(tableId, savedPlaySummary(table))
+    } catch {
+      return new Response('Could not load the saved table', { status: 503 })
+    }
+  }
+  // Players reconnect to their seat; anyone else may watch a running game.
+  const seated = table.players.some(player => player.key === context.playerKey)
+  if (!seated && !admin && !isPlayTableRunning(table)) return new Response('Table unavailable', { status: 404 })
+  context.table = tableId
+  context.spectator = !seated
+}
+
+async function admit(peer: Peer) {
+  const recorded = peer.context.recordedGame
+  if (typeof recorded === 'string') {
+    send(peer, { type: 'finished', gameId: recorded })
+    return peer.close(1000)
+  }
+  const key = peer.context.playerKey as string
+  const name = peer.context.playerName as string
+  const table = peer.context.table as string | undefined
+  const spectator = peer.context.spectator === true
+  const admin = peer.context.playAdmin === true
+  const state: PlayPeer = { peer, key, name, table, spectator, admin, active: false, seenAt: Date.now() }
+  peers.set(peer.id, state)
+  if (table) {
+    const room = tables.get(table)
+    if (!room) return peer.close(1008, 'Table unavailable')
+    room.updatedAt = Date.now()
+    if (!spectator) recentTable.set(key, room.id)
+    // Everyone at the table sees who came back or who is watching now.
+    broadcastTable(room)
+    publishPresence()
+  } else {
+    publishPresence(state)
+    try {
+      for (const summary of await listPlayCheckpoints(key, admin)) {
+        if (!finishedIds.has(summary.id) && !checkpoints.has(summary.id)) checkpoints.set(summary.id, summary)
+      }
+      publishPresence()
+    } catch {
+      send(peer, { type: 'error', message: 'Could not load saved games. Reload Play to try again.' })
+    }
+  }
+}
+
+export default defineWebSocketHandler({
+  async upgrade(request) {
+    const rejection = await authorizeRealtime(request)
+    if (rejection) return rejection
+    // An app that authenticates with its first message gets its table checked then.
+    request.context.upgradeUrl = request.url
+    if (request.context.awaitingAuth) return
+    return await prepareTable(request.context, request.url)
+  },
+  async open(peer) {
+    if (peer.context.awaitingAuth) return startRealtimeAuthTimer(peer)
+    await admit(peer)
+  },
+  async message(peer, message) {
+    if (peer.context.awaitingAuth) {
+      if (!await authenticateRealtimeMessage(peer, message)) return
+      const rejection = await prepareTable(peer.context, String(peer.context.upgradeUrl ?? peer.request.url))
+      if (rejection) return peer.close(1008, await rejection.text())
+      return await admit(peer)
+    }
+    const state = peers.get(peer.id)
+    if (!state || !hasRealtimeSession(peer)) return peer.close(1008, 'Session expired')
+    if (message.uint8Array().length > 4096) return peer.close(1009, 'Message too large')
+    let payload: Record<string, unknown>
+    try {
+      payload = message.json()
+      if (!payload || typeof payload !== 'object') return peer.close(1008, 'Invalid message')
+    } catch {
+      return peer.close(1008, 'Invalid message')
+    }
+    state.seenAt = Date.now()
+    // The hot path: up to 20 a second per player, so it skips pruning and every table check.
+    if (payload.type === 'cursor') {
+      const room = state.table ? tables.get(state.table) : undefined
+      if (room) relayCursor(state, room, payload)
+      return
+    }
+    prune()
+    if (!state.table) return await handlePod(state, payload)
+    const table = tables.get(state.table)
+    if (!table) return peer.close(1008, 'Table unavailable')
+    if (payload.type === 'ping') {
+      table.updatedAt = Date.now()
+      return send(peer, { type: 'pong' })
+    }
+    if (pendingWrites.has(table.id)) return send(peer, { type: 'error', message: 'The table is saving. Try the action again in a moment.' })
+    // Any player proposes the result and everyone else at the table confirms it; an admin
+    // watching records it directly.
+    if (payload.type === 'finish') {
+      if (state.spectator && !state.admin) return send(peer, { type: 'error', message: 'Only the players at the table can finish the game.' })
+      if (table.finishVote) return send(peer, { type: 'error', message: 'A result is already waiting for the table to confirm it.' })
+      if (table.restartVote) return send(peer, { type: 'error', message: 'Settle the restart vote before finishing the game.' })
+      return await checkpointAction(state, table, (next, online) =>
+        proposeFinish(next, state.key, validatePlacements(next, payload.placements), online), RESULT_UNSAVED)
+    }
+    // Ends the game for everyone without writing a result.
+    if (payload.type === 'discard') return await deleteTable(state, table.id)
+    if (state.spectator) return send(peer, { type: 'error', message: 'Spectators cannot change the table.' })
+    if (payload.type === 'finishVote') {
+      return await checkpointAction(state, table, next => voteFinish(next, state.key, payload.accept), RESULT_UNSAVED)
+    }
+    if (payload.type === 'playmat') return await setPlaymat(state, payload.url)
+    if (payload.type === 'tap') return await setTapLeft(state, payload.left)
+    if (payload.type === 'lands') return await setManualLands(state, payload.manual)
+    if (payload.type === 'sleeve') return await setSleeve(state, table, payload.sleeve)
+    const action = payload.action as Record<string, unknown> | undefined
+    if (payload.type === 'action' && typeof action?.type === 'string' && CHECKPOINTED.has(action.type)) {
+      return await checkpointAction(state, table, (next, online) => applyTableAction(next, state.key, action, online))
+    }
+    if (payload.type !== 'action' || !applyTableAction(table, state.key, action, audienceOf(table).online)) {
+      return send(peer, { type: 'error', message: 'That action is unavailable.' })
+    }
+    table.updatedAt = Date.now()
+    broadcastTable(table)
+    publishPresence()
+  },
+  close(peer) {
+    clearRealtimeAuthTimer(peer)
+    const state = peers.get(peer.id)
+    if (!state) return
+    peers.delete(peer.id)
+    hideCursor(state)
+    const pod = pods.get(state.key)
+    if (pod?.ready.get(state.key) === state) pod.ready.delete(state.key)
+    const room = state.table ? tables.get(state.table) : undefined
+    if (room) {
+      broadcastTable(room)
+      // A restart or a result waiting on a player who just left goes on without them: it goes
+      // through if they were the last one, and otherwise waits on fewer players.
+      const waitsOn = (vote?: { required: string[], accepted: string[] }) =>
+        Boolean(vote?.required.includes(state.key) && !vote.accepted.includes(state.key))
+      const settles = !pendingWrites.has(room.id) && !audienceOf(room).online.has(state.key) &&
+        (waitsOn(room.restartVote) || waitsOn(room.finishVote))
+      if (settles) {
+        void checkpointAction(undefined, room, (next, online) => {
+          settleRestartVote(next, online)
+          return true
+        })
+      }
+    }
+    publishPresence()
+  },
+})

@@ -1,19 +1,32 @@
 import {
+  compareGamesChronological,
   computeLeagueState,
   type LeagueComputationInput,
   type LeagueComputationResult,
 } from '~/utils/league/engine'
+import { buildLeagueProjection, type LeagueProjection } from '~/utils/league/projection'
+import { setRuntimeLeagueSettings } from '~/utils/leagueSettings'
 
-export interface LeagueWorkerRequest {
+export interface LeagueWorkerComputeRequest {
+  type: 'compute'
   id: number
   input: LeagueComputationInput
   /** Identifies the app build; null disables the result cache (e.g. in dev). */
   cacheVersion: string | null
 }
 
+/** Projects the league state this worker computed last, so it is not sent back and forth. */
+export interface LeagueWorkerProjectRequest {
+  id: number
+  type: 'project'
+}
+
+export type LeagueWorkerRequest = LeagueWorkerComputeRequest | LeagueWorkerProjectRequest
+
 export type LeagueWorkerResponse =
   | { id: number; type: 'progress'; current: number; total: number }
   | { id: number; type: 'result'; result: LeagueComputationResult; fromCache: boolean }
+  | { id: number; type: 'projection'; projection: LeagueProjection | null }
   | { id: number; type: 'error'; message: string }
 
 const DB_NAME = 'league-cache'
@@ -27,9 +40,15 @@ const scope = self as unknown as {
   onmessage: ((event: MessageEvent<LeagueWorkerRequest>) => void) | null
 }
 
+let latest: { input: LeagueComputationInput; result: LeagueComputationResult } | null = null
+
 scope.onmessage = async (event: MessageEvent<LeagueWorkerRequest>) => {
-  const { id, input, cacheVersion } = event.data
   const post = (message: LeagueWorkerResponse) => scope.postMessage(message)
+  if (event.data.type === 'project') {
+    await project(event.data.id, post)
+    return
+  }
+  const { id, input, cacheVersion } = event.data
 
   try {
     // The replay depends on its input, the scoring code (build) and the current day
@@ -41,6 +60,9 @@ scope.onmessage = async (event: MessageEvent<LeagueWorkerRequest>) => {
     if (cacheKey) {
       const cached = await readCachedResult(cacheKey)
       if (cached) {
+        // Point tables are read from the runtime settings, which only a replay sets.
+        setRuntimeLeagueSettings(input.rawSettings)
+        latest = { input, result: cached }
         post({ id, type: 'result', result: cached, fromCache: true })
         return
       }
@@ -53,9 +75,26 @@ scope.onmessage = async (event: MessageEvent<LeagueWorkerRequest>) => {
         }
       },
     })
+    latest = { input, result }
     post({ id, type: 'result', result, fromCache: false })
 
     if (cacheKey) await writeCachedResult(cacheKey, result)
+  } catch (error) {
+    post({ id, type: 'error', message: error instanceof Error ? error.message : String(error) })
+  }
+}
+
+async function project(id: number, post: (message: LeagueWorkerResponse) => void) {
+  try {
+    if (!latest) throw new Error('No league state to project')
+    const { input, result } = latest
+    const projection = await buildLeagueProjection({
+      games: [...result.games].sort(compareGamesChronological),
+      gameRecords: result.gameRecords,
+      players: result.players,
+      settings: input.rawSettings,
+    })
+    post({ id, type: 'projection', projection })
   } catch (error) {
     post({ id, type: 'error', message: error instanceof Error ? error.message : String(error) })
   }

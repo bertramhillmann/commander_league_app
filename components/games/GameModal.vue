@@ -30,6 +30,7 @@ const emit = defineEmits<{
 
 const { games } = useLeagueState()
 const modalRef = ref<HTMLElement | null>(null)
+useScrollLock(() => Boolean(props.gameId))
 
 const game = computed(() => {
   if (!props.gameId) return null
@@ -88,7 +89,7 @@ onBeforeUnmount(() => {
   justify-content: center;
   border-radius: 50%;
   border: 1px solid rgba($border-color, 0.8);
-  background: rgba(20, 18, 36, 0.95);
+  background: rgba(15, 14, 12, 0.95);
   color: $color-text-muted;
   font-size: 16px;
   line-height: 1;

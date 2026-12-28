@@ -1,11 +1,14 @@
 import { connectToDatabase } from '../../utils/mongoose'
 import { Settings } from '../../models/Settings'
 import { Player } from '../../models/Player'
-import { addCardsToPlayerCardpool, ensurePlayerExists } from '../../utils/playerData'
+import mongoose from 'mongoose'
+import { ensurePlayerExists } from '../../utils/playerData'
+import { loosterCardPrinting, syncPurchaseCards } from '../../utils/cardpoolCards'
 import { getPlayerSession, isAdminUser } from '../../utils/playerAuth'
 import { normalizeEuroPrice, parsePurchaseDate, validateAndCanonicalizeOptionalCards } from '../../utils/purchases'
 import { formatPlayerName } from '~/utils/playerNames'
-import { DEFAULT_LOOSTER_COST } from '~/utils/leagueSettings'
+import { assertStandardSet } from '../../utils/standardSetRestriction'
+import { resolveLoosterCost } from '../../utils/loosterCost'
 
 type PurchaseImportEntry = {
   player?: string
@@ -40,9 +43,20 @@ export default defineEventHandler(async (event) => {
   await connectToDatabase()
 
   const settingsDoc = await Settings.findOne({ key: 'league' }).lean()
-  const loosterCost = Number.isFinite(Number(settingsDoc?.shop?.loosterCost))
-    ? Number(settingsDoc?.shop?.loosterCost)
-    : DEFAULT_LOOSTER_COST
+  const loosterCost = await resolveLoosterCost(settingsDoc?.shop)
+
+  const onlyStandardSets = settingsDoc?.shop?.standardSetsOnly === true
+  if (onlyStandardSets) {
+    // Checked before anything is saved, so an import is taken whole or not at all.
+    for (const [index, entry] of entries.entries()) {
+      if (((entry.type ?? 'looster').trim() || 'looster') !== 'looster') continue
+      try {
+        assertStandardSet(entry.set, 'Looster')
+      } catch (error: any) {
+        throw createError({ statusCode: 400, statusMessage: `Entry ${index + 1}: ${error?.statusMessage ?? 'set not allowed'}` })
+      }
+    }
+  }
 
   let importedCount = 0
 
@@ -65,11 +79,13 @@ export default defineEventHandler(async (event) => {
     const cards = await validateAndCanonicalizeOptionalCards(entry.cards, set)
 
     await ensurePlayerExists(playerName)
+    const purchaseId = new mongoose.Types.ObjectId()
     await Player.updateOne(
       { name: playerName },
       {
         $push: {
           purchases: {
+            _id: purchaseId,
             name: purchaseName,
             type,
             cost: loosterCost,
@@ -84,7 +100,7 @@ export default defineEventHandler(async (event) => {
     )
 
     if (cards.length > 0) {
-      await addCardsToPlayerCardpool(playerName, cards)
+      await syncPurchaseCards(playerName, purchaseId.toString(), cards, (name) => loosterCardPrinting(name, [], set))
     }
 
     importedCount += 1

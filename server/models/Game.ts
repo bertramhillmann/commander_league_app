@@ -1,4 +1,35 @@
 import mongoose, { Schema, Document, Model } from 'mongoose'
+import { leagueYearForDate } from '~/utils/leagueSettings'
+import { PLAY_ZONES, type PlayZone } from '~/utils/play'
+
+// Statistics recorded by the online table (/play/table); games entered by hand have none.
+export interface IGameCommanderStats {
+  name: string
+  /** Play time (see IGamePlayStats.durationMs) the commander spent in each zone; null when tracking began mid-game. */
+  zoneMs: Record<PlayZone, number> | null
+  /** Commander damage it had dealt by the end, per player hit. */
+  damageTo: { player: string, amount: number }[]
+  damageDealt: number
+}
+
+export interface IGamePlayerPlayStats {
+  /** Cards drawn during the game, opening hands and mulligans not counted; null when tracking began mid-game. */
+  cardsDrawn: number | null
+  graveyardSize: number
+  commanders: IGameCommanderStats[]
+}
+
+export interface IGamePlayStats {
+  startedAt: Date
+  /** When one player was left in the game, or else the last action anyone took. */
+  endedAt: Date
+  /**
+   * Play time: real time with every pause taken out. A gap between two interactions (actions or
+   * cursor movement) counts for at most a minute. Null when tracking began mid-game.
+   */
+  durationMs: number | null
+  turns: number
+}
 
 export interface IGamePlayer {
   name: string
@@ -6,7 +37,10 @@ export interface IGamePlayer {
   placement: number
   points: number | null
   eliminations: number | null
+  // Name of the player who eliminated this one, when it was recorded.
+  eliminatedBy?: string | null
   commanderCasts: number | null
+  playStats?: IGamePlayerPlayStats
   decklist: {
     deckId: string
     name: string
@@ -22,10 +56,51 @@ export interface IGamePlayer {
 
 export interface IGame extends Document {
   gameId: string
+  sourceTableId?: string
   date: Date
+  /** League year the game belongs to; set from the game's date when it is added. */
+  league?: number
   hidden: boolean
   players: IGamePlayer[]
+  playStats?: IGamePlayStats
 }
+
+const ZoneTimeSchema = new Schema<Record<PlayZone, number>>(
+  Object.fromEntries(Object.keys(PLAY_ZONES).map(zone => [zone, { type: Number, default: 0 }])),
+  { _id: false }
+)
+
+const CommanderStatsSchema = new Schema<IGameCommanderStats>(
+  {
+    name: { type: String, required: true },
+    zoneMs: { type: ZoneTimeSchema, default: null },
+    damageTo: {
+      type: [{ _id: false, player: { type: String, required: true }, amount: { type: Number, required: true } }],
+      default: [],
+    },
+    damageDealt: { type: Number, default: 0 },
+  },
+  { _id: false }
+)
+
+const PlayerPlayStatsSchema = new Schema<IGamePlayerPlayStats>(
+  {
+    cardsDrawn: { type: Number, default: null },
+    graveyardSize: { type: Number, default: 0 },
+    commanders: { type: [CommanderStatsSchema], default: [] },
+  },
+  { _id: false }
+)
+
+const GamePlayStatsSchema = new Schema<IGamePlayStats>(
+  {
+    startedAt: { type: Date, required: true },
+    endedAt: { type: Date, required: true },
+    durationMs: { type: Number, default: null },
+    turns: { type: Number, required: true },
+  },
+  { _id: false }
+)
 
 const GamePlayerSchema = new Schema<IGamePlayer>(
   {
@@ -34,7 +109,9 @@ const GamePlayerSchema = new Schema<IGamePlayer>(
     placement: { type: Number, required: true, min: 1 },
     points: { type: Number, default: null },
     eliminations: { type: Number, default: null },
+    eliminatedBy: { type: String, default: null },
     commanderCasts: { type: Number, default: null },
+    playStats: { type: PlayerPlayStatsSchema, default: undefined },
     decklist: {
       type: {
         deckId: { type: String, required: true },
@@ -59,12 +136,22 @@ const GamePlayerSchema = new Schema<IGamePlayer>(
 const GameSchema = new Schema<IGame>(
   {
     gameId: { type: String, required: true, unique: true },
+    sourceTableId: { type: String, unique: true, sparse: true },
     date: { type: Date, required: true, default: Date.now },
+    league: { type: Number, index: true },
     hidden: { type: Boolean, required: true, default: false, index: true },
     players: { type: [GamePlayerSchema], required: true },
+    playStats: { type: GamePlayStatsSchema, default: undefined },
   },
   { timestamps: true }
 )
+
+// Every new game is flagged with the league (year) of its date.
+GameSchema.pre('validate', function () {
+  if (this.league == null && this.date) {
+    this.league = leagueYearForDate(this.date) ?? undefined
+  }
+})
 
 export const Game: Model<IGame> =
   mongoose.models.Game ?? mongoose.model<IGame>('Game', GameSchema)

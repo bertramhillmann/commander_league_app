@@ -1,39 +1,39 @@
 import {
-  DEFAULT_ACHIEVEMENTS,
   DEFAULT_BASE_RATINGS,
-  DEFAULT_LEVEL_THRESHOLDS,
-  DEFAULT_MAX_LEVEL,
-  DEFAULT_WIN_BONUS_XP,
-  DEFAULT_XP_PER_GAME,
-  type AchievementDef,
   type PlacementRating,
 } from '~/utils/scoringDefaults'
+import { normalizeLeagueEvents, type LeagueEvents } from '~/utils/leagueEvents'
+import { normalizeStarterSets, type StarterSet } from '~/utils/starterSets'
+import { leagueDayEnd, leagueDayStart, leagueYearOf } from '~/utils/timeZone'
 
-export type StandingsAdjustmentMode = 'compensation' | 'freeGames' | 'penaltyGames'
-export type PlayerRankingSystem = 'classic' | 'player_rating_based'
-
-export const DEFAULT_FREE_GAMES_BASELINE_AVG = 0.5
-export const DEFAULT_FREE_GAMES_CONSECUTIVE_PENALTY = 0.01
-export const DEFAULT_FREE_GAMES_MIN_AVG = 0.3
-export const DEFAULT_FREE_GAMES_GRACE_MISSES = 3
-export const DEFAULT_PENALTY_FACTOR = 0.88
 export const DEFAULT_LOOSTER_COST = 2.4
 export const DEFAULT_COMMANDER_SLOT_2_COST = 5
 export const DEFAULT_COMMANDER_SLOT_3_COST = 10
-export const MIN_GAMES_FOR_PENALTY_MODE = 30
+/** Percent of the euro price of a bought Looster that the buyer owes the prize pool. */
+export const DEFAULT_LOOSTER_PRIZE_POOL_SHARE = 50
+
+/** When a shop item goes on sale: at the start of a season, or on a date (YYYY-MM-DD) when one is set. */
+export interface ShopRelease {
+  season: number
+  date: string
+}
+
+export const DEFAULT_COMMANDER_SLOT_2_RELEASE: ShopRelease = { season: 3, date: '' }
+export const DEFAULT_COMMANDER_SLOT_3_RELEASE: ShopRelease = { season: 4, date: '' }
 export const DEFAULT_PLAYER_RATING_MIN = 0
 export const DEFAULT_PLAYER_RATING_MAX = 4000
 export const DEFAULT_PLAYER_RATING_PROVISIONAL_GAMES = 10
 export const DEFAULT_PLAYER_RATING_ACTIVITY_GAMES_FOR_MAX = 200
 export const DEFAULT_PLAYER_RATING_MMR_POINT_MODIFIER_MAX = 50
 export const DEFAULT_PLAYER_RATING_LPOINT_MMR_MODIFIER_ENABLED = false
-export const DEFAULT_PLAYER_RATING_SIMPLE_MMR_ENABLED = false
 export const DEFAULT_PLAYER_RATING_TOP_COMMANDERS_FOR_AVERAGE_MMR = 3
 export const DEFAULT_PLAYER_RATING_MIN_GAMES_FOR_AVERAGE_COMMANDER_MMR = 10
 export const DEFAULT_PLAYER_RATING_MISSING_COMMANDER_MMR = 0
 export const DEFAULT_STANDINGS_SEASON_COUNT = 4
+/** Games a player needs in a season; a finished season with fewer scores 0 for them. */
+export const SEASON_MINIMUM_GAMES = 10
 
-export interface StandingsSeasonalRankingConfig {
+export interface SeasonConfig {
   enabled: boolean
   leagueStartDate: string
   leagueEndDate: string
@@ -59,10 +59,21 @@ export interface PlayerRatingWeights {
   commanderMMRContext: number
   averageCommanderMMR: number
   commanderPoints: number
-  achievements: number
   clutch: number
   commanderDiversity: number
 }
+
+export const PLAYER_RATING_WEIGHT_KEYS: (keyof PlayerRatingWeights)[] = [
+  'recentPerformance',
+  'allTimePerformance',
+  'seasonPoints',
+  'winRate',
+  'commanderMMRContext',
+  'averageCommanderMMR',
+  'commanderPoints',
+  'clutch',
+  'commanderDiversity',
+]
 
 export interface PlayerRatingConfig {
   minRating: number
@@ -73,9 +84,6 @@ export interface PlayerRatingConfig {
   minimumGamesForAverageCommanderMmr: number
   missingCommanderMmr: number
   usePeakCommanderMmrForAverage: boolean
-  simpleMmr: {
-    enabled: boolean
-  }
   lPointMmrModifier: {
     enabled: boolean
   }
@@ -86,23 +94,20 @@ export interface PlayerRatingConfig {
   weights: PlayerRatingWeights
 }
 
-const DEFAULT_PLAYER_RATING_WEIGHTS: PlayerRatingWeights = {
-  recentPerformance: 0.28,
-  allTimePerformance: 0.17,
+export const DEFAULT_PLAYER_RATING_WEIGHTS: PlayerRatingWeights = {
+  recentPerformance: 0.32,
+  allTimePerformance: 0.21,
   seasonPoints: 0,
   winRate: 0.12,
   commanderMMRContext: 0.10,
   averageCommanderMMR: 0.08,
   commanderPoints: 0.05,
-  achievements: 0.08,
   clutch: 0.07,
   commanderDiversity: 0.05,
 }
 
 export interface LeagueSettingsDocument {
   points?: Partial<Record<number, PlacementRating[]>>
-  achievements?: Record<string, number>
-  playerRankingSystem?: PlayerRankingSystem
   playerRating?: {
     minRating?: number
     maxRating?: number
@@ -112,9 +117,6 @@ export interface LeagueSettingsDocument {
     minimumGamesForAverageCommanderMmr?: number
     missingCommanderMmr?: number
     usePeakCommanderMmrForAverage?: boolean
-    simpleMmr?: {
-      enabled?: boolean
-    }
     lPointMmrModifier?: {
       enabled?: boolean
     }
@@ -122,24 +124,10 @@ export interface LeagueSettingsDocument {
       enabled?: boolean
       maxModifierPercent?: number
     }
-      weights?: Partial<PlayerRatingWeights>
+    weights?: Partial<PlayerRatingWeights>
   }
-  level?: {
-    xpPerGame?: Partial<Record<number, number>>
-    winBonusXp?: Partial<Record<number, number>>
-    thresholds?: number[]
-    pointsPerLevel?: number
-  }
+  /** Stored under `standings` for compatibility with existing league documents. */
   standings?: {
-    usePerformanceModifier?: boolean
-    includeCommanderXp?: boolean
-    includeAchievementPoints?: boolean
-    adjustmentMode?: StandingsAdjustmentMode
-    freeGamesBaselineAvg?: number
-    freeGamesConsecutivePenalty?: number
-    freeGamesMinimumAvg?: number
-    freeGamesGraceMisses?: number
-    penaltyFactor?: number
     seasonalRanking?: {
       enabled?: boolean
       leagueStartDate?: string
@@ -150,40 +138,59 @@ export interface LeagueSettingsDocument {
   }
   shop?: {
     loosterCost?: number
+    /** Set `loosterCost` from the number of players (utils/loosterPoints: calcAutoLoosterCost). */
+    autoLoosterCost?: boolean
+    /** Percent (0–100) of a Looster's euro price that goes to the prize pool. */
+    loosterPrizePoolShare?: number
     commanderSlot2Cost?: number
     commanderSlot3Cost?: number
+    commanderSlot2Release?: Partial<ShopRelease>
+    commanderSlot3Release?: Partial<ShopRelease>
+    /** Loosters, drafts and starting sets only from sets that were once Standard legal (utils/standardSets). */
+    standardSetsOnly?: boolean
   }
+  /** Starting booster displays (utils/starterSets). */
+  starter?: {
+    /** "Allowed Starter Sets": the displays players choose from. */
+    sets?: StarterSet[]
+    /** "Start the league": players see only their starting display until it is complete. */
+    leagueStart?: boolean
+  }
+  /** Draft / sealed events and free dates (utils/leagueEvents). */
+  dates?: Partial<LeagueEvents>
+  /** Show the games of a past league instead of the games in the league window. */
+  demo?: {
+    enabled?: boolean
+    year?: number | null
+  }
+}
+
+export interface DemoConfig {
+  enabled: boolean
+  /** League year (the `league` field of games) shown while demo mode is on. */
+  year: number | null
 }
 
 export interface ResolvedLeagueSettings {
   points: Record<number, PlacementRating[]>
-  achievements: Record<string, AchievementDef>
-  playerRankingSystem: PlayerRankingSystem
   playerRating: PlayerRatingConfig
-  level: {
-    xpPerGame: Record<number, number>
-    winBonusXp: Record<number, number>
-    thresholds: number[]
-    maxLevel: number
-    pointsPerLevel: number
-  }
-  standings: {
-    usePerformanceModifier: boolean
-    includeCommanderXp: boolean
-    includeAchievementPoints: boolean
-    adjustmentMode: StandingsAdjustmentMode
-    freeGamesBaselineAvg: number
-    freeGamesConsecutivePenalty: number
-    freeGamesMinimumAvg: number
-    freeGamesGraceMisses: number
-    penaltyFactor: number
-    seasonalRanking: StandingsSeasonalRankingConfig
-  }
+  seasons: SeasonConfig
   shop: {
     loosterCost: number
+    autoLoosterCost: boolean
+    loosterPrizePoolShare: number
     commanderSlot2Cost: number
     commanderSlot3Cost: number
+    commanderSlot2Release: ShopRelease
+    commanderSlot3Release: ShopRelease
+    standardSetsOnly: boolean
   }
+  starter: {
+    sets: StarterSet[]
+    leagueStart: boolean
+  }
+  dates: LeagueEvents
+  demo: DemoConfig
 }
 
 let runtimeLeagueSettings: LeagueSettingsDocument | null = null
@@ -200,9 +207,9 @@ let cachedRuntimeResolution: { source: LeagueSettingsDocument | null; resolved: 
 
 /**
  * Resolved runtime settings, shared between calls until the runtime settings change.
- * Hot read-only paths (point tables, achievement definitions, XP thresholds) call this
- * thousands of times per league computation. The result must be treated as read-only;
- * use `getResolvedLeagueSettings()` to get a fresh object you may mutate.
+ * Hot read-only paths (point tables) call this thousands of times per league
+ * computation. The result must be treated as read-only; use
+ * `getResolvedLeagueSettings()` to get a fresh object you may mutate.
  */
 export function getCachedResolvedLeagueSettings(): ResolvedLeagueSettings {
   if (!cachedRuntimeResolution || cachedRuntimeResolution.source !== runtimeLeagueSettings) {
@@ -216,140 +223,111 @@ export function getCachedResolvedLeagueSettings(): ResolvedLeagueSettings {
 
 export function getResolvedLeagueSettings(settings?: LeagueSettingsDocument | null): ResolvedLeagueSettings {
   const source = settings ?? runtimeLeagueSettings ?? null
-  const points = resolvePoints(source?.points)
-  const achievements = resolveAchievements(source?.achievements)
-  const thresholds = resolveThresholds(source?.level?.thresholds)
+  const rating = source?.playerRating
+  // Components sometimes pass already-resolved settings back in; those carry `seasons`.
+  const seasonal = source?.standings?.seasonalRanking ?? (source as Partial<ResolvedLeagueSettings> | null)?.seasons
 
   return {
-    points,
-    achievements,
-    playerRankingSystem: source?.playerRankingSystem ?? 'classic',
+    points: resolvePoints(source?.points),
     playerRating: {
-      minRating: toNumberOr(source?.playerRating?.minRating, DEFAULT_PLAYER_RATING_MIN),
-      maxRating: toNumberOr(source?.playerRating?.maxRating, DEFAULT_PLAYER_RATING_MAX),
+      minRating: toNumberOr(rating?.minRating, DEFAULT_PLAYER_RATING_MIN),
+      maxRating: toNumberOr(rating?.maxRating, DEFAULT_PLAYER_RATING_MAX),
       provisionalGames: Math.max(1, Math.round(toNumberOr(
-        source?.playerRating?.provisionalGames,
+        rating?.provisionalGames,
         DEFAULT_PLAYER_RATING_PROVISIONAL_GAMES,
       ))),
       activityGamesForMax: Math.max(1, Math.round(toNumberOr(
-        source?.playerRating?.activityGamesForMax,
+        rating?.activityGamesForMax,
         DEFAULT_PLAYER_RATING_ACTIVITY_GAMES_FOR_MAX,
       ))),
       topCommandersForAverageMmr: Math.max(1, Math.round(toNumberOr(
-        source?.playerRating?.topCommandersForAverageMmr,
+        rating?.topCommandersForAverageMmr,
         DEFAULT_PLAYER_RATING_TOP_COMMANDERS_FOR_AVERAGE_MMR,
       ))),
       minimumGamesForAverageCommanderMmr: Math.max(1, Math.round(toNumberOr(
-        source?.playerRating?.minimumGamesForAverageCommanderMmr,
+        rating?.minimumGamesForAverageCommanderMmr,
         DEFAULT_PLAYER_RATING_MIN_GAMES_FOR_AVERAGE_COMMANDER_MMR,
       ))),
-      missingCommanderMmr: toNumberOr(
-        source?.playerRating?.missingCommanderMmr,
-        DEFAULT_PLAYER_RATING_MISSING_COMMANDER_MMR,
-      ),
-      usePeakCommanderMmrForAverage: source?.playerRating?.usePeakCommanderMmrForAverage ?? false,
-      simpleMmr: {
-        enabled: source?.playerRating?.simpleMmr?.enabled ?? DEFAULT_PLAYER_RATING_SIMPLE_MMR_ENABLED,
-      },
+      missingCommanderMmr: toNumberOr(rating?.missingCommanderMmr, DEFAULT_PLAYER_RATING_MISSING_COMMANDER_MMR),
+      usePeakCommanderMmrForAverage: rating?.usePeakCommanderMmrForAverage ?? false,
       lPointMmrModifier: {
-        enabled: source?.playerRating?.lPointMmrModifier?.enabled ?? DEFAULT_PLAYER_RATING_LPOINT_MMR_MODIFIER_ENABLED,
+        enabled: rating?.lPointMmrModifier?.enabled ?? DEFAULT_PLAYER_RATING_LPOINT_MMR_MODIFIER_ENABLED,
       },
       commanderMMRPointModifier: {
-        enabled: source?.playerRating?.commanderMMRPointModifier?.enabled ?? true,
+        enabled: rating?.commanderMMRPointModifier?.enabled ?? true,
         maxModifierPercent: Math.max(0, toNumberOr(
-          source?.playerRating?.commanderMMRPointModifier?.maxModifierPercent,
+          rating?.commanderMMRPointModifier?.maxModifierPercent,
           DEFAULT_PLAYER_RATING_MMR_POINT_MODIFIER_MAX,
         )),
       },
-      weights: {
-        recentPerformance: toNumberOr(
-          source?.playerRating?.weights?.recentPerformance,
-          DEFAULT_PLAYER_RATING_WEIGHTS.recentPerformance,
-        ),
-        allTimePerformance: toNumberOr(
-          source?.playerRating?.weights?.allTimePerformance,
-          DEFAULT_PLAYER_RATING_WEIGHTS.allTimePerformance,
-        ),
-        seasonPoints: toNumberOr(
-          source?.playerRating?.weights?.seasonPoints,
-          DEFAULT_PLAYER_RATING_WEIGHTS.seasonPoints,
-        ),
-        winRate: toNumberOr(
-          source?.playerRating?.weights?.winRate,
-          DEFAULT_PLAYER_RATING_WEIGHTS.winRate,
-        ),
-        commanderMMRContext: toNumberOr(
-          source?.playerRating?.weights?.commanderMMRContext,
-          DEFAULT_PLAYER_RATING_WEIGHTS.commanderMMRContext,
-        ),
-        averageCommanderMMR: toNumberOr(
-          source?.playerRating?.weights?.averageCommanderMMR,
-          DEFAULT_PLAYER_RATING_WEIGHTS.averageCommanderMMR,
-        ),
-        commanderPoints: toNumberOr(
-          source?.playerRating?.weights?.commanderPoints,
-          DEFAULT_PLAYER_RATING_WEIGHTS.commanderPoints,
-        ),
-        achievements: toNumberOr(
-          source?.playerRating?.weights?.achievements,
-          DEFAULT_PLAYER_RATING_WEIGHTS.achievements,
-        ),
-        clutch: toNumberOr(
-          source?.playerRating?.weights?.clutch,
-          DEFAULT_PLAYER_RATING_WEIGHTS.clutch,
-        ),
-        commanderDiversity: toNumberOr(
-          source?.playerRating?.weights?.commanderDiversity,
-          DEFAULT_PLAYER_RATING_WEIGHTS.commanderDiversity,
-        ),
-      },
+      weights: Object.fromEntries(
+        PLAYER_RATING_WEIGHT_KEYS.map((key) => [
+          key,
+          toNumberOr(rating?.weights?.[key], DEFAULT_PLAYER_RATING_WEIGHTS[key]),
+        ]),
+      ) as unknown as PlayerRatingWeights,
     },
-    level: {
-      xpPerGame: resolveNumericMap(DEFAULT_XP_PER_GAME, source?.level?.xpPerGame),
-      winBonusXp: resolveNumericMap(DEFAULT_WIN_BONUS_XP, source?.level?.winBonusXp),
-      thresholds,
-      maxLevel: DEFAULT_MAX_LEVEL,
-      pointsPerLevel: toNumberOr(source?.level?.pointsPerLevel, 1),
-    },
-    standings: {
-      usePerformanceModifier: source?.standings?.usePerformanceModifier ?? true,
-      includeCommanderXp: source?.standings?.includeCommanderXp ?? true,
-      includeAchievementPoints: source?.standings?.includeAchievementPoints ?? true,
-      adjustmentMode: source?.standings?.adjustmentMode ?? 'compensation',
-      freeGamesBaselineAvg: toNumberOr(source?.standings?.freeGamesBaselineAvg, DEFAULT_FREE_GAMES_BASELINE_AVG),
-      freeGamesConsecutivePenalty: toNumberOr(source?.standings?.freeGamesConsecutivePenalty, DEFAULT_FREE_GAMES_CONSECUTIVE_PENALTY),
-      freeGamesMinimumAvg: toNumberOr(source?.standings?.freeGamesMinimumAvg, DEFAULT_FREE_GAMES_MIN_AVG),
-      freeGamesGraceMisses: Math.max(0, Math.round(toNumberOr(source?.standings?.freeGamesGraceMisses, DEFAULT_FREE_GAMES_GRACE_MISSES))),
-      penaltyFactor: toNumberOr(source?.standings?.penaltyFactor, DEFAULT_PENALTY_FACTOR),
-      seasonalRanking: {
-        enabled: source?.standings?.seasonalRanking?.enabled ?? false,
-        leagueStartDate: normalizeDateInput(source?.standings?.seasonalRanking?.leagueStartDate),
-        leagueEndDate: normalizeDateInput(source?.standings?.seasonalRanking?.leagueEndDate),
-        seasonCount: Math.max(1, Math.round(toNumberOr(
-          source?.standings?.seasonalRanking?.seasonCount,
-          DEFAULT_STANDINGS_SEASON_COUNT,
-        ))),
-        seasonStartDates: (source?.standings?.seasonalRanking?.seasonStartDates ?? [])
-          .map((date) => normalizeDateInput(date)),
-      },
+    seasons: {
+      enabled: seasonal?.enabled ?? false,
+      leagueStartDate: normalizeDateInput(seasonal?.leagueStartDate),
+      leagueEndDate: normalizeDateInput(seasonal?.leagueEndDate),
+      seasonCount: Math.max(1, Math.round(toNumberOr(seasonal?.seasonCount, DEFAULT_STANDINGS_SEASON_COUNT))),
+      seasonStartDates: (seasonal?.seasonStartDates ?? []).map((date) => normalizeDateInput(date)),
     },
     shop: {
       loosterCost: toNumberOr(source?.shop?.loosterCost, DEFAULT_LOOSTER_COST),
+      autoLoosterCost: source?.shop?.autoLoosterCost === true,
+      loosterPrizePoolShare: Math.min(100, Math.max(0, toNumberOr(source?.shop?.loosterPrizePoolShare, DEFAULT_LOOSTER_PRIZE_POOL_SHARE))),
       commanderSlot2Cost: toNumberOr(source?.shop?.commanderSlot2Cost, DEFAULT_COMMANDER_SLOT_2_COST),
       commanderSlot3Cost: toNumberOr(source?.shop?.commanderSlot3Cost, DEFAULT_COMMANDER_SLOT_3_COST),
+      commanderSlot2Release: normalizeShopRelease(source?.shop?.commanderSlot2Release, DEFAULT_COMMANDER_SLOT_2_RELEASE),
+      commanderSlot3Release: normalizeShopRelease(source?.shop?.commanderSlot3Release, DEFAULT_COMMANDER_SLOT_3_RELEASE),
+      standardSetsOnly: source?.shop?.standardSetsOnly === true,
+    },
+    starter: {
+      sets: normalizeStarterSets(source?.starter?.sets),
+      leagueStart: source?.starter?.leagueStart === true,
+    },
+    dates: normalizeLeagueEvents(source?.dates),
+    demo: {
+      enabled: source?.demo?.enabled === true,
+      year: normalizeLeagueYear(source?.demo?.year),
     },
   }
 }
 
-export function getResolvedAchievementDefinitions(settings?: LeagueSettingsDocument | null) {
-  return getResolvedLeagueSettings(settings).achievements
+export function normalizeShopRelease(value: Partial<ShopRelease> | null | undefined, fallback: ShopRelease): ShopRelease {
+  return {
+    season: Math.max(1, Math.round(toNumberOr(value?.season, fallback.season))),
+    date: value ? normalizeDateInput(value.date) : fallback.date,
+  }
 }
 
-export function getResolvedAchievementDefinition(id: string, settings?: LeagueSettingsDocument | null) {
-  return getResolvedAchievementDefinitions(settings)[id]
+/** The league a game belongs to: the year (German time) in which it started. */
+export function leagueYearForDate(value: Date | string | number) {
+  return leagueYearOf(value)
 }
 
-export function buildLeagueSeasonRanges(config?: Partial<StandingsSeasonalRankingConfig> | null): LeagueSeasonRange[] {
+export function normalizeLeagueYear(value: unknown) {
+  const year = typeof value === 'string' && value.trim() ? Number(value) : value
+  return typeof year === 'number' && Number.isInteger(year) && year >= 2000 && year <= 2100 ? year : null
+}
+
+/**
+ * The league window as timestamps: games outside it are not counted or shown. It runs from
+ * midnight German time on the first day to midnight after the last one (utils/timeZone).
+ * A missing start or end date leaves that side open.
+ */
+export function getLeagueWindow(config?: Partial<SeasonConfig> | null) {
+  const start = parseDateInput(config?.leagueStartDate)
+  const end = parseDateInput(config?.leagueEndDate)
+  return {
+    startMs: start ? leagueDayStart(formatDateInput(start)) : null,
+    endMs: end ? leagueDayEnd(formatDateInput(end)) : null,
+  }
+}
+
+export function buildLeagueSeasonRanges(config?: Partial<SeasonConfig> | null): LeagueSeasonRange[] {
   const seasonCount = Math.max(1, Math.round(toNumberOr(config?.seasonCount, DEFAULT_STANDINGS_SEASON_COUNT)))
   const start = parseDateInput(config?.leagueStartDate)
   const end = parseDateInput(config?.leagueEndDate)
@@ -373,18 +351,55 @@ export function buildLeagueSeasonRanges(config?: Partial<StandingsSeasonalRankin
     const seasonEnd = nextSeasonStart
       ? new Date(Math.max(seasonStart.getTime(), nextSeasonStart.getTime() - dayMs))
       : end
+    const startDate = formatDateInput(seasonStart)
+    const endDate = formatDateInput(seasonEnd)
+    // A season's days run midnight to midnight German time: a game started before
+    // midnight counts for the day (and season) it started on.
     return {
       index,
       label: `Season ${index + 1}`,
-      startDate: formatDateInput(seasonStart),
-      endDate: formatDateInput(seasonEnd),
-      startMs: seasonStart.getTime(),
-      endMs: seasonEnd.getTime() + dayMs - 1,
+      startDate,
+      endDate,
+      startMs: leagueDayStart(startDate),
+      endMs: leagueDayEnd(endDate),
     }
   })
 }
 
-export function hasActiveSeasonalRanking(config?: Partial<StandingsSeasonalRankingConfig> | null) {
+/**
+ * A player's score for one season: their average points per game in it. A season that is over
+ * with fewer than SEASON_MINIMUM_GAMES games scores 0: it still counts, the player is not
+ * disqualified. Null when the season has not started, ended before the player's first game,
+ * or is still running and has no game of theirs yet.
+ * endsNow: the running season counts as over already (the "At League's End" view).
+ */
+export function playerSeasonScore(
+  points: number[],
+  season: Pick<LeagueSeasonRange, 'startMs' | 'endMs'>,
+  now: number,
+  firstGameMs: number | null | undefined,
+  endsNow = false,
+): number | null {
+  if (season.startMs > now) return null
+  if (typeof firstGameMs !== 'number' || !Number.isFinite(firstGameMs) || season.endMs < firstGameMs) return null
+  if ((endsNow || season.endMs < now) && points.length < SEASON_MINIMUM_GAMES) return 0
+  return points.length > 0 ? points.reduce((sum, value) => sum + value, 0) / points.length : null
+}
+
+/** Average of a player's season scores, over the started seasons that have a score. */
+export function averageSeasonScore(
+  seasonScores: Array<number | null> | undefined,
+  seasons: LeagueSeasonRange[],
+  now = Date.now(),
+): number | null {
+  const scores = seasons
+    .filter((season) => season.startMs <= now)
+    .map((season) => seasonScores?.[season.index] ?? null)
+    .filter((score): score is number => score !== null && Number.isFinite(score))
+  return scores.length ? scores.reduce((sum, score) => sum + score, 0) / scores.length : null
+}
+
+export function hasActiveSeasons(config?: Partial<SeasonConfig> | null) {
   return Boolean(config?.enabled) && buildLeagueSeasonRanges(config).length > 0
 }
 
@@ -411,7 +426,7 @@ function resolvePoints(raw?: Partial<Record<number, PlacementRating[]>>) {
 }
 
 function parseDateInput(value?: string | null) {
-  if (!value) return null
+  if (typeof value !== 'string' || !value) return null
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim())
   if (!match) return null
   const year = Number(match[1])
@@ -436,45 +451,9 @@ function formatDateInput(date: Date) {
   return `${year}-${month}-${day}`
 }
 
-function normalizeDateInput(value?: string | null) {
+export function normalizeDateInput(value?: string | null) {
   const parsed = parseDateInput(value)
   return parsed ? formatDateInput(parsed) : ''
-}
-
-function resolveAchievements(raw?: Record<string, number>) {
-  const resolved: Record<string, AchievementDef> = {}
-
-  for (const [id, def] of Object.entries(DEFAULT_ACHIEVEMENTS)) {
-    resolved[id] = {
-      ...def,
-      points: toNumberOr(raw?.[id], def.points),
-    }
-  }
-
-  return resolved
-}
-
-function resolveNumericMap(defaults: Record<number, number>, raw?: Partial<Record<number, number>>) {
-  return Object.fromEntries(
-    Object.entries(defaults).map(([key, value]) => [Number(key), toNumberOr(raw?.[Number(key)], value)]),
-  ) as Record<number, number>
-}
-
-function resolveThresholds(raw?: number[]) {
-  const defaults = DEFAULT_LEVEL_THRESHOLDS
-  if (!Array.isArray(raw) || raw.length !== defaults.length) return [...defaults]
-
-  const thresholdList = raw.map((value, index) => {
-    if (index === 0) return 0
-    return toNumberOr(value, defaults[index])
-  })
-
-  const normalized = [0]
-  for (let index = 1; index < thresholdList.length; index++) {
-    normalized[index] = Math.max(normalized[index - 1], thresholdList[index])
-  }
-
-  return normalized
 }
 
 function toNumberOr(value: unknown, fallback: number) {

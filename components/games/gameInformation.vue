@@ -1,7 +1,7 @@
 <template>
   <div v-if="record" class="game-info">
     <div class="game-info__heading">
-      <span class="game-info__player">{{ playerName }}</span>
+      <span class="game-info__player">{{ displayName(playerName) }}</span>
       <span class="game-info__game-id">{{ gameId }}</span>
     </div>
     <div class="game-info__commander-row">
@@ -18,23 +18,6 @@
       <div class="game-info__row">
         <span class="game-info__label">Base points</span>
         <span class="game-info__value game-info__value--pts">{{ fmt(record.basePoints) }}</span>
-      </div>
-    </div>
-
-    <div v-if="showDetailedHoverContent" class="game-info__section">
-      <div class="game-info__section-title">Modifiers</div>
-      <div v-if="record.modifiers.length === 0" class="game-info__muted">None</div>
-      <div v-for="mod in record.modifiers" :key="mod.name" class="game-info__row">
-        <span class="game-info__label" :class="{ 'game-info__label--info': mod.informational }">
-          {{ mod.name }}{{ mod.informational ? ' (info)' : '' }}
-        </span>
-        <span class="game-info__modifier-val" :class="{ 'game-info__modifier-val--info': mod.informational }">
-          +{{ fmt(mod.value) }}
-        </span>
-      </div>
-      <div v-if="record.modifiers.length > 0" class="game-info__row game-info__row--total">
-        <span class="game-info__label">Game Total</span>
-        <span class="game-info__value game-info__value--pts">{{ fmt(record.finalPoints) }}</span>
       </div>
     </div>
 
@@ -91,29 +74,17 @@
     <div v-if="showDetailedHoverContent" class="game-info__divider" />
 
     <div v-if="showDetailedHoverContent" class="game-info__section">
-      <div class="game-info__section-title">Achievements</div>
-      <div v-if="gameAchievements.length === 0" class="game-info__muted">None</div>
-      <div v-for="ach in gameAchievements" :key="ach.id" class="game-info__achievement">
-        <span class="game-info__achievement-icon">{{ ach.icon }}</span>
-        <span class="game-info__achievement-name">{{ ach.name }}</span>
-        <span class="game-info__achievement-pts">+{{ ach.points }}</span>
-      </div>
-    </div>
-
-    <div v-if="showDetailedHoverContent" class="game-info__divider" />
-
-    <div v-if="showDetailedHoverContent" class="game-info__section">
       <div class="game-info__row">
         <span class="game-info__label">Current rating</span>
-        <span class="game-info__value game-info__value--pts">{{ settings.playerRankingSystem === 'player_rating_based' ? Math.round(currentRating) : fmt(currentRating) }}</span>
+        <span class="game-info__value game-info__value--pts">{{ Math.round(currentRating) }}</span>
       </div>
       <div class="game-info__row">
         <span class="game-info__label">Avg per game</span>
-        <span class="game-info__value">{{ fmt(avgRating) }}</span>
+        <span class="game-info__value">{{ formatAveragePoints(avgRating) }}</span>
       </div>
       <div class="game-info__row">
         <span class="game-info__label">Avg w/ {{ record.commander }}</span>
-        <span class="game-info__value">{{ fmt(commanderPlayerAvg) }}</span>
+        <span class="game-info__value">{{ formatAveragePoints(commanderPlayerAvg) }}</span>
       </div>
     </div>
   </div>
@@ -121,34 +92,31 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { getAchievementDefinition } from '~/utils/achievements'
+import { formatAveragePoints } from '~/utils/averagePoints'
 import { TIER_META, type Tier } from '~/utils/tiers'
 import { getCommanderTierFromMMR } from '~/composables/useCommanderMMR'
+
+const { displayName } = usePlayerNames()
 
 const props = defineProps<{
   playerName: string
   gameId: string
 }>()
 
-const { players, gameRecords, standings } = useLeagueState()
-const { settings } = useLeagueSettings()
+const { players, gameRecords, allStandings } = useLeagueState()
 const showDetailedHoverContent = false
 
 const record = computed(() => gameRecords.value[props.playerName]?.[props.gameId])
 
-const gameAchievements = computed(() =>
-  (record.value?.achievements ?? [])
-    .map((a) => getAchievementDefinition(a.id))
-    .filter(Boolean),
-)
 const playerState = computed(() => players.value[props.playerName])
-const playerStanding = computed(() => standings.value.find((entry) => entry.name === props.playerName) ?? null)
-const rankingValueLabel = computed(() => settings.value.playerRankingSystem === 'player_rating_based' ? 'Rating' : 'Score')
+// allStandings: dormant players keep their rating here (rank 0, shown as —).
+const playerStanding = computed(() => allStandings.value.find((entry) => entry.name === props.playerName) ?? null)
+const rankingValueLabel = 'Rating'
 
 const currentRating = computed(() => playerStanding.value?.totalScore ?? 0)
 const currentRank = computed(() => {
   if (!playerState.value) return 0
-  return standings.value.find((entry) => entry.name === props.playerName)?.rank ?? 0
+  return playerStanding.value?.rank ?? 0
 })
 
 const avgRating = computed(() => {
@@ -241,7 +209,7 @@ function fmtSigned(n: number): string {
 }
 
 function displayRating(n: number): string {
-  return settings.value.playerRankingSystem === 'player_rating_based' ? String(Math.round(n)) : fmt(n)
+  return String(Math.round(n))
 }
 
 function round3(n: number): number {
@@ -251,8 +219,7 @@ function round3(n: number): number {
 
 <style lang="scss" scoped>
 .game-info {
-  background: linear-gradient(155deg, rgba(18, 12, 30, 0.97), rgba(7, 5, 13, 0.98));
-  border: 1px solid rgba($color-primary-light, 0.3);
+  background: linear-gradient(155deg, rgba(20, 16, 13, 0.97), rgba(8, 7, 6, 0.98));
   border-radius: $border-radius-lg;
   padding: $spacing-3 $spacing-4;
   width: 260px;
@@ -418,28 +385,6 @@ function round3(n: number): number {
   &__muted {
     color: $color-text-muted;
     font-style: italic;
-  }
-
-  &__achievement {
-    display: flex;
-    align-items: center;
-    gap: $spacing-2;
-    padding: 2px 0;
-  }
-
-  &__achievement-icon {
-    font-size: 12px;
-    line-height: 1;
-  }
-
-  &__achievement-name {
-    flex: 1;
-    color: $color-text;
-  }
-
-  &__achievement-pts {
-    color: $color-accent;
-    font-weight: $font-weight-semibold;
   }
 
   &__rank-change {

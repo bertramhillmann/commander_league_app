@@ -16,7 +16,7 @@
         <div class="top-commander__eyebrow">Top Commander Pairing</div>
         <h2 class="top-commander__title">
           <NuxtLink class="top-commander__player" :to="`/players/${encodeURIComponent(topEntry.player)}`">
-            {{ topEntry.player }}
+            {{ displayName(topEntry.player) }}
           </NuxtLink>
           <span class="top-commander__title-sep">×</span>
           <NuxtLink class="top-commander__commander" :to="`/commanders/${encodeURIComponent(topEntry.commander)}`">
@@ -24,6 +24,7 @@
           </NuxtLink>
         </h2>
         <button
+          v-if="showCommanderTitles"
           type="button"
           class="top-commander__title-badge"
           @mouseenter="onTitleEnter(topEntry.title, $event)"
@@ -64,9 +65,9 @@
             </span>
           </div>
           <div class="top-commander__metric">
-            <span class="top-commander__metric-label">Avg Points</span>
+            <span class="top-commander__metric-label">Avg Game</span>
             <span class="top-commander__metric-value">
-              {{ fmt(topEntry.avgPoints) }}
+              {{ formatAveragePoints(topEntry.avgPoints) }}
               <span
                 class="top-commander__metric-delta"
                 :class="topEntry.avgPointsDiff >= 0 ? 'top-commander__metric-delta--up' : 'top-commander__metric-delta--down'"
@@ -99,7 +100,7 @@
       <div class="top-commander__peak-title">
         Highest ever MMR:
         <NuxtLink class="top-commander__peak-player" :to="`/players/${encodeURIComponent(peakEntry.player)}`">
-          {{ peakEntry.player }}
+          {{ displayName(peakEntry.player) }}
         </NuxtLink>
         <span class="top-commander__peak-sep">×</span>
         <NuxtLink class="top-commander__peak-commander" :to="`/commanders/${encodeURIComponent(peakEntry.commander)}`">
@@ -149,7 +150,7 @@
         <div class="top-commander__runner-rank">#{{ index + 2 }}</div>
         <div class="top-commander__runner-header">
           <NuxtLink class="top-commander__runner-player" :to="`/players/${encodeURIComponent(entry.player)}`">
-            {{ entry.player }}
+            {{ displayName(entry.player) }}
           </NuxtLink>
           <span class="top-commander__runner-sep">×</span>
           <NuxtLink class="top-commander__runner-commander" :to="`/commanders/${encodeURIComponent(entry.commander)}`">
@@ -157,6 +158,7 @@
           </NuxtLink>
         </div>
         <button
+          v-if="showCommanderTitles"
           type="button"
           class="top-commander__runner-title"
           @mouseenter="onTitleEnter(entry.title, $event)"
@@ -170,7 +172,7 @@
           <span><IconsMmrIcon :size="11" />{{ formatMmr(entry.currentMmr) }}</span>
           <span>{{ entry.plays }} games</span>
           <span>{{ pct(entry.winRate) }}% win</span>
-          <span>{{ fmt(entry.avgPoints) }} avg pts</span>
+          <span>{{ formatAveragePoints(entry.avgPoints) }} avg game</span>
           <span>{{ formatZeroPointDelta(entry.zeroPointAvoidanceDiff) }}</span>
         </div>
       </article>
@@ -203,9 +205,12 @@
 </template>
 
 <script setup lang="ts">
+import { formatAveragePoints } from '~/utils/averagePoints'
 import { compareGamesChronological } from '~/composables/useLeagueState'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { getCommanderTitleSummary, type CommanderTitleResult } from '~/utils/titles'
+
+const { displayName } = usePlayerNames()
 
 type PairStats = {
   player: string
@@ -231,6 +236,9 @@ const emit = defineEmits<{
 }>()
 
 const { gameRecords, games, commanderTitleSelections, standings } = useLeagueState()
+
+// Commander titles are hidden for now; flip this to bring them back.
+const showCommanderTitles = false
 const { preloadCommanderImages, getCachedCommanderImage } = useImageCache()
 
 const artUrls = reactive<Record<string, string>>({})
@@ -295,7 +303,7 @@ const rankedEntries = computed<PairStats[]>(() => {
       const peakGame = peakRecord ? gamesById.value.get(peakRecord.gameId) : null
       const peakPod = (peakGame?.players ?? [])
         .filter((podPlayer) => podPlayer.name !== player)
-        .map((podPlayer) => `${podPlayer.name} (${podPlayer.commander})`)
+        .map((podPlayer) => `${displayName(podPlayer.name)} (${podPlayer.commander})`)
 
       pairStats.push({
         player,
@@ -364,11 +372,6 @@ watch(
 function relativeDiff(value: number, baseline: number) {
   if (baseline <= 0) return 0
   return ((value - baseline) / baseline) * 100
-}
-
-function fmt(n: number) {
-  if (n === 0) return '0'
-  return n % 1 === 0 ? String(n) : n.toFixed(3).replace(/\.?0+$/, '')
 }
 
 function formatMmr(value: number) {
@@ -453,11 +456,10 @@ function onTitleLeave() {
     display: grid;
     grid-template-columns: minmax(220px, 320px) minmax(0, 1fr);
     gap: $spacing-4;
-    border: 1px solid rgba($color-primary-light, 0.18);
     border-radius: $border-radius-xl;
     overflow: hidden;
     backdrop-filter: blur(3px);
-    background:linear-gradient(45deg, black, rgba(100,24,140,0.1));
+    background:linear-gradient(45deg, black, rgba(120, 28, 24,0.1));
     box-shadow:
       inset 0 0 0 1px rgba(255, 240, 214, 0.03),
       $shadow-lg;
@@ -544,7 +546,6 @@ function onTitleLeave() {
   &__title-badge,
   &__runner-title {
     appearance: none;
-    border: 1px solid rgba(196, 148, 72, 0.36);
     background:
       linear-gradient(180deg, rgba(28, 21, 17, 0.98), rgba(13, 10, 8, 0.98));
     padding: 4px 11px;
@@ -581,8 +582,7 @@ function onTitleLeave() {
     gap: 4px;
     padding: $spacing-3;
     border-radius: $border-radius-lg;
-    background: rgba(10,0,30,0.25);
-    border: 1px solid rgba($border-color, 0.72);
+    background: rgba(14, 6, 5,0.25);
   }
 
   &__metric-label {
@@ -616,7 +616,6 @@ function onTitleLeave() {
     align-items: center;
     gap: $spacing-2 $spacing-4;
     padding: $spacing-3 $spacing-4;
-    border: 1px solid rgba($color-primary-light, 0.14);
     border-radius: $border-radius-lg;
     background: linear-gradient(180deg, rgba(10, 0, 14, 0.5), rgba(19, 14, 19, 0.98));
     box-shadow:
@@ -712,7 +711,6 @@ function onTitleLeave() {
     column-gap: $spacing-3;
     row-gap: $spacing-2;
     padding: $spacing-4;
-    border: 1px solid rgba($color-primary-light, 0.14);
     border-radius: $border-radius-lg;
     background:
       linear-gradient(180deg, rgba(10, 0, 14, 0.5), rgba(19, 14, 19, 0.98));
@@ -727,7 +725,6 @@ function onTitleLeave() {
     border-radius: $border-radius-md;
     overflow: hidden;
     background: rgba($color-bg-elevated, 0.9);
-    border: 1px solid rgba($color-primary-light, 0.12);
     cursor: zoom-in;
     grid-row: 1 / span 3;
   }

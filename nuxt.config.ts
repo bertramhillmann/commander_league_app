@@ -2,12 +2,33 @@
 export default defineNuxtConfig({
   compatibilityDate: '2024-04-03',
   devtools: { enabled: true },
+  nitro: {
+    experimental: { websocket: true },
+    // Gzip and Brotli copies of the static files, made at build time: the card
+    // scanner's OCR and OpenCV files shrink from about 25 MB to a third.
+    compressPublicAssets: true,
+  },
+
+  devServer: {
+    port: 3003,
+  },
 
   app: {
     head: {
-      title: 'LCL 2026',
+      title: 'LCL 2027',
+      meta: [
+        { name: 'theme-color', content: '#060505' },
+      ],
       link: [
         { rel: 'icon', type: 'image/png', href: '/favicon.png' },
+        // Card images, on almost every page.
+        { rel: 'preconnect', href: 'https://cards.scryfall.io' },
+        { rel: 'preconnect', href: 'https://fonts.googleapis.com' },
+        { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossorigin: '' },
+        {
+          rel: 'stylesheet',
+          href: 'https://fonts.googleapis.com/css2?family=Barlow:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Jost:wght@400;500;600;700&family=IM+Fell+English+SC&display=swap',
+        },
       ],
     },
   },
@@ -28,6 +49,10 @@ export default defineNuxtConfig({
     mongodbUri: process.env.MONGODB_URI,
     playerLogins: process.env.playerLogins,
     admins: process.env.admins ?? '',
+    // Origins of the mobile app's bundled pages allowed to call /api with a Bearer token (comma separated).
+    appOrigins: process.env.appOrigins ?? '',
+    // Firebase service account key for push notifications: its JSON on one line, or as base64 (see server/utils/firebase).
+    firebaseServiceAccount: process.env.firebaseServiceAccount ?? '',
     environment: process.env.environment ?? process.env.NODE_ENV ?? 'development',
     public: {
       environment: process.env.environment ?? process.env.NODE_ENV ?? 'development',

@@ -3,11 +3,19 @@
   <div class="page page--create-game">
 
     <div class="page-inner">
+      <AdminNav class="create-game-admin-nav" />
       <div class="page-header">
         <h1 class="page-title">Create Game</h1>
-        <div class="form-field form-field--date">
-          <label class="form-label">Date</label>
-          <input v-model="gameDate" type="date" class="form-input" required />
+        <div class="game-start">
+          <div class="form-field form-field--date">
+            <label class="form-label" for="game-date">Date</label>
+            <input id="game-date" v-model="gameDate" type="date" class="form-input" required />
+          </div>
+          <div class="form-field form-field--date">
+            <label class="form-label" for="game-time">Started</label>
+            <input id="game-time" v-model="gameTime" type="time" class="form-input" required />
+          </div>
+          <p class="game-start__hint">{{ startHint }}</p>
         </div>
       </div>
 
@@ -179,6 +187,8 @@
 <script setup lang="ts">
 import { fetchCardByName, getCardImageUrl } from '~/services/scryfallService'
 import { formatPlayerName } from '~/utils/playerNames'
+import { activeSeasonRanges, formatDay } from '~/utils/leagueTimeline'
+import { leagueMoment, leagueTimeOf, leagueToday } from '~/utils/timeZone'
 
 definePageMeta({ middleware: [] })
 
@@ -194,8 +204,19 @@ const { data: allPlayers } = await useFetch<string[]>('/api/players')
 const { data: allCommanders } = await useFetch<string[]>('/api/commanders')
 
 // ── Form state ──────────────────────────────────────────────────────────────
-const today = new Date().toISOString().slice(0, 10)
-const gameDate = ref(today)
+// A game is dated by when it started, in German time: one begun before midnight counts
+// for that day, even when it is entered after midnight.
+const { settings: leagueSettings } = useLeagueSettings()
+const gameDate = ref(leagueToday())
+const gameTime = ref(leagueTimeOf(Date.now()))
+
+const startHint = computed(() => {
+  const start = leagueMoment(gameDate.value, gameTime.value || '00:00')
+  if (!Number.isFinite(start)) return ''
+  const day = formatDay(gameDate.value, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+  const season = activeSeasonRanges(leagueSettings.value).find((range) => start >= range.startMs && start <= range.endMs)
+  return `Counts for ${day}${season ? ` · ${season.label}` : ''} (German time)`
+})
 
 interface PlayerRow {
   name: string
@@ -355,6 +376,7 @@ async function submitGame() {
       method: 'POST',
       body: {
         date: gameDate.value,
+        time: gameTime.value,
         players: players.value.map((p) => ({
           name: p.name.trim(),
           commander: p.commander.trim(),
@@ -366,7 +388,8 @@ async function submitGame() {
     })
     await refreshLeagueState()
     successMsg.value = 'Game saved successfully!'
-    gameDate.value = today
+    gameDate.value = leagueToday()
+    gameTime.value = leagueTimeOf(Date.now())
     players.value = [
       { name: '', commander: '', placement: 1, eliminations: null, commanderCasts: null },
       { name: '', commander: '', placement: 2, eliminations: null, commanderCasts: null },
@@ -395,6 +418,10 @@ async function submitGame() {
   padding: $spacing-6 $spacing-6 $spacing-12;
 }
 
+.create-game-admin-nav {
+  margin-bottom: $spacing-6;
+}
+
 // ── Header ───────────────────────────────────────────────────────────────────
 .page-header {
   display: flex;
@@ -410,6 +437,21 @@ async function submitGame() {
   text-transform: uppercase;
   letter-spacing: 0.08em;
   margin: 0;
+}
+
+.game-start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: $spacing-3 $spacing-4;
+}
+
+.game-start__hint {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: $font-size-sm;
+  color: $color-text-muted;
+  text-align: right;
 }
 
 .form-field--date {
@@ -440,7 +482,6 @@ async function submitGame() {
   position: relative;
   z-index: 1;
   background: rgba($color-bg-card, 0.5);
-  border: 1px solid rgba($border-color, 0.55);
   overflow: visible;
   backdrop-filter: blur(3px);
   transition: border-color $transition-fast, box-shadow $transition-fast;
@@ -655,7 +696,6 @@ async function submitGame() {
   right: 0;
   z-index: 50;
   background: $color-bg-elevated;
-  border: 1px solid rgba($border-color, 0.9);
   border-radius: $border-radius-md;
   max-height: 160px;
   overflow-y: auto;

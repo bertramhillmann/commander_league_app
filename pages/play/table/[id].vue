@@ -1,0 +1,4643 @@
+<script setup lang="ts">
+import {
+  AREA_TEXT_MAX, CARD_BACK_IMAGE, MIN_RECORDED_PLAYERS, TABLE_FELTS, LIBRARY_TOP, PLAY_ZONES, PT_COUNTERS, canHandle, formatCounter, isLandCard, landOrder, landSlots,
+  type CardToken, type LogPart, type PlayEvent, type PlayPlacement, type PlayZone, type TableAction, type TableArea, type TableCard,
+  type TableEvent, type TableFelt, type TablePlayer, type TableSleeve, type TableView,
+} from '~/utils/play'
+import { fetchCardByName, getCardImageUrl } from '~/services/scryfallService'
+import { vDraggablePanel } from '~/composables/useDraggablePanel'
+import type { IntroFighter } from '~/components/games/PlayIntro.vue'
+
+const { displayName, withKnownDisplayNames } = usePlayerNames()
+
+useHead({ title: 'Commander Table · LCL' })
+
+const state = shallowRef<TableView>()
+const message = ref('')
+const gameOver = ref(false)
+// The recorded game's ID; empty when the game ended without a record (two players).
+const finishedGame = ref('')
+const deletedGame = ref(false)
+// A table opened in its own tab (from Play) can close itself once the game is over.
+const canCloseWindow = ref(false)
+watch(gameOver, (over) => {
+  if (over && import.meta.client) canCloseWindow.value = window.history.length <= 1
+})
+function closeWindow() {
+  window.close()
+  // The browser refused: go to the game history (or back to Play) instead.
+  setTimeout(() => navigateTo(finishedGame.value ? `/gameList?highlight=${encodeURIComponent(finishedGame.value)}` : '/play'), 300)
+}
+const savingTurn = ref(false)
+const finishOpen = ref(false)
+const recording = ref(false)
+const { isAdmin } = useAuth()
+const route = useRoute()
+const { tokensOf, lookUp } = useCardTokens()
+const { connected, send } = usePlaySocket({
+  table: String(route.params.id),
+  receive(event) {
+    if (event.type === 'cursor') {
+      cursorLayer.value?.receive(event)
+    } else if (event.type === 'table') {
+      if (state.value?.savedAt !== event.state.savedAt) savingTurn.value = false
+      noteRandomDiscard(event.state)
+      settleMoves(event.state)
+      state.value = event.state
+      // A result put to the table, yours or someone else's, replaces the form.
+      if (event.state.finishVote && finishOpen.value) {
+        finishOpen.value = false
+        recording.value = false
+      }
+    } else if (event.type === 'error') {
+      message.value = withKnownDisplayNames(event.message)
+      // Refused: the cards go back to where the table has them.
+      forgetMoves()
+      if (randomDiscard.value && !randomDiscard.value.chosen) finishRandomDiscard()
+      savingTurn.value = false
+      recording.value = false
+    } else if (event.type === 'finished') {
+      gameOver.value = true
+      finishedGame.value = event.gameId ?? ''
+      state.value = undefined
+      finishOpen.value = false
+      message.value = ''
+    } else if (event.type === 'deleted') {
+      deletedGame.value = true
+      state.value = undefined
+      finishOpen.value = false
+      message.value = ''
+    }
+  },
+  disconnected() {
+    hoveredId.value = ''
+    savingTurn.value = false
+    recording.value = false
+    forgetMoves()
+    finishRandomDiscard()
+    closeMenu()
+    // Whoever was pointing will point again once the table is back.
+    cursorLayer.value?.clear()
+    cursorShare.reset()
+  },
+})
+
+// ── Moves on their way to the table ─────────────────────────────────────────
+
+// A card you move shows in its new place right away. Until the table answers it would otherwise
+// jump back to where it was picked up for a moment, and then snap to where it was dropped.
+type PendingMove = { zone: PlayZone, controller?: string, x?: number, y?: number, faceDown: boolean, timer: ReturnType<typeof setTimeout> }
+const pendingMoves = shallowRef<ReadonlyMap<string, PendingMove>>(new Map())
+// Long enough for a slow connection; a move the table never answers gives the card back its place.
+const PENDING_MS = 3000
+
+function expectMoves(entries: ReadonlyArray<{ id: string, x?: number, y?: number }>, move: { zone: PlayZone, controller?: string, faceDown?: boolean }) {
+  const next = new Map(pendingMoves.value)
+  for (const entry of entries) {
+    if (entry.id === LIBRARY_TOP) continue
+    clearTimeout(next.get(entry.id)?.timer)
+    const battlefield = move.zone === 'battlefield'
+    next.set(entry.id, {
+      zone: move.zone,
+      controller: battlefield ? move.controller ?? you.value : move.zone === 'stack' ? you.value : undefined,
+      x: battlefield ? entry.x : undefined,
+      y: battlefield ? entry.y : undefined,
+      faceDown: move.faceDown === true && ['battlefield', 'exile', 'stack'].includes(move.zone),
+      timer: setTimeout(() => forgetMoves([entry.id]), PENDING_MS),
+    })
+  }
+  pendingMoves.value = next
+}
+
+function forgetMoves(ids?: Iterable<string>) {
+  if (!pendingMoves.value.size) return
+  const next = new Map(pendingMoves.value)
+  for (const id of ids ?? [...next.keys()]) {
+    clearTimeout(next.get(id)?.timer)
+    next.delete(id)
+  }
+  if (next.size !== pendingMoves.value.size) pendingMoves.value = next
+}
+
+// The table's answer: every move it now shows is done. A card that left your sight (into a
+// library, or a token taken off the battlefield) is done too.
+function settleMoves(view: TableView) {
+  if (!pendingMoves.value.size) return
+  const byId = new Map(view.cards.map(card => [card.id, card]))
+  const searched = new Set((view.library ?? []).map(card => card.id))
+  const close = (a?: number, b?: number) => a === b || (a !== undefined && b !== undefined && Math.abs(a - b) < 0.05)
+  forgetMoves([...pendingMoves.value].filter(([id, move]) => {
+    const card = byId.get(id)
+    if (!card) return move.zone === 'library' || !searched.has(id)
+    return (card.zone === move.zone && (move.zone !== 'battlefield' || (close(card.x, move.x) && close(card.y, move.y))))
+  }).map(([id]) => id))
+}
+
+// Discarding at random: your hand turns face down while a light skips across it, then stops on
+// the card the table picked. ids: your hand when you asked; chosen: the picked card, which stays
+// in your hand on your screen until the light has stopped on it; lit: the fan slot lit up.
+type RandomDiscard = { ids: string[], chosen: string, lit: number, landed: boolean }
+const randomDiscard = ref<RandomDiscard>()
+
+// The table as the server sent it, with your unanswered moves already made, the way the server
+// makes them: a card that changes zones comes untapped and turned face up, at the end of its pile.
+const cards = computed(() => {
+  const held = randomDiscard.value?.chosen
+  const list = held
+    ? (state.value?.cards ?? []).map(card => card.id === held ? { ...card, zone: 'hand' as const } : card)
+    : state.value?.cards ?? []
+  const pending = pendingMoves.value
+  if (!pending.size) return list
+  const kept: TableCard[] = []
+  const moved: TableCard[] = []
+  const place = (card: TableCard, move: PendingMove) => {
+    // As on the table: a token lives on the battlefield or the stack, a stack entry only on the stack.
+    if (move.zone === 'library' || (card.token && (card.ability ? move.zone !== 'stack' : move.zone !== 'battlefield' && move.zone !== 'stack'))) return
+    if (card.zone === 'battlefield' && move.zone === 'battlefield') {
+      kept.push({ ...card, controller: move.controller ?? card.controller, x: move.x, y: move.y })
+      return
+    }
+    if (card.zone === move.zone) {
+      kept.push(card)
+      return
+    }
+    moved.push({
+      ...card, zone: move.zone, controller: move.controller ?? card.owner, x: move.x, y: move.y,
+      tapped: false, faceDown: move.faceDown, transformed: false, counters: undefined,
+    })
+  }
+  for (const card of list) {
+    const move = pending.get(card.id)
+    if (move) place(card, move)
+    else kept.push(card)
+  }
+  // A card taken out of your library while you search it.
+  for (const card of state.value?.library ?? []) {
+    const move = pending.get(card.id)
+    if (move) place(card, move)
+  }
+  return [...kept, ...moved]
+})
+const players = computed(() => state.value?.players ?? [])
+const you = computed(() => state.value?.you ?? '')
+const self = computed(() => players.value.find(player => player.key === you.value))
+// Every card back at the table shows its owner's sleeve.
+const sleeveOf = provideSleeves(players)
+const canPlay = computed(() => connected.value && !savingTurn.value && !finishOpen.value && Boolean(self.value && !self.value.conceded))
+// Your own cards wherever they are, and anything on your battlefield.
+const mine = (card: TableCard) => canHandle(card, you.value)
+const savedTime = computed(() => state.value?.savedAt
+  ? new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(state.value.savedAt)
+  : '')
+// Watching without a seat: everything public is shown, nothing can be changed.
+const spectating = computed(() => Boolean(state.value?.spectator))
+// Opponents in turn order, starting with the player after you, so they sit around the table as seated.
+const opponents = computed(() => {
+  const seat = players.value.findIndex(player => player.key === you.value)
+  if (seat < 0) return players.value
+  return [...players.value.slice(seat + 1), ...players.value.slice(0, seat)]
+})
+// Up to three players your own seat keeps the lower row to itself, the full width of the board.
+const upper = computed(() => opponents.value.slice(0, self.value && players.value.length <= 3
+  ? opponents.value.length
+  : Math.ceil(opponents.value.length / 2)))
+const lower = computed(() => [...opponents.value.slice(upper.value.length), ...(self.value ? [self.value] : [])])
+// Cards you took off the top of your library to scry or surveil, top card first.
+const looking = computed(() => cards.value.filter(card => card.zone === 'look'))
+// Until you keep, and while a mulligan still owes cards to the bottom, your hand is
+// laid out large in the middle of the screen.
+const opening = computed(() => Boolean(state.value && self.value && !self.value.conceded &&
+  (!state.value.kept || state.value.bottomRemaining > 0)))
+const openingNote = computed(() => {
+  if (state.value?.kept) return 'Click a card, or its button, to put it on the bottom of your library.'
+  const taken = self.value?.mulligans ?? 0
+  const owed = Math.max(0, taken - 1)
+  if (!taken) return 'Your first mulligan is free.'
+  return owed ? `Keeping puts ${owed} card${owed === 1 ? '' : 's'} on the bottom of your library.` : 'Free mulligan used. Keeping puts no cards on the bottom.'
+})
+// With three or more players, piles sit on the outer edge of the table: the
+// leftmost seat of a row keeps them on its left, every other seat on its right.
+function zoneSide(row: unknown[], index: number) {
+  return players.value.length >= 3 && row.length > 1 && index === 0 ? 'left' : 'right'
+}
+// Oldest first: each spell cascades over the one below it, the top of the stack last and fully visible.
+const stack = computed(() => cards.value.filter(card => card.zone === 'stack'))
+// Anyone at the table can put any spell in another place on the stack, 0 being the bottom.
+function placeOnStack(card: TableCard, index: number) {
+  const from = stack.value.findIndex(entry => entry.id === card.id)
+  const to = Math.max(0, Math.min(index, stack.value.length - 1))
+  if (from >= 0 && to !== from) act({ type: 'stackOrder', id: card.id, index: to })
+}
+// Where on the stack the pointer is: the number of spells whose title line starts above it.
+// Each spell shows only its title line over the one beneath, about a fifth of its height.
+function stackIndexAt(clientY: number, skip?: string) {
+  let index = 0
+  for (const el of document.querySelectorAll<HTMLElement>('.stack-rail__cards > [data-card-id]')) {
+    if (el.dataset.cardId === skip) continue
+    const rect = el.getBoundingClientRect()
+    if (clientY > rect.top + rect.height * 0.1) index++
+  }
+  return index
+}
+const turnPlayer = computed(() => players.value.find(player => player.key === state.value?.turn))
+const yourTurn = computed(() => Boolean(state.value && state.value.turn === you.value))
+// Who plays after the current player, skipping anyone who conceded.
+const nextPlayer = computed(() => {
+  const index = players.value.findIndex(player => player.key === state.value?.turn)
+  for (let offset = 1; offset <= players.value.length; offset++) {
+    const player = players.value[(index + offset) % players.value.length]
+    if (player && !player.conceded) return player
+  }
+  return undefined
+})
+// Every commander at the table, with art from the seat or, for older games, a visible copy of the card.
+const commanders = computed(() => players.value.flatMap(player => player.commanders.map(commander => ({
+  ...commander,
+  owner: player.name,
+  ownerKey: player.key,
+  image: commander.image ?? cards.value.find(card => card.commander && card.owner === player.key && card.name === commander.name)?.image,
+}))))
+// The commanders that can deal this player commander damage: every one at the table, since a
+// commander you no longer control can hit you too. Your own come last, after everyone else's.
+function threats(player: TablePlayer) {
+  return [
+    ...commanders.value.filter(commander => commander.ownerKey !== player.key),
+    ...commanders.value.filter(commander => commander.ownerKey === player.key),
+  ]
+}
+const selfCommanderLine = computed(() => (self.value?.commanders ?? []).map((commander) => {
+  const card = cards.value.find(entry => entry.commander && entry.owner === you.value && entry.name === commander.name)
+  return card?.casts ? `${commander.name} (tax +${card.casts * 2})` : commander.name
+}).join(' / '))
+
+function changeLife(player: TablePlayer, delta: number) {
+  act({ type: 'life', player: player.key, delta })
+}
+function changeDamage(player: TablePlayer, commander: string, delta: number) {
+  act({ type: 'damage', player: player.key, commander, delta })
+}
+
+function act(action: TableAction) {
+  if (!canPlay.value) return
+  message.value = ''
+  if (!send({ type: 'action', action })) return
+  if (action.type === 'pass') savingTurn.value = true
+  else if (action.type === 'move') expectMoves([action], action)
+  else if (action.type === 'moveMany') expectMoves(action.cards, action)
+}
+
+// The stack stays open while anything is on it, so no spell can be hidden from the table.
+const stackLocked = computed(() => Boolean(state.value?.stackOpen) && stack.value.length > 0)
+function toggleStack() {
+  if (state.value && !stackLocked.value) act({ type: 'stack', open: !state.value.stackOpen })
+}
+// Something that uses the stack without a card, typed by name: a trigger, an ability.
+const stackItemName = ref('')
+function addStackItem() {
+  const name = stackItemName.value.trim()
+  if (!name) return
+  act({ type: 'stackItem', name })
+  stackItemName.value = ''
+}
+
+function openFinishForm() {
+  message.value = ''
+  finishOpen.value = true
+}
+
+// With other players at the table, the result waits for them to confirm it.
+const finishNeedsConfirm = computed(() => !spectating.value && players.value.some(player => player.key !== you.value && player.online))
+
+function finishGame(placements: PlayPlacement[]) {
+  if (!connected.value || recording.value) return
+  message.value = ''
+  recording.value = send({ type: 'finish', placements })
+}
+
+// Ends the game for everyone and records nothing (admins only; the server checks).
+function discardGame() {
+  if (!connected.value || recording.value) return
+  message.value = ''
+  send({ type: 'discard' })
+}
+
+// ── Conceding and coming back ───────────────────────────────────────────────
+
+const { askConfirm } = useConfirmDialog()
+
+async function concede() {
+  if (await askConfirm({ title: 'Concede this game?', confirmLabel: 'Concede' })) act({ type: 'concede' })
+}
+
+// A conceded player cannot act, so rejoining bypasses act().
+async function rejoin() {
+  if (!connected.value || !self.value?.conceded) return
+  const confirmed = await askConfirm({
+    title: 'Rejoin the game?',
+    message: 'You return with your cards where you left them.',
+    confirmLabel: 'Rejoin',
+  })
+  // The connection may have dropped while the question was open.
+  if (!confirmed || !connected.value || !self.value?.conceded) return
+  message.value = ''
+  send({ type: 'action', action: { type: 'unconcede' } })
+}
+
+// ── Restart vote: every connected player confirms before the game resets ────
+
+const restartVote = computed(() => state.value?.restartVote)
+const restartAsker = computed(() => players.value.find(player => player.key === restartVote.value?.by)?.name ?? 'A player')
+const restartVoting = computed(() => Boolean(restartVote.value?.required.includes(you.value) && !restartVote.value.accepted.includes(you.value)))
+const restartWaitingOn = computed(() => (restartVote.value?.required ?? [])
+  .filter(key => !restartVote.value?.accepted.includes(key))
+  .map(key => players.value.find(player => player.key === key)?.name ?? key))
+function voteRestart(accept: boolean) {
+  if (!connected.value || !self.value || self.value.conceded) return
+  message.value = ''
+  send({ type: 'action', action: { type: 'restartVote', accept } })
+}
+
+// ── Finish vote: every connected player confirms the result before it is recorded ──
+
+const finishVote = computed(() => state.value?.finishVote)
+const nameOfKey = (key: string) => displayName(players.value.find(player => player.key === key)?.name ?? '')
+const finishAsker = computed(() => nameOfKey(finishVote.value?.by ?? '') || 'A player')
+const finishVoting = computed(() => Boolean(finishVote.value?.required.includes(you.value) && !finishVote.value.accepted.includes(you.value)))
+const finishWaitingOn = computed(() => (finishVote.value?.required ?? [])
+  .filter(key => !finishVote.value?.accepted.includes(key))
+  .map(nameOfKey))
+// The proposed placements, best place first.
+const finishStandings = computed(() => [...finishVote.value?.placements ?? []]
+  .sort((a, b) => a.placement - b.placement)
+  .map(result => ({ ...result, name: nameOfKey(result.key), by: result.eliminatedBy ? nameOfKey(result.eliminatedBy) : '' })))
+// Conceded players confirm too: the result concerns them as much as anyone.
+function voteFinish(accept: boolean) {
+  if (!connected.value || !self.value) return
+  message.value = ''
+  send({ type: 'finishVote', accept })
+}
+
+// ── Table settings ──────────────────────────────────────────────────────────
+
+const settingsOpen = ref(false)
+// Personal view settings live in this browser only; other players keep their own.
+const felt = ref<TableFelt>('green')
+const showMats = ref(true)
+// Cards across the table face their owners, upside down to you, as when you play in paper.
+const turnOpponents = ref(false)
+// Zones start folded into a narrow column; these seats' zones you opened, by player key.
+const expandedSeats = ref<string[]>([])
+// Sound effects: on unless you turn them off, at the volume you set.
+const sounds = ref(true)
+const soundVolume = ref(0.6)
+// The soundtrack, once there is one: on unless you turn it off, at its own volume.
+const music = ref(true)
+const musicVolume = ref(0.4)
+const VIEW_KEY = TABLE_VIEW_KEY
+onMounted(() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}')
+    if (TABLE_FELTS.includes(saved.felt)) felt.value = saved.felt
+    if (typeof saved.showMats === 'boolean') showMats.value = saved.showMats
+    if (typeof saved.turnOpponents === 'boolean') turnOpponents.value = saved.turnOpponents
+    if (typeof saved.sounds === 'boolean') sounds.value = saved.sounds
+    if (typeof saved.soundVolume === 'number' && saved.soundVolume >= 0 && saved.soundVolume <= 1) soundVolume.value = saved.soundVolume
+    if (typeof saved.music === 'boolean') music.value = saved.music
+    if (typeof saved.musicVolume === 'number' && saved.musicVolume >= 0 && saved.musicVolume <= 1) musicVolume.value = saved.musicVolume
+    if (Array.isArray(saved.expandedSeats)) expandedSeats.value = saved.expandedSeats.filter((key: unknown) => typeof key === 'string').slice(0, 50)
+  } catch {
+    // Unreadable settings fall back to the defaults.
+  }
+})
+watch([felt, showMats, turnOpponents, expandedSeats, sounds, soundVolume, music, musicVolume], () => {
+  localStorage.setItem(VIEW_KEY, JSON.stringify({
+    felt: felt.value, showMats: showMats.value, turnOpponents: turnOpponents.value, expandedSeats: expandedSeats.value, sounds: sounds.value, soundVolume: soundVolume.value,
+    music: music.value, musicVolume: musicVolume.value,
+  }))
+})
+function setCompact(player: TablePlayer, compact: boolean) {
+  const others = expandedSeats.value.filter(key => key !== player.key)
+  expandedSeats.value = compact ? others : [...others, player.key].slice(-50)
+}
+// Your own mat always shows; other players' only while you want to see them.
+function playmatOf(player: TablePlayer) {
+  return player.key === you.value || showMats.value ? player.playmat : undefined
+}
+function savePlaymat(url: string) {
+  message.value = ''
+  send({ type: 'playmat', url })
+}
+function saveSleeve(sleeve: TableSleeve | null) {
+  message.value = ''
+  send({ type: 'sleeve', sleeve })
+}
+function saveTapLeft(left: boolean) {
+  message.value = ''
+  send({ type: 'tap', left })
+}
+function saveAutoLands(auto: boolean) {
+  message.value = ''
+  // Turned off, your lands stay where the row put them instead of jumping to older places.
+  const size = auto ? undefined : fieldCardSize(you.value)
+  if (size) {
+    const row = landRow(you.value)
+    const slots = landSlots(row.length, size.w, size.h, landBottom(you.value))
+    moveCards(row.flatMap((card, index) => mine(card) ? [{ id: card.id, x: roundPercent(slots[index]!.x), y: roundPercent(slots[index]!.y) }] : []), 'battlefield', { controller: you.value })
+  }
+  send({ type: 'lands', manual: !auto })
+}
+
+// Rolls and seat changes pop up for everyone at the table, then fade.
+const toasts = ref<TableEvent[]>([])
+let seenEvents: Set<string> | undefined
+function showToast(event: TableEvent) {
+  toasts.value = [...toasts.value.slice(-2), event]
+  setTimeout(() => { toasts.value = toasts.value.filter(entry => entry.id !== event.id) }, 7000)
+}
+watch(() => state.value?.events, (events) => {
+  if (!events) return
+  const fresh = seenEvents ? events.filter(event => !seenEvents!.has(event.id)) : []
+  seenEvents = new Set(events.map(event => event.id))
+  // While your hand is picking a card at random, the toast naming it waits for the light to stop.
+  for (const event of fresh) {
+    if (randomDiscard.value) heldToasts.push(event)
+    else showToast(event)
+  }
+})
+let heldToasts: TableEvent[] = []
+// A short note only you see, such as "Copied".
+let noteId = 0
+function notify(text: string) {
+  showToast({ id: `local-${++noteId}`, at: Date.now(), by: '', text })
+}
+
+// ── Sound effects ───────────────────────────────────────────────────────────
+
+const sound = useTableSounds({ enabled: sounds, volume: soundVolume })
+// Each change is worked out from the table before and after it, so everyone hears what
+// anyone does. Opening or reloading the table plays nothing.
+// - A library getting smaller while that player's hand grows is a draw.
+// - A library getting smaller while none of its cards turn up anywhere you can see, and the
+//   hand does not grow, is a scry or surveil: those cards sit in their owner's scry zone.
+// - A library's shuffle count going up is a shuffle.
+// - A card arriving in a graveyard moans, from wherever it came.
+// - A commander leaving the command zone for the stack or the battlefield is a summoning.
+// - A permanent put onto the battlefield from a hand, or resolving from the stack, flicks.
+//   Other players' hands are hidden, so their card counts as from their hand when it was not
+//   on the table before and their hand just got smaller.
+// - Cards of players listed in TEARING_PLAYERS tear instead, whenever they are put down or moved.
+type Piles = { library: number, hand: number, shuffles: number, life: number }
+type Spot = { zone: PlayZone, x?: number, y?: number }
+let piles: Map<string, Piles> | undefined
+let spots: Map<string, Spot> | undefined
+const NOT_PERMANENT = /\b(Instant|Sorcery)\b/
+// Players whose cards tear, by lowercase name. Off for now; Moritz was the first: 'moritz'.
+const TEARING_PLAYERS = new Set<string>()
+const tears = (key: string) => {
+  const player = players.value.find(entry => entry.key === key)
+  return [key, player?.name, displayName(player?.name)].some(name => Boolean(name) && TEARING_PLAYERS.has(String(name).trim().toLowerCase()))
+}
+watch(state, (view) => {
+  const now = new Map((view?.players ?? []).map(player => [player.key, {
+    library: player.libraryCount, hand: player.handCount, shuffles: player.shuffles ?? 0, life: player.life,
+  }]))
+  const nowSpots = new Map((view?.cards ?? []).map(card => [card.id, { zone: card.zone, x: card.x, y: card.y }]))
+  const before = piles
+  const spotsBefore = spots
+  piles = view ? now : undefined
+  spots = view ? nowSpots : undefined
+  if (!before || !spotsBefore || !view) return
+
+  let buried = false
+  let summoned = false
+  let torn = false
+  let flickedYours = false
+  let flickedTheirs = false
+  // Cards of each player that came into view outside a scry zone this time.
+  const surfaced = new Map<string, number>()
+  for (const card of view.cards) {
+    const was = spotsBefore.get(card.id)
+    if (!was && card.zone !== 'look') surfaced.set(card.owner, (surfaced.get(card.owner) ?? 0) + 1)
+    const moved = was && was.zone === card.zone && card.zone === 'battlefield' && (was.x !== card.x || was.y !== card.y)
+    if (was?.zone === card.zone && !moved) continue
+    const tearing = tears(card.controller) || tears(card.owner)
+    if (card.zone === 'graveyard') buried = true
+    if (card.commander && was?.zone === 'command' && (card.zone === 'battlefield' || card.zone === 'stack')) summoned = true
+    const handShrank = (now.get(card.owner)?.hand ?? 0) < (before.get(card.owner)?.hand ?? 0)
+    const putDown = card.zone === 'battlefield' && !card.commander && !NOT_PERMANENT.test(card.typeLine ?? '') &&
+      (was?.zone === 'hand' || was?.zone === 'stack' || (!was && handShrank))
+    if (tearing && (putDown || (was && was.zone !== 'library'))) torn = true
+    else if (putDown && card.owner === you.value) flickedYours = true
+    else if (putDown) flickedTheirs = true
+  }
+
+  let shuffled = false
+  let drawn = 0
+  let yoursDrawn = false
+  let looked = false
+  for (const [key, pile] of now) {
+    const old = before.get(key)
+    if (!old) continue
+    if (pile.shuffles !== old.shuffles) shuffled = true
+    const fromLibrary = old.library - pile.library
+    const count = Math.min(fromLibrary, pile.hand - old.hand)
+    if (count > 0) {
+      drawn = Math.max(drawn, count)
+      if (key === you.value) yoursDrawn = true
+    }
+    if (fromLibrary > 0 && pile.hand <= old.hand && (surfaced.get(key) ?? 0) < fromLibrary) looked = true
+    if (pile.life !== old.life) lifeChanged(key, pile.life - old.life)
+  }
+
+  if (shuffled) sound.shuffle()
+  if (drawn) sound.draw(drawn, !yoursDrawn)
+  if (looked) sound.zoom()
+  if (buried) sound.graveyard()
+  if (summoned) sound.summon()
+  if (torn) sound.tear()
+  else if (flickedYours || flickedTheirs) sound.flick(!flickedYours)
+})
+
+// Life changes add up while someone keeps clicking; the sound comes once they stop,
+// a wound for a net loss and healing for a net gain.
+const LIFE_SETTLE_MS = 350
+const lifeChanges = new Map<string, { total: number, timer: ReturnType<typeof setTimeout> }>()
+function lifeChanged(player: string, change: number) {
+  const pending = lifeChanges.get(player)
+  clearTimeout(pending?.timer)
+  const total = (pending?.total ?? 0) + change
+  lifeChanges.set(player, {
+    total,
+    timer: setTimeout(() => {
+      lifeChanges.delete(player)
+      if (total < 0) sound.wound(-total)
+      else if (total > 0) sound.heal(total)
+    }, LIFE_SETTLE_MS),
+  })
+}
+onBeforeUnmount(() => {
+  for (const pending of lifeChanges.values()) clearTimeout(pending.timer)
+})
+// Moving the volume slider plays a swoosh at the new volume.
+watch(soundVolume, () => sound.draw())
+
+// ── Fight intro ─────────────────────────────────────────────────────────────
+
+// Shown once, when you first arrive at a fresh game: turn 1, nobody's hand kept by you, no
+// mulligan taken. This browser remembers it played, so a reload goes straight to the table.
+const INTRO_KEY = `lcl-intro:${String(route.params.id)}`
+const introFighters = ref<IntroFighter[]>()
+const introVolume = computed(() => (sounds.value ? soundVolume.value : 0))
+let introChecked = false
+watch(state, (view) => {
+  if (introChecked || !view) return
+  introChecked = true
+  const seat = view.players.find(player => player.key === view.you)
+  if (view.spectator || !seat || seat.conceded || view.kept || seat.mulligans || view.turnNumber !== 1 || view.players.length < 2) return
+  try {
+    if (localStorage.getItem(INTRO_KEY)) return
+    localStorage.setItem(INTRO_KEY, String(Date.now()))
+  } catch {
+    // Storage blocked: the intro still plays, maybe again after a reload.
+  }
+  // Seat order, starting with the player who goes first.
+  const first = Math.max(0, view.players.findIndex(player => player.key === view.turn))
+  introFighters.value = [...view.players.slice(first), ...view.players.slice(0, first)].map(player => ({
+    key: player.key,
+    name: displayName(player.name) || player.name,
+    you: player.key === view.you,
+    commanders: commanders.value.filter(commander => commander.ownerKey === player.key).map(({ name, image }) => ({ name, image })),
+  }))
+})
+
+// ── Turn announcement ───────────────────────────────────────────────────────
+
+// A new turn, announced in the middle of the screen. Everyone else sees it for a second;
+// the player now on turn keeps it, after that second, until they click, press a key or
+// move the mouse, so it is still there when they come back to the table.
+const TURN_BANNER_MS = 1000
+const turnBanner = ref<{ id: number, name: string, number: number, yours: boolean }>()
+let turnBannerId = 0
+let turnBannerTimer: ReturnType<typeof setTimeout> | undefined
+let turnBannerSince = 0
+const TURN_BANNER_EVENTS = ['pointerdown', 'mousemove', 'keydown'] as const
+
+function hideTurnBanner() {
+  clearTimeout(turnBannerTimer)
+  for (const type of TURN_BANNER_EVENTS) window.removeEventListener(type, dismissTurnBanner, true)
+  turnBanner.value = undefined
+}
+function dismissTurnBanner() {
+  if (Date.now() - turnBannerSince >= TURN_BANNER_MS) hideTurnBanner()
+}
+function showTurnBanner() {
+  hideTurnBanner()
+  const yours = yourTurn.value && !spectating.value
+  turnBanner.value = { id: ++turnBannerId, name: displayName(turnPlayer.value?.name) || '—', number: state.value?.turnNumber ?? 0, yours }
+  turnBannerSince = Date.now()
+  if (yours) for (const type of TURN_BANNER_EVENTS) window.addEventListener(type, dismissTurnBanner, { capture: true, passive: true })
+  else turnBannerTimer = setTimeout(hideTurnBanner, TURN_BANNER_MS)
+}
+// ── Upkeep reminder ─────────────────────────────────────────────────────────
+
+// When the turn passes to you and a face-up permanent on your battlefield triggers at the
+// beginning of your upkeep, your board flashes "Upkeep trigger?" until you click, press a
+// key or scroll. Moving the mouse alone does not count, so it is not missed.
+const UPKEEP_TRIGGER = /\bat the beginning of (?:your|each(?: player's)?) upkeep\b/i
+const UPKEEP_GRACE_MS = 400
+const UPKEEP_EVENTS = ['pointerdown', 'keydown', 'wheel'] as const
+const upkeepReminder = ref<string[]>()
+let upkeepSince = 0
+
+function hideUpkeepReminder() {
+  for (const type of UPKEEP_EVENTS) window.removeEventListener(type, dismissUpkeepReminder, true)
+  upkeepReminder.value = undefined
+}
+function dismissUpkeepReminder() {
+  if (Date.now() - upkeepSince >= UPKEEP_GRACE_MS) hideUpkeepReminder()
+}
+function showUpkeepReminder() {
+  hideUpkeepReminder()
+  if (!yourTurn.value || spectating.value || self.value?.conceded) return
+  const names = [...new Set(cards.value
+    .filter(card => card.zone === 'battlefield' && card.controller === you.value && !card.faceDown && UPKEEP_TRIGGER.test(card.text ?? ''))
+    .map(card => card.name || 'A permanent'))]
+  if (!names.length) return
+  upkeepReminder.value = names
+  upkeepSince = Date.now()
+  for (const type of UPKEEP_EVENTS) window.addEventListener(type, dismissUpkeepReminder, { capture: true, passive: true })
+}
+
+// Only a change while you are at the table: opening or reloading it announces nothing.
+watch(() => state.value && `${state.value.turnNumber}:${state.value.turn}`, (turn, previous) => {
+  if (!turn || !previous || turn === previous) return
+  showTurnBanner()
+  showUpkeepReminder()
+  sound.turn(yourTurn.value && !spectating.value)
+})
+onBeforeUnmount(hideTurnBanner)
+onBeforeUnmount(hideUpkeepReminder)
+
+// ── Game log ────────────────────────────────────────────────────────────────
+
+const logOpen = ref(false)
+// The server writes names into the log; show display names instead.
+const log = computed(() => (state.value?.log ?? []).map(entry => ({
+  ...entry,
+  by: withKnownDisplayNames(entry.by),
+  turn: entry.turn && withKnownDisplayNames(entry.turn),
+  parts: entry.parts.map(part => (typeof part === 'string' ? withKnownDisplayNames(part) : part)),
+})))
+// A turn line marks the player whose turn it starts, wherever their name is written in it.
+function turnPieces(text: string, name?: string) {
+  if (!name || !text.includes(name)) return [{ text, mark: false }]
+  return text.split(name).flatMap((piece, index) => index ? [{ text: name, mark: true }, { text: piece, mark: false }] : [{ text: piece, mark: false }])
+}
+const logList = ref<HTMLElement>()
+// The card under the pointer in the log, shown beside it.
+const logCard = ref<Exclude<LogPart, string>>()
+const logTime = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' })
+// Opened, or still at the bottom: follow the newest line.
+watch([logOpen, () => log.value.at(-1)?.id, () => log.value.at(-1)?.parts], async ([open], [wasOpen]) => {
+  const list = logList.value
+  const atBottom = !list || list.scrollHeight - list.scrollTop - list.clientHeight < 40
+  await nextTick()
+  if (open && (!wasOpen || atBottom) && logList.value) logList.value.scrollTop = logList.value.scrollHeight
+})
+watch(logOpen, (open) => { if (!open) logCard.value = undefined })
+
+function toBottom(card: TableCard) {
+  act({ type: 'move', id: card.id, zone: 'library', bottom: true })
+}
+
+const peekCount = ref(1)
+const millCount = ref(3)
+const lookMode = ref<'scry' | 'surveil' | ''>('')
+const cardCount = (value: unknown) => Math.min(100, Math.max(1, Math.floor(Number(value)) || 1))
+
+function look(mode: 'scry' | 'surveil') {
+  lookMode.value = mode
+  act({ type: 'look', count: cardCount(peekCount.value), mode })
+}
+
+function mill() {
+  act({ type: 'mill', count: cardCount(millCount.value) })
+}
+
+// Scry offers top or bottom, surveil top or graveyard; cards dropped in by hand get all three.
+function placeLooked(card: TableCard, where: 'top' | 'bottom' | 'graveyard') {
+  if (where === 'graveyard') act({ type: 'move', id: card.id, zone: 'graveyard' })
+  else act({ type: 'move', id: card.id, zone: 'library', bottom: where === 'bottom' })
+}
+
+watch(() => looking.value.length, (count) => {
+  if (!count) lookMode.value = ''
+})
+
+// ── Your hand: your own order, and double-faced cards turned over to read the back ──
+
+const HAND_KEY = `lcl-hand-order:${String(route.params.id)}`
+const handOrder = ref<string[]>([])
+onMounted(() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(HAND_KEY) ?? '[]')
+    if (Array.isArray(saved)) handOrder.value = saved.filter((id: unknown) => typeof id === 'string').slice(0, 250)
+  } catch {
+    // An unreadable order falls back to the order cards were drawn in.
+  }
+})
+watch(handOrder, (order) => {
+  try {
+    localStorage.setItem(HAND_KEY, JSON.stringify(order))
+  } catch {
+    // Storage full or blocked: the order still holds until the page reloads.
+  }
+})
+// Cards you arranged keep their place; new ones join on the right, in the order they arrived.
+const hand = computed(() => {
+  const rank = new Map(handOrder.value.map((id, index) => [id, index]))
+  return cards.value
+    .filter(card => card.zone === 'hand')
+    .map((card, index) => ({ card, rank: rank.get(card.id) ?? 100_000 + index }))
+    .sort((a, b) => a.rank - b.rank)
+    .map(entry => entry.card)
+})
+function placeInHand(id: string, index: number) {
+  const ids = hand.value.map(card => card.id).filter(entry => entry !== id)
+  ids.splice(Math.max(0, Math.min(index, ids.length)), 0, id)
+  handOrder.value = ids
+}
+// Where in the fan the pointer is: the number of cards whose middle lies left of it.
+function handIndexAt(clientX: number, skip?: string) {
+  let index = 0
+  for (const slot of document.querySelectorAll<HTMLElement>('.hand-fan__slot[data-card-id]')) {
+    if (slot.dataset.cardId === skip) continue
+    const rect = slot.getBoundingClientRect()
+    if (clientX > rect.left + rect.width / 2) index++
+  }
+  return index
+}
+// Turned over only on your screen: your hand is yours alone.
+const handBack = shallowRef<ReadonlySet<string>>(new Set())
+function toggleBack(card: TableCard) {
+  if (!card.backImage) return
+  const next = new Set(handBack.value)
+  if (!next.delete(card.id)) next.add(card.id)
+  handBack.value = next
+}
+function shown(card: TableCard): TableCard {
+  return card.zone === 'hand' && handBack.value.has(card.id) ? { ...card, transformed: true } : card
+}
+
+// ── Discard at random ───────────────────────────────────────────────────────
+
+// The light skips for this long before it may stop, then rests on the card for the rest of the two seconds.
+const DISCARD_SPIN_MS = 1550
+const DISCARD_REST_MS = 450
+// No answer from the table by then: the hand turns back up and nothing is discarded.
+const DISCARD_GIVE_UP_MS = 6000
+let discardTimer: ReturnType<typeof setTimeout> | undefined
+
+function discardAtRandom() {
+  closeMenu()
+  if (!canPlay.value || randomDiscard.value || opening.value || !hand.value.length) return
+  const ids = hand.value.map(card => card.id)
+  message.value = ''
+  if (!send({ type: 'action', action: { type: 'discardRandom' } })) return
+  randomDiscard.value = { ids, chosen: '', lit: -1, landed: false }
+  skipLight(Date.now())
+}
+
+// The table's answer names the card: the one from your hand that is now in your graveyard.
+function noteRandomDiscard(view: TableView) {
+  const run = randomDiscard.value
+  if (!run || run.chosen) return
+  const chosen = run.ids.find(id => view.cards.some(card => card.id === id && card.zone === 'graveyard'))
+  if (chosen) run.chosen = chosen
+}
+
+function skipLight(started: number) {
+  const run = randomDiscard.value
+  if (!run) return
+  const elapsed = Date.now() - started
+  const count = hand.value.length
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  if (run.chosen && (elapsed >= DISCARD_SPIN_MS || reduced)) {
+    run.lit = hand.value.findIndex(card => card.id === run.chosen)
+    run.landed = true
+    discardTimer = setTimeout(finishRandomDiscard, DISCARD_REST_MS)
+    return
+  }
+  if (elapsed > DISCARD_GIVE_UP_MS || !count) return finishRandomDiscard()
+  // Never the same card twice in a row, and slower the longer it runs.
+  let next = Math.floor(Math.random() * count)
+  if (count > 1 && next === run.lit) next = (next + 1) % count
+  run.lit = reduced ? -1 : next
+  discardTimer = setTimeout(() => skipLight(started), 55 + 210 * Math.min(1, elapsed / DISCARD_SPIN_MS) ** 2)
+}
+
+function finishRandomDiscard() {
+  clearTimeout(discardTimer)
+  const run = randomDiscard.value
+  if (!run) return
+  // The picked card flies from the fan to your graveyard.
+  const card = run.chosen ? cards.value.find(entry => entry.id === run.chosen) : undefined
+  const from = run.chosen ? document.querySelector(`.hand-fan__slot[data-card-id="${CSS.escape(run.chosen)}"] .table-card`) : null
+  const to = viewport.value?.querySelector(`[data-seat="${CSS.escape(you.value)}"] [data-zone="graveyard"]`)
+  if (card?.image && from && to && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) flyFace(from, to, card.image)
+  randomDiscard.value = undefined
+  const toasts = heldToasts
+  heldToasts = []
+  for (const event of toasts) showToast(event)
+}
+onBeforeUnmount(() => clearTimeout(discardTimer))
+
+// A card's face flying from one place to another, drawn outside Vue for the length of the flight.
+function flyFace(from: Element, to: Element, image: string) {
+  const a = from.getBoundingClientRect()
+  const b = to.getBoundingClientRect()
+  if (!a.width || !b.width) return
+  const img = document.createElement('img')
+  Object.assign(img, { src: image, alt: '' })
+  Object.assign(img.style, {
+    position: 'fixed', left: `${a.left}px`, top: `${a.top}px`, width: `${a.width}px`, height: `${a.height}px`,
+    zIndex: '60', borderRadius: '5%', pointerEvents: 'none', boxShadow: '0 10px 24px rgba(0,0,0,0.85)',
+  })
+  document.body.append(img)
+  const dx = b.left + b.width / 2 - (a.left + a.width / 2)
+  const dy = b.top + b.height / 2 - (a.top + a.height / 2)
+  const scale = Math.min(1, b.width / a.width)
+  img.animate([
+    { transform: 'translate(0, 0) rotate(0deg) scale(1)', opacity: 1 },
+    { transform: `translate(${dx}px, ${dy}px) rotate(-8deg) scale(${scale})`, opacity: 0.2 },
+  ], { duration: 520, easing: 'cubic-bezier(0.3, 0.7, 0.4, 1)', fill: 'both' })
+    .finished.catch(() => undefined).finally(() => img.remove())
+}
+
+// While the light skips, every card in your fan lies face down: no name strip, only the sleeve.
+// Once it stops, the picked card turns face up.
+function fanFace(card: TableCard): TableCard {
+  const run = randomDiscard.value
+  if (!run || (run.landed && card.id === run.chosen)) return shown(card)
+  return { ...card, name: undefined, faceDown: true, transformed: false }
+}
+
+// ── Showing your hand, and marks on it ──────────────────────────────────────
+
+const handMenu = ref<{ x: number, y: number }>()
+// Whom the hand menu shows your hand to.
+const revealTo = ref('')
+// Anyone still playing but you.
+const revealTargets = computed(() => players.value.filter(player => player.key !== you.value && !player.conceded))
+const shownTo = computed(() => state.value?.shownTo ?? [])
+const marks = computed(() => state.value?.marks ?? {})
+// The hands other players show you, each fanned out in the middle of the screen.
+const revealed = computed(() => (state.value?.revealed ?? []).filter(reveal => reveal.cards.length))
+
+// Right-click your hand, or Show hand… on a card in it.
+function openHandMenu(event: MouseEvent) {
+  if (!canPlay.value || opening.value || randomDiscard.value) return
+  closeMenu()
+  // The player on turn, or, on your own turn, the player after you.
+  const turn = revealTargets.value.find(player => player.key === state.value?.turn)
+  revealTo.value = (turn ?? revealTargets.value.find(player => player.key === nextPlayer.value?.key) ?? revealTargets.value[0])?.key ?? ''
+  handMenu.value = {
+    x: Math.max(8, Math.min(event.clientX || window.innerWidth / 2, window.innerWidth - 284)),
+    y: Math.max(8, Math.min(event.clientY || window.innerHeight / 2, window.innerHeight - 320)),
+  }
+}
+
+function revealHand() {
+  if (revealTo.value) act({ type: 'revealHand', to: revealTo.value })
+  closeMenu()
+}
+
+function stopShowing(to: string) {
+  act({ type: 'endReveal', by: you.value, to })
+}
+
+function markRevealed(card: TableCard) {
+  act({ type: 'markHandCard', id: card.id })
+}
+
+// ── Camera ──────────────────────────────────────────────────────────────────
+
+// The seats fill the board at 100%; the wheel zooms in towards the pointer and,
+// once zoomed, right- or middle-dragging the table pans. The camera never shows past the edges.
+const viewport = ref<HTMLElement>()
+const camera = reactive({ x: 0, y: 0, zoom: 1 })
+let pan: { x: number, y: number, startX: number, startY: number, pointer: number } | undefined
+const panning = ref(false)
+
+function clampCamera() {
+  const width = viewport.value?.clientWidth ?? 0
+  const height = viewport.value?.clientHeight ?? 0
+  camera.zoom = Math.min(3, Math.max(1, camera.zoom))
+  camera.x = Math.min(0, Math.max(width * (1 - camera.zoom), camera.x))
+  camera.y = Math.min(0, Math.max(height * (1 - camera.zoom), camera.y))
+}
+
+function resetZoom() {
+  camera.x = 0
+  camera.y = 0
+  camera.zoom = 1
+}
+
+function zoom(event: WheelEvent) {
+  if (!viewport.value || event.shiftKey) return
+  event.preventDefault()
+  const bounds = viewport.value.getBoundingClientRect()
+  const x = event.clientX - bounds.left
+  const y = event.clientY - bounds.top
+  const next = Math.max(1, Math.min(3, camera.zoom * Math.exp(-event.deltaY * 0.0014)))
+  const ratio = next / camera.zoom
+  camera.x = x - (x - camera.x) * ratio
+  camera.y = y - (y - camera.y) * ratio
+  camera.zoom = next
+  clampCamera()
+}
+
+function startPan(event: PointerEvent) {
+  const target = event.target as Element
+  leftClick = undefined
+  // Drawing an area: left-drag on your own empty battlefield.
+  if (event.button === 0 && nodeMode.value) {
+    if (canPlay.value && target.closest('.seat--self .seat__field') && !target.closest('.table-card, button, input, select, textarea, a')) startNode(event)
+    return
+  }
+  const control = target.closest('.table-card, button, input, select, textarea, a, .zone, .life-tile, .node-area__label')
+  // Left-dragging empty battlefield draws a selection rectangle, zoomed or not. A finger has
+  // no right button, so on a touch screen it still pans.
+  if (event.button === 0 && event.pointerType !== 'touch') {
+    if (control) return
+    if (canPlay.value && target.closest('.seat__field')) startMarquee(event)
+    // Elsewhere on the felt a left click, not a drag, still clears the selection.
+    else leftClick = { x: event.clientX, y: event.clientY, pointer: event.pointerId }
+    return
+  }
+  // Right- or middle-dragging anything but a card or a control moves the board.
+  if (event.button !== 0 && event.button !== 1 && event.button !== 2) return
+  if (control) return
+  event.preventDefault()
+  closeMenu()
+  viewport.value?.setPointerCapture(event.pointerId)
+  pan = { x: event.clientX - camera.x, y: event.clientY - camera.y, startX: event.clientX, startY: event.clientY, pointer: event.pointerId }
+  panning.value = true
+}
+let leftClick: { x: number, y: number, pointer: number } | undefined
+
+// Windows opens the context menu when the right button comes up, wherever a drag ended.
+function blockNextMenu() {
+  const blockMenu = (event: Event) => event.preventDefault()
+  window.addEventListener('contextmenu', blockMenu, { capture: true, once: true })
+  setTimeout(() => window.removeEventListener('contextmenu', blockMenu, { capture: true }), 300)
+}
+
+function movePan(event: PointerEvent) {
+  moveMarquee(event)
+  moveNode(event)
+  if (pan?.pointer !== event.pointerId) return
+  camera.x = event.clientX - pan.x
+  camera.y = event.clientY - pan.y
+  clampCamera()
+}
+
+function stopPan(event?: PointerEvent) {
+  endMarquee()
+  endNode(event)
+  const still = (x: number, y: number) => event && Math.abs(event.clientX - x) < 4 && Math.abs(event.clientY - y) < 4
+  // A left click (or a tap) on empty felt, not a drag, still clears the selection.
+  const click = event?.button !== 0 ? undefined
+    : leftClick?.pointer === event.pointerId ? leftClick
+    : pan?.pointer === event.pointerId ? { x: pan.startX, y: pan.startY } : undefined
+  if (click && event?.type === 'pointerup' && still(click.x, click.y) && !(event.shiftKey || event.ctrlKey || event.metaKey)) clearSelection()
+  // A right-drag that moved the board opens no menu where it ends.
+  if (event && pan?.pointer === event.pointerId && event.button === 2 && !still(pan.startX, pan.startY)) blockNextMenu()
+  leftClick = undefined
+  pan = undefined
+  panning.value = false
+}
+
+// ── One play area shape for every battlefield ───────────────────────────────
+
+// The narrowest battlefield on screen sets the shape of every seat's play area, so cards
+// laid out on a wide battlefield land in the same places on everyone else's screen.
+const playRatio = ref(0)
+let fieldObserver: ResizeObserver | undefined
+function measurePlayArea() {
+  let ratio = Infinity
+  for (const field of viewport.value?.querySelectorAll<HTMLElement>('.seat__field') ?? []) {
+    if (field.clientWidth && field.clientHeight) ratio = Math.min(ratio, field.clientWidth / field.clientHeight)
+  }
+  if (Number.isFinite(ratio)) playRatio.value = Math.round(ratio * 1000) / 1000
+  measureHandReach()
+}
+watch(playRatio, () => nextTick(measureHandReach))
+watch(() => [Boolean(state.value), players.value.map(player => player.key).join(), expandedSeats.value.join()], async () => {
+  if (!import.meta.client) return
+  await nextTick()
+  fieldObserver?.disconnect()
+  fieldObserver = new ResizeObserver(measurePlayArea)
+  for (const field of viewport.value?.querySelectorAll<HTMLElement>('.seat__field') ?? []) fieldObserver.observe(field)
+  measurePlayArea()
+}, { immediate: true })
+
+// A point on screen as a position on your own play area, or nothing outside it.
+function ownAreaPoint(clientX: number, clientY: number) {
+  const area = viewport.value?.querySelector<HTMLElement>('.seat--self .seat__area')
+  const bounds = area?.getBoundingClientRect()
+  if (!area || !bounds?.width || clientX < bounds.left || clientX > bounds.right || clientY < bounds.top || clientY > bounds.bottom) return undefined
+  const probe = area.querySelector<HTMLElement>('.seat__probe')?.getBoundingClientRect()
+  return {
+    x: (clientX - bounds.left) / bounds.width * 100,
+    y: (clientY - bounds.top) / bounds.height * 100,
+    // A card's size there, as a percentage of the play area.
+    card: { w: (probe?.width ?? 0) / bounds.width * 100, h: (probe?.height ?? 0) / bounds.height * 100 },
+    bounds,
+  }
+}
+
+// ── Labelled areas ("nodes") on your battlefield ────────────────────────────
+
+const nodeMode = ref(false)
+const nodeDraft = ref<{ x0: number, y0: number, x1: number, y1: number, pointer: number, bounds: DOMRect }>()
+const nodeForm = ref<{ id?: string, x: number, y: number, w: number, h: number, text: string, left: number, top: number }>()
+const nodeInput = ref<HTMLTextAreaElement>()
+const nodeDraftStyle = computed(() => {
+  const draft = nodeDraft.value
+  if (!draft) return undefined
+  const clampX = (value: number) => Math.min(draft.bounds.right, Math.max(draft.bounds.left, value))
+  const clampY = (value: number) => Math.min(draft.bounds.bottom, Math.max(draft.bounds.top, value))
+  const left = clampX(Math.min(draft.x0, draft.x1))
+  const top = clampY(Math.min(draft.y0, draft.y1))
+  return {
+    left: `${left}px`, top: `${top}px`,
+    width: `${clampX(Math.max(draft.x0, draft.x1)) - left}px`, height: `${clampY(Math.max(draft.y0, draft.y1)) - top}px`,
+  }
+})
+const areasOf = (player: string) => (state.value?.areas ?? []).filter(area => area.owner === player)
+
+function startNode(event: PointerEvent) {
+  const point = ownAreaPoint(event.clientX, event.clientY)
+  if (!point) return
+  event.preventDefault()
+  closeMenu()
+  viewport.value?.setPointerCapture(event.pointerId)
+  nodeDraft.value = { x0: event.clientX, y0: event.clientY, x1: event.clientX, y1: event.clientY, pointer: event.pointerId, bounds: point.bounds }
+}
+
+function moveNode(event: PointerEvent) {
+  if (nodeDraft.value?.pointer !== event.pointerId) return
+  nodeDraft.value.x1 = event.clientX
+  nodeDraft.value.y1 = event.clientY
+}
+
+async function endNode(event?: PointerEvent) {
+  const draft = nodeDraft.value
+  if (!draft || (event && event.pointerId !== draft.pointer)) return
+  nodeDraft.value = undefined
+  const { bounds } = draft
+  const toX = (value: number) => Math.min(100, Math.max(0, (value - bounds.left) / bounds.width * 100))
+  const toY = (value: number) => Math.min(100, Math.max(0, (value - bounds.top) / bounds.height * 100))
+  const x = toX(Math.min(draft.x0, draft.x1))
+  const y = toY(Math.min(draft.y0, draft.y1))
+  const w = toX(Math.max(draft.x0, draft.x1)) - x
+  const h = toY(Math.max(draft.y0, draft.y1)) - y
+  // Too small to be meant: a click, not a rectangle.
+  if (w < 2 || h < 2) return
+  nodeMode.value = false
+  const round = (value: number) => Math.round(value * 100) / 100
+  openNodeForm({ x: round(x), y: round(y), w: round(w), h: round(h), text: '' }, draft.x1, draft.y1)
+}
+
+async function openNodeForm(area: { id?: string, x: number, y: number, w: number, h: number, text: string }, clientX: number, clientY: number) {
+  nodeForm.value = {
+    ...area,
+    left: Math.max(10, Math.min(clientX + 12, window.innerWidth - 300)),
+    top: Math.max(10, Math.min(clientY - 40, window.innerHeight - 200)),
+  }
+  await nextTick()
+  fitNodeInput()
+  nodeInput.value?.focus()
+}
+
+// One line tall until Shift+Enter (or wrapping) needs another.
+function fitNodeInput() {
+  const input = nodeInput.value
+  if (!input) return
+  input.style.height = 'auto'
+  input.style.height = `${input.scrollHeight + input.offsetHeight - input.clientHeight}px`
+}
+
+function editArea(area: TableArea) {
+  openNodeForm(area, pointer.x, pointer.y)
+}
+
+function saveNode() {
+  const form = nodeForm.value
+  if (!form) return
+  if (form.id) act({ type: 'areaText', id: form.id, text: form.text })
+  else act({ type: 'area', x: form.x, y: form.y, w: form.w, h: form.h, text: form.text })
+  nodeForm.value = undefined
+}
+
+// ── Selection: several of your battlefield cards handled at once ───────────
+
+const selected = shallowRef<ReadonlySet<string>>(new Set())
+const selectedCards = computed(() => cards.value.filter(card => selected.value.has(card.id)))
+// Your graveyard or exile can be selected as a whole, by holding the button down on it.
+const PILE_ZONES: readonly PlayZone[] = ['graveyard', 'exile']
+const selectable = (card: TableCard) => (card.zone === 'battlefield' || PILE_ZONES.includes(card.zone)) && mine(card)
+const pileSelected = computed(() => selectedCards.value.some(card => PILE_ZONES.includes(card.zone)))
+const marquee = ref<{ x0: number, y0: number, x1: number, y1: number, pointer: number, additive: boolean }>()
+const marqueeStyle = computed(() => {
+  const box = marquee.value
+  if (!box) return undefined
+  return {
+    left: `${Math.min(box.x0, box.x1)}px`, top: `${Math.min(box.y0, box.y1)}px`,
+    width: `${Math.abs(box.x1 - box.x0)}px`, height: `${Math.abs(box.y1 - box.y0)}px`,
+  }
+})
+
+function clearSelection() {
+  if (selected.value.size) selected.value = new Set()
+}
+
+function toggleSelected(card: TableCard) {
+  const next = new Set(selected.value)
+  if (!next.delete(card.id)) next.add(card.id)
+  selected.value = next
+}
+
+function selectAll() {
+  selected.value = new Set(cards.value.filter(card => card.zone === 'battlefield' && mine(card)).map(card => card.id))
+}
+
+function selectPile(zone: PlayZone) {
+  if (!canPlay.value) return
+  closeMenu()
+  selected.value = new Set(cards.value.filter(card => card.zone === zone && card.owner === you.value).map(card => card.id))
+}
+
+// A selected pile stays lit until you press anywhere but the pile or the selection bar.
+function dropPileSelection(event: PointerEvent) {
+  if (!pileSelected.value) return
+  if ((event.target as HTMLElement | null)?.closest?.('.zone--selected, .selection-bar')) return
+  clearSelection()
+}
+onMounted(() => window.addEventListener('pointerdown', dropPileSelection, { capture: true }))
+onBeforeUnmount(() => window.removeEventListener('pointerdown', dropPileSelection, { capture: true }))
+
+// Cards from a pile land fanned out from one spot, each a little right of the one before and
+// each row a little lower, so every name stays readable. Positions are percentages of the play
+// area, card the size of a card there.
+function fanOnField(ids: string[], x: number, y: number, card: { w: number, h: number }) {
+  const maxX = Math.max(0, 100 - card.w)
+  const maxY = Math.max(0, 100 - card.h)
+  const stepX = Math.max(1, card.w * 0.4)
+  const stepY = Math.max(1, card.h * 0.2)
+  const across = Math.max(1, Math.min(ids.length, Math.floor(maxX / stepX) + 1))
+  const left = Math.min(maxX - (across - 1) * stepX, Math.max(0, x))
+  const top = Math.min(maxY, Math.max(0, y))
+  const round = (value: number) => Math.round(value * 100) / 100
+  return ids.map((id, index) => ({
+    id,
+    x: round(Math.max(0, left + (index % across) * stepX)),
+    y: round(Math.min(maxY, top + Math.floor(index / across) * stepY)),
+  }))
+}
+
+// The selection bar's Battlefield button: the selected pile fans out on your battlefield.
+function selectionToField() {
+  const area = viewport.value?.querySelector<HTMLElement>('.seat--self .seat__area')?.getBoundingClientRect()
+  const point = area && ownAreaPoint(area.left + area.width / 2, area.top + area.height / 2)
+  if (!point) return
+  const ids = selectedCards.value.filter(card => card.zone !== 'battlefield').map(card => card.id)
+  moveCards(fanOnField(ids, point.x - point.card.w, point.y - point.card.h, point.card), 'battlefield')
+}
+
+function startMarquee(event: PointerEvent) {
+  event.preventDefault()
+  closeMenu()
+  viewport.value?.setPointerCapture(event.pointerId)
+  marquee.value = {
+    x0: event.clientX, y0: event.clientY, x1: event.clientX, y1: event.clientY,
+    pointer: event.pointerId, additive: event.shiftKey || event.ctrlKey || event.metaKey,
+  }
+}
+
+function moveMarquee(event: PointerEvent) {
+  if (marquee.value?.pointer !== event.pointerId) return
+  marquee.value.x1 = event.clientX
+  marquee.value.y1 = event.clientY
+}
+
+// Every card of yours the rectangle touches is selected; Shift or Ctrl adds to the selection.
+function endMarquee() {
+  const box = marquee.value
+  if (!box) return
+  marquee.value = undefined
+  const left = Math.min(box.x0, box.x1)
+  const right = Math.max(box.x0, box.x1)
+  const top = Math.min(box.y0, box.y1)
+  const bottom = Math.max(box.y0, box.y1)
+  // A click on empty felt, not a drag, clears the selection.
+  if (right - left < 4 && bottom - top < 4) {
+    if (!box.additive) clearSelection()
+    return
+  }
+  const byId = new Map(cards.value.map(card => [card.id, card]))
+  const next = new Set(box.additive ? selected.value : [])
+  for (const element of viewport.value?.querySelectorAll<HTMLElement>('.seat__card[data-card-id]') ?? []) {
+    const card = byId.get(element.dataset.cardId!)
+    const rect = (element.firstElementChild ?? element).getBoundingClientRect()
+    if (card && selectable(card) && rect.left < right && rect.right > left && rect.top < bottom && rect.bottom > top) next.add(card.id)
+  }
+  selected.value = next
+}
+
+// Cards that leave the battlefield or your hands drop out of the selection.
+watch(cards, (list) => {
+  if (!selected.value.size) return
+  const keep = new Set(list.filter(card => selected.value.has(card.id) && selectable(card)).map(card => card.id))
+  if (keep.size !== selected.value.size) selected.value = keep
+})
+
+// Batches stay well under the socket's message size limit.
+function moveCards(entries: Array<{ id: string, x?: number, y?: number }>, zone: PlayZone, options: { controller?: string, bottom?: boolean } = {}) {
+  const size = entries.some(entry => entry.x !== undefined) ? 40 : 60
+  for (let index = 0; index < entries.length; index += size) {
+    act({ type: 'moveMany', cards: entries.slice(index, index + size), zone, ...options })
+  }
+}
+
+function moveSelected(zone: PlayZone, options: { bottom?: boolean } = {}) {
+  moveCards(selectedCards.value.map(card => ({ id: card.id })), zone, options)
+  if (zone !== 'battlefield') clearSelection()
+}
+
+// Taps every selected card, or untaps them all when they already are.
+function tapSelected(tapped = selectedCards.value.some(card => !card.tapped)) {
+  const entries = selectedCards.value.map(card => ({ id: card.id }))
+  for (let index = 0; index < entries.length; index += 60) act({ type: 'tapMany', cards: entries.slice(index, index + 60), tapped })
+}
+
+// Where a battlefield card sits now, as a percentage of its battlefield's play area. On a
+// mirrored seat the height is measured from the bottom, as the seat stores it.
+function fieldPosition(id: string) {
+  const element = viewport.value?.querySelector<HTMLElement>(`.seat__card[data-card-id="${CSS.escape(id)}"]`)
+  const area = element?.closest<HTMLElement>('.seat__area')
+  if (!element || !area) return undefined
+  const rect = element.getBoundingClientRect()
+  const bounds = area.getBoundingClientRect()
+  const mirrored = area.classList.contains('seat__area--mirrored')
+  return {
+    x: (rect.left - bounds.left) / bounds.width * 100,
+    y: (mirrored ? bounds.bottom - rect.bottom : rect.top - bounds.top) / bounds.height * 100,
+  }
+}
+
+// ── Lands in a row ──────────────────────────────────────────────────────────
+
+function roundPercent(value: number) {
+  return Math.round(value * 100) / 100
+}
+// A player's lands in their row's order, left to right.
+function landRow(player: string) {
+  return landOrder(cards.value.filter(card => card.zone === 'battlefield' && card.controller === player && isLandCard(card)))
+}
+// A card's size in percent of a seat's play area, as the seat measures it.
+function fieldCardSize(player: string) {
+  const area = viewport.value?.querySelector<HTMLElement>(`.seat[data-seat="${CSS.escape(player)}"] .seat__area`)
+  const probe = area?.querySelector<HTMLElement>('.seat__probe')
+  return area?.offsetWidth && area.offsetHeight && probe
+    ? { w: probe.offsetWidth / area.offsetWidth * 100, h: probe.offsetHeight / area.offsetHeight * 100 }
+    : undefined
+}
+// How far your hand reaches up into your own play area, in percent of its height: the row of
+// your lands keeps clear of it. Measured with the camera at rest, so zooming leaves the row be.
+const handReach = ref(0)
+function measureHandReach() {
+  if (camera.zoom !== 1 || camera.x || camera.y) return
+  const area = viewport.value?.querySelector<HTMLElement>('.seat--self .seat__area')?.getBoundingClientRect()
+  const fan = handFan.value
+  if (!area?.height || !fan) return
+  const top = fan.getBoundingClientRect().top + (Number.parseFloat(getComputedStyle(fan).paddingTop) || 0)
+  handReach.value = Math.round(Math.max(0, Math.min(50, (area.bottom - top) / area.height * 100)) * 10) / 10
+}
+watch(() => camera.zoom === 1 && !camera.x && !camera.y, rest => rest && nextTick(measureHandReach))
+// Room below a player's row of lands, in percent of their play area's height.
+function landBottom(player: string) {
+  return player === you.value ? Math.max(2, handReach.value + 1) : 2
+}
+
+// A land dropped on a row only takes its place in the order, counted from where it was let
+// go (x, its left edge). Every land in the row then gets its exact place, so the order stays
+// clean; in a row with lands you cannot move, it slips in between its neighbours instead.
+function placeLand(card: TableCard, player: string, x: number, size: { w: number, h: number }) {
+  const row = landRow(player)
+  const shown = landSlots(row.length, size.w, size.h)
+  const others = row.filter(entry => entry.id !== card.id)
+  const index = others.filter(entry => shown[row.indexOf(entry)]!.x < x).length
+  const slots = landSlots(others.length + 1, size.w, size.h, landBottom(player))
+  if (others.every(mine)) {
+    act({ type: 'move', id: card.id, zone: 'battlefield', controller: player, x: roundPercent(slots[index]!.x), y: roundPercent(slots[index]!.y) })
+    const rest = others.map((entry, at) => {
+      const slot = slots[at < index ? at : at + 1]!
+      return { id: entry.id, x: roundPercent(slot.x), y: roundPercent(slot.y) }
+    }).filter((entry, at) => entry.x !== others[at]!.x || entry.y !== others[at]!.y)
+    if (rest.length) moveCards(rest, 'battlefield', { controller: player })
+    return
+  }
+  const before = others[index - 1]?.x
+  const after = others[index]?.x
+  const key = before !== undefined && after !== undefined ? (before + after) / 2
+    : before !== undefined ? before + 0.5
+      : after !== undefined ? Math.max(0, after - 0.5)
+        : slots[index]!.x
+  act({ type: 'move', id: card.id, zone: 'battlefield', controller: player, x: key, y: roundPercent(slots[index]!.y) })
+}
+
+// ── Shift+S: sort your battlefield ──────────────────────────────────────────
+
+// Kinds of permanent in the order they are laid out, nearest the opponents first. Kinds in one
+// band share its rows, each kind kept together; every band starts a row of its own.
+const SORT_KINDS = ['creature', 'planeswalker', 'battle', 'enchantment', 'artifact', 'other', 'land'] as const
+type SortKind = typeof SORT_KINDS[number]
+const SORT_BANDS: readonly SortKind[][] = [['creature'], ['planeswalker', 'battle', 'enchantment', 'artifact', 'other'], ['land']]
+// How wide a tapped card lies, against its upright width: turned a quarter and scaled to 0.87.
+const TAPPED_SPAN = 1.397 * 0.87
+// Tokens made by name have no type line: they count as creatures, but for these artifacts.
+const ARTIFACT_TOKENS = new Set(['treasure', 'clue', 'food', 'blood', 'map', 'powerstone', 'gold', 'junk', 'shard', 'incubator', 'lander', 'mutagen'])
+
+function sortKind(card: TableCard): SortKind {
+  // The same lands as the automatic row: artifact lands too, but not land creatures.
+  if (isLandCard(card)) return 'land'
+  if (card.token && !card.faceDown && !card.typeLine) {
+    return ARTIFACT_TOKENS.has((card.name ?? '').trim().toLowerCase()) ? 'artifact' : 'creature'
+  }
+  if (card.faceDown || !card.typeLine) return 'other'
+  const faces = card.typeLine.split(' // ')
+  const face = (card.transformed ? faces[1] : undefined) ?? faces[0]!
+  const kind = (['creature', 'planeswalker', 'battle', 'artifact', 'enchantment'] as const)
+    .find(type => new RegExp(`\\b${type}\\b`, 'i').test(face))
+  return kind ?? 'other'
+}
+
+// Copies of one card that look alike on the table lie in one stack; a face-down card lies alone.
+function stackKey(card: TableCard) {
+  if (card.faceDown) return `down:${card.id}`
+  return JSON.stringify([card.name, card.image, card.transformed, card.tapped, card.token, card.note ?? '', card.counters ?? []])
+}
+
+type SortStack = { kind: SortKind, cards: TableCard[], w: number, h: number, dx: number, dy: number, base: number }
+
+// One stack's footprint: each further copy lies a little lower and to the right of the one
+// before, so every copy's name stays readable; a tall stack draws its copies closer together.
+function sortStack(kind: SortKind, list: TableCard[], size: { w: number, h: number }): SortStack {
+  const extra = list.length - 1
+  const dx = extra ? Math.min(size.w * 0.07, size.w * 0.45 / extra) : 0
+  const dy = extra ? Math.min(size.h * 0.11, size.h * 0.5 / extra) : 0
+  const base = list[0]!.tapped ? size.w * TAPPED_SPAN : size.w
+  return { kind, cards: list, w: base + extra * dx, h: size.h + extra * dy, dx, dy, base }
+}
+
+// Packs the stacks into rows that fill the region's width, a band's kinds one after the other,
+// a little more room between two kinds than between two stacks. squeeze < 1 lets neighbours
+// overlap when the cards would not fit otherwise.
+function packRows(bands: SortStack[][], width: number, size: { w: number }, squeeze: number) {
+  const gap = squeeze < 1 ? 0 : size.w * 0.14
+  const kindGap = squeeze < 1 ? size.w * 0.05 : size.w * 0.3
+  const rows: Array<{ items: Array<{ stack: SortStack, x: number }>, width: number, height: number }> = []
+  for (const band of bands) {
+    let row: typeof rows[number] | undefined
+    let previous: SortKind | undefined
+    for (const stack of band) {
+      const last = row?.items.at(-1)
+      // Where this stack starts beside the one before it.
+      let x = last ? last.x + last.stack.w * squeeze + (previous === stack.kind ? gap : kindGap) : 0
+      if (!row || (last && x + stack.w > width)) {
+        row = { items: [], width: 0, height: 0 }
+        rows.push(row)
+        x = 0
+      }
+      row.items.push({ stack, x })
+      row.width = x + stack.w
+      row.height = Math.max(row.height, stack.h)
+      previous = stack.kind
+    }
+  }
+  return rows
+}
+
+// How tall rows stand together, with the least room between them.
+function rowsHeight(rows: Array<{ height: number }>, size: { h: number }, gap = 0.05) {
+  return rows.reduce((sum, row) => sum + row.height, 0) + size.h * gap * Math.max(0, rows.length - 1)
+}
+
+// Where every card goes: the rows are centred across the region and spread evenly down it.
+// Layouts come roomiest first, every card on its own, then copies stacked: the first that fits
+// is used. When even the last does not, neighbours overlap until it does.
+function arrangeStacks(layouts: SortStack[][][], region: { left: number, top: number, width: number, height: number }, size: { w: number, h: number }) {
+  const bands = layouts.find(option => rowsHeight(packRows(option, region.width, size, 1), size) <= region.height) ?? layouts.at(-1)!
+  let rows = packRows(bands, region.width, size, 1)
+  for (const squeeze of [0.8, 0.62, 0.48, 0.36]) {
+    if (rows.reduce((sum, row) => sum + row.height, 0) <= region.height) break
+    rows = packRows(bands, region.width, size, squeeze)
+  }
+  const total = rows.reduce((sum, row) => sum + row.height, 0)
+  const spare = region.height - total
+  const gap = rows.length > 1 ? Math.min(size.h * 0.18, spare / (rows.length - 1)) : 0
+  let top = region.top + Math.max(0, (spare - gap * (rows.length - 1)) / 2)
+  const maxX = Math.max(0, 100 - size.w)
+  const maxY = Math.max(0, 100 - size.h)
+  const placed: Array<{ id: string, x: number, y: number }> = []
+  for (const row of rows) {
+    const left = region.left + (region.width - row.width) / 2
+    for (const { stack, x } of row.items) {
+      // A tapped card turns around its centre, so its upright box sits in the middle of its span.
+      const start = left + x + (stack.base - size.w) / 2
+      stack.cards.forEach((card, index) => placed.push({
+        id: card.id,
+        x: roundPercent(Math.min(maxX, Math.max(0, start + index * stack.dx))),
+        y: roundPercent(Math.min(maxY, Math.max(0, top + index * stack.dy))),
+      }))
+    }
+    top += row.height + gap
+  }
+  return placed
+}
+
+// Lays out your battlefield by kind: creatures nearest the opponents, then planeswalkers,
+// battles, enchantments, artifacts and the rest, then lands placed by hand. Copies of a card
+// lie side by side, stacked once room runs short. With cards selected, only those are sorted,
+// around where they lie now; lands in the automatic row keep the row, and are only put in order by name.
+function sortField() {
+  const player = you.value
+  const size = fieldCardSize(player)
+  const seat = players.value.find(entry => entry.key === player)
+  if (!size || !seat || !canPlay.value) return
+  const autoLands = !seat.manualLands
+  const field = cards.value.filter(card => card.zone === 'battlefield' && card.controller === player && mine(card))
+  const picked = field.filter(card => selected.value.has(card.id))
+  const sorting = selected.value.size ? picked : field
+  if (!sorting.length) return
+
+  const rowLands = autoLands ? sorting.filter(card => isLandCard(card)) : []
+  const loose = sorting.filter(card => !rowLands.includes(card))
+  const moves: Array<{ id: string, x: number, y: number }> = []
+
+  // The automatic row: alike lands side by side, sorted by name, in the row's own places.
+  if (rowLands.length) {
+    const row = landRow(player)
+    const order = new Map(row.map((card, index) => [card.id, index]))
+    const byName = (a: TableCard, b: TableCard) => (a.name ?? '').localeCompare(b.name ?? '') || order.get(a.id)! - order.get(b.id)!
+    const sortedLands = [...rowLands].sort(byName)
+    // A selection only trades places among its own lands.
+    const spots = rowLands.map(card => order.get(card.id)!).sort((a, b) => a - b)
+    const next = [...row]
+    sortedLands.forEach((card, index) => { next[spots[index]!] = card })
+    if (next.every(mine)) {
+      const slots = landSlots(next.length, size.w, size.h, landBottom(player))
+      next.forEach((card, index) => moves.push({ id: card.id, x: roundPercent(slots[index]!.x), y: roundPercent(slots[index]!.y) }))
+    }
+  }
+
+  if (loose.length) {
+    const stacks = new Map<string, TableCard[]>()
+    for (const card of loose) {
+      const key = `${sortKind(card)}\n${stackKey(card)}`
+      stacks.set(key, [...(stacks.get(key) ?? []), card])
+    }
+    const rank = (stack: SortStack) => stack.cards[0]!.commander ? 0 : stack.cards[0]!.token ? 2 : 1
+    const all = [...stacks].map(([key, list]) => sortStack(key.split('\n')[0] as SortKind, list, size))
+      .sort((a, b) => SORT_KINDS.indexOf(a.kind) - SORT_KINDS.indexOf(b.kind) || rank(a) - rank(b)
+        || (a.cards[0]!.name ?? '').localeCompare(b.cards[0]!.name ?? '') || Number(a.cards[0]!.tapped) - Number(b.cards[0]!.tapped))
+    const bands = SORT_BANDS.map(band => all.filter(stack => band.includes(stack.kind))).filter(band => band.length)
+    // Copies lie side by side while there is room. As it runs short they gather in small stacks,
+    // then bigger ones, each copy group split evenly, until one stack holds them all.
+    const piles = (most: number) => bands.map(band => band.flatMap((stack) => {
+      const count = Math.ceil(stack.cards.length / most)
+      if (count === 1) return [stack]
+      return Array.from({ length: count }, (_, index) => sortStack(stack.kind, stack.cards.filter((__, at) => at % count === index), size))
+    }))
+    const separate = piles(1)
+    const layouts = [separate, ...[2, 3, 4, 6, 10].map(piles), bands]
+
+    // The whole battlefield fills everything above the row of lands; a selection keeps to where
+    // it lies, grown around its middle as far as its cards need.
+    const floor = autoLands
+      ? Math.max(size.h, 100 - size.h - landBottom(player) - size.h * 0.12)
+      : 100 - Math.max(1, landBottom(player) - 1)
+    let region = { left: 1, top: 1, width: 98, height: floor - 1 }
+    if (selected.value.size) {
+      const spots = loose.map(card => card.x !== undefined && card.y !== undefined ? { x: card.x, y: card.y } : fieldPosition(card.id)).filter(spot => spot !== undefined)
+      if (spots.length) {
+        const left = Math.min(...spots.map(spot => spot.x))
+        const top = Math.min(...spots.map(spot => spot.y))
+        const right = Math.max(...spots.map(spot => spot.x)) + size.w
+        const bottom = Math.max(...spots.map(spot => spot.y)) + size.h
+        const oneRow = Math.max(...separate.map(band => packRows([band], Infinity, size, 1)[0]?.width ?? 0))
+        const width = Math.min(98, Math.max(right - left, oneRow))
+        const rows = packRows(separate, width, size, 1)
+        const needed = rowsHeight(rows, size, 0.18)
+        const height = Math.min(floor - 1, Math.max(bottom - top, needed))
+        const middle = { x: (left + right) / 2, y: (top + bottom) / 2 }
+        region = {
+          left: Math.min(99 - width, Math.max(1, middle.x - width / 2)),
+          top: Math.min(floor - height, Math.max(1, middle.y - height / 2)),
+          width, height,
+        }
+      }
+    }
+    // Lands placed by hand line up along your edge on a full sort, everything else above them.
+    const isLand = (band: SortStack[]) => band[0]!.kind === 'land'
+    if (!selected.value.size && bands.some(isLand) && bands.length > 1) {
+      // The lands take what they need, up to half the height: side by side if that fits.
+      const landLayouts = layouts.map(option => option.filter(isLand))
+      const half = region.height / 2
+      const landRows = landLayouts.map(option => packRows(option, region.width, size, 1))
+      const rows = landRows.find(option => rowsHeight(option, size, 0.18) <= half) ?? landRows.at(-1)!
+      const height = Math.min(half, rowsHeight(rows, size, 0.18))
+      const above = { ...region, height: region.height - height - size.h * 0.15 }
+      moves.push(...arrangeStacks(layouts.map(option => option.filter(band => !isLand(band))), above, size))
+      moves.push(...arrangeStacks(landLayouts, { ...region, top: region.top + region.height - height, height }, size))
+    } else {
+      moves.push(...arrangeStacks(layouts, region, size))
+    }
+  }
+
+  const now = new Map(field.map(card => [card.id, card]))
+  const changed = moves.filter(move => now.get(move.id)?.x !== move.x || now.get(move.id)?.y !== move.y)
+  if (changed.length) moveCards(changed, 'battlefield', { controller: player })
+}
+
+// Fan the hand out along a shallow arc: wider and steeper the more cards you hold.
+const fan = computed(() => fanOut(hand.value))
+function fanOut(list: TableCard[]) {
+  const count = list.length
+  const spread = Math.min(16, count * 2.5)
+  const overlap = Math.min(0.62, Math.max(0.1, 0.1 + (count - 4) * 0.055))
+  return list.map((card, index) => {
+    const t = count > 1 ? (index - (count - 1) / 2) / ((count - 1) / 2) : 0
+    return {
+      card,
+      style: {
+        '--angle': `${(t * spread).toFixed(2)}deg`,
+        '--drop': (t * t * spread / 16 * 0.14).toFixed(3),
+        '--overlap': overlap.toFixed(3),
+      },
+    }
+  })
+}
+
+// A big hand squeezes together so it always fits its column, and Pass turn beside it stays
+// on screen: --fit-overlap is the least overlap that makes every card fit.
+const handFan = ref<HTMLElement>()
+const fanRoom = ref(0)
+const fanCardWidth = ref(0)
+let fanObserver: ResizeObserver | undefined
+function measureFan() {
+  const element = handFan.value
+  if (!element) return
+  measureHandReach()
+  fanRoom.value = element.clientWidth
+  const slot = element.querySelector<HTMLElement>('.hand-fan__slot')
+  if (slot?.offsetWidth) fanCardWidth.value = slot.offsetWidth
+}
+watch(handFan, (element) => {
+  fanObserver?.disconnect()
+  if (!element) return
+  fanObserver = new ResizeObserver(measureFan)
+  fanObserver.observe(element)
+  measureFan()
+})
+watch(() => hand.value.length, () => nextTick(measureFan))
+onBeforeUnmount(() => fanObserver?.disconnect())
+const fitOverlap = computed(() => {
+  const count = hand.value.length
+  const width = fanCardWidth.value
+  if (count < 2 || !width || !fanRoom.value) return 0
+  // Leave room for the outer cards' tilt and for a hovered card growing.
+  const room = fanRoom.value - width * 0.6
+  return Math.min(0.92, Math.max(0, (count * width - room) / ((count - 1) * width)))
+})
+
+// ── Dragging cards ──────────────────────────────────────────────────────────
+
+const dragging = shallowRef<TableCard>()
+// After a drag, hover effects stay off until the pointer moves again: browsers keep the
+// picked-up card "hovered" when a drag is cancelled, which left it raised in the fan.
+const settling = ref(false)
+// The selection travels with a dragged card that belongs to it.
+let dragGroup: string[] = []
+// Where on the card the pointer picked it up, as a fraction of its size.
+const grab = { x: 0.5, y: 0.5 }
+function startDrag(card: TableCard, event: DragEvent) {
+  // Any spell on the stack can be picked up, to put it in another place on the stack.
+  if (!canPlay.value || !(mine(card) || card.zone === 'stack') || !event.dataTransfer || (randomDiscard.value && card.zone === 'hand')) return event.preventDefault()
+  closeMenu()
+  dragging.value = card
+  dragGroup = selected.value.has(card.id) && selected.value.size > 1 ? [...selected.value] : []
+  if (!dragGroup.length && card.zone === 'battlefield') clearSelection()
+  const target = event.target as HTMLElement
+  const rect = target.getBoundingClientRect()
+  grab.x = rect.width ? (event.clientX - rect.left) / rect.width : 0.5
+  grab.y = rect.height ? (event.clientY - rect.top) / rect.height : 0.5
+  if (card.tapped) dragTurned(target.closest<HTMLElement>('.table-card') ?? target, event)
+  event.dataTransfer.setData('text/plain', 'Commander card')
+  event.dataTransfer.effectAllowed = 'move'
+  cursorShare.now()
+}
+
+// Browsers draw the drag picture without the card's own transform, so a tapped card would
+// travel upright. It gets a turned copy as its drag picture instead, held where it was picked
+// up, and the grab point is counted on the upright card it lands as, around the same centre.
+function dragTurned(el: HTMLElement, event: DragEvent) {
+  const rect = el.getBoundingClientRect()
+  const width = el.offsetWidth
+  const height = el.offsetHeight
+  const transform = getComputedStyle(el).transform
+  if (!width || !height || !transform || transform === 'none' || !event.dataTransfer) return
+  const { a, b, c, d } = new DOMMatrix(transform)
+  // The camera's zoom, from how big the turned card is on screen against its own size.
+  const zoom = rect.width / (Math.abs(a) * width + Math.abs(c) * height) || 1
+
+  const holder = document.createElement('div')
+  holder.style.cssText = `position:fixed;left:-10000px;top:0;width:${rect.width}px;height:${rect.height}px;pointer-events:none;`
+  const copy = el.cloneNode(true) as HTMLElement
+  copy.style.cssText = `--w:${width}px;position:absolute;left:50%;top:50%;margin:0;width:${width}px;height:${height}px;`
+    + `transition:none;transform:translate(-50%,-50%) scale(${zoom}) matrix(${a},${b},${c},${d},0,0);`
+  holder.append(copy)
+  document.body.append(holder)
+  event.dataTransfer.setDragImage(holder, event.clientX - rect.left, event.clientY - rect.top)
+  setTimeout(() => holder.remove())
+
+  const upright = { width: width * zoom, height: height * zoom }
+  grab.x = 0.5 + (event.clientX - (rect.left + rect.width / 2)) / upright.width
+  grab.y = 0.5 + (event.clientY - (rect.top + rect.height / 2)) / upright.height
+}
+
+// ── Live cursors ────────────────────────────────────────────────────────────
+
+// Everyone at the table sees where the others point and the cards they carry. A card from
+// your hand, library or scry travels face down until it lands.
+const PUBLIC_ZONES: readonly PlayZone[] = ['battlefield', 'graveyard', 'exile', 'command', 'stack']
+const cursorLayer = ref<{ receive: (event: Extract<PlayEvent, { type: 'cursor' }>) => void, clear: () => void }>()
+const cursorShare = useCursorShare({
+  send,
+  enabled: () => Boolean(state.value && connected.value && !spectating.value),
+  you: () => you.value,
+  drag() {
+    const card = dragging.value
+    if (!card) return undefined
+    const open = card.id !== LIBRARY_TOP && !card.faceDown && PUBLIC_ZONES.includes(card.zone)
+    const round = (value: number) => Math.round(Math.min(1, Math.max(0, value)) * 1000) / 1000
+    return { ...(open ? { id: card.id } : {}), gx: round(grab.x), gy: round(grab.y) }
+  },
+})
+// Cards others are carrying, and cards just dropped by anyone: they land without gliding.
+const remoteLifted = shallowRef<ReadonlySet<string>>(new Set())
+const landing = shallowRef<ReadonlySet<string>>(new Set())
+let landingTimer: ReturnType<typeof setTimeout> | undefined
+const stillCards = computed<ReadonlySet<string>>(() => landing.value.size
+  ? new Set([...landing.value, ...remoteLifted.value])
+  : remoteLifted.value)
+
+// Dropped somewhere that takes no cards, or cancelled with Esc: everything returns to how it was.
+function endDrag() {
+  dragging.value = undefined
+  dragGroup = []
+  hoveredId.value = ''
+  settling.value = true
+}
+
+// Dragging your library moves its top card without revealing it first.
+function startTopDrag(event: DragEvent) {
+  if (!state.value || state.value.bottomRemaining) return event.preventDefault()
+  startDrag({
+    id: LIBRARY_TOP, owner: you.value, controller: you.value, zone: 'library',
+    tapped: false, faceDown: false, transformed: false,
+  }, event)
+}
+
+function drop(event: DragEvent, zone: PlayZone, player?: string) {
+  const card = dragging.value
+  if (card) {
+    // The card appears where you let go of it, without gliding there from where it was; the
+    // rest of a dragged selection glides after it.
+    clearTimeout(landingTimer)
+    landing.value = new Set([card.id])
+    landingTimer = setTimeout(() => { landing.value = new Set() }, 1500)
+  }
+  dropCard(event, zone, player)
+  // Sent after the move, so the table moves the card before the others' carried copy disappears.
+  cursorShare.now()
+}
+
+function dropCard(event: DragEvent, zone: PlayZone, player?: string) {
+  const card = dragging.value
+  const group = dragGroup
+  endDrag()
+  if (!card) return
+  // Dropped on the stack it came from: it takes the place it was dropped on.
+  if (zone === 'stack' && card.zone === 'stack') {
+    if ((event.currentTarget as HTMLElement).classList.contains('stack-rail')) placeOnStack(card, stackIndexAt(event.clientY, card.id))
+    return
+  }
+  // Someone else's spell only moves within the stack.
+  if (!mine(card)) return
+  // A selection goes to each card's owner's pile, wherever it is dropped.
+  if (group.length && zone !== 'battlefield') return moveSelected(zone)
+  if (player && zone !== 'battlefield' && player !== card.owner) return
+  // Dropped on the hand: it takes the place in the fan it was dropped on.
+  if (zone === 'hand' && card.id !== LIBRARY_TOP) {
+    placeInHand(card.id, handIndexAt(event.clientX, card.id))
+    if (card.zone === 'hand') return
+  }
+  if (zone === 'battlefield') {
+    const field = event.currentTarget as HTMLElement
+    const area = field.querySelector<HTMLElement>('.seat__area') ?? field
+    const bounds = area.getBoundingClientRect()
+    const mirrored = area.classList.contains('seat__area--mirrored')
+    // Measured on screen, so the size already includes the zoom.
+    const probe = area.querySelector<HTMLElement>('.seat__probe')?.getBoundingClientRect()
+    const width = probe?.width || 70 * camera.zoom
+    const height = probe?.height || 98 * camera.zoom
+    // A card may go right up to every edge of the play area, but no further.
+    const maxX = Math.max(0, 100 - width / bounds.width * 100)
+    const maxY = Math.max(0, 100 - height / bounds.height * 100)
+    const fitX = (value: number) => Math.min(maxX, Math.max(0, value))
+    const fitY = (value: number) => Math.min(maxY, Math.max(0, value))
+    const x = (event.clientX - bounds.left - grab.x * width) / bounds.width * 100
+    // A mirrored seat counts from its bottom edge to the card's bottom edge.
+    const y = (mirrored
+      ? bounds.bottom - (event.clientY + (1 - grab.y) * height)
+      : event.clientY - bounds.top - grab.y * height) / bounds.height * 100
+    const anchor = group.length ? fieldPosition(card.id) : undefined
+    // A selected graveyard or exile has no layout to keep: it fans out from where it was let go,
+    // the card in hand first. Anything already on the battlefield stays where it is.
+    if (group.length && !anchor) {
+      const byId = new Map(cards.value.map(entry => [entry.id, entry]))
+      const ids = [card.id, ...group.filter(id => id !== card.id)].filter(id => byId.get(id) && byId.get(id)!.zone !== 'battlefield')
+      const size = { w: width / bounds.width * 100, h: height / bounds.height * 100 }
+      moveCards(fanOnField(ids, fitX(x), fitY(y), size), zone, { controller: player })
+      return
+    }
+    if (anchor) {
+      // The whole selection moves by the same offset, keeping its layout.
+      const round = (value: number) => Math.round(value * 100) / 100
+      moveCards(group.flatMap((id) => {
+        const from = fieldPosition(id)
+        return from ? [{ id, x: round(fitX(from.x + x - anchor.x)), y: round(fitY(from.y + y - anchor.y)) }] : []
+      }), zone, { controller: player })
+      return
+    }
+    // A land on a row of lands placed by themselves snaps into the row.
+    const seat = players.value.find(entry => entry.key === (player ?? you.value))
+    if (seat && !seat.manualLands && isLandCard({ ...card, transformed: card.zone === 'battlefield' && card.transformed })) {
+      return placeLand(card, seat.key, x, { w: width / bounds.width * 100, h: height / bounds.height * 100 })
+    }
+    act({ type: 'move', id: card.id, zone, controller: player, x: fitX(x), y: fitY(y) })
+  } else {
+    act({ type: 'move', zone, id: card.id, bottom: zone === 'library' && Boolean(state.value?.bottomRemaining) })
+  }
+}
+
+// ── Card menu, inspection, copies and tokens ────────────────────────────────
+
+const menu = ref({ id: '', x: 0, y: 0 })
+const hoveredId = ref('')
+const alt = ref(false)
+const counterName = ref('')
+const note = ref('')
+const tokenOpen = ref(false)
+const tokenName = ref('')
+const tokenNote = ref('')
+const libraryFilter = ref('')
+// While you search it; a card you just took out has left it already.
+const library = computed(() => {
+  const list = state.value?.library
+  const pending = pendingMoves.value
+  return list && pending.size ? list.filter(card => (pending.get(card.id)?.zone ?? 'library') === 'library') : list
+})
+
+// One panel lists a pile in order, top card first: your library while you search
+// it, or anyone's graveyard or exile.
+type ViewedZone = 'graveyard' | 'exile' | 'library'
+const viewing = ref<{ zone: Exclude<ViewedZone, 'library'>, player: string }>()
+
+function view(zone: ViewedZone, player: string) {
+  libraryFilter.value = ''
+  if (zone === 'library') {
+    viewing.value = undefined
+    if (player === you.value && !library.value) act({ type: 'search' })
+    return
+  }
+  if (library.value) act({ type: 'closeSearch' })
+  viewing.value = { zone, player }
+}
+
+// Clicking your library on the table is easy to do by accident, so it asks first;
+// the Search library button does not.
+async function viewFromSeat(zone: ViewedZone, player: string) {
+  if (zone === 'library' && player === you.value && !library.value) {
+    const confirmed = await askConfirm({
+      title: 'Search your library?',
+      message: 'You will see every card in your library, in order.',
+      confirmLabel: 'Search library',
+    })
+    if (!confirmed) return
+  }
+  view(zone, player)
+}
+
+function closePile() {
+  if (pile.value?.library) act({ type: 'closeSearch' })
+  viewing.value = undefined
+}
+
+const pile = computed(() => {
+  if (library.value) return { title: 'Your library', library: true, cards: library.value }
+  const showing = viewing.value
+  if (!showing) return undefined
+  const owner = players.value.find(player => player.key === showing.player)
+  return {
+    title: `${owner?.key === you.value ? 'Your' : `${displayName(owner?.name)}'s`} ${PLAY_ZONES[showing.zone].toLowerCase()}`,
+    library: false,
+    // Cards enter a zone at the end of the list, so the newest is the top card.
+    cards: cards.value.filter(card => card.zone === showing.zone && card.owner === showing.player).reverse(),
+  }
+})
+
+const pileCards = computed(() => {
+  const filter = libraryFilter.value.trim().toLowerCase()
+  return (pile.value?.cards ?? [])
+    .map((card, index) => ({ card, position: index + 1 }))
+    .filter(({ card }) => !filter || card.name?.toLowerCase().includes(filter))
+})
+
+// Alt-inspect shows the card beside the pointer, flipping sides near the window edges;
+// so does hovering a card name in the log.
+const pointer = reactive({ x: 0, y: 0 })
+function trackPointer(event: MouseEvent) {
+  pointer.x = event.clientX
+  pointer.y = event.clientY
+  if (event.type === 'mousemove') settling.value = false
+}
+// Hands shown to you count too, so Alt shows their cards.
+const allVisibleCards = computed(() => [...cards.value, ...(library.value ?? []), ...revealed.value.flatMap(reveal => reveal.cards)])
+const menuCard = computed(() => allVisibleCards.value.find(card => card.id === menu.value.id))
+const hovered = computed(() => allVisibleCards.value.find(card => card.id === (hoveredId.value || menu.value.id)))
+// The commander damage chip under the pointer: Alt shows that commander's card.
+const chipCard = shallowRef<{ id: string, name: string, image?: string }>()
+// The Paste button under the pointer: the copied card shows beside it.
+const pasteHover = ref(false)
+const preview = computed<TableCard | undefined>(() => {
+  if (pasteHover.value && clipboard.value) {
+    const { id, name } = clipboard.value
+    const source = allVisibleCards.value.find(card => card.id === id)
+    return { id: 'paste', owner: '', controller: '', zone: 'battlefield', tapped: false, faceDown: false, transformed: false, name, image: source?.image, backImage: source?.backImage }
+  }
+  if (logCard.value) {
+    const { card: name, image, backImage } = logCard.value
+    return { id: 'log', owner: '', controller: '', zone: 'graveyard', tapped: false, faceDown: false, transformed: false, name, image, backImage }
+  }
+  if (alt.value && chipCard.value) {
+    const { id, name, image } = chipCard.value
+    return { id, owner: '', controller: '', zone: 'command', tapped: false, faceDown: false, transformed: false, name, image }
+  }
+  return alt.value && hovered.value?.name ? shown(hovered.value) : undefined
+})
+const fallbackImage = ref('')
+const fallbackText = ref('')
+const previewImage = computed(() => (preview.value?.transformed ? preview.value.backImage : preview.value?.image) || fallbackImage.value)
+const previewStyle = computed(() => {
+  const width = Math.min(320, window.innerWidth * 0.4, window.innerHeight * 0.7 / 1.397)
+  const height = width * 1.397
+  const gap = 24
+  const right = pointer.x + gap
+  const left = right + width > window.innerWidth - 8 ? pointer.x - gap - width : right
+  const top = Math.min(window.innerHeight - height - 8, Math.max(8, pointer.y - height / 2))
+  return { left: `${Math.max(8, left)}px`, top: `${top}px`, width: `${width}px` }
+})
+
+watch(() => preview.value?.name, async (name, _, onCleanup) => {
+  fallbackImage.value = ''
+  fallbackText.value = ''
+  if (!name || preview.value?.image) return
+  let current = true
+  onCleanup(() => { current = false })
+  const found = await fetchCardByName(name).catch(() => null)
+  if (current && found) {
+    fallbackImage.value = getCardImageUrl(found, 'normal') ?? ''
+    fallbackText.value = found.oracle_text ?? ''
+  }
+})
+
+function openMenu(card: TableCard, event: MouseEvent) {
+  // Ctrl, Cmd or Shift-click adds a battlefield card to the selection or takes it out.
+  if ((event.ctrlKey || event.metaKey || event.shiftKey) && selectable(card) && canPlay.value) {
+    toggleSelected(card)
+    return
+  }
+  if (!card.name && !mine(card)) return
+  // Your hand is busy picking a card at random.
+  if (randomDiscard.value && card.zone === 'hand') return
+  libraryMenu.value = undefined
+  handMenu.value = undefined
+  note.value = card.note ?? ''
+  counterName.value = ''
+  const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  menu.value = {
+    id: card.id,
+    x: Math.max(8, Math.min(event.clientX || bounds.right, window.innerWidth - 284)),
+    y: Math.max(8, Math.min(event.clientY || bounds.top, window.innerHeight - 420)),
+  }
+}
+
+function closeMenu() {
+  menu.value.id = ''
+  libraryMenu.value = undefined
+  handMenu.value = undefined
+  // The menu goes before the pointer can leave its Paste button.
+  pasteHover.value = false
+}
+
+// ── Library menu: right-click your library ──────────────────────────────────
+
+const libraryMenu = ref<{ x: number, y: number }>()
+// Basic lands left in your library, as the server counts them.
+const libraryBasics = computed(() => state.value?.basics ?? [])
+// Drawing, scrying and searching wait until the cards owed to the bottom after a mulligan are put there.
+const libraryBusy = computed(() => !canPlay.value || !self.value?.libraryCount || Boolean(state.value?.bottomRemaining))
+
+function openLibraryMenu(event: MouseEvent) {
+  if (!canPlay.value) return
+  closeMenu()
+  libraryMenu.value = {
+    x: Math.max(8, Math.min(event.clientX, window.innerWidth - 284)),
+    y: Math.max(8, Math.min(event.clientY, window.innerHeight - 420)),
+  }
+}
+
+function libraryAction(run: () => void) {
+  run()
+  closeMenu()
+}
+
+function fetchBasic(name: string, zone: 'hand' | 'battlefield') {
+  libraryAction(() => act({ type: 'fetchBasic', name, zone }))
+}
+
+// A clicked hand card keeps the focus, and with it stays raised in the fan: it settles back
+// two seconds later (while the pointer is still on it, hovering keeps it up as usual).
+let handFocusTimer: ReturnType<typeof setTimeout> | undefined
+function settleHandCard(event: MouseEvent) {
+  const card = event.currentTarget as HTMLElement
+  clearTimeout(handFocusTimer)
+  handFocusTimer = setTimeout(() => {
+    if (card.contains(document.activeElement)) (document.activeElement as HTMLElement).blur()
+  }, 2000)
+}
+onBeforeUnmount(() => clearTimeout(handFocusTimer))
+
+function hover(card: TableCard | null) {
+  hoveredId.value = card?.id ?? ''
+  // Find out which tokens the card makes, for its token buttons.
+  if (card && canPlay.value && mine(card)) lookUp(card)
+}
+
+function moveFromMenu(zone: PlayZone, options: { bottom?: boolean, faceDown?: boolean } = {}) {
+  if (!menuCard.value) return
+  act({ type: 'move', id: menuCard.value.id, zone, ...options })
+  closeMenu()
+}
+
+function cardAction(type: 'tap' | 'flip' | 'transform') {
+  if (!menuCard.value) return
+  act({ type, id: menuCard.value.id })
+  closeMenu()
+}
+
+function counter(delta: number, name = counterName.value) {
+  if (menuCard.value && name.trim()) act({ type: 'counter', id: menuCard.value.id, name, delta })
+}
+// Counters other than +1/+1 and −1/−1, each listed with its own − and +.
+const otherCounters = computed(() => (menuCard.value?.counters ?? []).filter(entry => !(PT_COUNTERS as readonly string[]).includes(entry.name)))
+function addCounter() {
+  counter(1)
+  counterName.value = ''
+}
+
+// A token the card makes: next to the card if it is on your battlefield.
+function createTokenFrom(card: TableCard, token: CardToken) {
+  const beside = card.zone === 'battlefield' && card.controller === you.value && card.x !== undefined
+  act({
+    type: 'token', name: token.name, note: '', scryfallId: token.id,
+    ...(beside ? { x: Math.min(85, card.x! + 4), y: Math.min(58, (card.y ?? 0) + 4) } : {}),
+  })
+}
+
+// Ctrl+C on a card, Ctrl+V for another copy on your battlefield (as a token), or on the
+// stack with the pointer over it. A copied stack entry is always copied onto the stack.
+const clipboard = ref<{ id: string, name: string }>()
+function copyCard(card: TableCard) {
+  if (!card.name) return
+  clipboard.value = { id: card.id, name: card.name }
+  notify(`copied ${card.name} · Ctrl+V puts a copy on your battlefield`)
+}
+function pasteCard(at?: { clientX: number, clientY: number }) {
+  if (!clipboard.value) return
+  const overStack = at && document.elementFromPoint(at.clientX, at.clientY)?.closest('.stack-rail')
+  if (overStack || allVisibleCards.value.find(card => card.id === clipboard.value?.id)?.ability) {
+    act({ type: 'clone', id: clipboard.value.id, zone: 'stack' })
+    return
+  }
+  const point = at ? ownAreaPoint(at.clientX, at.clientY) : undefined
+  const place = point
+    ? {
+        x: Math.min(100 - point.card.w, Math.max(0, point.x - point.card.w / 2)),
+        y: Math.min(100 - point.card.h, Math.max(0, point.y - point.card.h / 2)),
+      }
+    : {}
+  act({ type: 'clone', id: clipboard.value.id, ...place })
+}
+
+const typing = (target: EventTarget | null) => Boolean((target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable]'))
+
+function onKey(event: KeyboardEvent) {
+  if (event.key === 'Alt' && !event.ctrlKey) {
+    event.preventDefault()
+    alt.value = true
+  }
+  if (event.key === 'Escape') {
+    closeMenu()
+    settingsOpen.value = false
+    tokenOpen.value = false
+    nodeMode.value = false
+    nodeDraft.value = undefined
+    nodeForm.value = undefined
+    clearSelection()
+    return
+  }
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && !typing(event.target)) {
+    const key = event.key.toLowerCase()
+    if (key === 'a' && canPlay.value) {
+      event.preventDefault()
+      selectAll()
+    } else if (key === 'c' && hovered.value?.name && !window.getSelection()?.toString()) {
+      event.preventDefault()
+      copyCard(hovered.value)
+    } else if (key === 'v' && clipboard.value && canPlay.value) {
+      event.preventDefault()
+      pasteCard({ clientX: pointer.x, clientY: pointer.y })
+    }
+    return
+  }
+  if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || typing(event.target)) return
+  const key = event.key.toLowerCase()
+  const card = hovered.value
+  if (key === 'd') act({ type: 'draw' })
+  else if (key === 'u') act({ type: 'untap' })
+  else if (key === '0') resetZoom()
+  else if (key === 's' && event.shiftKey) sortField()
+  else if (key === 't' && selected.value.size && (!card || selected.value.has(card.id))) tapSelected()
+  else if ((key === 'delete' || key === 'backspace') && selected.value.size && (!card || selected.value.has(card.id))) {
+    for (const token of selectedCards.value.filter(entry => entry.token)) act({ type: 'delete', id: token.id })
+  }
+  // F or Shift+F on a double-faced card in your hand shows its back, to you alone.
+  else if (key === 'f' && card?.zone === 'hand' && card.backImage) toggleBack(card)
+  else if (card && mine(card)) {
+    if (key === 't' && card.zone === 'battlefield') act({ type: 'tap', id: card.id })
+    if ((key === 'delete' || key === 'backspace') && card.token) {
+      act({ type: 'delete', id: card.id })
+      hoveredId.value = ''
+    }
+    if (key === 'f' && ['battlefield', 'stack', 'exile'].includes(card.zone)) {
+      act({ type: event.shiftKey ? 'transform' : 'flip', id: card.id })
+    }
+  }
+}
+
+function releaseKey(event: KeyboardEvent) {
+  if (event.key === 'Alt') alt.value = false
+}
+
+function blur() {
+  alt.value = false
+  stopPan()
+}
+
+// The token form opens right above the button that asked for it.
+const tokenPosition = ref({ left: 0, bottom: 0 })
+const tokenForm = ref<HTMLFormElement>()
+async function toggleToken(event: MouseEvent) {
+  if (tokenOpen.value) {
+    tokenOpen.value = false
+    return
+  }
+  const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  const width = Math.min(300, window.innerWidth - 20)
+  tokenPosition.value = {
+    left: Math.max(10, Math.min(bounds.left + bounds.width / 2 - width / 2, window.innerWidth - width - 10)),
+    bottom: window.innerHeight - bounds.top + 8,
+  }
+  tokenOpen.value = true
+  await nextTick()
+  tokenForm.value?.querySelector('input')?.focus()
+}
+
+function createToken() {
+  if (!tokenName.value.trim()) return
+  act({ type: 'token', name: tokenName.value, note: tokenNote.value })
+  tokenOpen.value = false
+  tokenName.value = ''
+  tokenNote.value = ''
+}
+
+// ── Draws fly from the library to the hand ──────────────────────────────────
+
+// owner: whose library the cards leave, so they fly in that player's sleeve.
+function flyCards(from: Element, to: Element, count: number, scale: number, owner: string) {
+  const a = from.getBoundingClientRect()
+  const b = to.getBoundingClientRect()
+  if (!a.width || !b.width) return
+  const dx = b.left + b.width / 2 - (a.left + a.width / 2)
+  const dy = b.top + b.height / 2 - (a.top + a.height / 2)
+  const sleeve = sleeveOf(owner)
+  for (let index = 0; index < Math.min(count, 7); index++) {
+    // Created outside Vue, so styled inline. A sleeve is its art inside a square black or white border.
+    const card = document.createElement(sleeve ? 'span' : 'img')
+    if (sleeve) {
+      const art = document.createElement('img')
+      art.src = sleeve.image
+      art.alt = ''
+      art.referrerPolicy = 'no-referrer'
+      Object.assign(art.style, { display: 'block', width: '100%', height: '100%', objectFit: 'cover' })
+      card.append(art)
+    } else {
+      Object.assign(card, { src: CARD_BACK_IMAGE, alt: '' })
+    }
+    Object.assign(card.style, {
+      position: 'fixed', left: `${a.left}px`, top: `${a.top}px`, width: `${a.width}px`, height: `${a.height}px`,
+      zIndex: '60', borderRadius: sleeve ? '0' : '5%', pointerEvents: 'none', boxShadow: '0 10px 24px rgba(0,0,0,0.85)',
+      ...(sleeve ? { display: 'block', boxSizing: 'border-box', padding: `${a.width * 0.045}px`, background: sleeve.border === 'white' ? '#f3f1ec' : '#050505' } : {}),
+    })
+    document.body.append(card)
+    card.animate([
+      { transform: 'translate(0, 0) rotate(0deg) scale(1)', opacity: 1 },
+      { transform: `translate(${dx * 0.5}px, ${dy * 0.5 - 30}px) rotate(-10deg) scale(${(1 + scale) / 2})`, opacity: 1, offset: 0.5 },
+      { transform: `translate(${dx}px, ${dy}px) rotate(0deg) scale(${scale})`, opacity: 0.15 },
+    ], { duration: 560, delay: index * 90, easing: 'cubic-bezier(0.3, 0.7, 0.4, 1)', fill: 'both' })
+      .finished.catch(() => undefined).finally(() => card.remove())
+  }
+}
+
+watch(state, async (next, previous) => {
+  if (!next || !previous || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const known = new Set([...previous.cards, ...(previous.library ?? [])].map(card => card.id))
+  const drawn = next.you ? next.cards.filter(card => card.zone === 'hand' && card.owner === next.you && !known.has(card.id)).length : 0
+  const others = next.players.flatMap((player) => {
+    const before = previous.players.find(entry => entry.key === player.key)
+    if (!before || player.key === next.you) return []
+    const count = Math.min(player.handCount - before.handCount, before.libraryCount - player.libraryCount)
+    return count > 0 ? [{ key: player.key, count }] : []
+  })
+  if (!drawn && !others.length) return
+  await nextTick()
+  const libraryOf = (key: string) => viewport.value?.querySelector(`[data-library="${CSS.escape(key)}"]`)
+  const ownLibrary = libraryOf(next.you)
+  const fanEl = document.querySelector('.hand-fan__cards')
+  if (drawn && ownLibrary && fanEl) flyCards(ownLibrary, fanEl, drawn, 1.3, next.you)
+  for (const { key, count } of others) {
+    const from = libraryOf(key)
+    const to = viewport.value?.querySelector(`[data-hand="${CSS.escape(key)}"]`)
+    if (from && to) flyCards(from, to, count, 0.4, key)
+  }
+})
+
+onMounted(() => {
+  window.addEventListener('keydown', onKey)
+  window.addEventListener('keyup', releaseKey)
+  window.addEventListener('blur', blur)
+  window.addEventListener('resize', clampCamera)
+  window.addEventListener('mousemove', trackPointer, { passive: true })
+  window.addEventListener('dragover', trackPointer, { passive: true })
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKey)
+  window.removeEventListener('keyup', releaseKey)
+  window.removeEventListener('blur', blur)
+  window.removeEventListener('resize', clampCamera)
+  window.removeEventListener('mousemove', trackPointer)
+  window.removeEventListener('dragover', trackPointer)
+  fieldObserver?.disconnect()
+  clearTimeout(landingTimer)
+})
+</script>
+
+<template>
+  <main
+    class="commander-table" :class="{ 'commander-table--settling': settling }"
+    @click="closeMenu(); settingsOpen = false" @dragend="endDrag(); cursorShare.now()"
+  >
+    <header class="table-bar">
+      <NuxtLink to="/play" class="table-bar__back">‹ Play</NuxtLink>
+      <h1>Commander Table</h1>
+
+      <div v-if="state" class="table-bar__turn">
+        <span class="table-bar__eyebrow">Turn {{ state.turnNumber }}</span>
+        <strong>{{ displayName(turnPlayer?.name) }}</strong>
+        <span v-if="yourTurn" class="table-bar__yours">Your turn</span>
+      </div>
+      <span v-if="spectating" class="table-bar__spectating">Spectating</span>
+      <span v-if="state?.spectators" class="table-bar__eyebrow">{{ state.spectators }} watching</span>
+
+      <p v-if="!connected && !gameOver && !deletedGame" class="table-status" role="status">Connecting to the table…</p>
+      <p v-else-if="message && !finishOpen" class="table-status" role="status">{{ message }}</p>
+      <span v-else-if="savedTime" class="table-bar__eyebrow">Saved {{ savedTime }}</span>
+
+      <div v-if="state" class="table-bar__tools">
+        <button
+          type="button" class="stack-toggle" data-cursor-stack :class="{ 'stack-toggle--open': state.stackOpen, 'stack-toggle--busy': stack.length }"
+          :aria-pressed="Boolean(state.stackOpen)" :disabled="!canPlay || stackLocked"
+          :title="stackLocked ? 'The stack stays open while cards are on it' : `${state.stackOpen ? 'Close' : 'Open'} the stack for everyone · drop a card here to put it on the stack`"
+          @click.stop="toggleStack" @dragover.prevent @drop.prevent.stop="drop($event, 'stack')"
+        >Stack <span>{{ stack.length }}</span></button>
+        <button
+          type="button" class="stack-toggle" :class="{ 'stack-toggle--open': logOpen }" :aria-pressed="logOpen"
+          title="Show the game log: turns, life, draws, scry results and more" @click.stop="logOpen = !logOpen"
+        >Log <span>{{ log.length }}</span></button>
+        <button v-if="camera.zoom > 1" type="button" title="Reset zoom (0)" @click="resetZoom">Zoom {{ Math.round(camera.zoom * 100) }}% · Reset</button>
+        <details class="table-help" @click.stop>
+          <summary>Controls</summary>
+          <div class="table-help__body">
+            <p><kbd>Alt</kbd> inspect the hovered card</p>
+            <p>Wheel to zoom · right-drag the table to pan · <kbd>0</kbd> reset</p>
+            <p>Left-drag on empty battlefield to select cards · <kbd>Shift</kbd>/<kbd>Ctrl</kbd>+click adds one · <kbd>Ctrl</kbd>+<kbd>A</kbd> all</p>
+            <p>Drag a selected card to move the whole selection · <kbd>Esc</kbd> clear</p>
+            <p><kbd>Shift</kbd>+<kbd>S</kbd> sort your battlefield by kind, copies stacked when room runs short · only the selection, when cards are selected</p>
+            <p>Hold the left button on your graveyard or exile to select the whole pile</p>
+            <p>Click a graveyard, exile or your library to list it in order</p>
+            <p>Click or right-click a card for actions</p>
+            <p>Right-click your hand (or <kbd>⋯</kbd> beside it) to discard at random or show it to a player</p>
+            <p>Drag cards between zones and seats · drag within your hand to reorder it</p>
+            <p>Drag your library to move its top card · right-click it to shuffle, scry, surveil or search for a basic land</p>
+            <p><kbd>Ctrl</kbd>+<kbd>C</kbd> copy the hovered card · <kbd>Ctrl</kbd>+<kbd>V</kbd> put a copy on your battlefield</p>
+            <p>Hover a card and click <kbd>+</kbd> on its right edge to create its token</p>
+            <p><kbd>Del</kbd> delete the hovered token</p>
+            <p><kbd>D</kbd> draw · <kbd>U</kbd> untap all</p>
+            <p><kbd>T</kbd> tap · <kbd>F</kbd> flip · <kbd>Shift</kbd>+<kbd>F</kbd> transform · <kbd>F</kbd> in hand shows a card's back</p>
+            <p><kbd>Shift</kbd>+click life ± to change it by 5</p>
+            <p>Click a commander under a life total for +1 damage, right-click for −1</p>
+            <p>Create area, then drag on your battlefield to mark it · <kbd>Esc</kbd> cancels</p>
+            <p>Drag a popup by its title to move it</p>
+          </div>
+        </details>
+        <div class="table-settings" @click.stop>
+          <button type="button" :aria-expanded="settingsOpen" :class="{ 'table-settings__toggle--on': settingsOpen }" @click="settingsOpen = !settingsOpen">
+            <span aria-hidden="true">⚙</span>&nbsp;Settings
+          </button>
+          <div v-if="settingsOpen" class="table-settings__body">
+            <GamesPlayTableSettings
+              v-model:felt="felt" v-model:showMats="showMats" v-model:turnOpponents="turnOpponents" v-model:sounds="sounds" v-model:soundVolume="soundVolume" v-model:music="music" v-model:musicVolume="musicVolume"
+              :can-play="canPlay" :seated="!spectating" :turn-number="state.turnNumber"
+              :events="state.events ?? []" :playmat="self?.playmat ?? ''" :tap-left="Boolean(self?.tapLeft)" :auto-lands="!self?.manualLands"
+              :sleeve="self?.sleeve" :commander="(self?.commanders ?? []).map(commander => commander.name).join(' / ')"
+              @act="act" @playmat="savePlaymat" @tap="saveTapLeft" @lands="saveAutoLands" @sleeve="saveSleeve"
+            />
+          </div>
+        </div>
+        <button
+          v-if="!spectating || isAdmin" type="button" :disabled="!connected || savingTurn || Boolean(finishVote || restartVote)"
+          :title="finishVote ? 'A result is waiting for confirmation' : restartVote ? 'A restart vote is open' : 'Enter the final places; everyone at the table confirms them'"
+          @click.stop="openFinishForm"
+        >Finish game</button>
+        <template v-if="!spectating">
+          <button v-if="self?.conceded" type="button" class="tbtn--primary" :disabled="!connected" title="Come back into the game" @click="rejoin">Rejoin game</button>
+          <button v-else type="button" class="tbtn--danger" :disabled="!canPlay" @click="concede">Concede</button>
+        </template>
+      </div>
+    </header>
+
+    <div v-if="gameOver" class="table-loading">
+      <section class="table-recorded" role="status">
+        <p class="table-recorded__eyebrow">Game over</p>
+        <template v-if="finishedGame">
+          <h2>Game recorded</h2>
+          <p class="table-recorded__id">Saved as <strong>{{ finishedGame }}</strong></p>
+        </template>
+        <template v-else>
+          <h2>Game finished</h2>
+          <p class="table-recorded__id">Games with two players are not recorded in the game history.</p>
+        </template>
+        <div class="table-recorded__actions">
+          <NuxtLink v-if="finishedGame" :to="`/gameList?highlight=${encodeURIComponent(finishedGame)}`" class="table-recorded__primary">
+            Go to game history
+          </NuxtLink>
+          <NuxtLink v-else to="/play" class="table-recorded__primary">Back to Play</NuxtLink>
+          <button v-if="canCloseWindow" type="button" class="table-recorded__secondary" @click="closeWindow">
+            Close window
+          </button>
+        </div>
+      </section>
+    </div>
+    <div v-else-if="deletedGame" class="table-loading">
+      <p>An admin ended this game without recording a result. <NuxtLink to="/play">Back to Play</NuxtLink></p>
+    </div>
+    <div v-else-if="!state" class="table-loading">
+      <p>Waiting for the table. Saved games can also be reopened from Play.</p>
+    </div>
+    <template v-else>
+      <div class="table-board">
+        <div
+          ref="viewport" class="board-viewport"
+          :class="{ 'board-viewport--panning': panning, 'board-viewport--drawing': nodeMode }"
+          @wheel="zoom" @pointerdown="startPan" @pointermove="movePan" @pointerup="stopPan"
+          @pointercancel="stopPan" @lostpointercapture="stopPan" @contextmenu.prevent
+        >
+          <div class="seat-grid" :style="{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`, '--play-ratio': playRatio || undefined }">
+            <!-- Upper row first, then the lower one with your own seat. Seats across the table are
+                 mirrored so their front row faces yours. Your own life sits beside your hand. -->
+            <template v-for="(row, rowIndex) in [upper, lower]" :key="rowIndex">
+              <div v-if="row.length" class="seat-row">
+                <GamesPlaySeat
+                  v-for="(player, index) in row" :key="player.key" :top="rowIndex === 0" :mirrored="rowIndex === 0" :turned="turnOpponents && rowIndex === 0" :headless="player.key === you"
+                  :zones="zoneSide(row, index)" :player="player" :you="you" :cards="cards"
+                  :current="state.turn === player.key" :can-play="canPlay" :felt="felt" :playmat="playmatOf(player)" :selected="selected"
+                  :compact="!expandedSeats.includes(player.key)" :land-bottom="landBottom(player.key)" :areas="areasOf(player.key)" :dragging-id="dragging?.id" :lifted="remoteLifted" :still="stillCards" :tokens-of="tokensOf"
+                  :upkeep="player.key === you ? upkeepReminder : undefined"
+                  @compact="setCompact(player, $event)"
+                  @menu="openMenu" @hover="hover" @drag="startDrag" @drop="drop" @view="viewFromSeat" @drag-top="startTopDrag" @library-menu="openLibraryMenu" @select-pile="selectPile"
+                  @token="createTokenFrom" @area-edit="editArea" @area-delete="act({ type: 'areaDelete', id: $event })"
+                  @area-move="(id, x, y) => act({ type: 'areaMove', id, x, y })"
+                >
+                  <template #life>
+                    <GamesPlayLifeTile
+                      :player="player" :threats="threats(player)" :current="state.turn === player.key" :can-play="canPlay" :you="you"
+                      @life="changeLife(player, $event)" @damage="(commander, delta) => changeDamage(player, commander, delta)"
+                      @inspect="chipCard = $event ?? undefined"
+                    />
+                  </template>
+                </GamesPlaySeat>
+              </div>
+            </template>
+          </div>
+
+        </div>
+
+        <!-- Closed by default to leave the board its space; opening or closing it does so for everyone at the table. -->
+        <section v-if="state.stackOpen" v-draggable-panel="'stack'" class="stack-rail" aria-label="Stack" @click.stop @dragover.prevent @drop.prevent.stop="drop($event, 'stack')">
+          <header>
+            <h2>Stack <span>{{ stack.length }}</span></h2>
+            <button
+              type="button" aria-label="Close the stack for everyone" :disabled="!canPlay || stackLocked"
+              :title="stackLocked ? 'The stack stays open while cards are on it' : 'Close for everyone'" @click="toggleStack"
+            >✕</button>
+          </header>
+          <div class="stack-rail__cards">
+            <GamesPlayCard
+              v-for="card in stack" :key="card.id" :card="card" :movable="canPlay" :data-card-id="card.id"
+              :class="{ 'table-card--dragging': dragging?.id === card.id || remoteLifted.has(card.id) }"
+              :tokens="canPlay && mine(card) ? tokensOf(card) : undefined"
+              @click.stop="openMenu(card, $event)" @contextmenu.prevent.stop="openMenu(card, $event)"
+              @mouseenter="hover(card)" @mouseleave="hover(null)" @dragstart="startDrag(card, $event)" @token="createTokenFrom(card, $event)"
+            />
+            <p v-if="!stack.length" class="stack-rail__empty">Drop spells here</p>
+          </div>
+          <small v-if="stack.length > 1" class="stack-rail__hint">Top of stack last{{ canPlay ? ' · drag to reorder' : '' }}</small>
+          <form v-if="canPlay" class="stack-rail__add" @submit.prevent="addStackItem">
+            <input
+              v-model="stackItemName" maxlength="100" placeholder="Add, e.g. Death trigger"
+              aria-label="Put a trigger or ability on the stack by name" title="Put a trigger or ability on the stack by name · Enter"
+            >
+          </form>
+        </section>
+      </div>
+
+      <section v-if="!spectating" class="hand-dock" aria-label="Your hand" @dragover.prevent @drop.prevent.stop="drop($event, 'hand', you)">
+        <div v-if="selectedCards.length" class="selection-bar" role="toolbar" aria-label="Selected cards" @click.stop>
+          <strong>{{ selectedCards.length }} selected</strong>
+          <template v-if="!pileSelected">
+            <button type="button" :disabled="!canPlay" @click="tapSelected()">{{ selectedCards.some(card => !card.tapped) ? 'Tap' : 'Untap' }} · T</button>
+            <span class="selection-bar__rule" aria-hidden="true" />
+          </template>
+          <button v-else type="button" :disabled="!canPlay" @click="selectionToField()">Battlefield</button>
+          <button type="button" :disabled="!canPlay" @click="moveSelected('hand')">Hand</button>
+          <button type="button" :disabled="!canPlay" @click="moveSelected('graveyard')">Graveyard</button>
+          <button type="button" :disabled="!canPlay" @click="moveSelected('exile')">Exile</button>
+          <button type="button" :disabled="!canPlay || state.bottomRemaining > 0" @click="moveSelected('library')">Library top</button>
+          <button type="button" :disabled="!canPlay" @click="moveSelected('library', { bottom: true })">Library bottom</button>
+          <button v-if="selectedCards.every(card => card.commander)" type="button" :disabled="!canPlay" @click="moveSelected('command')">Command zone</button>
+          <span class="selection-bar__rule" aria-hidden="true" />
+          <button type="button" @click="clearSelection">Clear · Esc</button>
+        </div>
+        <div v-else-if="shownTo.length" class="selection-bar shown-bar" role="status" @click.stop>
+          <strong>Hand shown to</strong>
+          <span v-for="key in shownTo" :key="key" class="shown-bar__who">
+            {{ nameOfKey(key) }}
+            <button type="button" :disabled="!canPlay" :aria-label="`Stop showing your hand to ${nameOfKey(key)}`" title="Stop showing" @click="stopShowing(key)">✕</button>
+          </span>
+        </div>
+
+        <!-- Your name, life and commander damage, left of the fan. -->
+        <section v-if="self" class="self-panel" aria-label="Your life" @click.stop>
+          <header class="self-panel__head">
+            <PlayersPlayerPortrait :name="self.name" :size="44" alt="" :tone="yourTurn ? 'gold' : 'default'" :muted="self.conceded" />
+            <div class="self-panel__who">
+              <h2>
+                {{ displayName(self.name) }}
+                <span class="self-panel__tag self-panel__tag--you">You</span>
+                <span v-if="self.conceded" class="self-panel__tag">Conceded</span>
+                <span v-else-if="yourTurn" class="self-panel__tag self-panel__tag--turn">On turn</span>
+              </h2>
+              <p :title="selfCommanderLine">{{ selfCommanderLine }}</p>
+            </div>
+          </header>
+          <GamesPlayLifeTile
+            big :player="self" :threats="threats(self)" :current="yourTurn" :can-play="canPlay" :you="you"
+            @life="changeLife(self, $event)" @damage="(commander, delta) => changeDamage(self!, commander, delta)"
+            @lock="act({ type: 'lockLife', locked: $event })" @inspect="chipCard = $event ?? undefined"
+          />
+        </section>
+
+        <!-- The fan stays centred in the middle column and squeezes together rather than grow out of it. -->
+        <div ref="handFan" class="hand-fan" :class="{ 'hand-fan--discarding': randomDiscard }">
+          <div class="hand-fan__cards" :style="{ '--fit-overlap': fitOverlap.toFixed(3) }">
+            <div
+              v-for="(slot, index) in opening ? [] : fan" :key="slot.card.id" class="hand-fan__slot"
+              :class="{
+                'hand-fan__slot--dragging': dragging?.id === slot.card.id,
+                'hand-fan__slot--marked': Boolean(marks[slot.card.id]) && !randomDiscard,
+                'hand-fan__slot--lit': randomDiscard?.lit === index,
+                'hand-fan__slot--picked': randomDiscard?.landed && randomDiscard.lit === index,
+              }"
+              :data-card-id="slot.card.id" :style="slot.style"
+            >
+              <GamesPlayCard
+                :card="fanFace(slot.card)" :movable="canPlay && !randomDiscard" :tokens="canPlay && !randomDiscard ? tokensOf(slot.card) : undefined"
+                @click.stop="openMenu(slot.card, $event); settleHandCard($event)"
+                @contextmenu.prevent.stop="openMenu(slot.card, $event); settleHandCard($event)"
+                @mouseenter="hover(slot.card)" @mouseleave="hover(null)" @dragstart="startDrag(slot.card, $event)"
+                @token="createTokenFrom(slot.card, $event)"
+              />
+              <span
+                v-if="marks[slot.card.id] && !randomDiscard" class="hand-mark"
+                :title="`${nameOfKey(marks[slot.card.id]!)} marked this card`"
+              >{{ nameOfKey(marks[slot.card.id]!) }}</span>
+            </div>
+            <p v-if="!hand.length" class="hand-fan__empty" @contextmenu.prevent.stop="openHandMenu">Your hand is empty</p>
+            <p v-else-if="opening" class="hand-fan__empty">Opening hand</p>
+          </div>
+        </div>
+
+        <!-- Its own column right of the fan, so however many cards you hold it stays in place. -->
+        <div class="pass-dock">
+          <button
+            type="button" class="pass-turn" :class="{ 'pass-turn--active': yourTurn && canPlay }"
+            :disabled="!canPlay || !yourTurn" @click.stop="act({ type: 'pass' })"
+          >
+            <span class="pass-turn__label">{{ savingTurn ? 'Saving…' : yourTurn ? 'Pass turn' : 'Waiting' }}</span>
+            <small>{{ yourTurn ? `Next: ${displayName(nextPlayer?.name) || '—'}` : `${displayName(turnPlayer?.name) || '—'} is on turn` }}</small>
+          </button>
+        </div>
+
+        <section
+          class="look-zone" :class="{ 'look-zone--active': looking.length }" aria-label="Scry zone"
+          @dragover.prevent @drop.prevent.stop="drop($event, 'look', you)"
+        >
+          <header>
+            <h2>{{ lookMode === 'surveil' ? 'Surveil' : lookMode === 'scry' ? 'Scry' : 'Scry zone' }} <span>{{ looking.length }}</span></h2>
+            <input v-model.number="peekCount" type="number" min="1" max="100" aria-label="How many cards to scry or surveil">
+            <button type="button" :disabled="!canPlay || !self?.libraryCount || state.bottomRemaining > 0" @click="look('scry')">Scry</button>
+            <button type="button" :disabled="!canPlay || !self?.libraryCount || state.bottomRemaining > 0" @click="look('surveil')">Surveil</button>
+          </header>
+          <!-- Only the controls sit in the row; the cards being looked at rise above them. -->
+          <div v-if="looking.length" class="look-zone__cards">
+            <small v-if="looking.length > 1" class="look-zone__hint">Top card first</small>
+            <div v-for="card in looking" :key="card.id" class="look-zone__slot">
+              <GamesPlayCard
+                :card="card" :movable="canPlay"
+                @click.stop="openMenu(card, $event)" @contextmenu.prevent.stop="openMenu(card, $event)"
+                @mouseenter="hover(card)" @mouseleave="hover(null)" @dragstart="startDrag(card, $event)"
+              />
+              <div class="look-zone__actions">
+                <button type="button" :disabled="!canPlay" @click="placeLooked(card, 'top')">Top</button>
+                <button v-if="lookMode !== 'surveil'" type="button" :disabled="!canPlay" @click="placeLooked(card, 'bottom')">Bottom</button>
+                <button v-if="lookMode !== 'scry'" type="button" :disabled="!canPlay" @click="placeLooked(card, 'graveyard')">Yard</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <div class="hand-bar">
+          <h2 title="Right-click your hand for more: discard at random, show it to a player" @contextmenu.prevent.stop="openHandMenu">Hand <span>{{ hand.length }}</span></h2>
+          <button
+            type="button" class="hand-bar__more" :disabled="!canPlay || opening || Boolean(randomDiscard)" aria-label="Hand actions" title="Hand actions: discard at random, show your hand"
+            @click.stop="openHandMenu" @contextmenu.prevent.stop="openHandMenu"
+          >⋯</button>
+          <span class="hand-bar__rule" aria-hidden="true" />
+          <button type="button" :disabled="!canPlay" @click="act({ type: 'untap' })">Untap all</button>
+          <button type="button" :disabled="!canPlay || !self?.libraryCount || state.bottomRemaining > 0" @click="act({ type: 'draw' })">Draw</button>
+          <button type="button" :disabled="!canPlay" @click="library ? closePile() : view('library', you)">{{ library ? 'Close library' : 'Search library' }}</button>
+          <button type="button" :disabled="!canPlay" @click="act({ type: 'shuffle' })">Shuffle</button>
+          <span class="hand-bar__mill">
+            <button type="button" :disabled="!canPlay || !self?.libraryCount || state.bottomRemaining > 0" @click="mill">Mill</button>
+            <input v-model.number="millCount" type="number" min="1" max="100" aria-label="How many cards to mill">
+          </span>
+          <button type="button" :disabled="!canPlay" :aria-expanded="tokenOpen" @click.stop="toggleToken">Create token</button>
+          <button
+            type="button" :disabled="!canPlay" :aria-pressed="nodeMode" :class="{ 'hand-bar__toggle--on': nodeMode }"
+            title="Draw a labelled area on your battlefield, such as '+1/+1 for creatures here'"
+            @click.stop="nodeMode = !nodeMode; nodeForm = undefined"
+          >{{ nodeMode ? 'Drag on your battlefield… · Esc' : 'Create area' }}</button>
+          <span class="hand-bar__rule" aria-hidden="true" />
+        </div>
+      </section>
+
+      <div v-if="opening" class="opening" @click.stop>
+        <section class="opening__panel" aria-label="Opening hand">
+          <p class="opening__eyebrow">{{ state.kept ? 'London mulligan' : self?.mulligans ? `Mulligan ${self.mulligans}` : 'Opening hand' }}</p>
+          <h2>{{ state.kept ? `Put ${state.bottomRemaining} card${state.bottomRemaining === 1 ? '' : 's'} on the bottom` : 'Keep this hand?' }}</h2>
+          <p class="opening__note">{{ openingNote }}</p>
+          <div class="opening__cards" :class="{ 'opening__cards--choosing': state.kept }">
+            <div v-for="slot in fan" :key="slot.card.id" class="opening__slot" :style="slot.style">
+              <GamesPlayCard
+                :card="shown(slot.card)" :movable="false"
+                @click.stop="state.kept && toBottom(slot.card)" @contextmenu.prevent.stop
+                @mouseenter="hover(slot.card)" @mouseleave="hover(null)"
+              />
+              <button v-if="state.kept" type="button" class="opening__bottom" :disabled="!canPlay" @click="toBottom(slot.card)">To bottom</button>
+            </div>
+          </div>
+          <div v-if="!state.kept" class="opening__actions">
+            <button type="button" class="tbtn--primary" :disabled="!canPlay" @click="act({ type: 'keep' })">Keep hand</button>
+            <button type="button" :disabled="!canPlay" @click="act({ type: 'mulligan' })">Mulligan</button>
+          </div>
+        </section>
+      </div>
+
+      <!-- Every connected player confirms before the game resets. -->
+      <div v-if="restartVoting" class="vote" @click.stop>
+        <section class="vote__panel" role="alertdialog" aria-labelledby="restart-vote-title" aria-describedby="restart-vote-body">
+          <p class="opening__eyebrow">Restart requested</p>
+          <h2 id="restart-vote-title">{{ restartAsker }} wants to restart the game</h2>
+          <p id="restart-vote-body" class="opening__note">
+            All cards go back, life resets to 40 and everyone draws a new opening hand. Every player at the table has to agree.
+          </p>
+          <div class="opening__actions">
+            <button type="button" class="tbtn--danger" :disabled="!connected" @click="voteRestart(true)">Restart the game</button>
+            <button type="button" class="tbtn--primary" :disabled="!connected" @click="voteRestart(false)">Keep playing</button>
+          </div>
+        </section>
+      </div>
+      <div v-else-if="restartVote && restartVote.required.includes(you)" class="vote-banner" role="status" @click.stop>
+        <span>Restart: waiting for {{ restartWaitingOn.join(', ') }} to confirm</span>
+        <button type="button" :disabled="!connected" @click="voteRestart(false)">{{ restartVote.by === you ? 'Withdraw' : 'Cancel restart' }}</button>
+      </div>
+
+      <!-- Every connected player confirms the result before it is recorded. -->
+      <div v-if="finishVoting && finishVote" class="vote" @click.stop>
+        <section class="vote__panel" role="alertdialog" aria-labelledby="finish-vote-title" aria-describedby="finish-vote-body">
+          <p class="opening__eyebrow">Result proposed</p>
+          <h2 id="finish-vote-title">{{ finishAsker }} wants to finish the game</h2>
+          <ol class="vote__standings">
+            <li v-for="result in finishStandings" :key="result.key">
+              <strong>{{ result.placement }}.</strong> {{ result.name }}
+              <span v-if="result.by">eliminated by {{ result.by }}</span>
+            </li>
+          </ol>
+          <p id="finish-vote-body" class="opening__note">
+            {{ players.length >= MIN_RECORDED_PLAYERS
+              ? 'The game is recorded with these places once every player at the table confirms them.'
+              : 'The game ends once every player at the table confirms. Games with two players are not recorded.' }}
+          </p>
+          <div class="opening__actions">
+            <button type="button" class="tbtn--primary" :disabled="!connected" @click="voteFinish(true)">Confirm result</button>
+            <button type="button" :disabled="!connected" @click="voteFinish(false)">Reject</button>
+          </div>
+        </section>
+      </div>
+      <div v-else-if="finishVote && finishVote.required.includes(you)" class="vote-banner" role="status" @click.stop>
+        <span>Result: waiting for {{ finishWaitingOn.join(', ') }} to confirm</span>
+        <button type="button" :disabled="!connected" @click="voteFinish(false)">{{ finishVote.by === you ? 'Withdraw' : 'Reject result' }}</button>
+      </div>
+
+      <aside v-if="pile" v-draggable-panel="'pile'" class="table-panel pile-panel" :aria-label="pile.title" @click.stop>
+        <header>
+          <h2>{{ pile.title }} <span>{{ pile.cards.length }}</span></h2>
+          <button type="button" class="table-close" aria-label="Close" title="Close" @click="closePile">✕</button>
+        </header>
+        <input v-model="libraryFilter" :aria-label="`Filter ${pile.title.toLowerCase()} by card name`" placeholder="Find a card by name">
+        <p class="pile-panel__order">Top card first</p>
+        <ol class="pile-cards">
+          <li v-for="{ card, position } in pileCards" :key="card.id">
+            <GamesPlayCard
+              :card="card" :movable="canPlay && mine(card)"
+              @click.stop="openMenu(card, $event)" @contextmenu.prevent.stop="openMenu(card, $event)"
+              @mouseenter="hover(card)" @mouseleave="hover(null)" @dragstart="startDrag(card, $event)"
+            />
+            <span>{{ position }}</span>
+          </li>
+        </ol>
+        <p v-if="!pileCards.length" class="pile-panel__order">No cards</p>
+      </aside>
+
+      <aside v-if="logOpen" v-draggable-panel="'log'" class="table-panel log-panel" aria-label="Game log" @click.stop>
+        <header>
+          <h2>Log <span>{{ log.length }}</span></h2>
+          <button type="button" class="table-close" aria-label="Close" title="Close" @click="logOpen = false">✕</button>
+        </header>
+        <ol ref="logList" class="log-list">
+          <li
+            v-for="entry in log" :key="entry.id" :class="{ 'log-list__turn': entry.kind === 'turn', 'log-list__active': entry.active && entry.kind !== 'turn' }"
+            :title="entry.kind === 'turn' ? `${entry.by} ${entry.parts.map(part => typeof part === 'string' ? part : part.card).join('')}` : entry.active ? `${entry.by} is on turn` : undefined"
+          >
+            <time :datetime="new Date(entry.at).toISOString()">{{ logTime.format(entry.at) }}</time>
+            <p>
+              <strong :class="{ 'log-list__on-turn': entry.kind === 'turn' && entry.by === entry.turn }">{{ entry.by }}</strong>
+              {{ ' ' }}<template v-for="(part, index) in entry.parts" :key="index">
+                <template v-if="typeof part === 'string' && entry.kind === 'turn'">
+                  <template v-for="(piece, at) in turnPieces(part, entry.turn)" :key="at">
+                    <mark v-if="piece.mark" class="log-list__on-turn">{{ piece.text }}</mark>
+                    <template v-else>{{ piece.text }}</template>
+                  </template>
+                </template>
+                <template v-else-if="typeof part === 'string'">{{ part }}</template>
+                <span v-else class="log-card" @mouseenter="logCard = part" @mouseleave="logCard = undefined">{{ part.card }}</span>
+              </template>
+            </p>
+          </li>
+        </ol>
+        <p v-if="!log.length" class="pile-panel__order">Nothing has happened yet</p>
+      </aside>
+
+      <form
+        v-if="tokenOpen" ref="tokenForm" class="table-panel token-panel"
+        :style="{ left: `${tokenPosition.left}px`, bottom: `${tokenPosition.bottom}px` }"
+        @submit.prevent="createToken" @click.stop
+      >
+        <header><h2>Create token</h2><button type="button" class="table-close" aria-label="Close" title="Close" @click="tokenOpen = false">✕</button></header>
+        <label><span>Name</span><input v-model="tokenName" maxlength="100" required></label>
+        <label><span>Power, toughness, or abilities</span><textarea v-model="tokenNote" maxlength="500" rows="2" /></label>
+        <button type="submit" class="tbtn--primary">Add to battlefield</button>
+      </form>
+
+      <form
+        v-if="nodeForm" v-draggable-panel class="table-panel node-panel"
+        :style="{ left: `${nodeForm.left}px`, top: `${nodeForm.top}px` }"
+        @submit.prevent="saveNode" @click.stop
+      >
+        <header><h2>{{ nodeForm.id ? 'Edit area' : 'New area' }}</h2><button type="button" class="table-close" aria-label="Close" title="Close" @click="nodeForm = undefined">✕</button></header>
+        <label>
+          <span>Text shown in the area</span>
+          <textarea
+            ref="nodeInput" v-model="nodeForm.text" :maxlength="AREA_TEXT_MAX" rows="1" placeholder="e.g. +1/+1 for creatures here"
+            title="Enter saves · Shift+Enter starts a new line"
+            @input="fitNodeInput" @keydown.enter.exact.prevent="saveNode"
+          />
+        </label>
+        <button type="submit" class="tbtn--primary" :disabled="!canPlay">{{ nodeForm.id ? 'Save' : 'Create area' }}</button>
+      </form>
+
+      <div v-if="marqueeStyle" class="marquee" :style="marqueeStyle" aria-hidden="true" />
+      <div v-if="nodeDraftStyle" class="marquee marquee--node" :style="nodeDraftStyle" aria-hidden="true" />
+
+      <GamesPlayFinishDialog
+        v-if="finishOpen" :players="players" :cards="cards" :connected="connected" :recording="recording" :message="message"
+        :can-discard="isAdmin" :needs-confirm="finishNeedsConfirm"
+        @cancel="finishOpen = false" @submit="finishGame" @discard="discardGame"
+      />
+
+      <GamesPlayCursors
+        ref="cursorLayer" :players="players" :you="you" :cards="allVisibleCards" :viewport="viewport"
+        @lifted="remoteLifted = $event"
+      />
+
+      <GamesPlayIntro
+        v-if="introFighters" :fighters="introFighters" :volume="introVolume" :prime="sound.prime" :stage="sound.stage"
+        @done="introFighters = undefined"
+      />
+
+      <Transition name="turn-banner">
+        <div
+          v-if="turnBanner" :key="turnBanner.id" class="turn-banner" :class="{ 'turn-banner--yours': turnBanner.yours }"
+          role="status" aria-live="polite"
+        >
+          <div class="turn-banner__plate">
+            <small>Turn {{ turnBanner.number }}</small>
+            <strong>{{ turnBanner.yours ? 'Your turn' : `${turnBanner.name}'s turn` }}</strong>
+          </div>
+        </div>
+      </Transition>
+
+      <TransitionGroup v-if="toasts.length" tag="ol" name="toast" class="table-toasts" aria-live="polite">
+        <li v-for="toast in toasts" :key="toast.id" class="table-toast">
+          <span class="table-toast__die" aria-hidden="true">◆</span>
+          <span><strong v-if="toast.by">{{ toast.by }}</strong> {{ toast.text }}</span>
+        </li>
+      </TransitionGroup>
+
+      <aside
+        v-if="menuCard" class="table-panel card-menu" aria-label="Card actions"
+        :style="{ left: `${menu.x}px`, top: `${menu.y}px` }" @click.stop @contextmenu.prevent
+      >
+        <header><h2>{{ menuCard.name || 'Face-down card' }}</h2><button type="button" class="table-close" aria-label="Close" title="Close" @click="closeMenu">✕</button></header>
+        <p v-if="menuCard.note">{{ menuCard.note }}</p>
+        <!-- Your own permanents list their counters in the Counters section below. -->
+        <p v-if="menuCard.counters?.length && !(canPlay && mine(menuCard) && menuCard.zone === 'battlefield')">
+          {{ menuCard.counters.map(formatCounter).join(' · ') }}
+        </p>
+        <div v-if="menuCard.commander" class="card-menu__tax">
+          <span>Commander tax <strong>+{{ (menuCard.casts ?? 0) * 2 }}</strong> <small>({{ menuCard.casts ?? 0 }} cast{{ menuCard.casts === 1 ? '' : 's' }})</small></span>
+          <template v-if="canPlay && mine(menuCard)">
+            <button type="button" aria-label="Remove one commander cast" :disabled="!menuCard.casts" @click="act({ type: 'tax', id: menuCard.id, delta: -1 })">−</button>
+            <button type="button" aria-label="Add one commander cast" @click="act({ type: 'tax', id: menuCard.id, delta: 1 })">+</button>
+          </template>
+        </div>
+        <div v-if="canPlay" class="card-menu__actions">
+          <button v-if="menuCard.name" type="button" @click="copyCard(menuCard); closeMenu()">Copy · Ctrl+C</button>
+          <button
+            v-if="clipboard" type="button" :aria-label="`Paste ${clipboard.name} on your battlefield`"
+            @mouseenter="pasteHover = true" @mouseleave="pasteHover = false" @click="pasteCard(); closeMenu()"
+          >Paste · Ctrl+V</button>
+          <button v-if="menuCard.zone === 'hand' && menuCard.backImage" type="button" @click="toggleBack(menuCard)">
+            Show {{ handBack.has(menuCard.id) ? 'front' : 'back' }} · F
+          </button>
+        </div>
+        <div v-if="canPlay && menuCard.zone === 'hand' && menuCard.owner === you" class="card-menu__actions card-menu__hand">
+          <button type="button" @click="discardAtRandom">Discard at random</button>
+          <button type="button" :disabled="!revealTargets.length" @click.stop="openHandMenu">Show hand…</button>
+        </div>
+        <div v-if="canPlay && menuCard.zone === 'stack' && menuCard.name" class="card-menu__actions">
+          <button type="button" @click="act({ type: 'clone', id: menuCard.id, zone: 'stack' }); closeMenu()">Copy onto the stack</button>
+        </div>
+        <div v-if="canPlay && menuCard.zone === 'stack' && stack.length > 1" class="card-menu__actions">
+          <button
+            type="button" :disabled="stack.at(-1)?.id === menuCard.id"
+            @click="placeOnStack(menuCard, stack.findIndex(entry => entry.id === menuCard?.id) + 1)"
+          >Up the stack</button>
+          <button
+            type="button" :disabled="stack[0]?.id === menuCard.id"
+            @click="placeOnStack(menuCard, stack.findIndex(entry => entry.id === menuCard?.id) - 1)"
+          >Down the stack</button>
+        </div>
+        <template v-if="canPlay && mine(menuCard)">
+          <div class="card-menu__actions">
+            <button v-if="menuCard.zone === 'battlefield'" type="button" @click="cardAction('tap')">{{ menuCard.tapped ? 'Untap' : 'Tap' }} · T</button>
+            <button v-if="['battlefield', 'exile', 'stack'].includes(menuCard.zone)" type="button" @click="cardAction('flip')">Flip {{ menuCard.faceDown ? 'up' : 'down' }} · F</button>
+            <button v-if="menuCard.backImage && !menuCard.faceDown && ['battlefield', 'stack'].includes(menuCard.zone)" type="button" @click="cardAction('transform')">Transform · Shift+F</button>
+            <button v-if="menuCard.token" type="button" class="tbtn--danger" @click="act({ type: 'delete', id: menuCard.id }); closeMenu()">{{ menuCard.ability ? 'Remove from the stack' : 'Delete token' }} · Del</button>
+            <button
+              v-for="token in tokensOf(menuCard)" :key="token.id" type="button"
+              @click="createTokenFrom(menuCard, token); closeMenu()"
+            >+ {{ token.name }} token</button>
+          </div>
+          <details v-if="!menuCard.ability">
+            <summary>Move card</summary>
+            <div class="card-menu__actions">
+              <button
+                v-for="zone in (Object.keys(PLAY_ZONES) as PlayZone[]).filter(zone => zone !== menuCard?.zone && zone !== 'library' && zone !== 'look' && (zone !== 'command' || menuCard?.commander))"
+                :key="zone" type="button" @click="moveFromMenu(zone)"
+              >{{ PLAY_ZONES[zone] }}</button>
+              <button v-if="!state.bottomRemaining" type="button" @click="moveFromMenu('library')">Library top</button>
+              <button type="button" @click="moveFromMenu('library', { bottom: true })">Library bottom</button>
+              <button v-if="menuCard.zone === 'hand'" type="button" @click="moveFromMenu('battlefield', { faceDown: true })">Play face down</button>
+              <button v-if="menuCard.zone !== 'exile'" type="button" @click="moveFromMenu('exile', { faceDown: true })">Exile face down</button>
+            </div>
+          </details>
+          <details v-if="menuCard.zone === 'battlefield'" open>
+            <summary>Counters</summary>
+            <div v-for="preset in PT_COUNTERS" :key="preset" class="card-menu__counter">
+              <span>{{ preset === '+1/+1' ? '+1/+1' : '−1/−1' }}</span>
+              <strong>{{ menuCard.counters?.find(entry => entry.name === preset)?.value ?? 0 }}</strong>
+              <button type="button" :aria-label="`Remove one ${preset} counter`" @click="counter(-1, preset)">−</button>
+              <button type="button" :aria-label="`Add one ${preset} counter`" @click="counter(1, preset)">+</button>
+            </div>
+            <div v-for="entry in otherCounters" :key="entry.name" class="card-menu__counter">
+              <span>{{ entry.name }}</span>
+              <strong>{{ entry.value }}</strong>
+              <button type="button" :aria-label="`Remove one ${entry.name} counter`" @click="counter(-1, entry.name)">−</button>
+              <button type="button" :aria-label="`Add one ${entry.name} counter`" @click="counter(1, entry.name)">+</button>
+            </div>
+            <form class="card-menu__actions" @submit.prevent="addCounter">
+              <input v-model="counterName" maxlength="40" placeholder="New counter, e.g. Loyalty" aria-label="New counter name">
+              <button type="submit" :disabled="!counterName.trim()">Add</button>
+            </form>
+          </details>
+          <details>
+            <summary>Edit note</summary>
+            <textarea v-model="note" aria-label="Card note" maxlength="500" rows="2" />
+            <button type="button" @click="act({ type: 'note', id: menuCard.id, note }); closeMenu()">Save note</button>
+          </details>
+        </template>
+      </aside>
+
+      <aside
+        v-if="libraryMenu && canPlay" class="table-panel card-menu library-menu" aria-label="Library actions"
+        :style="{ left: `${libraryMenu.x}px`, top: `${libraryMenu.y}px` }" @click.stop @contextmenu.prevent
+      >
+        <header>
+          <h2>Your library <span>{{ self?.libraryCount ?? 0 }}</span></h2>
+          <button type="button" class="table-close" aria-label="Close" title="Close" @click="closeMenu">✕</button>
+        </header>
+        <div class="card-menu__actions">
+          <button type="button" :disabled="libraryBusy" @click="libraryAction(() => act({ type: 'draw' }))">Draw · D</button>
+          <button type="button" @click="libraryAction(() => act({ type: 'shuffle' }))">Shuffle</button>
+          <button type="button" @click="libraryAction(() => (library ? closePile() : view('library', you)))">{{ library ? 'Close library' : 'Search library' }}</button>
+        </div>
+        <form class="card-menu__actions library-menu__look" @submit.prevent="libraryAction(() => look('scry'))">
+          <input v-model.number="peekCount" type="number" min="1" max="100" aria-label="How many cards to scry, surveil or mill">
+          <button type="submit" :disabled="libraryBusy">Scry</button>
+          <button type="button" :disabled="libraryBusy" @click="libraryAction(() => look('surveil'))">Surveil</button>
+          <button type="button" :disabled="libraryBusy" @click="libraryAction(() => act({ type: 'mill', count: cardCount(peekCount) }))">Mill</button>
+        </form>
+        <details open>
+          <summary>Search for a basic land</summary>
+          <p v-if="!libraryBasics.length" class="library-menu__empty">No basic lands left in your library.</p>
+          <div v-for="basic in libraryBasics" :key="basic.name" class="card-menu__counter library-menu__basic">
+            <span :title="`Search your library for a basic ${basic.name}, then shuffle`">Basic Land: {{ basic.name }} <small>×{{ basic.count }}</small></span>
+            <button type="button" :disabled="libraryBusy" :aria-label="`Put a ${basic.name} from your library into your hand, then shuffle`" @click="fetchBasic(basic.name, 'hand')">Hand</button>
+            <button type="button" :disabled="libraryBusy" :aria-label="`Put a ${basic.name} from your library onto the battlefield, then shuffle`" @click="fetchBasic(basic.name, 'battlefield')">Battlefield</button>
+          </div>
+        </details>
+      </aside>
+
+      <aside
+        v-if="handMenu && canPlay" class="table-panel card-menu hand-menu" aria-label="Hand actions"
+        :style="{ left: `${handMenu.x}px`, top: `${handMenu.y}px` }" @click.stop @contextmenu.prevent
+      >
+        <header>
+          <h2>Your hand <span>{{ hand.length }}</span></h2>
+          <button type="button" class="table-close" aria-label="Close" title="Close" @click="closeMenu">✕</button>
+        </header>
+        <div class="card-menu__actions">
+          <button type="button" :disabled="!hand.length" title="The table picks one card of your hand at random and puts it into your graveyard" @click="discardAtRandom">Discard at random</button>
+        </div>
+        <form class="hand-menu__show" @submit.prevent="revealHand">
+          <label>
+            <span>Show your hand to</span>
+            <select v-model="revealTo" :disabled="!revealTargets.length">
+              <option v-for="player in revealTargets" :key="player.key" :value="player.key">
+                {{ displayName(player.name) }}{{ player.key === state.turn ? ' · on turn' : '' }}
+              </option>
+            </select>
+          </label>
+          <button type="submit" class="tbtn--primary" :disabled="!hand.length || !revealTo">Show hand</button>
+          <p>Only they see it. They can mark cards in it, to show you which to discard.</p>
+        </form>
+        <div v-if="shownTo.length" class="hand-menu__shown">
+          <p v-for="key in shownTo" :key="key">
+            <span>Shown to {{ nameOfKey(key) }}</span>
+            <button type="button" @click="stopShowing(key)">Stop</button>
+          </p>
+        </div>
+      </aside>
+
+      <!-- Hands other players show you, fanned out in the middle of the screen. -->
+      <section
+        v-for="reveal in revealed" :key="reveal.by" v-draggable-panel class="table-panel reveal-panel"
+        :aria-label="`${nameOfKey(reveal.by)}'s hand`" @click.stop @contextmenu.prevent
+      >
+        <header>
+          <h2>{{ nameOfKey(reveal.by) }}'s hand <span>{{ reveal.cards.length }}</span></h2>
+          <button type="button" class="table-close" aria-label="Close" title="Close" :disabled="!canPlay" @click="act({ type: 'endReveal', by: reveal.by, to: you })">✕</button>
+        </header>
+        <p class="reveal-panel__hint">Click a card to mark it for {{ nameOfKey(reveal.by) }} · click again to take the mark off</p>
+        <div class="reveal-panel__cards">
+          <div
+            v-for="slot in fanOut(reveal.cards)" :key="slot.card.id" class="reveal-panel__slot"
+            :class="{ 'reveal-panel__slot--marked': Boolean(marks[slot.card.id]) }" :style="slot.style"
+          >
+            <GamesPlayCard
+              :card="slot.card" :movable="false" :aria-pressed="Boolean(marks[slot.card.id])"
+              :title="marks[slot.card.id] ? 'Marked · click to take the mark off' : 'Click to mark'"
+              @click.stop="markRevealed(slot.card)" @contextmenu.prevent.stop
+              @mouseenter="hover(slot.card)" @mouseleave="hover(null)"
+            />
+            <span v-if="marks[slot.card.id]" class="hand-mark">
+              {{ marks[slot.card.id] === you ? 'Marked' : nameOfKey(marks[slot.card.id]!) }}
+            </span>
+          </div>
+        </div>
+      </section>
+
+      <figure v-if="preview" class="card-preview" :style="previewStyle">
+        <img v-if="previewImage" :src="previewImage" :alt="preview.name">
+        <figcaption v-else>{{ preview.name }}<p>{{ preview.text || fallbackText || preview.note }}</p></figcaption>
+      </figure>
+    </template>
+    <!-- In here, not in app.vue, so it stays under the table's popups. -->
+    <ClientOnly><UIChatWindow /></ClientOnly>
+  </main>
+</template>
+
+<style lang="scss" scoped>
+.commander-table {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  color: $color-text;
+  font-family: $font-family-base;
+  background:
+    radial-gradient(110% 60% at 50% -10%, rgba($color-primary-dark, 0.28), transparent 60%),
+    radial-gradient(80% 40% at 50% 115%, rgba($color-primary, 0.14), transparent 70%),
+    rgba(4, 4, 4, 0.72);
+  overflow: hidden;
+  // Gem pointers: gold to point, blue over what can be clicked, empty where nothing can be.
+  // The table's parts read these, and keep the plain cursors wherever they are drawn outside it.
+  --cursor-default: url('/cursors/gem-gold.svg') 2 2, default;
+  --cursor-pointer: url('/cursors/gem-blue.svg') 2 2, pointer;
+  --cursor-disabled: url('/cursors/gem-empty.svg') 2 2, not-allowed;
+  cursor: var(--cursor-default);
+
+  a { cursor: var(--cursor-pointer); }
+}
+
+// ── Controls ────────────────────────────────────────────────────────────────
+
+.commander-table button:not(.table-card),
+.commander-table summary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 4px 12px;
+  border: 1px solid rgba($color-accent, 0.28);
+  border-radius: $border-radius-md;
+  background: linear-gradient(180deg, #17140f, #0b0a08);
+  color: $color-text;
+  @include ui-label(0.64rem);
+  white-space: nowrap;
+  cursor: var(--cursor-pointer, pointer);
+  transition: border-color $transition-fast, color $transition-fast, background $transition-fast;
+
+  &:hover:not(:disabled) {
+    border-color: $color-accent;
+    color: $color-accent-light;
+  }
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: var(--cursor-disabled, not-allowed);
+  }
+}
+
+.commander-table button.tbtn--primary {
+  @include button-major(0.64rem, 0.16em);
+}
+
+.commander-table button.tbtn--danger {
+  background: transparent;
+  border-color: rgba($color-danger, 0.45);
+  color: $color-danger;
+
+  &:hover:not(:disabled) {
+    background: rgba($color-danger, 0.12);
+    border-color: $color-danger;
+    color: $color-primary-light;
+  }
+}
+
+.commander-table input,
+.commander-table select,
+.commander-table textarea {
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid rgba($color-accent, 0.22);
+  border-radius: $border-radius-md;
+  background: $color-bg-sunken;
+  color: $color-text;
+  font: inherit;
+  font-size: $font-size-sm;
+
+  &:focus {
+    outline: none;
+    border-color: $color-accent;
+  }
+}
+
+.table-status {
+  color: $color-accent-light;
+  font-size: $font-size-sm;
+}
+
+kbd {
+  padding: 0 4px;
+  border: 1px solid rgba($color-accent, 0.35);
+  background: $color-bg-sunken;
+  color: $color-accent-light;
+  font-family: $font-family-ui;
+  font-size: 0.68rem;
+}
+
+// ── Top bar ─────────────────────────────────────────────────────────────────
+
+// Every row is placed explicitly so the opening-hand overlay can sit on top of
+// the board and hand without pushing them aside.
+.table-bar {
+  grid-area: 1 / 1;
+  position: relative;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: $spacing-2 $spacing-4;
+  padding: 6px $spacing-4;
+  background: linear-gradient(180deg, rgba(14, 12, 10, 0.97), rgba(6, 5, 5, 0.95));
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 0;
+    @include rule;
+  }
+
+  h1 {
+    font-size: 1rem;
+    letter-spacing: 0.14em;
+  }
+}
+
+.table-bar__back {
+  color: $color-text-muted;
+  @include ui-label(0.66rem);
+
+  &:hover { color: $color-accent; }
+}
+
+.table-bar__spectating {
+  padding: 2px 8px;
+  border: 1px solid rgba($color-secondary, 0.5);
+  background: rgba($color-secondary, 0.08);
+  color: $color-secondary;
+  @include ui-label(0.6rem);
+}
+
+.table-bar__eyebrow {
+  @include ui-label(0.58rem);
+  color: $color-text-muted;
+}
+
+.table-bar__turn {
+  display: flex;
+  align-items: center;
+  gap: $spacing-2;
+  padding-left: $spacing-4;
+  border-left: 1px solid rgba($color-accent, 0.25);
+
+  strong {
+    font-family: $font-family-ui;
+    font-size: 0.95rem;
+    font-weight: $font-weight-semibold;
+    color: $color-accent-light;
+  }
+}
+
+.table-bar__yours {
+  padding: 1px 8px;
+  border: 1px solid rgba($color-accent, 0.7);
+  background: rgba($color-accent, 0.14);
+  color: $color-accent-light;
+  @include ui-label(0.58rem);
+}
+
+.table-bar__tools {
+  display: flex;
+  align-items: center;
+  gap: $spacing-2;
+  margin-left: auto;
+}
+
+// A popup closes with a plain square ✕.
+.commander-table .table-panel button.table-close {
+  flex: 0 0 auto;
+  width: 28px;
+  padding: 0;
+  font-family: $font-family-base;
+  font-size: 0.95rem;
+  line-height: 1;
+  cursor: var(--cursor-pointer, pointer);
+}
+
+// Popups that move by their title bar.
+[data-draggable-panel] > header {
+  cursor: move;
+  user-select: none;
+}
+
+.table-help {
+  position: relative;
+
+  summary {
+    list-style: none;
+
+    &::-webkit-details-marker { display: none; }
+  }
+}
+
+.table-help__body {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  display: grid;
+  gap: 6px;
+  width: max-content;
+  padding: $spacing-3 $spacing-4;
+  border: 1px solid rgba($color-accent, 0.35);
+  background: linear-gradient(180deg, rgba(18, 16, 14, 0.98), rgba(9, 8, 7, 0.98));
+  box-shadow: $shadow-lg;
+  color: $color-text-muted;
+  font-size: $font-size-sm;
+}
+
+.table-settings {
+  position: relative;
+
+  > button span { font-size: 0.9rem; line-height: 1; }
+}
+
+.commander-table button.table-settings__toggle--on {
+  border-color: $color-accent;
+  color: $color-accent-light;
+}
+
+// Opens the shared stack popup; the count glows while spells are waiting on it.
+.commander-table button.stack-toggle {
+  gap: 6px;
+
+  span {
+    min-width: 1.4em;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: rgba($color-accent, 0.12);
+    color: $color-text-muted;
+    text-align: center;
+  }
+
+  &.stack-toggle--busy span {
+    background: $color-primary;
+    color: $color-text;
+    box-shadow: 0 0 8px rgba($color-primary-light, 0.7);
+  }
+
+  &.stack-toggle--open {
+    border-color: $color-accent;
+    color: $color-accent-light;
+  }
+}
+
+.table-settings__body {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 8px);
+  right: 0;
+  padding: $spacing-3 $spacing-4;
+  border: 1px solid rgba($color-accent, 0.35);
+  background: linear-gradient(180deg, rgba(18, 16, 14, 0.97), rgba(9, 8, 7, 0.97));
+  box-shadow: $shadow-lg, inset 0 0 0 3px rgba(9, 8, 7, 0.9), inset 0 0 0 4px rgba($color-accent, 0.1);
+}
+
+// Rolls and seat changes, shown to everyone for a few seconds.
+.table-toasts {
+  position: fixed;
+  z-index: 45;
+  top: 58px;
+  left: 50%;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  transform: translateX(-50%);
+  list-style: none;
+  pointer-events: none;
+}
+
+.table-toast {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(36rem, calc(100vw - 2rem));
+  padding: 8px 16px;
+  border: 1px solid rgba($color-accent, 0.45);
+  background: rgba(10, 9, 8, 0.82);
+  box-shadow: 0 12px 30px -8px rgba(0, 0, 0, 0.9), 0 0 24px -8px rgba($color-accent, 0.5);
+  backdrop-filter: blur(10px);
+  color: $color-text;
+  font-size: $font-size-sm;
+
+  strong { color: $color-accent-light; font-weight: $font-weight-semibold; }
+}
+
+.table-toast__die {
+  color: $color-accent;
+  text-shadow: 0 0 8px rgba($color-accent, 0.8);
+}
+
+// A new turn, in the middle of the screen. Clicks pass straight through to the table.
+.turn-banner {
+  position: fixed;
+  z-index: 46;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.turn-banner__plate {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  min-width: min(28rem, calc(100vw - 2rem));
+  max-width: calc(100vw - 2rem);
+  padding: 22px 48px 24px;
+  border-block: 1px solid rgba($color-accent, 0.5);
+  background: radial-gradient(ellipse at center, rgba(18, 15, 12, 0.94), rgba(6, 5, 4, 0.88));
+  box-shadow: 0 20px 60px -12px rgba(0, 0, 0, 0.95), 0 0 40px -12px rgba($color-accent, 0.45);
+  backdrop-filter: blur(10px);
+  text-align: center;
+
+  small {
+    color: $color-text-muted;
+    @include ui-label(0.7rem);
+  }
+
+  strong {
+    overflow: hidden;
+    max-width: 100%;
+    color: $color-accent-light;
+    font-family: $font-family-ui;
+    font-size: clamp(1.6rem, 3vw, 2.6rem);
+    font-weight: $font-weight-bold;
+    letter-spacing: 0.14em;
+    text-overflow: ellipsis;
+    text-shadow: 0 0 18px rgba($color-accent, 0.55);
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+}
+
+// Your own turn: a brighter edge and glow.
+.turn-banner--yours .turn-banner__plate {
+  border-color: $color-accent;
+  box-shadow: 0 20px 60px -12px rgba(0, 0, 0, 0.95), 0 0 70px -10px rgba($color-accent, 0.8);
+}
+
+.turn-banner-enter-active,
+.turn-banner-leave-active { transition: opacity 0.3s ease, transform 0.3s ease; }
+
+.turn-banner-enter-from,
+.turn-banner-leave-to {
+  opacity: 0;
+  transform: scale(0.96);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .turn-banner-enter-from,
+  .turn-banner-leave-to { transform: none; }
+}
+
+.toast-enter-active,
+.toast-leave-active { transition: opacity 0.3s ease, transform 0.3s ease; }
+
+.toast-enter-from,
+.toast-leave-to {
+  opacity: 0;
+  transform: translateY(-8px);
+}
+
+.table-loading {
+  grid-area: 2 / 1;
+  display: grid;
+  place-items: center;
+  padding: $spacing-4;
+  color: $color-text-muted;
+  text-align: center;
+}
+
+.table-recorded {
+  display: grid;
+  justify-items: center;
+  gap: $spacing-3;
+  width: min(100%, 30rem);
+  padding: $spacing-6;
+  background: rgba(10, 9, 8, 0.7);
+  border: 1px solid rgba($color-accent, 0.35);
+  box-shadow: 0 2rem 5rem rgba(0, 0, 0, 0.7), inset 0 0 0 4px rgba(10, 9, 8, 0.6), inset 0 0 0 5px rgba($color-accent, 0.12);
+
+  h2 {
+    color: $color-text;
+    font-size: $font-size-xl;
+    letter-spacing: 0.12em;
+  }
+}
+
+.table-recorded__eyebrow {
+  @include ui-label(0.62rem);
+  color: $color-text-muted;
+  letter-spacing: 0.18em;
+}
+
+.table-recorded__id {
+  font-size: $font-size-sm;
+
+  strong { color: $color-accent-light; }
+}
+
+.table-recorded__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: $spacing-3;
+  margin-top: $spacing-2;
+}
+
+.table-recorded__primary,
+.table-recorded__secondary {
+  display: inline-grid;
+  place-items: center;
+  min-width: 12rem;
+  min-height: 44px;
+  padding: 0 $spacing-4;
+  text-decoration: none;
+}
+
+.table-recorded__primary { @include button-major(0.74rem, 0.16em); }
+.table-recorded__secondary { @include button-minor(0.7rem); }
+
+// ── Board: seats fill everything the top bar and hand leave over ─────────────
+
+.table-board {
+  grid-area: 2 / 1;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+  padding: 6px 6px 0;
+}
+
+.board-viewport {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  touch-action: none;
+
+  &--panning { cursor: grabbing; }
+
+  // Drawing an area: a crosshair over your own battlefield.
+  &--drawing :deep(.seat--self .seat__field) { cursor: crosshair; }
+}
+
+.seat-grid {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+  display: grid;
+  grid-auto-rows: minmax(0, 1fr);
+  gap: 6px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.seat-row {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 6px;
+  min-height: 0;
+}
+
+// A popup floating over the board's right edge, so the seats keep the full width while it is closed.
+.stack-rail {
+  --card-w: clamp(64px, min(7vw, 11vh), 112px);
+  position: absolute;
+  z-index: 20;
+  top: 12px;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: calc(var(--card-w) + 28px);
+  min-height: 0;
+  max-height: calc(var(--card-w) * 6);
+  padding: 6px 10px;
+  background: linear-gradient(180deg, rgba(18, 16, 14, 0.97), rgba(9, 8, 7, 0.97));
+  border: 1px solid rgba($color-accent, 0.35);
+  box-shadow: $shadow-lg, inset 0 0 0 3px rgba(9, 8, 7, 0.9), inset 0 0 0 4px rgba($color-accent, 0.1);
+
+  header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+  }
+
+  header button:not(.table-card) {
+    min-height: 22px;
+    padding: 0 6px;
+  }
+
+  h2 {
+    display: flex;
+    gap: 6px;
+    color: $color-accent;
+    @include ui-label(0.62rem);
+
+    span { color: $color-text-muted; }
+  }
+}
+
+.stack-rail__cards {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: 1;
+  min-height: 0;
+  padding-bottom: 6px;
+  overflow: hidden auto;
+  scrollbar-width: none;
+
+  // Each spell covers all but the title line of the one beneath it.
+  > .table-card + .table-card { margin-top: calc(var(--card-w) * -1.12); }
+
+  > .table-card:is(:hover, :focus-visible) { z-index: 5; }
+}
+
+// A card picked up from the stack leaves a faint ghost until it lands or the drag is cancelled.
+.stack-rail__cards > .table-card--dragging { opacity: 0.35; }
+
+.stack-rail__empty {
+  display: grid;
+  place-items: center;
+  width: var(--card-w);
+  height: calc(var(--card-w) * 1.397);
+  padding: 6px;
+  border: 1px dashed rgba($color-accent, 0.25);
+  color: $color-text-muted;
+  @include ui-label(0.55rem);
+  text-align: center;
+}
+
+.stack-rail__hint {
+  color: $color-text-muted;
+  font-size: 0.6rem;
+  text-align: center;
+}
+
+.stack-rail__add input {
+  width: 100%;
+  min-width: 0;
+  padding: 3px 5px;
+  font-size: 0.65rem;
+}
+
+// ── Hand: a fan of cards with the controls beneath it ───────────────────────
+
+// Three columns. Top row: your name and life on the left, the fan in the middle, Pass turn
+// on the right; each keeps its place however many cards you hold. Beneath it the hand
+// controls under the fan and the scry zone on the right.
+// The hand controls never wrap: the middle column is never narrower than they are, and the
+// side columns give way instead.
+.hand-dock {
+  grid-area: 3 / 1;
+  --card-w: clamp(66px, min(6.4vw, 10vh), 118px);
+  position: relative;
+  z-index: 8;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(max-content, 2fr) minmax(0, 1fr);
+  grid-template-areas: 'self fan pass' '. bar look';
+  align-items: center;
+  column-gap: $spacing-4;
+  // The hand reaches a little into your battlefield. Only the cards and controls catch the
+  // pointer, so the battlefield between them stays usable.
+  margin-top: calc(var(--card-w) * -0.4);
+  padding: 0 $spacing-4 5px;
+  pointer-events: none;
+
+  > :not(.hand-fan) { pointer-events: auto; }
+
+  // Narrower screens: the scry zone moves under Pass turn and the hand controls take the
+  // whole width beneath the fan.
+  @media (max-width: 1699px) {
+    grid-template-rows: 1fr auto auto;
+    // Your life stays in Pass turn's row, so the two stay level.
+    grid-template-areas: 'self fan pass' '. fan look' 'bar bar bar';
+  }
+}
+
+// ── Your life, left of the hand ─────────────────────────────────────────────
+
+// Two blocks side by side in the fan's row: who you are, then a large life tile.
+.self-panel {
+  grid-area: self;
+  justify-self: start;
+  // Level with Pass turn: both sit on the bottom of the hand row. Name and life are
+  // centred on each other, whatever their heights.
+  align-self: end;
+  margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.self-panel__head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 9.5rem;
+  min-width: 0;
+  flex-shrink: 1;
+  text-align: center;
+}
+
+.self-panel__who {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+
+  h2 {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 4px 6px;
+    margin: 0;
+    color: $color-accent-light;
+    font-size: 0.95rem;
+    white-space: nowrap;
+  }
+
+  // The commander line may take two lines before it is cut short.
+  p {
+    display: -webkit-box;
+    margin: 2px 0 0;
+    overflow: hidden;
+    color: $color-text-muted;
+    font-size: $font-size-xs;
+    line-height: 1.3;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+}
+
+.self-panel__tag {
+  padding: 1px 6px;
+  border: 1px solid rgba($color-text-muted, 0.4);
+  color: $color-text-muted;
+  @include ui-label(0.55rem);
+
+  &--you {
+    border-color: rgba($color-primary-light, 0.6);
+    background: rgba($color-primary, 0.35);
+    color: $color-text;
+  }
+
+  &--turn {
+    border-color: rgba($color-accent, 0.7);
+    background: rgba($color-accent, 0.12);
+    color: $color-accent-light;
+  }
+}
+
+// ── Pass turn, right of the hand ────────────────────────────────────────────
+
+// A fixed spot at the start of the right-hand column, level with your life tile.
+.pass-dock {
+  grid-area: pass;
+  justify-self: start;
+  align-self: end;
+  min-width: 0;
+  max-width: 100%;
+  margin-bottom: 6px;
+}
+
+.commander-table button.pass-turn {
+  flex-direction: column;
+  gap: 3px;
+  min-width: 8.5rem;
+  min-height: calc(var(--card-w) * 0.9);
+  padding: 10px 18px;
+  border: 1px solid rgba($color-accent, 0.3);
+  background: linear-gradient(180deg, #17140f, #0b0a08);
+  color: $color-text-muted;
+
+  .pass-turn__label {
+    font-family: $font-family-ui;
+    font-size: 0.95rem;
+    font-weight: $font-weight-bold;
+    letter-spacing: 0.16em;
+  }
+
+  small {
+    font-family: $font-family-base;
+    font-size: 0.68rem;
+    letter-spacing: 0;
+    text-transform: none;
+    opacity: 0.85;
+  }
+
+  &:disabled { opacity: 0.55; }
+
+  // Your turn: a glowing gold button that is hard to miss.
+  &.pass-turn--active {
+    @include button-major(0.95rem, 0.16em);
+    min-height: calc(var(--card-w) * 0.9);
+    padding: 10px 18px;
+    animation: pass-glow 2.4s ease-in-out infinite;
+
+    small { color: inherit; }
+  }
+}
+
+@keyframes pass-glow {
+  0%, 100% { box-shadow: 0 0 14px -2px rgba($color-accent, 0.45), 0 8px 18px -8px rgba(0, 0, 0, 0.9); }
+  50% { box-shadow: 0 0 28px 2px rgba($color-accent, 0.7), 0 8px 18px -8px rgba(0, 0, 0, 0.9); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .commander-table button.pass-turn.pass-turn--active { animation: none; }
+}
+
+// Floats just above the hand while cards are selected.
+.selection-bar {
+  position: absolute;
+  z-index: 12;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: calc(100vw - 2rem);
+  padding: 6px 10px;
+  overflow-x: auto;
+  transform: translateX(-50%);
+  border: 1px solid rgba($color-accent, 0.5);
+  background: rgba(10, 9, 8, 0.86);
+  box-shadow: 0 14px 30px -10px rgba(0, 0, 0, 0.95), 0 0 22px -8px rgba($color-accent, 0.6);
+  backdrop-filter: blur(10px);
+  scrollbar-width: none;
+
+  strong {
+    margin-right: 4px;
+    color: $color-accent-light;
+    @include ui-label(0.64rem);
+    white-space: nowrap;
+  }
+}
+
+.selection-bar__rule {
+  flex: none;
+  width: 1px;
+  height: 18px;
+  background: rgba($color-accent, 0.25);
+}
+
+// Floats above the hand while someone is looking at it.
+.shown-bar strong { color: $color-text-muted; }
+
+.shown-bar__who {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: $color-accent-light;
+  @include ui-label(0.62rem);
+  white-space: nowrap;
+
+  .commander-table & button {
+    min-height: 20px;
+    padding: 0 6px;
+  }
+}
+
+.marquee {
+  position: fixed;
+  z-index: 25;
+  border: 1px solid $color-accent-light;
+  background: rgba($color-accent, 0.1);
+  box-shadow: 0 0 12px rgba($color-accent, 0.35), inset 0 0 18px rgba($color-accent, 0.12);
+  pointer-events: none;
+
+  &--node { border-style: dashed; }
+}
+
+.hand-fan {
+  grid-area: fan;
+  min-width: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  height: calc(var(--card-w) * 1.52 + 10px);
+  padding: 10px 0 calc(var(--card-w) * 0.06);
+  // The fan's box lies partly over your battlefield: only its cards take the pointer.
+  pointer-events: none;
+  // The fan squeezes to its column, so its cards never widen the column: only the hand controls do.
+  contain: inline-size;
+}
+
+.hand-fan__cards {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+}
+
+.hand-fan__slot {
+  position: relative;
+  // Its usual overlap, or more when the hand would otherwise not fit (--fit-overlap).
+  margin-inline: calc(var(--card-w) * max(var(--overlap), var(--fit-overlap, 0)) * -0.5);
+  transform: translateY(calc(var(--card-w) * var(--drop))) rotate(var(--angle));
+  transform-origin: 50% 110%;
+  pointer-events: auto;
+
+  > .table-card {
+    box-shadow: -4px 2px 12px -2px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(0, 0, 0, 0.7);
+  }
+
+  &:is(:hover, :focus-within) {
+    z-index: 40;
+
+    // Straighten, rise and grow so the whole card can be read.
+    > .table-card {
+      transform: rotate(calc(var(--angle) * -1)) translateY(calc(var(--card-w) * -0.42)) scale(1.18);
+      box-shadow:
+        0 0 0 1px rgba($color-accent, 0.9),
+        0 0 22px rgba($color-accent, 0.3),
+        0 18px 30px -8px rgba(0, 0, 0, 0.95);
+    }
+  }
+}
+
+// Marked by a player you showed your hand to: a red ring, and their name over the card.
+.hand-fan__slot--marked > .table-card {
+  box-shadow: 0 0 0 2px $color-primary-light, 0 0 18px rgba($color-primary-light, 0.55), -4px 2px 12px -2px rgba(0, 0, 0, 0.9);
+}
+
+.hand-mark {
+  position: absolute;
+  z-index: 2;
+  top: calc(var(--card-w) * -0.06);
+  left: 50%;
+  max-width: calc(var(--card-w) * 1.1);
+  padding: 1px 6px;
+  overflow: hidden;
+  transform: translateX(-50%);
+  border: 1px solid $color-primary-light;
+  background: rgba($color-primary-dark, 0.96);
+  color: $color-text;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.85);
+  @include ui-label(0.55rem);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+// Discarding at random: the light skips from card to card, then rests on the one picked.
+// Hovering the fan raises nothing meanwhile, so only the light moves.
+.hand-fan--discarding .hand-fan__slot {
+  &:is(:hover, :focus-within) {
+    z-index: auto;
+
+    > .table-card {
+      transform: none;
+      box-shadow: -4px 2px 12px -2px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(0, 0, 0, 0.7);
+    }
+  }
+
+  &.hand-fan__slot--lit {
+    z-index: 30;
+
+    > .table-card {
+      transform: translateY(calc(var(--card-w) * -0.2));
+      box-shadow: 0 0 0 2px $color-accent-light, 0 0 24px rgba($color-accent, 0.6), 0 14px 24px -8px rgba(0, 0, 0, 0.95);
+      transition-duration: 70ms;
+    }
+  }
+
+  &.hand-fan__slot--picked > .table-card {
+    transform: rotate(calc(var(--angle) * -1)) translateY(calc(var(--card-w) * -0.42)) scale(1.18);
+    box-shadow: 0 0 0 2px $color-primary-light, 0 0 30px rgba($color-primary-light, 0.7), 0 18px 30px -8px rgba(0, 0, 0, 0.95);
+    transition-duration: 200ms;
+  }
+}
+
+// The card being dragged leaves a faint ghost in the fan and does not rise.
+.hand-fan__slot--dragging {
+  opacity: 0.35;
+
+  &:is(:hover, :focus-within) > .table-card { transform: none; }
+}
+
+// Right after a drag nothing counts as hovered until the pointer moves: a cancelled drag
+// would otherwise leave its card raised and enlarged.
+.commander-table--settling {
+  .hand-fan__slot:is(:hover, :focus-within) {
+    z-index: auto;
+
+    > .table-card {
+      transform: none;
+      box-shadow: -4px 2px 12px -2px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(0, 0, 0, 0.7);
+    }
+  }
+
+  .opening__slot:hover > .table-card { transform: none; }
+}
+
+.hand-fan__empty {
+  display: grid;
+  place-items: center;
+  width: calc(var(--card-w) * 2.4);
+  height: calc(var(--card-w) * 1.1);
+  margin: 0;
+  border: 1px dashed rgba($color-accent, 0.2);
+  color: $color-text-muted;
+  @include ui-label(0.6rem);
+  pointer-events: auto;
+}
+
+// ── Scry zone ───────────────────────────────────────────────────────────────
+
+// One row of controls in line with the hand controls; looked-at cards rise above it.
+.look-zone {
+  grid-area: look;
+  justify-self: end;
+  position: relative;
+  --card-w: calc(clamp(66px, min(6.4vw, 10vh), 118px) * 0.8);
+  min-width: 0;
+  max-width: 100%;
+  padding: 3px 6px 3px 8px;
+  background: linear-gradient(180deg, rgba(16, 14, 12, 0.92), rgba(8, 7, 6, 0.94));
+  border: 1px dashed rgba($color-accent, 0.25);
+  transition: border-color $transition-base, box-shadow $transition-base;
+
+  // Under Pass turn, lined up with it.
+  @media (max-width: 1699px) { justify-self: start; }
+
+  &--active {
+    border-style: solid;
+    border-color: rgba($color-accent, 0.6);
+    box-shadow: 0 0 20px -6px rgba($color-accent, 0.4);
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+
+    h2 {
+      flex: 1;
+      margin: 0 6px 0 0;
+      color: $color-accent;
+      @include ui-label(0.6rem);
+      white-space: nowrap;
+
+      span { color: $color-text-muted; }
+    }
+
+    input { width: 3.2rem; padding: 2px 4px; }
+  }
+}
+
+.look-zone__cards {
+  position: absolute;
+  right: -1px;
+  bottom: calc(100% + 6px);
+  display: flex;
+  gap: 6px;
+  max-width: min(80vw, 900px);
+  padding: 20px 8px 6px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  background: rgba(10, 9, 8, 0.94);
+  border: 1px solid rgba($color-accent, 0.6);
+  box-shadow: 0 14px 30px -10px rgba(0, 0, 0, 0.95), 0 0 20px -6px rgba($color-accent, 0.4);
+}
+
+.look-zone__slot {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+}
+
+.commander-table .look-zone__actions {
+  display: flex;
+  gap: 2px;
+
+  button {
+    min-height: 0;
+    padding: 1px 5px;
+    font-size: 0.52rem;
+    letter-spacing: 0.06em;
+  }
+}
+
+.look-zone__hint {
+  position: absolute;
+  top: 4px;
+  left: 8px;
+  color: $color-text-muted;
+  font-size: 0.6rem;
+}
+
+.hand-bar {
+  grid-area: bar;
+  justify-self: center;
+  // In front of the fan's cards, even a raised one (z-index 40), which would otherwise hide
+  // the controls as they hang down over the bar.
+  position: relative;
+  z-index: 41;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  // One line, always: the rules shrink, nothing else does.
+  flex-wrap: nowrap;
+  gap: 6px;
+  width: 100%;
+  max-width: 1100px;
+
+  > :not(.hand-bar__rule) { flex: none; }
+
+  h2 {
+    @include ui-label(0.7rem);
+    color: $color-accent;
+    white-space: nowrap;
+
+    span { color: $color-text-muted; }
+  }
+}
+
+.commander-table .hand-bar button.hand-bar__more {
+  min-width: 28px;
+  padding-inline: 6px;
+  font-size: 0.9rem;
+  letter-spacing: 0;
+}
+
+.hand-bar h2 { cursor: context-menu; }
+
+.hand-bar__rule {
+  flex: 1;
+  min-width: 12px;
+  @include rule($color-accent, 0.35);
+}
+
+.commander-table .hand-bar button.hand-bar__toggle--on {
+  border-color: $color-accent;
+  color: $color-accent-light;
+  box-shadow: 0 0 12px -4px rgba($color-accent, 0.7);
+}
+
+// Mill and its count read as one control.
+.commander-table .hand-bar__mill {
+  display: inline-flex;
+
+  button { border-right: 0; }
+
+  input {
+    width: 3.4rem;
+    padding: 2px 6px;
+  }
+}
+
+// Small screens: tighter hand controls, and a narrower name beside your life.
+@media (max-width: 1279px) {
+  .commander-table .hand-bar button {
+    padding: 4px 8px;
+    letter-spacing: 0.08em;
+  }
+
+  .commander-table .hand-bar__mill input { width: 2.8rem; }
+
+  .self-panel__head { width: 7rem; }
+}
+
+// ── Opening hand ────────────────────────────────────────────────────────────
+
+.opening {
+  position: relative;
+  z-index: 20;
+  grid-area: 2 / 1 / 4 / 2;
+  display: grid;
+  place-items: center;
+  padding: $spacing-4;
+  // No blur here: a backdrop filter on the overlay would stop the panel's own blur seeing the board.
+  background: radial-gradient(ellipse at center, rgba(3, 3, 3, 0.45), rgba(1, 1, 1, 0.8));
+}
+
+.opening__panel {
+  --card-w: clamp(92px, min(10.5vw, 25vh), 210px);
+  display: grid;
+  justify-items: center;
+  gap: $spacing-2;
+  max-width: 100%;
+  padding: $spacing-6 $spacing-8 $spacing-4;
+  // Darker smoked glass: the table shows through, blurred.
+  background: linear-gradient(180deg, rgba(8, 7, 6, 0.62), rgba(3, 3, 3, 0.72));
+  border: 1px solid rgba($color-accent, 0.3);
+  box-shadow: 0 2rem 5rem -1rem rgba(0, 0, 0, 0.85), inset 0 0 0 4px rgba(4, 4, 4, 0.35), inset 0 0 0 5px rgba($color-accent, 0.1);
+  backdrop-filter: blur(18px) saturate(1.15);
+  text-align: center;
+
+  h2 {
+    font-size: $font-size-2xl;
+    letter-spacing: 0.1em;
+  }
+}
+
+.opening__eyebrow {
+  @include ui-label;
+  color: $color-text-muted;
+  letter-spacing: 0.18em;
+}
+
+.opening__note {
+  color: $color-text-muted;
+  font-size: $font-size-sm;
+}
+
+.opening__cards {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  max-width: calc(100vw - 6rem);
+  padding: calc(var(--card-w) * 0.3) 0 calc(var(--card-w) * 0.18);
+}
+
+.opening__slot {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  margin-inline: calc(var(--card-w) * -0.04);
+  transform: translateY(calc(var(--card-w) * var(--drop) * 0.7)) rotate(calc(var(--angle) * 0.6));
+  transform-origin: 50% 120%;
+
+  > .table-card {
+    box-shadow: 0 12px 26px -8px rgba(0, 0, 0, 0.95), 0 0 0 1px rgba(0, 0, 0, 0.7);
+  }
+
+  &:hover {
+    z-index: 5;
+
+    > .table-card { transform: translateY(calc(var(--card-w) * -0.12)) scale(1.06); }
+  }
+}
+
+.opening__cards--choosing .opening__slot:hover > .table-card {
+  box-shadow: 0 0 0 2px $color-primary-light, 0 0 22px rgba($color-primary-light, 0.45);
+}
+
+.opening__actions {
+  display: flex;
+  gap: $spacing-3;
+  margin-top: $spacing-2;
+}
+
+.commander-table .opening__actions {
+  button {
+    min-width: 9rem;
+    min-height: 36px;
+    font-size: 0.76rem;
+  }
+}
+
+// ── Restart vote ────────────────────────────────────────────────────────────
+
+.vote {
+  position: fixed;
+  z-index: 46;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: $spacing-4;
+  background: radial-gradient(ellipse at center, rgba(3, 3, 3, 0.55), rgba(1, 1, 1, 0.85));
+}
+
+.vote__panel {
+  display: grid;
+  justify-items: center;
+  gap: $spacing-2;
+  max-width: min(32rem, calc(100vw - 2rem));
+  padding: $spacing-6 $spacing-8 $spacing-4;
+  background: linear-gradient(180deg, rgba(18, 16, 14, 0.97), rgba(8, 7, 6, 0.98));
+  border: 1px solid rgba($color-danger, 0.45);
+  box-shadow: 0 2rem 5rem -1rem rgba(0, 0, 0, 0.85), inset 0 0 0 4px rgba(4, 4, 4, 0.35), inset 0 0 0 5px rgba($color-danger, 0.15);
+  text-align: center;
+
+  h2 {
+    font-size: $font-size-xl;
+    letter-spacing: 0.08em;
+  }
+}
+
+.vote__standings {
+  display: grid;
+  gap: 4px;
+  margin: $spacing-1 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+
+  strong {
+    display: inline-block;
+    min-width: 1.6em;
+    color: $color-accent-light;
+  }
+
+  span {
+    color: $color-text-muted;
+    font-size: $font-size-sm;
+  }
+}
+
+.vote-banner {
+  position: fixed;
+  z-index: 44;
+  top: 52px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: $spacing-3;
+  padding: 6px 8px 6px 14px;
+  transform: translateX(-50%);
+  border: 1px solid rgba($color-danger, 0.5);
+  background: rgba(10, 9, 8, 0.9);
+  box-shadow: 0 12px 30px -8px rgba(0, 0, 0, 0.9);
+  color: $color-text;
+  font-size: $font-size-sm;
+}
+
+// ── Floating panels ─────────────────────────────────────────────────────────
+
+.table-panel {
+  position: fixed;
+  z-index: 30;
+  display: grid;
+  gap: $spacing-2;
+  padding: $spacing-3 $spacing-4;
+  background: linear-gradient(180deg, rgba(18, 16, 14, 0.98), rgba(9, 8, 7, 0.98));
+  border: 1px solid rgba($color-accent, 0.35);
+  box-shadow: $shadow-lg, inset 0 0 0 3px rgba(9, 8, 7, 0.9), inset 0 0 0 4px rgba($color-accent, 0.1);
+
+  header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: $spacing-2;
+  }
+
+  h2 {
+    font-size: 0.8rem;
+    letter-spacing: 0.1em;
+    overflow-wrap: anywhere;
+  }
+}
+
+.pile-panel {
+  --card-w: 72px;
+  left: 10px;
+  top: 56px;
+  width: min(420px, calc(100vw - 20px));
+
+  h2 span { color: $color-text-muted; }
+}
+
+.pile-panel__order {
+  color: $color-text-muted;
+  @include ui-label(0.55rem);
+}
+
+.pile-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 6px;
+  max-height: 58vh;
+  padding: 2px;
+  overflow: auto;
+  list-style: none;
+
+  li {
+    display: grid;
+    justify-items: center;
+    gap: 2px;
+  }
+
+  li > span {
+    color: $color-text-muted;
+    font-family: $font-family-ui;
+    font-size: 0.62rem;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+// Its height follows the grip in the lower right corner, and is kept for the next time it opens.
+.log-panel {
+  right: 10px;
+  top: 56px;
+  width: min(380px, calc(100vw - 20px));
+  height: min(55vh, calc(100vh - 80px));
+  min-height: 140px;
+  max-height: calc(100vh - 20px);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  overflow: hidden;
+  resize: vertical;
+
+  h2 span { color: $color-text-muted; }
+}
+
+// Newest line at the bottom; hover a card name to see the card.
+.log-list {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-height: 0;
+  margin: 0;
+  padding: 2px 4px 2px 0;
+  overflow: auto;
+  list-style: none;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  scrollbar-width: thin;
+
+  li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px;
+    padding: 3px 0;
+    border-bottom: 1px solid rgba($color-accent, 0.07);
+  }
+
+  // A new turn stands out as a single red band, so the log reads turn by turn.
+  li.log-list__turn {
+    align-items: center;
+    margin-top: 6px;
+    padding: 4px 6px;
+    border: 0;
+    border-left: 3px solid $color-primary-light;
+    background: linear-gradient(90deg, rgba($color-primary, 0.38), rgba($color-primary, 0.06));
+
+    p {
+      overflow: hidden;
+      color: #f0a593;
+      font-family: $font-family-ui;
+      font-size: 0.72rem;
+      font-weight: $font-weight-semibold;
+      letter-spacing: 0;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      overflow-wrap: normal;
+    }
+
+    strong { color: #ffc4b4; }
+
+    time { opacity: 1; color: $color-primary-light; }
+
+    // The player whose turn it starts, on a gilt plate.
+    .log-list__on-turn {
+      padding: 0 5px;
+      border-radius: 3px;
+      background: rgba($color-accent, 0.22);
+      box-shadow: inset 0 0 0 1px rgba($color-accent, 0.55);
+      color: $color-accent-light;
+    }
+  }
+
+  // Lines by the player on turn: a gilt edge and a marker before the name.
+  li.log-list__active {
+    padding-left: 6px;
+    box-shadow: inset 2px 0 0 rgba($color-accent, 0.75);
+
+    strong::before {
+      content: '▸';
+      margin-right: 3px;
+      color: $color-accent;
+    }
+  }
+
+  time {
+    color: $color-text-muted;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.7;
+  }
+
+  p {
+    margin: 0;
+    color: $color-text;
+    overflow-wrap: anywhere;
+  }
+
+  strong {
+    color: $color-accent-light;
+    font-weight: $font-weight-semibold;
+  }
+}
+
+.log-card {
+  color: $color-accent;
+  text-decoration: underline dotted rgba($color-accent, 0.6);
+  text-underline-offset: 2px;
+  cursor: help;
+
+  &:hover { color: $color-accent-light; }
+}
+
+// Placed beside the rectangle that was just drawn, by inline left/top.
+.node-panel {
+  z-index: 32;
+  width: min(290px, calc(100vw - 20px));
+
+  label {
+    display: grid;
+    gap: 3px;
+
+    span {
+      @include ui-label(0.58rem);
+      color: $color-text-muted;
+    }
+  }
+
+  // One line to start; grows with Shift+Enter, never by dragging.
+  textarea {
+    width: 100%;
+    min-height: 0;
+    max-height: 9em;
+    overflow-y: auto;
+    resize: none;
+    line-height: 1.35;
+  }
+}
+
+// Placed above the Create token button by inline left/bottom.
+.token-panel {
+  z-index: 32;
+  width: min(300px, calc(100vw - 20px));
+
+  label {
+    display: grid;
+    gap: 3px;
+
+    span {
+      @include ui-label(0.58rem);
+      color: $color-text-muted;
+    }
+  }
+}
+
+.card-menu {
+  z-index: 35;
+  width: min(276px, calc(100vw - 16px));
+  max-height: min(440px, calc(100vh - 16px));
+  overflow: auto;
+
+  > p {
+    color: $color-text-muted;
+    font-size: $font-size-sm;
+    overflow-wrap: anywhere;
+  }
+
+  details {
+    border-top: 1px solid rgba($color-accent, 0.14);
+    padding-top: $spacing-2;
+  }
+
+  // The section toggles (Move card, Counters, Edit note) read as buttons, with a chevron
+  // that turns when the section is open.
+  summary {
+    justify-content: space-between;
+    width: 100%;
+    list-style: none;
+
+    &::-webkit-details-marker { display: none; }
+
+    &::after {
+      content: '▸';
+      margin-left: $spacing-2;
+      color: $color-accent;
+      transition: transform $transition-fast;
+    }
+  }
+
+  details[open] > summary {
+    margin-bottom: 6px;
+    border-color: $color-accent;
+    color: $color-accent-light;
+
+    &::after { transform: rotate(90deg); }
+  }
+
+  textarea {
+    width: 100%;
+    margin-bottom: 6px;
+  }
+}
+
+.card-menu__tax {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 0;
+  border-top: 1px solid rgba($color-accent, 0.14);
+  font-size: $font-size-sm;
+
+  > span {
+    flex: 1;
+    color: $color-text-muted;
+  }
+
+  strong {
+    color: $color-accent-light;
+    font-family: $font-family-ui;
+  }
+
+  small { font-size: 0.7rem; }
+}
+
+.card-menu__counter {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 4px;
+
+  span {
+    flex: 1;
+    color: $color-text-muted;
+    font-family: $font-family-ui;
+    font-size: $font-size-sm;
+  }
+
+  strong {
+    min-width: 1.6rem;
+    color: $color-accent-light;
+    font-family: $font-family-ui;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.card-menu__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+
+  input {
+    flex: 1;
+    width: 100px;
+  }
+}
+
+.library-menu {
+  header h2 span {
+    color: $color-text-muted;
+    font-size: $font-size-sm;
+  }
+}
+
+.hand-menu header h2 span {
+  color: $color-text-muted;
+  font-size: $font-size-sm;
+}
+
+.hand-menu__show {
+  display: grid;
+  gap: 6px;
+  padding-top: $spacing-2;
+  border-top: 1px solid rgba($color-accent, 0.14);
+
+  label {
+    display: grid;
+    gap: 4px;
+  }
+
+  span {
+    color: $color-text-muted;
+    @include ui-label(0.58rem);
+  }
+
+  p {
+    color: $color-text-muted;
+    font-size: 0.75rem;
+  }
+}
+
+.hand-menu__shown {
+  display: grid;
+  gap: 4px;
+  padding-top: $spacing-2;
+  border-top: 1px solid rgba($color-accent, 0.14);
+
+  p {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $spacing-2;
+    color: $color-accent-light;
+    font-size: $font-size-sm;
+  }
+}
+
+// A hand shown to you, fanned out in the middle of the screen. Centred by its auto margins
+// until you drag it somewhere else by its title.
+.reveal-panel {
+  --card-w: clamp(84px, min(9vw, 21vh), 170px);
+  inset: 0;
+  z-index: 32;
+  width: fit-content;
+  max-width: calc(100vw - 2rem);
+  height: fit-content;
+  margin: auto;
+  justify-items: center;
+
+  h2 span { color: $color-text-muted; }
+  header { width: 100%; }
+}
+
+.reveal-panel__hint {
+  color: $color-text-muted;
+  font-size: $font-size-sm;
+}
+
+.reveal-panel__cards {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  max-width: calc(100vw - 4rem);
+  padding: calc(var(--card-w) * 0.25) calc(var(--card-w) * 0.2) calc(var(--card-w) * 0.14);
+}
+
+.reveal-panel__slot {
+  position: relative;
+  margin-inline: calc(var(--card-w) * var(--overlap) * -0.35);
+  transform: translateY(calc(var(--card-w) * var(--drop) * 0.7)) rotate(calc(var(--angle) * 0.6));
+  transform-origin: 50% 120%;
+
+  > .table-card {
+    box-shadow: 0 12px 26px -8px rgba(0, 0, 0, 0.95), 0 0 0 1px rgba(0, 0, 0, 0.7);
+  }
+
+  &:hover {
+    z-index: 5;
+
+    > .table-card { transform: translateY(calc(var(--card-w) * -0.14)) scale(1.08); }
+  }
+
+  &--marked > .table-card {
+    box-shadow: 0 0 0 3px $color-primary-light, 0 0 22px rgba($color-primary-light, 0.6), 0 12px 26px -8px rgba(0, 0, 0, 0.95);
+  }
+}
+
+.library-menu__look input {
+  flex: 0 0 3.4rem;
+  width: 3.4rem;
+}
+
+.library-menu__basic span {
+  overflow-wrap: anywhere;
+
+  small { color: $color-accent-light; }
+}
+
+.library-menu__empty {
+  color: $color-text-muted;
+  font-size: $font-size-sm;
+}
+
+.card-preview {
+  position: fixed;
+  z-index: 50;
+  pointer-events: none;
+  filter: drop-shadow(0 14px 30px rgba(0, 0, 0, 0.9));
+
+  img {
+    display: block;
+    width: 100%;
+    border-radius: 4.5%;
+  }
+
+  figcaption {
+    padding: $spacing-3 $spacing-4;
+    border: 1px solid rgba($color-accent, 0.55);
+    background: linear-gradient(180deg, #1b1712, #0c0a08);
+    color: $color-accent-light;
+    font-family: $font-family-ui;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+
+  p {
+    margin-top: 6px;
+    color: $color-text;
+    font-family: $font-family-base;
+    text-transform: none;
+    letter-spacing: normal;
+    white-space: pre-line;
+  }
+}
+</style>

@@ -37,37 +37,11 @@ export async function ensurePlayerExists(name: string) {
     query,
     {
       $setOnInsert: {
-        cardpool: [],
         purchases: [],
-        commanderDecks: [],
       },
       $set: {
         name: formattedName,
         nameKey,
-      },
-    },
-    { upsert: true, new: true, setDefaultsOnInsert: true },
-  )
-}
-
-export async function addCardsToPlayerCardpool(name: string, cards: string[]) {
-  const normalizedCards = normalizeCardNames(cards)
-  if (normalizedCards.length === 0) return await ensurePlayerExists(name)
-  const { formattedName, nameKey, query } = buildPlayerLookup(name)
-
-  return await Player.findOneAndUpdate(
-    query,
-    {
-      $setOnInsert: {
-        purchases: [],
-        commanderDecks: [],
-      },
-      $set: {
-        name: formattedName,
-        nameKey,
-      },
-      $addToSet: {
-        cardpool: { $each: normalizedCards },
       },
     },
     { upsert: true, new: true, setDefaultsOnInsert: true },

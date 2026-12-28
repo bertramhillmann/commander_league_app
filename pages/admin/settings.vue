@@ -3,12 +3,13 @@
 
   <div class="page page--admin-settings">
     <div class="settings-shell">
+      <AdminNav />
       <header class="settings-hero">
         <div>
           <p class="settings-hero__eyebrow">Admin Controls</p>
           <h1 class="settings-hero__title">League Settings</h1>
           <p class="settings-hero__subtitle">
-            Adjust placement scoring, commander XP, and achievement rewards. Saved values override the utils defaults.
+            Start the league, tune placement scoring and the Player Rating System. Saved values override the utils defaults. League and season dates are under Dates, prices and cards of the shop under Shop.
           </p>
         </div>
 
@@ -18,7 +19,7 @@
           <button
             type="button"
             class="btn btn--primary"
-            :disabled="saving || (form.playerRankingSystem === 'player_rating_based' && !canSavePlayerRatingWeights)"
+            :disabled="saving || !canSavePlayerRatingWeights"
             @click="saveSettings"
           >
             {{ saving ? 'Saving...' : 'Save Settings' }}
@@ -33,132 +34,122 @@
       <section class="settings-card">
         <div class="settings-card__header">
           <div>
-            <h2 class="settings-card__title">Standings</h2>
-            <p class="settings-card__subtitle">Control which bonuses count toward standings totals and which standings columns stay visible.</p>
+            <h2 class="settings-card__title">Starting Displays</h2>
+            <p class="settings-card__subtitle">
+              The booster displays players may start the league with. A player's starting set holds the display's boosters × 15 cards
+              (Draft Boosters) or × 14 (Play Boosters). Cards past that wait for an admin in the Cardpool Log.
+            </p>
           </div>
         </div>
 
-        <label class="form-field settings-mode-field">
-          <span class="form-label">Player Ranking</span>
-          <select v-model="form.playerRankingSystem" class="form-input">
-            <option value="classic">Classic standings</option>
-            <option value="player_rating_based">Player Rating Based System</option>
-          </select>
-        </label>
-
-        <template v-if="form.playerRankingSystem === 'classic'">
-          <label class="form-field settings-mode-field">
-            <span class="form-label">Calculation System</span>
-            <select v-model="form.standings.adjustmentMode" class="form-input">
-              <option value="compensation">Current compensation system</option>
-              <option value="freeGames">Free games on missed participation</option>
-              <option value="penaltyGames">Penalty for excess games played</option>
-            </select>
-          </label>
-
-          <label class="toggle-field">
-            <input v-model="form.standings.usePerformanceModifier" type="checkbox" class="toggle-field__input" />
-            <span class="toggle-field__copy">
-              <span class="toggle-field__label">Use performance modifier</span>
-              <span class="toggle-field__hint">When off, standings use a fixed multiplier of 1.0.</span>
-            </span>
-          </label>
-
-          <label class="toggle-field">
-            <input v-model="form.standings.includeCommanderXp" type="checkbox" class="toggle-field__input" />
-            <span class="toggle-field__copy">
-              <span class="toggle-field__label">Include Commander XP</span>
-              <span class="toggle-field__hint">When off, Commander XP adds 0 points to standings and the XP column is hidden on the dashboard.</span>
-            </span>
-          </label>
-
-          <label class="toggle-field">
-            <input v-model="form.standings.includeAchievementPoints" type="checkbox" class="toggle-field__input" />
-            <span class="toggle-field__copy">
-              <span class="toggle-field__label">Include achievement points</span>
-              <span class="toggle-field__hint">When off, achievement points add 0 points to standings and the achievement column is hidden on the dashboard.</span>
-            </span>
-          </label>
-
-          <div v-if="form.standings.adjustmentMode === 'freeGames'" class="settings-subgrid">
-            <label class="form-field">
-              <span class="form-label">Starting Avg For Pre-Participation Misses</span>
-              <input v-model.number="form.standings.freeGamesBaselineAvg" type="number" step="0.001" min="0" class="form-input" />
-            </label>
-            <label class="form-field">
-              <span class="form-label">Misses Before Free Games Start</span>
-              <input v-model.number="form.standings.freeGamesGraceMisses" type="number" step="1" min="0" class="form-input" />
-            </label>
-            <label class="form-field">
-              <span class="form-label">Consecutive Miss Reduction</span>
-              <input v-model.number="form.standings.freeGamesConsecutivePenalty" type="number" step="0.001" min="0" class="form-input" />
-            </label>
-            <label class="form-field">
-              <span class="form-label">Minimum Avg Floor</span>
-              <input v-model.number="form.standings.freeGamesMinimumAvg" type="number" step="0.001" min="0" class="form-input" />
-            </label>
-          </div>
-
-          <div v-if="form.standings.adjustmentMode === 'penaltyGames'" class="settings-subgrid settings-subgrid--single">
-            <label class="form-field">
-              <span class="form-label">Penalty Factor</span>
-              <input v-model.number="form.standings.penaltyFactor" type="number" step="0.001" min="0" class="form-input" />
-            </label>
-          </div>
-        </template>
-
-        <label class="toggle-field">
-          <input v-model="form.standings.seasonalRanking.enabled" type="checkbox" class="toggle-field__input" />
+        <label class="toggle-field toggle-field--start" :class="{ 'toggle-field--live': form.starter.leagueStart }">
+          <input v-model="form.starter.leagueStart" type="checkbox" class="toggle-field__input" />
           <span class="toggle-field__copy">
-            <span class="toggle-field__label">Use season settings</span>
-            <span class="toggle-field__hint">Splits the league into equal seasons. In classic standings this drives season-based ranking, and in Player Rating it defines the current season window for recent form.</span>
+            <span class="toggle-field__label">Start the league</span>
+            <span class="toggle-field__hint">
+              While on, players entering the app see nothing but their account and a carousel of the allowed starter sets. Once they chose
+              their display, they only add its boosters, one after another, until it is complete. Admin pages stay open. Takes effect when saved.
+            </span>
           </span>
         </label>
+        <p v-if="form.starter.leagueStart && !form.starter.sets.length" class="form-msg form-msg--error">
+          Add at least one allowed starter set: without one, starting the league does nothing.
+        </p>
 
-        <div v-if="form.standings.seasonalRanking.enabled" class="settings-subgrid">
-          <label class="form-field">
-            <span class="form-label">League Start</span>
-            <input v-model="form.standings.seasonalRanking.leagueStartDate" type="date" class="form-input" />
-          </label>
-          <label class="form-field">
-            <span class="form-label">League End</span>
-            <input v-model="form.standings.seasonalRanking.leagueEndDate" type="date" class="form-input" />
-          </label>
-          <label class="form-field">
-            <span class="form-label">Number Of Seasons</span>
-            <input v-model.number="form.standings.seasonalRanking.seasonCount" type="number" step="1" min="1" class="form-input" />
-            <span class="form-help">The league window is split into equal-length seasons unless a manual start date is set below.</span>
-          </label>
-        </div>
-
-        <div v-if="form.standings.seasonalRanking.enabled && generatedSeasonRanges.length" class="settings-subgrid">
-          <label
-            v-for="season in generatedSeasonRanges"
-            :key="season.label"
-            class="form-field"
-          >
-            <span class="form-label">{{ season.label }} start</span>
+        <h3 class="settings-card__title settings-card__title--small">Allowed Starter Sets</h3>
+        <div class="starter-add">
+          <label class="form-field starter-add__field">
+            <span class="form-label">Add sets by name or code</span>
             <input
-              v-model="form.standings.seasonalRanking.seasonStartDates[season.index]"
-              type="date"
+              v-model="starterAddText"
+              type="text"
               class="form-input"
-              :placeholder="season.startDate"
+              list="starter-set-options"
+              placeholder="e.g. Bloomburrow, DSK, Foundations"
+              @keydown.enter.prevent="addStarterSets"
             />
-            <span class="form-help">Auto: {{ season.startDate }}. Ends {{ season.endDate }}.</span>
+            <span class="form-help">Several at once, separated by commas. Each gets 36 Play Boosters; change size and kind below.</span>
           </label>
+          <button type="button" class="btn btn--muted" :disabled="!starterAddText.trim()" @click="addStarterSets">Add</button>
+        </div>
+        <datalist id="starter-set-options">
+          <option v-for="set in starterSetOptions" :key="set.code" :value="set.name">{{ set.code.toUpperCase() }}</option>
+        </datalist>
+
+        <div v-if="form.starter.sets.length" class="starter-table">
+          <div class="starter-table__row starter-table__row--head">
+            <span>Set (name or code)</span>
+            <span>Boosters</span>
+            <span>Booster kind</span>
+            <span>Cover picture (optional)</span>
+            <span />
+          </div>
+          <div v-for="(row, rowIndex) in form.starter.sets" :key="rowIndex" class="starter-table__row">
+            <label class="form-field">
+              <span class="form-label starter-table__mobile-label">Set</span>
+              <input v-model="row.query" type="text" class="form-input" list="starter-set-options" />
+              <span class="form-help" :class="{ 'form-help--error': starterResolution(row.query).error }">
+                {{ starterResolution(row.query).text }}
+              </span>
+            </label>
+            <label class="form-field">
+              <span class="form-label starter-table__mobile-label">Boosters</span>
+              <input v-model.number="row.boosters" type="number" min="1" :max="MAX_DISPLAY_BOOSTERS" step="1" class="form-input" />
+              <span class="form-help">{{ expectedStarterCards(row.boosters || 0, row.playBoosters) }} cards</span>
+            </label>
+            <label class="starter-table__check">
+              <input v-model="row.playBoosters" type="checkbox" />
+              <span>Play Boosters <small>{{ row.playBoosters ? '14 cards each' : 'off: Draft, 15 each' }}</small></span>
+            </label>
+            <label class="form-field">
+              <span class="form-label starter-table__mobile-label">Cover picture</span>
+              <input v-model="row.cover" type="url" class="form-input" placeholder="https://… (else card art from the set)" />
+            </label>
+            <button type="button" class="btn btn--ghost starter-table__remove" :aria-label="`Remove ${row.query}`" @click="form.starter.sets.splice(rowIndex, 1)">×</button>
+          </div>
+        </div>
+        <p v-else class="form-help">No starter sets yet: players scan any starting set and finalize it by hand.</p>
+      </section>
+
+      <section class="settings-card">
+        <div class="settings-card__header">
+          <div>
+            <h2 class="settings-card__title">Demonstration</h2>
+            <p class="settings-card__subtitle">Only games between the league start and end are counted or shown (see <NuxtLink to="/admin/dates">Dates</NuxtLink>), unless demonstration mode shows another year.</p>
+          </div>
         </div>
 
-        <div v-if="form.playerRankingSystem === 'player_rating_based'" class="settings-subgrid">
-          <label class="toggle-field">
-            <input v-model="form.playerRating.simpleMmr.enabled" type="checkbox" class="toggle-field__input" />
+        <div class="settings-subgrid">
+          <label class="toggle-field toggle-field--wide">
+            <input v-model="form.demo.enabled" type="checkbox" class="toggle-field__input" />
             <span class="toggle-field__copy">
-              <span class="toggle-field__label">Use simple player MMR</span>
-              <span class="toggle-field__hint">Replaces the weighted Player Rating formula with a straightforward results-only player MMR ladder.</span>
+              <span class="toggle-field__label">Demonstration mode</span>
+              <span class="toggle-field__hint">Shows every game of the selected league year instead of the league window, for example last year's games before the new league starts. Turn it off when the league starts: while it is on, games in the league window are not shown.</span>
             </span>
           </label>
+          <label v-if="form.demo.enabled" class="form-field">
+            <span class="form-label">Demonstration League</span>
+            <select v-model.number="form.demo.year" class="form-input">
+              <option :value="null" disabled>Select a year</option>
+              <option v-for="league in demoLeagueOptions" :key="league.year" :value="league.year">
+                {{ league.year }} ({{ league.games }} games)
+              </option>
+            </select>
+            <span v-if="leagueYearsError" class="form-help">{{ leagueYearsError }}</span>
+          </label>
+        </div>
+        <p class="form-help">{{ gameScopeSummary }}</p>
+      </section>
+
+      <section class="settings-card">
+        <div class="settings-card__header">
+          <div>
+            <h2 class="settings-card__title">Player Rating</h2>
+            <p class="settings-card__subtitle">Standings are ranked by the Player Rating System. Its recent form uses the current season, see <NuxtLink to="/admin/dates">Dates</NuxtLink>.</p>
+          </div>
         </div>
 
-        <div v-if="form.playerRankingSystem === 'player_rating_based' && !form.playerRating.simpleMmr.enabled" class="settings-subgrid">
+        <div class="settings-subgrid">
           <label class="form-field">
             <span class="form-label">Provisional Games</span>
             <input v-model.number="form.playerRating.provisionalGames" type="number" step="1" min="1" class="form-input" />
@@ -210,10 +201,7 @@
           </label>
         </div>
 
-        <div
-          v-if="form.playerRankingSystem === 'player_rating_based' && !form.playerRating.simpleMmr.enabled"
-          class="settings-card__header settings-card__header--nested"
-        >
+        <div class="settings-card__header settings-card__header--nested">
           <div>
             <h3 class="settings-card__title settings-card__title--small">Player Rating Weights</h3>
             <p class="settings-card__subtitle">Edit in percent. Saving is only allowed when the weights total exactly 100%.</p>
@@ -226,7 +214,7 @@
           </div>
         </div>
 
-        <div v-if="form.playerRankingSystem === 'player_rating_based' && !form.playerRating.simpleMmr.enabled" class="settings-weight-grid">
+        <div class="settings-weight-grid">
           <label
             v-for="field in playerRatingWeightFields"
             :key="field.key"
@@ -277,141 +265,21 @@
         </div>
       </section>
 
-      <section class="settings-card">
-        <div class="settings-card__header">
-          <div>
-            <h2 class="settings-card__title">Commander XP</h2>
-            <p class="settings-card__subtitle">Control XP gained per game, winner bonus XP, and the XP thresholds for each level.</p>
-          </div>
-        </div>
-
-        <div class="xp-settings">
-          <div class="xp-settings__group">
-            <h3 class="xp-settings__title">XP Score Value</h3>
-            <div class="xp-settings__row xp-settings__row--single">
-              <label class="form-field">
-                <span class="form-label">Points Per Commander Level</span>
-                <input v-model.number="form.level.pointsPerLevel" type="number" step="0.001" min="0" class="form-input" />
-              </label>
-            </div>
-          </div>
-
-          <div class="xp-settings__group">
-            <h3 class="xp-settings__title">XP Per Game</h3>
-            <div class="xp-settings__row">
-              <label v-for="playerCount in playerCounts" :key="`xp-${playerCount}`" class="form-field">
-                <span class="form-label">{{ playerCount }} Players</span>
-                <input v-model.number="form.level.xpPerGame[playerCount]" type="number" step="0.001" class="form-input" />
-              </label>
-            </div>
-          </div>
-
-          <div class="xp-settings__group">
-            <h3 class="xp-settings__title">Winner Bonus XP</h3>
-            <div class="xp-settings__row">
-              <label v-for="playerCount in playerCounts" :key="`bonus-${playerCount}`" class="form-field">
-                <span class="form-label">{{ playerCount }} Players</span>
-                <input v-model.number="form.level.winBonusXp[playerCount]" type="number" step="0.001" class="form-input" />
-              </label>
-            </div>
-          </div>
-
-          <div class="xp-settings__group">
-            <h3 class="xp-settings__title">XP Needed Per Level</h3>
-            <div class="threshold-grid">
-              <label
-                v-for="threshold in levelThresholdRows"
-                :key="threshold.level"
-                class="form-field threshold-grid__item"
-              >
-                <span class="form-label">Level {{ threshold.level }}</span>
-                <input
-                  v-model.number="form.level.thresholds[threshold.index]"
-                  type="number"
-                  step="1"
-                  min="0"
-                  class="form-input"
-                />
-              </label>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section class="settings-card">
-        <div class="settings-card__header">
-          <div>
-            <h2 class="settings-card__title">Shop</h2>
-            <p class="settings-card__subtitle">Configure league shop costs for boosters and commander slot upgrades.</p>
-          </div>
-        </div>
-
-        <div class="settings-subgrid">
-          <label class="form-field">
-            <span class="form-label">Looster Cost (L-Points)</span>
-            <input v-model.number="form.shop.loosterCost" type="number" step="1" min="0" class="form-input" />
-          </label>
-          <label class="form-field">
-            <span class="form-label">Second Slot Cost (L-Points)</span>
-            <input v-model.number="form.shop.commanderSlot2Cost" type="number" step="1" min="0" class="form-input" />
-          </label>
-          <label class="form-field">
-            <span class="form-label">Third Slot Cost (L-Points)</span>
-            <input v-model.number="form.shop.commanderSlot3Cost" type="number" step="1" min="0" class="form-input" />
-          </label>
-        </div>
-      </section>
-
-      <section class="settings-card">
-        <div class="settings-card__header">
-          <div>
-            <h2 class="settings-card__title">Achievement Points</h2>
-            <p class="settings-card__subtitle">Every achievement stays listed here, but only the points are adjustable.</p>
-          </div>
-        </div>
-
-        <div class="achievement-table">
-          <div class="achievement-table__row achievement-table__row--head">
-            <span>Achievement</span>
-            <span>Scope</span>
-            <span>Rarity</span>
-            <span>Points</span>
-          </div>
-
-          <div v-for="achievement in sortedAchievements" :key="achievement.id" class="achievement-table__row">
-            <div class="achievement-table__main">
-              <span class="achievement-table__icon">{{ achievement.icon }}</span>
-              <div>
-                <div class="achievement-table__name">{{ achievement.name }}</div>
-                <div class="achievement-table__description">{{ achievement.description }}</div>
-              </div>
-            </div>
-            <span class="achievement-table__meta">{{ achievement.scope }}</span>
-            <span class="achievement-table__meta">{{ achievement.rarity }}</span>
-            <input
-              v-model.number="form.achievements[achievement.id]"
-              type="number"
-              step="0.001"
-              class="form-input achievement-table__input"
-            />
-          </div>
-        </div>
-      </section>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
+import { DEFAULT_DISPLAY_BOOSTERS, MAX_DISPLAY_BOOSTERS, expectedStarterCards } from '~/utils/starterSets'
 import {
-  buildLeagueSeasonRanges,
   getResolvedLeagueSettings,
+  PLAYER_RATING_WEIGHT_KEYS,
+  type DemoConfig,
   type LeagueSettingsDocument,
-  type PlayerRankingSystem,
   type PlayerRatingWeights,
-  type StandingsAdjustmentMode,
+  type ResolvedLeagueSettings,
 } from '~/utils/leagueSettings'
-import { DEFAULT_MAX_LEVEL, type AchievementDef } from '~/utils/scoringDefaults'
 
 definePageMeta({ middleware: [] })
 
@@ -422,7 +290,7 @@ if (!isAdmin.value) {
   await navigateTo('/login')
 }
 
-const { settings, achievementDefs, init, applyLocalSettings } = useLeagueSettings()
+const { settings, init, applyLocalSettings } = useLeagueSettings()
 const { refresh: refreshLeagueState } = useLeagueState()
 
 await init(true)
@@ -431,8 +299,6 @@ const playerCounts = [3, 4, 5] as const
 
 type EditableSettingsState = {
   points: Record<number, Array<{ points: number; lPoints: number }>>
-  achievements: Record<string, number>
-  playerRankingSystem: PlayerRankingSystem
   playerRating: {
     provisionalGames: number
     activityGamesForMax: number
@@ -440,9 +306,6 @@ type EditableSettingsState = {
     minimumGamesForAverageCommanderMmr: number
     missingCommanderMmr: number
     usePeakCommanderMmrForAverage: boolean
-    simpleMmr: {
-      enabled: boolean
-    }
     lPointMmrModifier: {
       enabled: boolean
     }
@@ -452,38 +315,42 @@ type EditableSettingsState = {
     }
     weights: Record<keyof PlayerRatingWeights, number>
   }
-  level: {
-    xpPerGame: Record<number, number>
-    winBonusXp: Record<number, number>
-    thresholds: number[]
-    pointsPerLevel: number
-  }
-  standings: {
-    usePerformanceModifier: boolean
-    includeCommanderXp: boolean
-    includeAchievementPoints: boolean
-    adjustmentMode: StandingsAdjustmentMode
-    freeGamesBaselineAvg: number
-    freeGamesConsecutivePenalty: number
-    freeGamesMinimumAvg: number
-    freeGamesGraceMisses: number
-    penaltyFactor: number
-      seasonalRanking: {
-        enabled: boolean
-        leagueStartDate: string
-        leagueEndDate: string
-        seasonCount: number
-        seasonStartDates: string[]
-    }
-  }
-  shop: {
-    loosterCost: number
-    commanderSlot2Cost: number
-    commanderSlot3Cost: number
+  demo: DemoConfig
+  starter: {
+    leagueStart: boolean
+    /** query: the set as typed, a name or a code; the server stores its code and name. */
+    sets: Array<{ query: string, boosters: number, playBoosters: boolean, cover: string }>
   }
 }
 
 const form = reactive<EditableSettingsState>(createEditableSettings(settings.value))
+
+// League years that have games, for demonstration mode.
+const { data: leagueYears, error: leagueYearsFetchError } = await useFetch<Array<{ year: number; games: number }>>(
+  '/api/games/leagues',
+  { key: 'admin-settings:league-years', default: () => [] },
+)
+const leagueYearsError = computed(() => (leagueYearsFetchError.value ? 'Could not load the league years.' : ''))
+const demoLeagueOptions = computed(() => {
+  const options = [...(leagueYears.value ?? [])]
+  // Keep a saved year selectable even if it has no games left.
+  if (form.demo.year !== null && !options.some((option) => option.year === form.demo.year)) {
+    options.push({ year: form.demo.year, games: 0 })
+  }
+  return options.sort((left, right) => right.year - left.year)
+})
+const gameScopeSummary = computed(() => {
+  if (form.demo.enabled) {
+    return form.demo.year !== null
+      ? `After saving, the league shows every game of ${form.demo.year} as a demonstration.`
+      : 'Select a demonstration league. Until one is saved, the league window applies.'
+  }
+  const { leagueStartDate: start, leagueEndDate: end } = settings.value.seasons
+  if (start && end) return `After saving, games from ${start} to ${end} are counted.`
+  if (start) return `After saving, games from ${start} on are counted.`
+  if (end) return `After saving, games up to ${end} are counted.`
+  return 'No league window is set: every game is counted.'
+})
 
 const playerRatingWeightFields: Array<{
   key: keyof PlayerRatingWeights
@@ -494,10 +361,9 @@ const playerRatingWeightFields: Array<{
   { key: 'allTimePerformance', label: 'Long-Term Performance', hint: 'Full-history adjusted performance.' },
   { key: 'seasonPoints', label: 'Season Points', hint: 'How strong your season-average points are across the active league seasons.' },
   { key: 'winRate', label: 'Win Rate', hint: 'How often a player turns games into wins.' },
-  { key: 'commanderMMRContext', label: 'Finishes vs Stronger Opponents', hint: 'How often a player beats MMR-based placement expectations.' },
+  { key: 'commanderMMRContext', label: 'Pod Diff', hint: 'Starts at 0 and adds up, game by game, the placements a player finishes above or below the one commander MMR predicted.' },
   { key: 'averageCommanderMMR', label: 'Average Commander MMR', hint: 'Average commander strength across the player pool.' },
   { key: 'commanderPoints', label: 'Activity', hint: 'A participation reward in which every played game counts toward the configured maximum.' },
-  { key: 'achievements', label: 'Achievements', hint: 'Achievement-based rating value.' },
   { key: 'clutch', label: 'Clutch', hint: 'Big wins and overperforming into tough pods.' },
   { key: 'commanderDiversity', label: 'Commander Diversity', hint: 'Maintaining results across more commanders.' },
 ]
@@ -506,15 +372,7 @@ const playerRatingWeightTotal = computed(() =>
   playerRatingWeightFields.reduce((sum, field) => sum + sanitizeNumber(form.playerRating.weights[field.key]), 0),
 )
 
-const canSavePlayerRatingWeights = computed(() =>
-  form.playerRankingSystem !== 'player_rating_based'
-  || form.playerRating.simpleMmr.enabled
-  || Math.abs(playerRatingWeightTotal.value - 100) < 0.001,
-)
-
-const generatedSeasonRanges = computed(() =>
-  buildLeagueSeasonRanges(form.standings.seasonalRanking),
-)
+const canSavePlayerRatingWeights = computed(() => Math.abs(playerRatingWeightTotal.value - 100) < 0.001)
 
 watch(
   settings,
@@ -522,23 +380,6 @@ watch(
     applyEditableSettings(form, nextSettings)
   },
   { deep: true },
-)
-
-const sortedAchievements = computed(() =>
-  Object.values(achievementDefs.value).sort((a, b) => {
-    const scopeDiff = a.scope.localeCompare(b.scope)
-    if (scopeDiff !== 0) return scopeDiff
-    const rarityDiff = getRarityRank(a.rarity) - getRarityRank(b.rarity)
-    if (rarityDiff !== 0) return rarityDiff
-    return a.name.localeCompare(b.name)
-  }),
-)
-
-const levelThresholdRows = computed(() =>
-  Array.from({ length: DEFAULT_MAX_LEVEL - 1 }, (_, index) => ({
-    level: index + 2,
-    index: index + 1,
-  })),
 )
 
 const saving = ref(false)
@@ -551,18 +392,26 @@ function loadDefaultsLocally() {
   applyEditableSettings(form, getResolvedLeagueSettings(null))
 }
 
+function handleAdminError(error: any, fallback: string) {
+  if (error?.statusCode === 403 || error?.data?.statusCode === 403) {
+    errorMessage.value = 'Your admin session expired. Please log in again.'
+    return refreshAuthSession().then(() => {
+      if (!isAdmin.value) return navigateTo('/login')
+    })
+  }
+  errorMessage.value = error?.data?.statusMessage ?? fallback
+}
+
 async function saveSettings() {
   saving.value = true
   successMessage.value = ''
   errorMessage.value = ''
 
   try {
-    if (form.playerRankingSystem === 'player_rating_based' && !canSavePlayerRatingWeights.value) {
+    if (!canSavePlayerRatingWeights.value) {
       errorMessage.value = `Player Rating weights must total 100%. Current total: ${fmtWeight(playerRatingWeightTotal.value)}%.`
       return
     }
-
-    normalizeThresholds(form.level.thresholds)
 
     const response = await $fetch<{ settings: LeagueSettingsDocument | null }>('/api/settings', {
       method: 'PUT',
@@ -573,15 +422,7 @@ async function saveSettings() {
     await refreshLeagueState()
     successMessage.value = 'League settings saved.'
   } catch (error: any) {
-    if (error?.statusCode === 403 || error?.data?.statusCode === 403) {
-      await refreshAuthSession()
-      errorMessage.value = 'Your admin session expired. Please log in again.'
-      if (!isAdmin.value) {
-        await navigateTo('/login')
-      }
-    } else {
-      errorMessage.value = error?.data?.statusMessage ?? 'Failed to save settings.'
-    }
+    await handleAdminError(error, 'Failed to save settings.')
   } finally {
     saving.value = false
   }
@@ -603,21 +444,37 @@ async function clearOverrides() {
     await refreshLeagueState()
     successMessage.value = 'Saved overrides cleared. Utils defaults are active again.'
   } catch (error: any) {
-    if (error?.statusCode === 403 || error?.data?.statusCode === 403) {
-      await refreshAuthSession()
-      errorMessage.value = 'Your admin session expired. Please log in again.'
-      if (!isAdmin.value) {
-        await navigateTo('/login')
-      }
-    } else {
-      errorMessage.value = error?.data?.statusMessage ?? 'Failed to clear saved overrides.'
-    }
+    await handleAdminError(error, 'Failed to clear saved overrides.')
   } finally {
     saving.value = false
   }
 }
 
-function createEditableSettings(source: ReturnType<typeof getResolvedLeagueSettings>): EditableSettingsState {
+// ── Starting displays ────────────────────────────────────────────────────────
+
+const { options: starterSetOptions, resolve: starterResolution } = useCatalogSets()
+
+const starterAddText = ref('')
+function addStarterSets() {
+  const typed = starterAddText.value.split(/[,;\n]/).map((part) => part.trim()).filter(Boolean)
+  const known = new Set(form.starter.sets.map((row) => starterResolution(row.query).set?.code ?? row.query.trim().toLowerCase()))
+  for (const query of typed) {
+    const code = starterResolution(query).set?.code ?? query.toLowerCase()
+    if (known.has(code)) continue
+    known.add(code)
+    form.starter.sets.push({ query, boosters: DEFAULT_DISPLAY_BOOSTERS, playBoosters: true, cover: '' })
+  }
+  starterAddText.value = ''
+}
+
+
+function weightsToPercent(weights: PlayerRatingWeights) {
+  return Object.fromEntries(
+    PLAYER_RATING_WEIGHT_KEYS.map((key) => [key, sanitizeNumber(weights[key] * 100)]),
+  ) as Record<keyof PlayerRatingWeights, number>
+}
+
+function createEditableSettings(source: ResolvedLeagueSettings): EditableSettingsState {
   return {
     points: Object.fromEntries(
       playerCounts.map((playerCount) => [
@@ -625,10 +482,6 @@ function createEditableSettings(source: ReturnType<typeof getResolvedLeagueSetti
         source.points[playerCount].map((rating) => ({ points: rating.points, lPoints: rating.lPoints })),
       ]),
     ) as EditableSettingsState['points'],
-    achievements: Object.fromEntries(
-      Object.values(source.achievements).map((achievement) => [achievement.id, achievement.points]),
-    ),
-    playerRankingSystem: source.playerRankingSystem,
     playerRating: {
       provisionalGames: source.playerRating.provisionalGames,
       activityGamesForMax: source.playerRating.activityGamesForMax,
@@ -636,9 +489,6 @@ function createEditableSettings(source: ReturnType<typeof getResolvedLeagueSetti
       minimumGamesForAverageCommanderMmr: source.playerRating.minimumGamesForAverageCommanderMmr,
       missingCommanderMmr: source.playerRating.missingCommanderMmr,
       usePeakCommanderMmrForAverage: source.playerRating.usePeakCommanderMmrForAverage,
-      simpleMmr: {
-        enabled: source.playerRating.simpleMmr.enabled,
-      },
       lPointMmrModifier: {
         enabled: source.playerRating.lPointMmrModifier.enabled,
       },
@@ -646,109 +496,29 @@ function createEditableSettings(source: ReturnType<typeof getResolvedLeagueSetti
         enabled: source.playerRating.commanderMMRPointModifier.enabled,
         maxModifierPercent: source.playerRating.commanderMMRPointModifier.maxModifierPercent,
       },
-        weights: {
-          recentPerformance: source.playerRating.weights.recentPerformance * 100,
-          allTimePerformance: source.playerRating.weights.allTimePerformance * 100,
-          seasonPoints: source.playerRating.weights.seasonPoints * 100,
-          winRate: source.playerRating.weights.winRate * 100,
-        commanderMMRContext: source.playerRating.weights.commanderMMRContext * 100,
-        averageCommanderMMR: source.playerRating.weights.averageCommanderMMR * 100,
-        commanderPoints: source.playerRating.weights.commanderPoints * 100,
-        achievements: source.playerRating.weights.achievements * 100,
-        clutch: source.playerRating.weights.clutch * 100,
-        commanderDiversity: source.playerRating.weights.commanderDiversity * 100,
-      },
+      weights: weightsToPercent(source.playerRating.weights),
     },
-    level: {
-      xpPerGame: { ...source.level.xpPerGame },
-      winBonusXp: { ...source.level.winBonusXp },
-      thresholds: [...source.level.thresholds],
-      pointsPerLevel: source.level.pointsPerLevel,
+    demo: {
+      enabled: source.demo.enabled,
+      year: source.demo.year,
     },
-    standings: {
-      usePerformanceModifier: source.standings.usePerformanceModifier,
-      includeCommanderXp: source.standings.includeCommanderXp,
-      includeAchievementPoints: source.standings.includeAchievementPoints,
-      adjustmentMode: source.standings.adjustmentMode,
-      freeGamesBaselineAvg: source.standings.freeGamesBaselineAvg,
-      freeGamesConsecutivePenalty: source.standings.freeGamesConsecutivePenalty,
-      freeGamesMinimumAvg: source.standings.freeGamesMinimumAvg,
-      freeGamesGraceMisses: source.standings.freeGamesGraceMisses,
-      penaltyFactor: source.standings.penaltyFactor,
-      seasonalRanking: {
-        enabled: source.standings.seasonalRanking.enabled,
-        leagueStartDate: source.standings.seasonalRanking.leagueStartDate,
-        leagueEndDate: source.standings.seasonalRanking.leagueEndDate,
-        seasonCount: source.standings.seasonalRanking.seasonCount,
-        seasonStartDates: [...source.standings.seasonalRanking.seasonStartDates],
-      },
-    },
-    shop: {
-      loosterCost: source.shop.loosterCost,
-      commanderSlot2Cost: source.shop.commanderSlot2Cost,
-      commanderSlot3Cost: source.shop.commanderSlot3Cost,
+    starter: {
+      leagueStart: source.starter.leagueStart,
+      sets: source.starter.sets.map((set) => ({
+        query: set.name || set.set.toUpperCase(),
+        boosters: set.boosters,
+        playBoosters: set.playBoosters,
+        cover: set.cover ?? '',
+      })),
     },
   }
 }
 
-function applyEditableSettings(target: EditableSettingsState, source: ReturnType<typeof getResolvedLeagueSettings>) {
-  for (const playerCount of playerCounts) {
-    target.points[playerCount] = source.points[playerCount].map((rating) => ({
-      points: rating.points,
-      lPoints: rating.lPoints,
-    }))
-  }
-
-  target.achievements = Object.fromEntries(
-    Object.values(source.achievements).map((achievement) => [achievement.id, achievement.points]),
-  )
-  target.playerRankingSystem = source.playerRankingSystem
-  target.playerRating.provisionalGames = source.playerRating.provisionalGames
-  target.playerRating.activityGamesForMax = source.playerRating.activityGamesForMax
-  target.playerRating.topCommandersForAverageMmr = source.playerRating.topCommandersForAverageMmr
-  target.playerRating.minimumGamesForAverageCommanderMmr = source.playerRating.minimumGamesForAverageCommanderMmr
-  target.playerRating.missingCommanderMmr = source.playerRating.missingCommanderMmr
-  target.playerRating.usePeakCommanderMmrForAverage = source.playerRating.usePeakCommanderMmrForAverage
-  target.playerRating.simpleMmr.enabled = source.playerRating.simpleMmr.enabled
-  target.playerRating.lPointMmrModifier.enabled = source.playerRating.lPointMmrModifier.enabled
-  target.playerRating.commanderMMRPointModifier.enabled = source.playerRating.commanderMMRPointModifier.enabled
-  target.playerRating.commanderMMRPointModifier.maxModifierPercent = source.playerRating.commanderMMRPointModifier.maxModifierPercent
-  target.playerRating.weights.recentPerformance = source.playerRating.weights.recentPerformance * 100
-  target.playerRating.weights.allTimePerformance = source.playerRating.weights.allTimePerformance * 100
-  target.playerRating.weights.seasonPoints = source.playerRating.weights.seasonPoints * 100
-  target.playerRating.weights.winRate = source.playerRating.weights.winRate * 100
-  target.playerRating.weights.commanderMMRContext = source.playerRating.weights.commanderMMRContext * 100
-  target.playerRating.weights.averageCommanderMMR = source.playerRating.weights.averageCommanderMMR * 100
-  target.playerRating.weights.commanderPoints = source.playerRating.weights.commanderPoints * 100
-  target.playerRating.weights.achievements = source.playerRating.weights.achievements * 100
-  target.playerRating.weights.clutch = source.playerRating.weights.clutch * 100
-  target.playerRating.weights.commanderDiversity = source.playerRating.weights.commanderDiversity * 100
-  target.level.xpPerGame = { ...source.level.xpPerGame }
-  target.level.winBonusXp = { ...source.level.winBonusXp }
-  target.level.thresholds = [...source.level.thresholds]
-  target.level.pointsPerLevel = source.level.pointsPerLevel
-  target.standings.usePerformanceModifier = source.standings.usePerformanceModifier
-  target.standings.includeCommanderXp = source.standings.includeCommanderXp
-  target.standings.includeAchievementPoints = source.standings.includeAchievementPoints
-  target.standings.adjustmentMode = source.standings.adjustmentMode
-  target.standings.freeGamesBaselineAvg = source.standings.freeGamesBaselineAvg
-  target.standings.freeGamesConsecutivePenalty = source.standings.freeGamesConsecutivePenalty
-  target.standings.freeGamesMinimumAvg = source.standings.freeGamesMinimumAvg
-  target.standings.freeGamesGraceMisses = source.standings.freeGamesGraceMisses
-  target.standings.penaltyFactor = source.standings.penaltyFactor
-  target.standings.seasonalRanking.enabled = source.standings.seasonalRanking.enabled
-  target.standings.seasonalRanking.leagueStartDate = source.standings.seasonalRanking.leagueStartDate
-  target.standings.seasonalRanking.leagueEndDate = source.standings.seasonalRanking.leagueEndDate
-  target.standings.seasonalRanking.seasonCount = source.standings.seasonalRanking.seasonCount
-  target.standings.seasonalRanking.seasonStartDates = [...source.standings.seasonalRanking.seasonStartDates]
-  target.shop.loosterCost = source.shop.loosterCost
-  target.shop.commanderSlot2Cost = source.shop.commanderSlot2Cost
-  target.shop.commanderSlot3Cost = source.shop.commanderSlot3Cost
+function applyEditableSettings(target: EditableSettingsState, source: ResolvedLeagueSettings) {
+  Object.assign(target, createEditableSettings(source))
 }
 
 function toDocument(source: EditableSettingsState): LeagueSettingsDocument {
-  normalizeThresholds(source.level.thresholds)
-
   return {
     points: Object.fromEntries(
       playerCounts.map((playerCount) => [
@@ -759,10 +529,6 @@ function toDocument(source: EditableSettingsState): LeagueSettingsDocument {
         })),
       ]),
     ),
-    achievements: Object.fromEntries(
-      Object.entries(source.achievements).map(([id, value]) => [id, sanitizeNumber(value)]),
-    ),
-    playerRankingSystem: source.playerRankingSystem,
     playerRating: {
       provisionalGames: sanitizeInteger(source.playerRating.provisionalGames),
       activityGamesForMax: Math.max(1, sanitizeInteger(source.playerRating.activityGamesForMax)),
@@ -770,9 +536,6 @@ function toDocument(source: EditableSettingsState): LeagueSettingsDocument {
       minimumGamesForAverageCommanderMmr: sanitizeInteger(source.playerRating.minimumGamesForAverageCommanderMmr),
       missingCommanderMmr: sanitizeNumber(source.playerRating.missingCommanderMmr),
       usePeakCommanderMmrForAverage: source.playerRating.usePeakCommanderMmrForAverage,
-      simpleMmr: {
-        enabled: source.playerRating.simpleMmr.enabled,
-      },
       lPointMmrModifier: {
         enabled: source.playerRating.lPointMmrModifier.enabled,
       },
@@ -780,61 +543,30 @@ function toDocument(source: EditableSettingsState): LeagueSettingsDocument {
         enabled: source.playerRating.commanderMMRPointModifier.enabled,
         maxModifierPercent: sanitizePositiveNumber(source.playerRating.commanderMMRPointModifier.maxModifierPercent),
       },
-      weights: {
-        recentPerformance: sanitizePositiveNumber(source.playerRating.weights.recentPerformance) / 100,
-        allTimePerformance: sanitizePositiveNumber(source.playerRating.weights.allTimePerformance) / 100,
-        seasonPoints: sanitizePositiveNumber(source.playerRating.weights.seasonPoints) / 100,
-        winRate: sanitizePositiveNumber(source.playerRating.weights.winRate) / 100,
-        commanderMMRContext: sanitizePositiveNumber(source.playerRating.weights.commanderMMRContext) / 100,
-        averageCommanderMMR: sanitizePositiveNumber(source.playerRating.weights.averageCommanderMMR) / 100,
-        commanderPoints: sanitizePositiveNumber(source.playerRating.weights.commanderPoints) / 100,
-        achievements: sanitizePositiveNumber(source.playerRating.weights.achievements) / 100,
-        clutch: sanitizePositiveNumber(source.playerRating.weights.clutch) / 100,
-        commanderDiversity: sanitizePositiveNumber(source.playerRating.weights.commanderDiversity) / 100,
-      },
+      weights: Object.fromEntries(
+        PLAYER_RATING_WEIGHT_KEYS.map((key) => [key, sanitizePositiveNumber(source.playerRating.weights[key]) / 100]),
+      ) as unknown as PlayerRatingWeights,
     },
-    level: {
-      xpPerGame: Object.fromEntries(
-        playerCounts.map((playerCount) => [playerCount, sanitizePositiveNumber(source.level.xpPerGame[playerCount])]),
-      ),
-      winBonusXp: Object.fromEntries(
-        playerCounts.map((playerCount) => [playerCount, sanitizePositiveNumber(source.level.winBonusXp[playerCount])]),
-      ),
-      thresholds: source.level.thresholds.map((value, index) =>
-        index === 0 ? 0 : sanitizeInteger(value),
-      ),
-      pointsPerLevel: sanitizePositiveNumber(source.level.pointsPerLevel),
+    demo: {
+      enabled: source.demo.enabled,
+      year: source.demo.year,
     },
-    standings: {
-      usePerformanceModifier: source.standings.usePerformanceModifier,
-      includeCommanderXp: source.standings.includeCommanderXp,
-      includeAchievementPoints: source.standings.includeAchievementPoints,
-      adjustmentMode: source.standings.adjustmentMode,
-      freeGamesBaselineAvg: sanitizePositiveNumber(source.standings.freeGamesBaselineAvg),
-      freeGamesConsecutivePenalty: sanitizePositiveNumber(source.standings.freeGamesConsecutivePenalty),
-      freeGamesMinimumAvg: sanitizePositiveNumber(source.standings.freeGamesMinimumAvg),
-      freeGamesGraceMisses: sanitizeInteger(source.standings.freeGamesGraceMisses),
-      penaltyFactor: sanitizePositiveNumber(source.standings.penaltyFactor),
-      seasonalRanking: {
-        enabled: source.standings.seasonalRanking.enabled,
-        leagueStartDate: source.standings.seasonalRanking.leagueStartDate,
-        leagueEndDate: source.standings.seasonalRanking.leagueEndDate,
-        seasonCount: Math.max(1, sanitizeInteger(source.standings.seasonalRanking.seasonCount)),
-        seasonStartDates: source.standings.seasonalRanking.seasonStartDates.map((date) => date.trim()),
-      },
+    starter: {
+      leagueStart: source.starter.leagueStart,
+      sets: source.starter.sets
+        .filter((row) => row.query.trim())
+        .map((row) => {
+          const match = starterResolution(row.query).set
+          return {
+            // A code when the set is known here; else as typed, for the server to resolve.
+            set: match?.code ?? row.query.trim(),
+            name: match?.name ?? '',
+            boosters: Math.min(MAX_DISPLAY_BOOSTERS, Math.max(1, sanitizeInteger(row.boosters) || DEFAULT_DISPLAY_BOOSTERS)),
+            playBoosters: row.playBoosters,
+            ...(row.cover.trim() ? { cover: row.cover.trim() } : {}),
+          }
+        }),
     },
-    shop: {
-      loosterCost: sanitizePositiveNumber(source.shop.loosterCost),
-      commanderSlot2Cost: sanitizePositiveNumber(source.shop.commanderSlot2Cost),
-      commanderSlot3Cost: sanitizePositiveNumber(source.shop.commanderSlot3Cost),
-    },
-  }
-}
-
-function normalizeThresholds(thresholds: number[]) {
-  thresholds[0] = 0
-  for (let index = 1; index < thresholds.length; index++) {
-    thresholds[index] = Math.max(thresholds[index - 1], sanitizeInteger(thresholds[index]))
   }
 }
 
@@ -858,87 +590,11 @@ function fmtWeight(value: number) {
 function ordinal(value: number) {
   return { 1: '1st', 2: '2nd', 3: '3rd', 4: '4th', 5: '5th' }[value] ?? `${value}th`
 }
-
-function getRarityRank(rarity: AchievementDef['rarity']) {
-  return { common: 1, uncommon: 2, rare: 3, mythic: 4 }[rarity]
-}
 </script>
 
+<style lang="scss" scoped src="~/assets/styles/admin-settings.scss" />
+
 <style lang="scss" scoped>
-.page--admin-settings {
-  min-height: 100vh;
-}
-
-.settings-shell {
-  max-width: 1360px;
-  margin: 0 auto;
-  padding: $spacing-6 $spacing-6 $spacing-12;
-  display: flex;
-  flex-direction: column;
-  gap: $spacing-6;
-}
-
-.settings-hero,
-.settings-card {
-  border: 1px solid rgba($border-color, 0.72);
-  background: rgba($color-bg-card, 0.58);
-  backdrop-filter: blur(10px);
-  box-shadow: $shadow-md;
-}
-
-.settings-hero {
-  display: flex;
-  justify-content: space-between;
-  gap: $spacing-6;
-  padding: $spacing-6;
-}
-
-.settings-hero__eyebrow {
-  margin: 0 0 $spacing-2;
-  font-size: 11px;
-  font-weight: $font-weight-semibold;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: rgba($color-primary-light, 0.8);
-}
-
-.settings-hero__title {
-  margin: 0;
-  color: $color-accent;
-}
-
-.settings-hero__subtitle {
-  max-width: 720px;
-  margin: $spacing-2 0 0;
-  color: $color-text-muted;
-}
-
-.settings-hero__actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: flex-end;
-  gap: $spacing-2;
-}
-
-.settings-card {
-  padding: $spacing-4;
-}
-
-.settings-card__header {
-  margin-bottom: $spacing-4;
-}
-
-.settings-card__title {
-  margin: 0;
-  color: $color-accent;
-}
-
-.settings-card__subtitle {
-  margin: $spacing-1 0 0;
-  color: $color-text-muted;
-}
-
 .settings-mode-field {
   margin-bottom: $spacing-4;
   max-width: 420px;
@@ -952,12 +608,10 @@ function getRarityRank(rarity: AchievementDef['rarity']) {
 
 .placement-panel {
   padding: $spacing-4;
-  border: 1px solid rgba($border-color, 0.58);
   background: rgba($color-bg-elevated, 0.54);
 }
 
-.placement-panel__title,
-.xp-settings__title {
+.placement-panel__title {
   margin: 0 0 $spacing-3;
   font-size: $font-size-base;
   color: $color-text;
@@ -984,120 +638,11 @@ function getRarityRank(rarity: AchievementDef['rarity']) {
   color: $color-text-muted;
 }
 
-.xp-settings {
-  display: flex;
-  flex-direction: column;
-  gap: $spacing-4;
-}
-
-.xp-settings__row {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: $spacing-3;
-}
-
-.xp-settings__row--single {
-  grid-template-columns: minmax(0, 280px);
-}
-
-.threshold-grid {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: $spacing-3;
-}
-
-.achievement-table {
-  display: flex;
-  flex-direction: column;
-  gap: $spacing-2;
-}
-
-.achievement-table__row {
-  display: grid;
-  grid-template-columns: minmax(0, 2.6fr) 90px 90px 110px;
-  gap: $spacing-3;
-  align-items: center;
-  padding: $spacing-3;
-  border: 1px solid rgba($border-color, 0.48);
-  background: rgba($color-bg-elevated, 0.45);
-}
-
-.achievement-table__row--head {
-  font-size: $font-size-xs;
-  font-weight: $font-weight-semibold;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: $color-text-muted;
-}
-
-.achievement-table__main {
-  display: flex;
-  align-items: flex-start;
-  gap: $spacing-3;
-}
-
-.achievement-table__icon {
-  width: 32px;
-  height: 32px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 20px;
-  background: rgba($color-primary, 0.12);
-  border: 1px solid rgba($color-primary-light, 0.18);
-}
-
-.achievement-table__name {
-  color: $color-text;
-  font-weight: $font-weight-semibold;
-}
-
-.achievement-table__description {
-  margin-top: 2px;
-  color: $color-text-muted;
-  font-size: $font-size-xs;
-}
-
-.achievement-table__meta {
-  color: $color-text-muted;
-  text-transform: capitalize;
-}
-
-.achievement-table__input {
-  width: 100%;
-}
-
-.form-field {
-  display: flex;
-  flex-direction: column;
-  gap: $spacing-1;
-}
-
-.settings-subgrid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: $spacing-3;
-  margin-top: $spacing-2;
-}
-
 .settings-weight-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: $spacing-3;
   margin-top: $spacing-2;
-}
-
-.settings-subgrid--single {
-  grid-template-columns: minmax(0, 280px);
-}
-
-.settings-card__header--nested {
-  margin-top: $spacing-4;
-  align-items: flex-end;
-}
-
-.settings-card__title--small {
-  font-size: 1rem;
 }
 
 .settings-weight-total {
@@ -1110,147 +655,15 @@ function getRarityRank(rarity: AchievementDef['rarity']) {
   color: $color-danger;
 }
 
-.form-help {
-  font-size: 0.8rem;
-  color: rgba($color-text, 0.72);
-}
-
-.toggle-field {
-  display: flex;
-  align-items: flex-start;
-  gap: $spacing-3;
-  padding: $spacing-3 0;
-  cursor: pointer;
-}
-
-.toggle-field__input {
-  margin-top: 2px;
-}
-
-.toggle-field__copy {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.toggle-field__label {
-  color: $color-text;
-  font-weight: $font-weight-semibold;
-}
-
-.toggle-field__hint {
-  color: $color-text-muted;
-  font-size: $font-size-sm;
-}
-
-.form-label {
-  font-size: $font-size-xs;
-  font-weight: $font-weight-semibold;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: $color-text-muted;
-}
-
-.form-input {
-  appearance: none;
-  width: 100%;
-  padding: 8px 10px;
-  border: 1px solid rgba($border-color, 0.75);
-  background: rgba($color-bg, 0.6);
-  color: $color-text;
-  font: inherit;
-  transition: border-color $transition-fast, background $transition-fast;
-
-  &:focus {
-    outline: none;
-    border-color: rgba($color-accent, 0.55);
-    background: rgba($color-bg-elevated, 0.9);
-  }
-}
-
-.btn {
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 10px 16px;
-  border: 1px solid transparent;
-  border-radius: $border-radius-md;
-  font: inherit;
-  font-size: $font-size-sm;
-  font-weight: $font-weight-semibold;
-  cursor: pointer;
-  transition: background $transition-fast, color $transition-fast, border-color $transition-fast;
-}
-
-.btn--primary {
-  background: $color-primary;
-  border-color: rgba($color-primary-light, 0.4);
-  color: $color-text;
-}
-
-.btn--muted {
-  background: rgba($color-bg-elevated, 0.68);
-  border-color: rgba($border-color, 0.75);
-  color: $color-text-muted;
-}
-
-.btn--ghost {
-  background: transparent;
-  border-color: rgba($color-danger, 0.35);
-  color: $color-danger;
-}
-
-.btn:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-.form-msg {
-  padding: $spacing-3 $spacing-4;
-  font-size: $font-size-sm;
-  font-weight: $font-weight-semibold;
-}
-
-.form-msg--success {
-  border: 1px solid rgba($color-success, 0.3);
-  background: rgba($color-success, 0.12);
-  color: $color-success;
-}
-
-.form-msg--error {
-  border: 1px solid rgba($color-danger, 0.3);
-  background: rgba($color-danger, 0.12);
-  color: $color-danger;
-}
-
 @media (max-width: 1100px) {
   .placement-grid,
-  .xp-settings__row,
-  .threshold-grid,
-  .settings-subgrid,
   .settings-weight-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .achievement-table__row {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 
 @media (max-width: 760px) {
-  .settings-shell {
-    padding-inline: $spacing-3;
-  }
-
-  .settings-hero {
-    flex-direction: column;
-  }
-
   .placement-grid,
-  .xp-settings__row,
-  .threshold-grid,
-  .settings-subgrid,
   .settings-weight-grid {
     grid-template-columns: 1fr;
   }
@@ -1258,5 +671,100 @@ function getRarityRank(rarity: AchievementDef['rarity']) {
   .placement-panel__row {
     grid-template-columns: 50px 1fr 1fr;
   }
+}
+
+// ── Starting displays ────────────────────────────────────────────────────────
+
+.toggle-field--start {
+  margin-bottom: $spacing-2;
+  padding: $spacing-3 $spacing-4;
+  border: 1px solid rgba($color-accent, 0.25);
+  background: rgba($color-bg-elevated, 0.4);
+
+  .toggle-field__label {
+    font-size: 1.05rem;
+  }
+}
+
+.toggle-field--live {
+  border-color: rgba($color-primary-light, 0.7);
+  background: rgba($color-primary, 0.18);
+  box-shadow: 0 0 18px -6px rgba($color-primary-light, 0.6);
+}
+
+.starter-add {
+  display: flex;
+  align-items: flex-start;
+  gap: $spacing-2;
+  margin: $spacing-2 0 $spacing-4;
+
+  .btn {
+    margin-top: 22px;
+  }
+}
+
+.starter-add__field {
+  flex: 1;
+  max-width: 560px;
+}
+
+.starter-table {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-3;
+}
+
+.starter-table__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) 110px 170px minmax(0, 1.2fr) 40px;
+  gap: $spacing-3;
+  align-items: start;
+
+  &--head {
+    font-size: $font-size-xs;
+    font-weight: $font-weight-semibold;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: $color-text-muted;
+  }
+
+  @media (max-width: $breakpoint-md) {
+    grid-template-columns: 1fr 1fr;
+    padding-bottom: $spacing-3;
+    border-bottom: 1px solid rgba($border-color, 0.5);
+
+    &--head {
+      display: none;
+    }
+  }
+}
+
+.starter-table__mobile-label {
+  display: none;
+
+  @media (max-width: $breakpoint-md) {
+    display: block;
+  }
+}
+
+.starter-table__check {
+  display: flex;
+  align-items: center;
+  gap: $spacing-2;
+  min-height: 38px;
+  font-size: $font-size-sm;
+  cursor: pointer;
+
+  small {
+    display: block;
+    color: $color-text-muted;
+    font-size: $font-size-xs;
+  }
+}
+
+.starter-table__remove {
+  padding: 8px 0;
+  font-size: 1.2rem;
+  line-height: 1;
 }
 </style>

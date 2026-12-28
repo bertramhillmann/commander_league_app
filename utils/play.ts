@@ -1,0 +1,372 @@
+export const PLAY_ZONES = {
+  battlefield: 'Battlefield',
+  hand: 'Hand',
+  library: 'Library',
+  graveyard: 'Graveyard',
+  exile: 'Exile',
+  command: 'Command zone',
+  stack: 'Stack',
+  // Private to its owner, like the hand: cards taken off the top of the library to scry or surveil.
+  look: 'Scry zone',
+} as const
+
+// Stands in for a card id to move the top card of your own library without seeing it.
+export const LIBRARY_TOP = 'library-top'
+
+// The standard Magic card back, as Scryfall serves it.
+export const CARD_BACK_IMAGE = 'https://backs.scryfall.io/normal/0/a/0aeebaf5-8c7d-4636-9e82-8c27447861f7.jpg'
+
+export type PlayZone = keyof typeof PLAY_ZONES
+
+// Power/toughness counters get their own controls and read as a summed modifier.
+export const PT_COUNTERS = ['+1/+1', '-1/-1'] as const
+
+export function formatCounter({ name, value }: { name: string, value: number }) {
+  if (name === '+1/+1') return `+${value}/+${value}`
+  if (name === '-1/-1') return `−${value}/−${value}`
+  return `${name} ${value}`
+}
+export type PodPick = { name: string, commander: string }
+// A table this small can be played and finished, but its result is never recorded as a league game.
+export const MIN_RECORDED_PLAYERS = 3
+export type PlayPresence = { key: string, name: string }
+// Everyone invited to the pod, or who joined it. Each player accepts, then picks their own commander.
+// invitedBy: the member who sent the invitation; a player who joined on their own has none.
+export type PodMember = { key: string, name: string, commander: string, accepted: boolean, invitedBy?: string }
+export type ReadyPod = {
+  id: string
+  host: string
+  members: PodMember[]
+  ready: string[]
+  starting: boolean
+}
+// Someone else's pod, as everyone in the lobby sees it. joinable: not starting yet and not full.
+export type LobbyPod = {
+  id: string
+  host: string
+  members: Array<{ key: string, name: string, accepted: boolean }>
+  joinable: boolean
+}
+
+// A token a card can make, as Scryfall lists it among the card's related parts.
+export type CardToken = { id: string, name: string }
+
+// Scryfall serves every printing's front image at a path built from its id.
+export function scryfallImage(id: string) {
+  return /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(id)
+    ? `https://cards.scryfall.io/normal/front/${id[0]}/${id[1]}/${id}.jpg`
+    : undefined
+}
+
+export type TableCard = {
+  id: string
+  owner: string
+  // On the battlefield: whose battlefield the card sits on. Elsewhere: who handles it.
+  // Its owner can always handle it too.
+  controller: string
+  zone: PlayZone
+  name?: string
+  image?: string
+  backImage?: string
+  text?: string
+  typeLine?: string
+  tokens?: CardToken[]
+  commander?: boolean
+  token?: boolean
+  // An entry put on the stack by name, like "Death trigger #1": it only exists on the stack
+  // and is gone once it leaves it. Always a token too.
+  ability?: boolean
+  // Times this commander was cast from the command zone; its tax is 2 per cast.
+  casts?: number
+  tapped: boolean
+  faceDown: boolean
+  transformed: boolean
+  x?: number
+  y?: number
+  note?: string
+  counters?: Array<{ name: string, value: number }>
+}
+
+export type TableCommander = { id: string, name: string, image?: string }
+
+export type TablePlayer = {
+  key: string
+  name: string
+  commanders: TableCommander[]
+  life: number
+  damage: Record<string, number>
+  handCount: number
+  libraryCount: number
+  mulligans: number
+  conceded: boolean
+  // Whether the player has the table open right now.
+  online?: boolean
+  // The player's own playing mat: an image URL shown behind their battlefield.
+  playmat?: string
+  // The player taps their cards a quarter turn left (-90°) instead of right (90°).
+  tapLeft?: boolean
+  // The sleeve on the backs of this player's cards, saved for the commander they play here.
+  sleeve?: TableSleeve
+  // The player places their lands by hand. Otherwise their lands line up along the near
+  // edge of their battlefield, and dragging one only changes their order.
+  manualLands?: boolean
+  // Only this player can change their own life and commander damage while it is set.
+  lifeLocked?: boolean
+  // Counts up each time the library is shuffled, so every viewer can animate it.
+  shuffles?: number
+}
+
+// Whether a player may handle a card: their own cards wherever they are, and any card on their battlefield.
+export function canHandle(card: Pick<TableCard, 'owner' | 'controller'>, player: string) {
+  return Boolean(player) && (card.owner === player || card.controller === player)
+}
+
+// Something everyone at the table should see happen: a die roll, the starting
+// player being rolled, the seats being shuffled.
+export type TableEvent = { id: string, at: number, by: string, text: string }
+
+// One line of the game log. Card parts carry the art, so hovering the name can show the card.
+export type LogPart = string | { card: string, image?: string, backImage?: string }
+// kind 'turn' marks a turn change, which the log shows set apart from everything else; turn
+// names the player whose turn it starts. active marks a line by the player on turn.
+export type TableLogEntry = { id: string, at: number, by: string, parts: LogPart[], kind?: 'turn', turn?: string, active?: boolean }
+
+// A labelled rectangle a player draws on their own battlefield, such as "+1/+1 here".
+// Position and size are percentages of the battlefield's play area.
+export type TableArea = { id: string, owner: string, x: number, y: number, w: number, h: number, text: string }
+export const AREA_TEXT_MAX = 200
+export const MAX_AREAS = 20
+
+// Asked for by one player; the game restarts once every connected player agreed.
+export type RestartVote = { by: string, required: string[], accepted: string[] }
+
+// A result proposed by one player; it is recorded once every connected player confirmed it.
+export type FinishVote = { by: string, required: string[], accepted: string[], placements: PlayPlacement[] }
+
+// Each viewer picks the cloth under every battlefield for themselves.
+export const TABLE_FELTS = ['green', 'blue', 'slate', 'ember'] as const
+export type TableFelt = typeof TABLE_FELTS[number]
+export const TABLE_FELT_LABELS: Record<TableFelt, string> = { green: 'Green felt', blue: 'Blue felt', slate: 'Slate', ember: 'Ember' }
+
+export const PLAYMAT_MAX_LENGTH = 500
+export const MAX_DIE_SIDES = 1000
+
+// Only plain http(s) links are accepted as a playing mat; an empty string clears it.
+// Returns null for anything else.
+export function normalizePlaymat(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  if (!trimmed) return ''
+  if (trimmed.length > PLAYMAT_MAX_LENGTH) return null
+  try {
+    const url = new URL(trimmed)
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null
+    return url.href.length <= PLAYMAT_MAX_LENGTH ? url.href : null
+  } catch {
+    return null
+  }
+}
+
+// A card sleeve: art on the back of a player's cards instead of the Magic card back, framed
+// by a black or white border. Saved per player and commander.
+export const SLEEVE_BORDERS = ['black', 'white'] as const
+export type SleeveBorder = typeof SLEEVE_BORDERS[number]
+export type TableSleeve = { image: string, border: SleeveBorder }
+
+// A sleeve from a browser, checked; undefined clears the sleeve, null means it is invalid.
+export function normalizeSleeve(value: unknown): TableSleeve | undefined | null {
+  if (value === null || value === undefined) return undefined
+  if (typeof value !== 'object') return null
+  const { image, border } = value as Record<string, unknown>
+  const url = normalizePlaymat(image)
+  if (url === null) return null
+  if (!url) return undefined
+  return { image: url, border: border === 'white' ? 'white' : 'black' }
+}
+
+// A running game as the Play page lists it, for rejoining or watching.
+export type LiveTable = {
+  id: string
+  turnNumber: number
+  turn: string
+  spectators: number
+  savedAt: number
+  paused?: boolean
+  players: Array<{ key: string, name: string, commander: string, conceded: boolean, online: boolean }>
+}
+
+// A hand another player is showing you: the cards it held when they showed it, as long as
+// they are still in that hand. Showing ends when either of you closes it, or with the round.
+export type HandReveal = { by: string, cards: TableCard[] }
+
+export type TableView = {
+  // Empty for a spectator, who has no seat.
+  you: string
+  spectator?: boolean
+  spectators?: number
+  players: TablePlayer[]
+  cards: TableCard[]
+  library?: TableCard[]
+  // The basic lands in your own library, by name, for searching one out without opening it.
+  basics?: Array<{ name: string, count: number }>
+  turn: string
+  turnNumber: number
+  savedAt: number
+  kept: boolean
+  bottomRemaining: number
+  // The latest table events, oldest first.
+  events?: TableEvent[]
+  // The stack popup is shared: anyone seated opens or closes it for the whole table.
+  stackOpen?: boolean
+  // The game log, oldest first.
+  log?: TableLogEntry[]
+  areas?: TableArea[]
+  restartVote?: RestartVote
+  finishVote?: FinishVote
+  // Hands other players are showing you.
+  revealed?: HandReveal[]
+  // The players your own hand is shown to, by key.
+  shownTo?: string[]
+  // Marked hand cards you can see, your own and those shown to you: card id → key of the
+  // player who marked it. Marks go when the card leaves the hand, and with the round.
+  marks?: Record<string, string>
+}
+
+export type TableAction =
+  | { type: 'draw' | 'shuffle' | 'mulligan' | 'keep' | 'search' | 'closeSearch' | 'untap' | 'pass' | 'concede' | 'unconcede' }
+  | { type: 'look', count: number, mode?: 'scry' | 'surveil' }
+  | { type: 'mill', count: number }
+  // Search your library for a basic land by name, put it into your hand or onto the battlefield, then shuffle.
+  | { type: 'fetchBasic', name: string, zone: 'hand' | 'battlefield' }
+  | { type: 'delete', id: string }
+  | { type: 'move', id: string, zone: PlayZone, controller?: string, bottom?: boolean, faceDown?: boolean, x?: number, y?: number }
+  | { type: 'tap' | 'flip' | 'transform', id: string }
+  | { type: 'counter', id: string, name: string, delta: number }
+  | { type: 'tax', id: string, delta: number }
+  | { type: 'note', id: string, note: string }
+  | { type: 'token', name: string, note: string, scryfallId?: string, x?: number, y?: number }
+  | { type: 'clone', id: string, x?: number, y?: number, zone?: 'battlefield' | 'stack' }
+  | { type: 'stackItem', name: string }
+  | { type: 'lockLife', locked: boolean }
+  | { type: 'restartVote', accept: boolean }
+  | { type: 'area', x: number, y: number, w: number, h: number, text: string }
+  | { type: 'areaText', id: string, text: string }
+  | { type: 'areaMove', id: string, x: number, y: number }
+  | { type: 'areaDelete', id: string }
+  | { type: 'life', player: string, delta: number }
+  | { type: 'damage', player: string, commander: string, delta: number }
+  | { type: 'moveMany', cards: Array<{ id: string, x?: number, y?: number }>, zone: PlayZone, controller?: string, bottom?: boolean }
+  | { type: 'tapMany', cards: Array<{ id: string }>, tapped: boolean }
+  | { type: 'roll', sides: number }
+  | { type: 'rollStart' | 'shuffleSeats' | 'restart' }
+  | { type: 'stack', open: boolean }
+  | { type: 'stackOrder', id: string, index: number }
+  // The table picks one card of your hand at random and puts it into your graveyard.
+  | { type: 'discardRandom' }
+  // Show your hand to another player; either of you can end it.
+  | { type: 'revealHand', to: string }
+  | { type: 'endReveal', by: string, to: string }
+  // Mark a card in a hand shown to you, or take the mark off again.
+  | { type: 'markHandCard', id: string }
+
+export type PlayEvent =
+  | { type: 'pong' }
+  // active: the app is open and visible. playing: keys of players at the table of a running game.
+  | { type: 'presence', active: PlayPresence[], playing: string[], pod: ReadyPod | null, pods?: LobbyPod[], recent?: string, tables?: LiveTable[] }
+  | { type: 'launched', table: string }
+  | { type: 'table', state: TableView }
+  // No gameId: the game ended without a record (fewer than MIN_RECORDED_PLAYERS players).
+  | { type: 'finished', gameId?: string }
+  | { type: 'deleted' }
+  | { type: 'error', message: string }
+  | { type: 'notice', message: string }
+  | { type: 'cursor', player: string, spot: CursorSpot | null, drag?: CursorDrag }
+
+// ── Live cursors ────────────────────────────────────────────────────────────
+// Every player lays the seats out differently and has their own zoom, so a cursor travels
+// as a place on the table instead of a point on screen: a position on a seat's play area,
+// measured like card positions, or one of the piles it points at.
+export const CURSOR_ZONES = ['graveyard', 'exile', 'library', 'command', 'hand', 'stack'] as const
+export type CursorZone = typeof CURSOR_ZONES[number]
+export type CursorSpot =
+  | { seat: string, x: number, y: number }
+  | { seat?: string, zone: CursorZone }
+// The card a player is dragging, with where they hold it as a fraction of its size. Without
+// an id it shows as a card back: the card is hidden from the table until it lands.
+export type CursorDrag = { id?: string, gx: number, gy: number }
+// Cursors leave the play area a little, over the felt around it, but no further.
+const CURSOR_REACH = 25
+
+function fraction(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : undefined
+}
+
+// A cursor message from a browser, checked and trimmed to what the table relays; undefined if invalid.
+export function normalizeCursor(value: Record<string, unknown>, seats: readonly string[]): { spot: CursorSpot | null, drag?: CursorDrag } | undefined {
+  const raw = value.spot as Record<string, unknown> | null | undefined
+  if (raw === null || raw === undefined) return { spot: null }
+  if (typeof raw !== 'object') return undefined
+  const seat = typeof raw.seat === 'string' && seats.includes(raw.seat) ? raw.seat : undefined
+  let spot: CursorSpot
+  if (typeof raw.zone === 'string') {
+    const zone = CURSOR_ZONES.find(entry => entry === raw.zone)
+    if (!zone || (zone !== 'stack' && !seat)) return undefined
+    spot = zone === 'stack' ? { zone } : { seat, zone }
+  } else {
+    const x = typeof raw.x === 'number' && Number.isFinite(raw.x) ? raw.x : NaN
+    const y = typeof raw.y === 'number' && Number.isFinite(raw.y) ? raw.y : NaN
+    if (!seat || Number.isNaN(x) || Number.isNaN(y)) return undefined
+    const fit = (n: number) => Math.round(Math.min(100 + CURSOR_REACH, Math.max(-CURSOR_REACH, n)) * 100) / 100
+    spot = { seat, x: fit(x), y: fit(y) }
+  }
+  const drag = value.drag as Record<string, unknown> | undefined
+  if (!drag || typeof drag !== 'object') return { spot }
+  const gx = fraction(drag.gx)
+  const gy = fraction(drag.gy)
+  if (gx === undefined || gy === undefined) return { spot }
+  const id = typeof drag.id === 'string' && drag.id.length <= 80 ? drag.id : undefined
+  return { spot, drag: id ? { id, gx, gy } : { gx, gy } }
+}
+
+// eliminatedBy is the key of the player who knocked this one out, if anyone did.
+export type PlayPlacement = { key: string, placement: number, eliminations: number | null, eliminatedBy?: string | null }
+
+// ── Lands placed in a row ───────────────────────────────────────────────────
+
+const BASIC_LAND_NAMES = new Set(['plains', 'island', 'swamp', 'mountain', 'forest', 'wastes'].flatMap(name => [name, `snow-covered ${name}`]))
+
+// Whether a battlefield card shows a land: the face it shows, for double-faced cards. Land
+// creatures attack and block, so they stay where their player puts them.
+export function isLandCard(card: Pick<TableCard, 'name' | 'typeLine' | 'faceDown' | 'transformed'>) {
+  if (card.faceDown) return false
+  if (!card.typeLine) return BASIC_LAND_NAMES.has(card.name?.toLowerCase() ?? '')
+  const faces = card.typeLine.split(' // ')
+  const face = (card.transformed ? faces[1] : undefined) ?? faces[0]!
+  return /\bLand\b/.test(face) && !/\bCreature\b/.test(face)
+}
+
+// Whether a card is a basic land: its type line says so, or, without one, its name does.
+export function isBasicLandCard(card: Pick<TableCard, 'name' | 'typeLine'>) {
+  if (card.typeLine) return /\bBasic\b/.test(card.typeLine) && /\bLand\b/.test(card.typeLine)
+  return BASIC_LAND_NAMES.has(card.name?.toLowerCase() ?? '')
+}
+
+// Lands in their row, left to right. A land's x only keeps its place in the order; one
+// without a place goes last.
+export function landOrder<T extends Pick<TableCard, 'x'>>(lands: T[]) {
+  return [...lands].sort((a, b) => (a.x ?? 1e9) - (b.x ?? 1e9))
+}
+
+// Where each of `count` lands in a row sits, as percentages of the play area like a card's x
+// and y (y measured from the edge nearest the land's owner). w and h are a card's width and
+// height in percent of the play area's width and height; bottom is the room left below the row,
+// in percent of the height. The row is centred along the near edge; neighbours leave room to tap without touching, and move closer as the row grows, so
+// every land still fits, overlapping once tapped.
+const TAPPED_WIDTH = 1.397 * 0.87
+export function landSlots(count: number, w: number, h: number, bottom = 2) {
+  const tapped = w * TAPPED_WIDTH
+  const step = count > 1 ? Math.max(w * 0.1, Math.min(tapped + w * 0.12, (98 - tapped) / (count - 1))) : 0
+  const left = (100 - (count - 1) * step - w) / 2
+  const y = Math.max(0, 100 - h - bottom)
+  return Array.from({ length: count }, (_, index) => ({ x: Math.min(Math.max(0, 100 - w), Math.max(0, left + index * step)), y }))
+}

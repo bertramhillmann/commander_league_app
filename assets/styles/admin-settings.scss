@@ -1,0 +1,243 @@
+// What the admin pages with settings forms share ("League Settings", "Shop").
+// Used as a scoped style: <style lang="scss" scoped src="~/assets/styles/admin-settings.scss" />
+
+.page--admin-settings {
+  min-height: 100vh;
+}
+
+.settings-shell {
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: $spacing-6 $spacing-6 $spacing-12;
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-6;
+}
+
+.settings-hero,
+.settings-card {
+  background: rgba($color-bg-card, 0.58);
+  backdrop-filter: blur(10px);
+  box-shadow: $shadow-md;
+}
+
+.settings-hero {
+  display: flex;
+  justify-content: space-between;
+  gap: $spacing-6;
+  padding: $spacing-6;
+}
+
+.settings-hero__eyebrow {
+  margin: 0 0 $spacing-2;
+  font-size: 11px;
+  font-weight: $font-weight-semibold;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba($color-primary-light, 0.8);
+}
+
+.settings-hero__title {
+  margin: 0;
+  color: $color-accent;
+}
+
+.settings-hero__subtitle {
+  max-width: 720px;
+  margin: $spacing-2 0 0;
+  color: $color-text-muted;
+}
+
+.settings-hero__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: $spacing-2;
+}
+
+.settings-card {
+  padding: $spacing-4;
+}
+
+.settings-card__header {
+  margin-bottom: $spacing-4;
+}
+
+.settings-card__title {
+  margin: 0;
+  color: $color-accent;
+}
+
+.settings-card__subtitle {
+  margin: $spacing-1 0 0;
+  color: $color-text-muted;
+}
+
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-1;
+}
+
+.settings-subgrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: $spacing-3;
+  margin-top: $spacing-2;
+}
+
+.settings-subgrid--single {
+  grid-template-columns: minmax(0, 280px);
+}
+
+.settings-card__header--nested {
+  margin-top: $spacing-4;
+  align-items: flex-end;
+}
+
+.settings-card__title--small {
+  font-size: 1rem;
+}
+
+.form-help {
+  font-size: 0.8rem;
+  color: rgba($color-text, 0.72);
+}
+
+.toggle-field {
+  display: flex;
+  align-items: flex-start;
+  gap: $spacing-3;
+  padding: $spacing-3 0;
+  cursor: pointer;
+}
+
+.toggle-field--wide {
+  grid-column: 1 / -1;
+}
+
+.toggle-field__input {
+  margin-top: 2px;
+}
+
+.toggle-field__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.toggle-field__label {
+  color: $color-text;
+  font-weight: $font-weight-semibold;
+}
+
+.toggle-field__hint {
+  color: $color-text-muted;
+  font-size: $font-size-sm;
+}
+
+.form-label {
+  font-size: $font-size-xs;
+  font-weight: $font-weight-semibold;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: $color-text-muted;
+}
+
+.form-input {
+  appearance: none;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid rgba($border-color, 0.75);
+  background: rgba($color-bg, 0.6);
+  color: $color-text;
+  font: inherit;
+  transition: border-color $transition-fast, background $transition-fast;
+
+  &:focus {
+    outline: none;
+    border-color: rgba($color-accent, 0.55);
+    background: rgba($color-bg-elevated, 0.9);
+  }
+}
+
+.btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 16px;
+  border: 1px solid transparent;
+  border-radius: $border-radius-md;
+  font: inherit;
+  font-size: $font-size-sm;
+  font-weight: $font-weight-semibold;
+  cursor: pointer;
+  transition: background $transition-fast, color $transition-fast, border-color $transition-fast;
+}
+
+.btn--primary {
+  background: $color-primary;
+  border-color: rgba($color-primary-light, 0.4);
+  color: $color-text;
+}
+
+.btn--muted {
+  background: rgba($color-bg-elevated, 0.68);
+  border-color: rgba($border-color, 0.75);
+  color: $color-text-muted;
+}
+
+.btn--ghost {
+  background: transparent;
+  border-color: rgba($color-danger, 0.35);
+  color: $color-danger;
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.form-msg {
+  padding: $spacing-3 $spacing-4;
+  font-size: $font-size-sm;
+  font-weight: $font-weight-semibold;
+}
+
+.form-msg--success {
+  border: 1px solid rgba($color-success, 0.3);
+  background: rgba($color-success, 0.12);
+  color: $color-success;
+}
+
+.form-msg--error {
+  border: 1px solid rgba($color-danger, 0.3);
+  background: rgba($color-danger, 0.12);
+  color: $color-danger;
+}
+
+.form-help--error {
+  color: $color-danger;
+}
+
+@media (max-width: 1100px) {
+  .settings-subgrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .settings-shell {
+    padding-inline: $spacing-3;
+  }
+
+  .settings-hero {
+    flex-direction: column;
+  }
+
+  .settings-subgrid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -2,6 +2,21 @@ export type ArchidektNormalizedCard = {
   name: string
   quantity: number
   categories: string[]
+  /** The printing chosen on Archidekt, when it says. */
+  printing?: { id?: string, set: string, collectorNumber?: string }
+}
+
+function extractPrinting(entry: any): ArchidektNormalizedCard['printing'] {
+  const card = entry?.card ?? {}
+  const set = String(card?.edition?.editioncode ?? card?.edition?.editionCode ?? card?.setCode ?? '').trim().toLowerCase()
+  if (!/^[a-z0-9]{2,8}$/.test(set)) return undefined
+  const id = String(card?.uid ?? '').trim().toLowerCase()
+  const collectorNumber = String(card?.collectorNumber ?? '').trim()
+  return {
+    set,
+    ...(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id) ? { id } : {}),
+    ...(collectorNumber ? { collectorNumber } : {}),
+  }
 }
 
 function asArray<T>(value: T | T[] | null | undefined): T[] {
@@ -65,11 +80,15 @@ export function normalizeArchidektCards(deck: any): ArchidektNormalizedCard[] {
 
   return rawCards
     .filter((entry: any) => isInDeck(entry))
-    .map((entry: any) => ({
-      name: extractCardName(entry),
-      quantity: extractQuantity(entry),
-      categories: extractCategoryNames(entry),
-    }))
+    .map((entry: any) => {
+      const printing = extractPrinting(entry)
+      return {
+        name: extractCardName(entry),
+        quantity: extractQuantity(entry),
+        categories: extractCategoryNames(entry),
+        ...(printing ? { printing } : {}),
+      }
+    })
     .filter((entry: ArchidektNormalizedCard) => entry.name)
 }
 

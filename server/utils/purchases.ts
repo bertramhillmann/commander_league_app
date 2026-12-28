@@ -1,8 +1,10 @@
 import { createError } from 'h3'
-import type { IPlayerPurchase } from '../models/Player'
-import { fetchCardsByName } from '~/services/scryfallService'
+import type { IPlayerPurchase, IPurchaseReturnRequest, IPurchaseWitness } from '../models/Player'
+import { resolveCatalogCards } from './cardCatalog'
 import { normalizeCardNames } from './playerData'
 import { formatPurchaseDate, type LoosterCardPrinting, type LoosterPurchaseRecord } from '~/utils/loosterPurchases'
+import type { PurchaseReturnRequest } from '~/utils/shopReturns'
+import type { LoosterWitness } from '~/utils/loosterWitness'
 
 export function parseCardListInput(cards: string[] | string | undefined) {
   if (Array.isArray(cards)) return cards
@@ -20,8 +22,11 @@ export async function validateAndCanonicalizeCards(cards: string[] | string | un
     throw createError({ statusCode: 400, statusMessage: 'At least one card is required' })
   }
 
-  const lookup = await fetchCardsByName(requestedCards, { setCode })
-  const invalidCards = requestedCards.filter((card) => !lookup.get(card))
+  const lookup = await resolveCatalogCards(requestedCards.map(name => ({ name, setCode })), true)
+  if (lookup.pending.some(Boolean)) {
+    throw createError({ statusCode: 503, statusMessage: 'Card lookup is still pending. Please try again shortly.' })
+  }
+  const invalidCards = requestedCards.filter((_, index) => !lookup.cards[index])
   if (invalidCards.length > 0) {
     throw createError({
       statusCode: 400,
@@ -32,7 +37,7 @@ export async function validateAndCanonicalizeCards(cards: string[] | string | un
   }
 
   return normalizeCardNames(
-    requestedCards.map((card) => lookup.get(card)?.name ?? card),
+    requestedCards.map((card, index) => lookup.cards[index]?.name ?? card),
   )
 }
 
@@ -40,8 +45,11 @@ export async function validateAndCanonicalizeOptionalCards(cards: string[] | str
   const requestedCards = normalizeCardNames(parseCardListInput(cards))
   if (requestedCards.length === 0) return []
 
-  const lookup = await fetchCardsByName(requestedCards, { setCode })
-  const invalidCards = requestedCards.filter((card) => !lookup.get(card))
+  const lookup = await resolveCatalogCards(requestedCards.map(name => ({ name, setCode })), true)
+  if (lookup.pending.some(Boolean)) {
+    throw createError({ statusCode: 503, statusMessage: 'Card lookup is still pending. Please try again shortly.' })
+  }
+  const invalidCards = requestedCards.filter((_, index) => !lookup.cards[index])
   if (invalidCards.length > 0) {
     throw createError({
       statusCode: 400,
@@ -52,7 +60,7 @@ export async function validateAndCanonicalizeOptionalCards(cards: string[] | str
   }
 
   return normalizeCardNames(
-    requestedCards.map((card) => lookup.get(card)?.name ?? card),
+    requestedCards.map((card, index) => lookup.cards[index]?.name ?? card),
   )
 }
 
@@ -129,7 +137,31 @@ export function flattenPlayerPurchases(
         : [],
       date: formatPurchaseDate(purchase.date ?? purchase.createdAt ?? null),
       priceEuro: Number(purchase.priceEuro ?? 0),
+      ...(purchase.returnRequest?.status ? { returnRequest: formatReturnRequest(purchase.returnRequest) } : {}),
+      ...(purchase.witness?.status ? { witness: formatWitness(purchase.witness) } : {}),
       createdAt: purchase.createdAt ? new Date(purchase.createdAt).toISOString() : undefined,
       updatedAt: purchase.updatedAt ? new Date(purchase.updatedAt).toISOString() : undefined,
     }))
+}
+
+function formatWitness(witness: IPurchaseWitness): LoosterWitness {
+  const iso = (value: Date | string | undefined) => (value ? new Date(value).toISOString() : undefined)
+  return {
+    player: witness.player,
+    status: witness.status,
+    requestedAt: iso(witness.requestedAt) ?? '',
+    ...(witness.decidedAt ? { decidedAt: iso(witness.decidedAt) } : {}),
+    ...(witness.decidedBy ? { decidedBy: witness.decidedBy } : {}),
+  }
+}
+
+function formatReturnRequest(request: IPurchaseReturnRequest): PurchaseReturnRequest {
+  const iso = (value: Date | string | undefined) => (value ? new Date(value).toISOString() : undefined)
+  return {
+    status: request.status,
+    requestedAt: iso(request.requestedAt) ?? '',
+    ...(request.decidedAt ? { decidedAt: iso(request.decidedAt) } : {}),
+    ...(request.decidedBy ? { decidedBy: request.decidedBy } : {}),
+    ...(request.note ? { note: request.note } : {}),
+  }
 }

@@ -1,14 +1,10 @@
 import { computed, effectScope, markRaw, toRaw, type ComputedRef } from 'vue'
 import type { NuxtApp } from '#app'
-import { getResolvedLeagueSettings } from '~/utils/leagueSettings'
-import { formatPlayerName } from '~/utils/playerNames'
 import {
-  buildFreeGameAwardsByGame,
   buildLeagueStandings,
   compareGamesChronological,
   type CommanderState,
   type CommanderTitleSelectionMap,
-  type FreeGameAwardEntry,
   type LeagueComputationResult,
   type LeagueSnapshotEntry,
   type LeagueStanding,
@@ -19,35 +15,28 @@ import {
   type SavedCommanderTitle,
 } from '~/utils/league/engine'
 import { runLeagueComputation } from '~/utils/league/runner'
+import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
+import { colorPenaltyPlayers } from '~/utils/commanderColors'
+import { getResolvedLeagueSettings } from '~/utils/leagueSettings'
+import { isLeagueOver, useColorCoverageOf } from '~/composables/usePlayerColorCoverage'
 
 // The league engine lives in ~/utils/league/engine so it can run inside a Web Worker.
 // Everything it exports stays importable from here.
 export {
-  buildFreeGameAwardsByGame,
   buildLeagueStandings,
-  calculatePlayerSeasonAverages,
-  calculateProjectedPoints,
-  calculateStandingsAdjustment,
   compareGameIdsAscending,
   compareGamesChronological,
   compareGamesForDisplay,
   getCommanderId,
-  getFreeGameAwardsForGame,
-  getLeagueAveragePerGame,
-  getLeagueStandingMetrics,
-  getPlayerCommanderAchievementPoints,
   getPlayerCommanderMetrics,
   getPlayerCommanderPerformanceEdgeMetrics,
   getPlayerCommanderRecords,
-  getXpPoints,
 } from '~/utils/league/engine'
 export type {
   CommanderState,
   CommanderTitleSelectionMap,
-  FreeGameAwardEntry,
   LeagueSnapshotEntry,
   LeagueStanding,
-  LeagueStandingMetrics,
   LPointModifierResult,
   PlayerCommanderMetrics,
   PlayerCommanderPerformanceEdgeMetrics,
@@ -55,9 +44,7 @@ export type {
   PlayerState,
   ProcessedGame,
   ProcessedGamePlayer,
-  ProjectedPointsResult,
-  StandingAdjustmentContext,
-  StandingAdjustmentResult,
+  StandingsContext,
 } from '~/utils/league/engine'
 
 // ─── Shared state ─────────────────────────────────────────────────────────────
@@ -73,6 +60,8 @@ const useCommanderTitleSelectionsState = () =>
   useState<CommanderTitleSelectionMap>('league:commanderTitleSelections', () => ({}))
 const useProgressState = () =>
   useState<{ current: number; total: number }>('league:progress', () => ({ current: 0, total: 0 }))
+// Players an admin set dormant: their games still count, but they are not in the current league.
+const useDormantPlayersState = () => useState<string[]>('league:dormantPlayers', () => [])
 const useLoadedState = () => useState<boolean>('league:loaded', () => false)
 const useLoadingState = () => useState<boolean>('league:loading', () => false)
 const useErrorState = () => useState<string | null>('league:error', () => null)
@@ -83,7 +72,9 @@ let pendingLeagueInit: Promise<void> | null = null
 // useLeagueState() (tooltips used to rebuild the full standings on every hover).
 const sharedComputeds = new WeakMap<NuxtApp, {
   standings: ComputedRef<LeagueStanding[]>
-  freeGameAwardsByGame: ComputedRef<Map<string, FreeGameAwardEntry[]>>
+  allStandings: ComputedRef<LeagueStanding[]>
+  leagueEndStandings: ComputedRef<LeagueStanding[]>
+  dormantKeys: ComputedRef<Set<string>>
 }>()
 
 // ─── Composable ───────────────────────────────────────────────────────────────
@@ -96,6 +87,7 @@ export function useLeagueState() {
   const gameRecords = useGameRecordsState()
   const leagueSnapshots = useLeagueSnapshotsState()
   const commanderTitleSelections = useCommanderTitleSelectionsState()
+  const dormantPlayers = useDormantPlayersState()
   const progress = useProgressState()
   const loaded = useLoadedState()
   const loading = useLoadingState()
@@ -149,11 +141,13 @@ export function useLeagueState() {
       try {
         await initLeagueSettings(force)
 
-        const [rawGames, roster, savedCommanderTitles] = await Promise.all([
+        const [rawGames, rosterEntries, savedCommanderTitles] = await Promise.all([
           $fetch<RawLeagueGame[]>('/api/games'),
-          $fetch<string[]>('/api/players'),
+          $fetch<{ name: string; dormant: boolean }[]>('/api/players', { query: { details: 1 } }),
           $fetch<SavedCommanderTitle[]>('/api/commander-titles').catch(() => []),
         ])
+        // Every player, dormant ones included: their old games are replayed like any other.
+        const roster = rosterEntries.map((entry) => entry.name)
 
         const result = await runLeagueComputation(
           {
@@ -172,6 +166,7 @@ export function useLeagueState() {
         )
 
         applyResult(result)
+        dormantPlayers.value = rosterEntries.filter((entry) => entry.dormant).map((entry) => entry.name)
         loaded.value = true
       } catch (e: any) {
         error.value = e.message ?? 'Failed to load league data'
@@ -185,27 +180,51 @@ export function useLeagueState() {
 
   let shared = sharedComputeds.get(nuxtApp)
   if (!shared) {
-    shared = effectScope(true).run(() => ({
-      standings: computed(() => buildLeagueStandings(
+    shared = effectScope(true).run(() => {
+      const dormantKeys = computed(() => new Set<string>(dormantPlayers.value.map((name) => normalizeDeckIdentityKey(name))))
+      const resolvedSettings = computed(() => getResolvedLeagueSettings(rawSettings.value))
+      const standingsContext = computed(() => ({
+        games: [...games.value].sort(compareGamesChronological),
+        gameRecords: gameRecords.value,
+      }))
+      // The colour rule: players missing a colour, whose lowest counted commander counts 0.
+      const colorCoverage = useColorCoverageOf(gameRecords, resolvedSettings)
+      const penalizedPlayers = computed(() => colorPenaltyPlayers(colorCoverage.value))
+      // Ratings are computed over everyone who played (opponents give each game its context);
+      // dormant players are only left out of what is shown, and the others ranked without them.
+      // The colour rule only bites once the league is over.
+      const rated = computed(() => buildLeagueStandings(
         players.value,
         rawSettings.value,
-        { games: [...games.value].sort(compareGamesChronological), gameRecords: gameRecords.value },
-      )),
-      // Only evaluated when a view reads it, i.e. when the classic ranking uses free games.
-      freeGameAwardsByGame: computed(() => {
-        const resolved = getResolvedLeagueSettings(rawSettings.value)
-        if (resolved.playerRankingSystem === 'player_rating_based' || resolved.standings.adjustmentMode !== 'freeGames') {
-          return new Map<string, FreeGameAwardEntry[]>()
-        }
-        const playerNames = Object.keys(players.value)
-          .map((playerName) => formatPlayerName(playerName))
-          .sort((a, b) => a.localeCompare(b))
-        return buildFreeGameAwardsByGame(games.value, gameRecords.value, playerNames, rawSettings.value)
-      }),
-    }))!
+        standingsContext.value,
+        isLeagueOver(resolvedSettings.value) ? { colorPenaltyPlayers: penalizedPlayers.value } : {},
+      ))
+      const activeOnly = (entries: LeagueStanding[]) => entries
+        .filter((entry) => !dormantKeys.value.has(normalizeDeckIdentityKey(entry.name)))
+        .map((entry, index) => ({ ...entry, rank: index + 1 }))
+      const standings = computed(() => activeOnly(rated.value))
+      const allStandings = computed(() => {
+        const activeRanks = new Map(standings.value.map((entry) => [entry.name, entry.rank]))
+        return rated.value.map((entry) => ({ ...entry, rank: activeRanks.get(entry.name) ?? 0 }))
+      })
+      // "At League's End": the table if the league ended right now, nothing projected.
+      // Worked out only when something reads it.
+      const leagueEndStandings = computed(() => activeOnly(buildLeagueStandings(
+        players.value,
+        rawSettings.value,
+        standingsContext.value,
+        { atLeagueEnd: true, colorPenaltyPlayers: penalizedPlayers.value },
+      )))
+      return { standings, allStandings, leagueEndStandings, dormantKeys }
+    })!
     sharedComputeds.set(nuxtApp, shared)
   }
-  const { standings, freeGameAwardsByGame } = shared
+  const { standings, allStandings, leagueEndStandings, dormantKeys } = shared
+
+  /** True for a player an admin set dormant: shown with their old games, but in no table. */
+  function isDormant(playerName: string) {
+    return dormantKeys.value.has(normalizeDeckIdentityKey(playerName))
+  }
 
   async function refresh() {
     await init(true)
@@ -218,8 +237,8 @@ export function useLeagueState() {
       .sort((left, right) => Number(right.slice(1)) - Number(left.slice(1)))[0]
 
     // Do the cheap incremental database check first. Rebuilding remains the
-    // safe path when additions are found: standings include sequential MMR,
-    // achievements, and cross-player context that must stay consistent.
+    // safe path when additions are found: standings include sequential MMR
+    // and cross-player rating context that must stay consistent.
     const newGames = await $fetch<any[]>('/api/games?afterId=' + encodeURIComponent(lastGameId ?? 'G0000'))
     if (newGames.length === 0) return 0
 
@@ -234,8 +253,18 @@ export function useLeagueState() {
     gameRecords,
     leagueSnapshots,
     commanderTitleSelections,
+    /** The current league's players only: dormant players are left out and the rest ranked without them. */
     standings,
-    freeGameAwardsByGame,
+    /** Everyone with a rating, dormant players included (rank 0), for looking up one player. */
+    allStandings,
+    /**
+     * The current league's table as if the league ended right now: no fallback MMR for
+     * missing commanders, every started season under the minimum games at 0, and the
+     * colour rule's penalty applied.
+     */
+    leagueEndStandings,
+    dormantPlayers,
+    isDormant,
     progress,
     loaded,
     loading,

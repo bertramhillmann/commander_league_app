@@ -1,8 +1,8 @@
 import { type PlayerGameRecord, type PlayerState, type ProcessedGame, compareGamesChronological } from '~/composables/useLeagueState'
 import { COMMANDER_MMR_CONFIG, calculateCommanderMMRChanges, getCommanderTierFromMMR, type CommanderMMRTier } from '~/composables/useCommanderMMR'
-import { calculateSimplePlayerMmrRatings, calculateSimplePlayerMmrUpdates } from '~/composables/usePlayerRating'
+import { normalizeDeckIdentityKey } from './deckLinks'
 
-const MIN_PLAYERS = 3
+const MIN_PLAYERS = 2
 const MAX_PLAYERS = 5
 const FAIRNESS_PULL = 0.85
 
@@ -43,8 +43,6 @@ export interface MatchmakingPlacementOutcome {
     opponent: string
     opponentMMR: number
   }>
-  playerMmrDelta?: number | null
-  playerMmrAfter?: number | null
 }
 
 export interface MatchmakingCommanderSuggestion {
@@ -87,28 +85,42 @@ interface CommanderProfile {
   confidence: number
 }
 
+function addCardpoolProfiles(profiles: CommanderProfile[], deckNames: string[] | undefined) {
+  if (!deckNames) return profiles
+  const history = new Map(profiles.map(profile => [normalizeDeckIdentityKey(profile.commander), profile]))
+  const startingMMR = COMMANDER_MMR_CONFIG.initialMMR
+  return deckNames.map(commander => {
+    const profile = history.get(normalizeDeckIdentityKey(commander))
+    return profile ? { ...profile, commander } : {
+      commander, plays: 0, wins: 0, avgBasePoints: 0, avgPlacement: 0,
+      currentMMR: startingMMR, mmrTier: getCommanderTierFromMMR(startingMMR), confidence: 0,
+    }
+  })
+}
+
 export function buildMatchmakingPlayerOptions(
   games: ProcessedGame[],
   gameRecords: Record<string, Record<string, PlayerGameRecord>>,
   players: Record<string, PlayerState>,
   retiredCommanders: Record<string, Set<string>> = {},
+  decks?: Record<string, string[]>,
 ): MatchmakingPlayerOption[] {
   const orderedGames = [...games].sort(compareGamesChronological)
 
-  return Object.values(players)
-    .map((player) => {
-      const orderedRecords = getOrderedPlayerRecords(player.name, orderedGames, gameRecords)
-      const profiles = buildCommanderProfiles(orderedRecords)
-        .filter((profile) => !retiredCommanders[player.name]?.has(profile.commander))
+  return (decks ? Object.keys(decks) : Object.values(players).map(player => player.name))
+    .map((name) => {
+      const orderedRecords = getOrderedPlayerRecords(name, orderedGames, gameRecords)
+      const profiles = addCardpoolProfiles(buildCommanderProfiles(orderedRecords), decks?.[name])
+        .filter((profile) => !retiredCommanders[name]?.has(profile.commander))
 
       return {
-        name: player.name,
+        name,
         gamesPlayed: orderedRecords.length,
         overallMMR: getOverallMMR(profiles),
         commanderCount: profiles.length,
       }
     })
-    .filter((player) => player.gamesPlayed > 0 && player.commanderCount > 0)
+    .filter((player) => player.commanderCount > 0)
     .sort((a, b) => b.gamesPlayed - a.gamesPlayed || b.overallMMR - a.overallMMR || a.name.localeCompare(b.name))
 }
 
@@ -117,9 +129,9 @@ export function buildFairMatchmakingResult(
   selectedCommanders: Record<string, string>,
   games: ProcessedGame[],
   gameRecords: Record<string, Record<string, PlayerGameRecord>>,
-  includePlayerMmrPreview = false,
   placementsByPlayer: Record<string, number> = {},
   retiredCommanders: Record<string, Set<string>> = {},
+  decks?: Record<string, string[]>,
 ): MatchmakingResult | null {
   if (selectedPlayers.length < MIN_PLAYERS || selectedPlayers.length > MAX_PLAYERS) return null
 
@@ -127,10 +139,10 @@ export function buildFairMatchmakingResult(
   const playerPools = selectedPlayers
     .map((playerName) => {
       const orderedRecords = getOrderedPlayerRecords(playerName, orderedGames, gameRecords)
-      const commanders = buildCommanderProfiles(orderedRecords)
+      const commanders = addCardpoolProfiles(buildCommanderProfiles(orderedRecords), decks?.[playerName])
         .filter((profile) => !retiredCommanders[playerName]?.has(profile.commander))
 
-      if (orderedRecords.length === 0 || commanders.length === 0) return null
+      if (commanders.length === 0) return null
 
       return {
         playerName,
@@ -163,15 +175,10 @@ export function buildFairMatchmakingResult(
     }
   })
 
-  const currentPlayerMmrRatings = includePlayerMmrPreview
-    ? calculateSimplePlayerMmrRatings(gameRecords, orderedGames)
-    : null
-
   const suggestions = selectedProfiles.map((player) => {
     const placementOutcomes = buildPlacementOutcomes(
       player.playerName,
       selectedProfiles,
-      currentPlayerMmrRatings,
       placementsByPlayer,
     )
 
@@ -184,7 +191,7 @@ export function buildFairMatchmakingResult(
       recommendedCommander: player.recommended.commander,
       selectedCommander: player.selected.commander,
       commanderPlays: player.selected.plays,
-      commanderWinRate: round3(player.selected.wins / player.selected.plays),
+      commanderWinRate: round3(player.selected.wins / Math.max(1, player.selected.plays)),
       commanderAvgPoints: round3(player.selected.avgBasePoints),
       commanderPlacement: round3(player.selected.avgPlacement),
       confidence: round3(player.selected.confidence),
@@ -197,7 +204,7 @@ export function buildFairMatchmakingResult(
         mmrTier: commander.mmrTier,
         tierLabel: tierLabel(commander.mmrTier),
         plays: commander.plays,
-        winRate: round3(commander.wins / commander.plays),
+        winRate: round3(commander.wins / Math.max(1, commander.plays)),
         avgPoints: round3(commander.avgBasePoints),
         avgPlacement: round3(commander.avgPlacement),
         confidence: round3(commander.confidence),
@@ -254,7 +261,6 @@ function buildPlacementOutcomes(
     playerName: string
     selected: CommanderProfile
   }>,
-  currentPlayerMmrRatings: Record<string, number> | null = null,
   placementsByPlayer: Record<string, number> = {},
 ): MatchmakingPlacementOutcome[] {
   const podSize = selectedProfiles.length
@@ -276,16 +282,6 @@ function buildPlacementOutcomes(
     const changes = calculateCommanderMMRChanges(podResults)
     const targetChange = changes.find((entry) => entry.commanderId === `${target.playerName}::${target.selected.commander}`)
     if (!targetChange) continue
-
-    const playerMmrUpdate = currentPlayerMmrRatings
-      ? calculateSimplePlayerMmrUpdates(
-          currentPlayerMmrRatings,
-          podResults.map((result) => ({
-            playerName: String(result.commanderId).split('::')[0] ?? '',
-            placement: result.placement,
-          })),
-        ).find((entry) => entry.playerName === targetPlayerName)
-      : null
 
     const tier = getCommanderTierFromMMR(targetChange.newMMR)
     outcomes.push({
@@ -311,8 +307,6 @@ function buildPlacementOutcomes(
           opponent: result.commanderName ?? result.commanderId,
           opponentMMR: round2(result.currentMMR ?? COMMANDER_MMR_CONFIG.initialMMR),
         })),
-      playerMmrDelta: playerMmrUpdate ? round2(playerMmrUpdate.delta) : null,
-      playerMmrAfter: playerMmrUpdate ? round2(playerMmrUpdate.newRating) : null,
     })
   }
 

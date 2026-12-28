@@ -40,8 +40,8 @@
               <span class="cmd-page__agg-lbl">Win %</span>
             </div>
             <div class="cmd-page__agg-stat">
-              <span class="cmd-page__agg-val cmd-page__agg-val--secondary">{{ fmt(globalAvgPts) }}</span>
-              <span class="cmd-page__agg-lbl">Avg Pts</span>
+              <span class="cmd-page__agg-val cmd-page__agg-val--secondary">{{ formatAveragePoints(globalAvgPts) }}</span>
+              <span class="cmd-page__agg-lbl">Avg Game</span>
             </div>
             <div class="cmd-page__agg-stat">
               <span class="cmd-page__agg-val">{{ cmdState.wins }}</span>
@@ -87,8 +87,9 @@
                 <NuxtLink
                   class="player-row__name"
                   :to="`/players/${encodeURIComponent(row.playerName)}`"
-                >{{ row.playerName }}</NuxtLink>
+                >{{ displayName(row.playerName) }}</NuxtLink>
                 <button
+                  v-if="showCommanderTitles"
                   type="button"
                   class="player-row__title-badge"
                   @mouseenter="onTitleEnter(row.title, $event)"
@@ -123,8 +124,8 @@
                     <span class="player-row__stat-lbl">Plays</span>
                   </div>
                   <div class="player-row__stat" :class="{ 'player-row__stat--sorted': sortKey === 'avgPoints' }">
-                    <span class="player-row__stat-val player-row__stat-val--secondary">{{ fmt(row.avgPoints) }}</span>
-                    <span class="player-row__stat-lbl">Avg Pts</span>
+                    <span class="player-row__stat-val player-row__stat-val--secondary">{{ formatAveragePoints(row.avgPoints) }}</span>
+                    <span class="player-row__stat-lbl">Avg Game</span>
                   </div>
                   <div class="player-row__stat" :class="{ 'player-row__stat--sorted': sortKey === 'winRate' }">
                     <span class="player-row__stat-val">{{ row.winRate }}%</span>
@@ -152,35 +153,6 @@
                 />
               </div>
 
-              <!-- XP / Level -->
-              <div class="player-row__xp">
-                <div class="player-row__level-row">
-                  <span class="player-row__level-label">Lv {{ row.level }}</span>
-                  <div class="player-row__bar-wrap">
-                    <div class="player-row__bar-fill" :style="{ width: `${row.levelPct}%` }" />
-                  </div>
-                  <span class="player-row__level-next">{{ row.isMaxLevel ? 'MAX' : `Lv ${row.level + 1}` }}</span>
-                  <span class="player-row__xp-current">{{ fmtXp(row.currentLevelXP) }} / {{ fmtXp(row.levelSpanXP) }} XP</span>
-                  <span v-if="!row.isMaxLevel" class="player-row__xp-remaining">· {{ row.xpToNext }} to next</span>
-                  <span class="player-row__xp-pts" title="Score points from XP levels">+{{ row.xpScorePts }} pts</span>
-                </div>
-              </div>
-
-              <!-- Commander-scoped achievements for this player -->
-              <div v-if="row.achievements.length > 0" class="player-row__achievements">
-                <div
-                  v-for="ach in row.achievements"
-                  :key="ach.id"
-                  class="player-row__ach"
-                  :class="`player-row__ach--${ach.rarity}`"
-                  :title="ach.description"
-                >
-                  <span class="player-row__ach-icon">{{ ach.icon }}</span>
-                  <span class="player-row__ach-name">{{ ach.name }}</span>
-                  <span class="player-row__ach-pts">+{{ ach.points }}</span>
-                </div>
-              </div>
-
             </div>
           </div>
         </div>
@@ -206,19 +178,24 @@
 
 <script setup lang="ts">
 import { compareGamesChronological } from '~/composables/useLeagueState'
-import { getCommanderLevelProgress } from '~/utils/commanderExperience'
 import { buildCommanderPlacementTimeline, type PlacementTimelinePoint } from '~/utils/commanderTimeline'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
+import { winRateOf } from '~/utils/winRate'
+import { formatAveragePoints } from '~/utils/averagePoints'
 import { formatLoosterPoints } from '~/utils/loosterPoints'
 import { TIER_META, blendScore, getTier, smoothedTierScore } from '~/utils/tiers'
-import { getAchievementDefinition } from '~/utils/achievements'
 import { getCommanderTitleSummary, type CommanderTitleResult } from '~/utils/titles'
 import type { Tier } from '~/utils/tiers'
+
+const { displayName } = usePlayerNames()
 
 const route = useRoute()
 const commanderName = computed(() => route.params.commanderName as string)
 
 const { games, commanders, players, gameRecords, commanderTitleSelections, standings } = useLeagueState()
+
+// Commander titles are hidden for now; flip this to bring them back.
+const showCommanderTitles = false
 const { getCommanderImage } = useImageCache()
 
 const cmdState = computed(() => commanders.value[commanderName.value] ?? null)
@@ -277,17 +254,8 @@ interface PlayerRow {
   avgPoints: number
   tier: Tier | null
   projectedTier: Tier | null
-  level: number
-  levelPct: number
-  xp: number
-  currentLevelXP: number
-  levelSpanXP: number
-  xpToNext: number
-  isMaxLevel: boolean
-  xpScorePts: number
   timeline: PlacementTimelinePoint[]
   title: CommanderTitleResult
-  achievements: Array<{ id: string; name: string; description: string; icon: string; points: number; rarity: string }>
 }
 
 const playerRows = computed((): PlayerRow[] => {
@@ -318,22 +286,12 @@ const playerRows = computed((): PlayerRow[] => {
       ? players.value[playerName].totalBasePoints / players.value[playerName].gamesPlayed
       : 0
     const playerWinRate = players.value[playerName]?.gamesPlayed
-      ? players.value[playerName].baseWins / players.value[playerName].gamesPlayed
+      ? winRateOf(players.value[playerName])
       : 0
     const projectedScore = plays > 0
       ? smoothedTierScore(totalPts, first, plays, playerAvgPts, playerWinRate)
       : 0
     const projectedTier = plays > 0 ? getTier(projectedScore, globalAvgScore, plays) : null
-    const xp = players.value[playerName]?.commanderXP?.[name] ?? 0
-    const {
-      level,
-      isMaxLevel,
-      currentLevelXP,
-      levelSpanXP,
-      progressPct,
-      xpToNext,
-    } = getCommanderLevelProgress(xp)
-    const xpScorePts = level * settings.value.level.pointsPerLevel
     const timeline = buildCommanderPlacementTimeline(
       chronologicalGames.value,
       gameRecords.value,
@@ -350,20 +308,9 @@ const playerRows = computed((): PlayerRow[] => {
       standings: standings.value,
     }, commanderTitleSelections.value[normalizeDeckIdentityKey(playerName)]?.[normalizeDeckIdentityKey(name)])
 
-    // Commander-scoped achievements for this player with this commander
-    const earnedIds = new Set(
-      (players.value[playerName]?.earnedAchievements ?? [])
-        .filter((a) => a.commander === name)
-        .map((a) => a.id),
-    )
-    const achievements = [...earnedIds]
-      .map((id) => getAchievementDefinition(id))
-      .filter(Boolean)
-      .map((def) => ({ id: def.id, name: def.name, description: def.description, icon: def.icon, points: def.points, rarity: def.rarity }))
-
     rows.push({
       playerName, plays, first, second, last, winRate: winRatePct, avgPoints,
-      tier, projectedTier, level, levelPct: progressPct, xp, currentLevelXP, levelSpanXP, xpToNext, isMaxLevel, xpScorePts, timeline, title: titleSummary.displayTitle, achievements,
+      tier, projectedTier, timeline, title: titleSummary.displayTitle,
     })
   }
 
@@ -377,7 +324,7 @@ const TIER_ORDER: Record<string, number> = {
 }
 
 const sortOptions = [
-  { key: 'avgPoints', label: 'Avg Pts' },
+  { key: 'avgPoints', label: 'Avg Game' },
   { key: 'plays',     label: 'Plays' },
   { key: 'winRate',   label: 'Win %' },
   { key: 'tier',      label: 'Tier' },
@@ -397,17 +344,8 @@ const sortedPlayers = computed(() => {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function fmt(n: number): string {
-  if (n === 0) return '0'
-  return n % 1 === 0 ? String(n) : n.toFixed(3).replace(/\.?0+$/, '')
-}
-
 function fmtLooster(n: number): string {
   return formatLoosterPoints(n)
-}
-
-function fmtXp(value: number): string {
-  return value % 1 === 0 ? String(value) : value.toFixed(1)
 }
 
 const PREVIEW_OFFSET_X = 18
@@ -557,7 +495,6 @@ function onTitleLeave() {
 
   &__agg-stat {
     background: rgba(0,0,0,0.25);
-    border: 1px solid $border-color;
     border-radius: $border-radius-md;
     padding: $spacing-3 $spacing-4;
     display: flex;
@@ -645,7 +582,6 @@ function onTitleLeave() {
 
 .player-row {
   background: $color-bg-card;
-  border: 1px solid $border-color;
   border-radius: $border-radius-lg;
   overflow: hidden;
   transition: border-color $transition-fast;
@@ -684,7 +620,6 @@ function onTitleLeave() {
 
   &__title-badge {
     appearance: none;
-    border: 1px solid rgba(196, 148, 72, 0.38);
     background:
       linear-gradient(180deg, rgba(30, 22, 18, 0.98), rgba(14, 10, 8, 0.98));
     padding: 4px 11px;
@@ -766,7 +701,6 @@ function onTitleLeave() {
     min-width: 56px;
     padding: $spacing-2 $spacing-3;
     background: rgba(0,0,0,0.25);
-    border: 1px solid $border-color;
     border-radius: $border-radius-md;
     transition: background $transition-fast, border-color $transition-fast;
 
@@ -799,65 +733,6 @@ function onTitleLeave() {
     white-space: nowrap;
   }
 
-  // ── XP / Level ────────────────────────────────────────────────────────────
-
-  &__xp {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-  }
-
-  &__level-row {
-    display: flex;
-    align-items: center;
-    gap: $spacing-2;
-    flex-wrap: wrap;
-  }
-
-  &__level-label,
-  &__level-next {
-    font-size: $font-size-xs;
-    color: $color-text-muted;
-    white-space: nowrap;
-    min-width: 32px;
-  }
-
-  &__level-next { text-align: right; }
-
-  &__bar-wrap {
-    width: 120px;
-    height: 5px;
-    background: $color-bg-elevated;
-    border-radius: $border-radius-full;
-    overflow: hidden;
-    flex-shrink: 0;
-  }
-
-  &__bar-fill {
-    height: 100%;
-    background: linear-gradient(90deg, $color-xp-start, $color-xp-end);
-    border-radius: $border-radius-full;
-    transition: width $transition-slow;
-  }
-
-  &__xp-current  { font-size: $font-size-xs; color: $color-text-muted; }
-  &__xp-remaining { font-size: $font-size-xs; color: $color-text-muted; }
-
-  &__xp-pts {
-    font-size: $font-size-xs;
-    font-weight: $font-weight-semibold;
-    color: $color-primary-light;
-    margin-left: auto;
-  }
-
-  // ── Achievements ──────────────────────────────────────────────────────────
-
-  &__achievements {
-    display: flex;
-    flex-wrap: wrap;
-    gap: $spacing-2;
-  }
-
   &__timeline {
     width: min(100%, 400px);
     min-width: 320px;
@@ -865,52 +740,6 @@ function onTitleLeave() {
     margin-left: auto;
   }
 
-  &__ach {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    border-radius: $border-radius-full;
-    padding: 2px $spacing-2;
-    cursor: default;
-
-    // ── default / common ─────────────────────────────────────────────────────
-    background: rgba(158, 144, 112, 0.08);
-    border: 1px solid rgba(158, 144, 112, 0.22);
-
-    .player-row__ach-name { color: #a09070; }
-    .player-row__ach-pts  { color: #b0a27e; }
-
-    // ── uncommon ─────────────────────────────────────────────────────────────
-    &--uncommon {
-      background: rgba(82, 200, 168, 0.08);
-      border-color: rgba(82, 200, 168, 0.24);
-
-      .player-row__ach-name { color: rgba(82, 200, 168, 0.8); }
-      .player-row__ach-pts  { color: #52c8a8; }
-    }
-
-    // ── rare ─────────────────────────────────────────────────────────────────
-    &--rare {
-      background: rgba(155, 110, 232, 0.1);
-      border-color: rgba(155, 110, 232, 0.3);
-
-      .player-row__ach-name { color: rgba(155, 110, 232, 0.85); }
-      .player-row__ach-pts  { color: #9b6ee8; }
-    }
-
-    // ── mythic ───────────────────────────────────────────────────────────────
-    &--mythic {
-      background: rgba(255, 148, 50, 0.1);
-      border-color: rgba(255, 148, 50, 0.32);
-
-      .player-row__ach-name { color: rgba(255, 170, 64, 0.85); }
-      .player-row__ach-pts  { color: #ffb840; }
-    }
-  }
-
-  &__ach-icon  { font-size: 11px; line-height: 1; }
-  &__ach-name  { font-size: $font-size-xs; font-weight: $font-weight-semibold; }
-  &__ach-pts   { font-size: $font-size-xs; font-weight: $font-weight-semibold; }
 }
 
 @media (max-width: 1180px) {

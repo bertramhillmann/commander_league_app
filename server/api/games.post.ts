@@ -1,10 +1,12 @@
 import { connectToDatabase } from '../utils/mongoose'
+import { nextGameId } from '../utils/gameIds'
 import { Game } from '../models/Game'
-import { Player } from '../models/Player'
+import { loadDecklistsByPlayer } from '../utils/decklists'
 import { fetchArchidektDeck } from '../utils/archidekt'
 import { getPlayerSession, isAdminUser } from '../utils/playerAuth'
 import { formatPlayerName } from '~/utils/playerNames'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
+import { parseGameStart } from '~/utils/timeZone'
 
 export default defineEventHandler(async (event) => {
   const config = useRuntimeConfig()
@@ -16,13 +18,21 @@ export default defineEventHandler(async (event) => {
 
   const body = await readBody(event)
 
-  const { date, players } = body as {
+  const { date, time, players } = body as {
+    /** The day the game started (YYYY-MM-DD, German time), or a full ISO moment. */
     date: string
+    /** When it started, HH:MM German time. Older app builds send none: then noon. */
+    time?: string
     players: { name: string; commander: string; placement: number; eliminations: number | null; commanderCasts: number | null }[]
   }
 
   if (!date || !Array.isArray(players) || players.length < 2) {
     throw createError({ statusCode: 400, statusMessage: 'Invalid game data' })
+  }
+  // A game is dated by its start: one begun before midnight counts for that day.
+  const startedAt = parseGameStart(date, time)
+  if (!startedAt) {
+    throw createError({ statusCode: 400, statusMessage: 'Invalid game date' })
   }
 
   await connectToDatabase()
@@ -34,13 +44,7 @@ export default defineEventHandler(async (event) => {
   }))
 
   const uniquePlayerNames = [...new Set(normalizedPlayers.map((player) => player.name))]
-  const playerDocs = await Player.find({ name: { $in: uniquePlayerNames } })
-    .select('name commanderDecks')
-    .lean()
-
-  const playerDeckMap = new Map(
-    playerDocs.map((player) => [player.name, player.commanderDecks ?? []]),
-  )
+  const playerDeckMap = await loadDecklistsByPlayer(uniquePlayerNames)
 
   const fetchedDeckCache = new Map<string, Awaited<ReturnType<typeof fetchArchidektDeck>> | null>()
 
@@ -79,22 +83,10 @@ export default defineEventHandler(async (event) => {
     }),
   )
 
-  // Derive next gameId by finding the highest existing numeric suffix
-  const last = await Game.findOne({ gameId: /^G\d+$/ })
-    .sort({ gameId: -1 })
-    .select('gameId')
-    .lean()
-
-  let nextNum = 1
-  if (last?.gameId) {
-    const parsed = parseInt(last.gameId.slice(1), 10)
-    if (!isNaN(parsed)) nextNum = parsed + 1
-  }
-
-  const gameId = `G${String(nextNum).padStart(4, '0')}`
+  const gameId = await nextGameId()
   const game = await Game.create({
     gameId,
-    date: new Date(date),
+    date: startedAt,
     players: playersWithDecklists,
   })
 

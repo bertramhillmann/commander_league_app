@@ -1,7 +1,5 @@
 import type { ProcessedGame, ProcessedGamePlayer } from './useLeagueState'
 
-export type { ProcessedGame, ProcessedGamePlayer }
-
 export function useGame() {
   const games = useState<ProcessedGame[]>('league:games', () => [])
 

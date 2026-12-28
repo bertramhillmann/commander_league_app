@@ -1,7 +1,6 @@
-import type { PlayerRatingDetail } from '~/composables/usePlayerRating'
-
+/** Per game, the average of every player's latest value; players count from their first game on. */
 export function buildAveragePlayerRatingSeries(
-  details: PlayerRatingDetail[],
+  details: Array<{ history: Array<{ gameId: string, rating: number }> }>,
   timelineGameIds: string[],
 ): Array<number | null> {
   const historyMaps = details

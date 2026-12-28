@@ -1,15 +1,19 @@
-import type { EarnedAchievement } from '~/utils/achievements'
+import { formatAveragePoints } from '~/utils/averagePoints'
+import { countWinsAndDraws, winRateOf } from '~/utils/winRate'
 import {
   buildLeagueSeasonRanges,
   getResolvedLeagueSettings,
   getRuntimeLeagueSettings,
-  hasActiveSeasonalRanking,
+  hasActiveSeasons,
+  leagueYearForDate,
+  playerSeasonScore,
+  SEASON_MINIMUM_GAMES,
   type LeagueSeasonRange,
   type LeagueSettingsDocument,
   type PlayerRatingConfig,
 } from '~/utils/leagueSettings'
 
-export type PlayerRatingSystemMode = 'composite' | 'simple_mmr'
+export type PlayerRatingSystemMode = 'composite'
 
 export type PlayerRatingBreakdownKey =
   | 'recentPerformance'
@@ -19,7 +23,6 @@ export type PlayerRatingBreakdownKey =
   | 'commanderMMRContext'
   | 'averageCommanderMMR'
   | 'activityPoints'
-  | 'achievements'
   | 'clutch'
   | 'commanderDiversity'
 
@@ -50,6 +53,8 @@ export type PlayerRatingFactorDetail = {
   weight: number
   weightedContribution: number
   detailLines: string[]
+  /** The factor's figures by name, as the detail lines show them (e.g. lastExpectedPlacement). */
+  values: Record<string, number>
 }
 
 export type PlayerRatingSnapshot = {
@@ -63,7 +68,6 @@ export type PlayerRatingSnapshot = {
   weightedScore: number
   provisional: boolean
   gamesPlayed: number
-  confidenceMultiplier: number
   breakdown: Record<PlayerRatingBreakdownKey, RatingBreakdownEntry>
   factors: Record<PlayerRatingBreakdownKey, PlayerRatingFactorDetail>
 }
@@ -75,7 +79,6 @@ export type PlayerRatingDetail = {
   weightedScore: number
   provisional: boolean
   gamesPlayed: number
-  confidenceMultiplier: number
   minRating: number
   maxRating: number
   provisionalGames: number
@@ -88,22 +91,24 @@ export type PlayerRatingRecord = {
   playerName: string
   commander: string
   placement: number
+  /** Players who finished on this placement, this one included (1 = alone). */
+  placementShare?: number
   basePoints: number
   finalPoints: number
   playerCount: number
   commanderMMRBefore: number
   commanderMMRAfter: number
   ratingBefore?: number
-  achievements: EarnedAchievement[]
 }
 
 export type PlayerRatingPlayerState = {
   name: string
   gamesPlayed: number
+  /** Outright wins; a shared 1st place is a draw. */
   baseWins: number
+  /** Shared 1st places: neither wins nor losses, left out of the win rate. */
+  draws?: number
   totalPoints: number
-  achievementPoints: number
-  earnedAchievements: EarnedAchievement[]
 }
 
 export type PlayerRatingGamePlayer = {
@@ -126,22 +131,13 @@ export type CalculatePlayerRatingInput = {
   settings?: LeagueSettingsDocument | null
 }
 
-export type SimplePlayerMmrPodRecord = {
-  playerName: string
-  placement: number
-}
-
-export type SimplePlayerMmrUpdate = {
-  playerName: string
-  delta: number
-  newRating: number
-}
-
 type RatingGameContext = {
   ownRecord: PlayerRatingRecord
   opponents: PlayerRatingRecord[]
   adjustedBaselinePoints: number
   expectedPlacement: number
+  /** The placement pod diff counts: the average of the places a tie shares (two players tied for 3rd of 4: 3.5). */
+  effectivePlacement: number
   performanceDelta: number
   mmrGap: number
   averageOpponentCommanderMMR: number
@@ -158,23 +154,20 @@ type ScoreResult = {
 
 type RatingComputation = {
   result: PlayerRatingResult
-  confidenceMultiplier: number
   factors: Record<PlayerRatingBreakdownKey, PlayerRatingFactorDetail>
 }
 
-const ACHIEVEMENT_RARITY_MULTIPLIER = {
-  common: 1,
-  uncommon: 1.3,
-  rare: 1.75,
-  mythic: 2.4,
-} as const
-
-const SIMPLE_PLAYER_MMR_INITIAL_RATING = 1500
-const SIMPLE_PLAYER_MMR_K_FACTOR = 32
-const ACTIVITY_MIN_GAMES_FOR_SEASON = 10
+const ACTIVITY_MIN_GAMES_FOR_SEASON = SEASON_MINIMUM_GAMES
 const AVERAGE_COMMANDER_MMR_MIN = 0
 const AVERAGE_COMMANDER_MMR_MAX = 3000
 const AVERAGE_COMMANDER_MMR_LOGISTIC_STEEPNESS = 6
+// The raw value of a factor that gives it a full score (100%); 0 gives none.
+const RECENT_PERFORMANCE_MAX = 1.8
+const ALL_TIME_PERFORMANCE_MAX = 1.7
+const SEASON_POINTS_MAX = 1
+/** Without configured seasons, the latest calendar year's average counts instead. */
+const CALENDAR_SEASON_POINTS_MAX = 1.8
+const CLUTCH_MAX = 2.5
 
 export function normalizeScore(value: number, min: number, max: number) {
   if (!Number.isFinite(value)) return 0
@@ -226,6 +219,21 @@ type RatingComputationOptions = {
   scoreOnly?: boolean
   /** Point in time used for "completed season" / "current season" decisions. */
   now?: number
+} & PlayerRatingOptions
+
+/** How ratings are worked out beyond the league settings. */
+export type PlayerRatingOptions = {
+  /**
+   * The league as if it ended right now, nothing projected: missing commander slots
+   * count 0 instead of the fallback MMR, and every started season (the running one
+   * too) with fewer than the minimum games scores 0.
+   */
+  atLeagueEnd?: boolean
+  /**
+   * Players whose commanders miss one of the five colours (the colour rule):
+   * their lowest counted commander contributes 0 to the average commander MMR.
+   */
+  colorPenaltyPlayers?: ReadonlySet<string>
 }
 
 const DAY_MS = 86_400_000
@@ -253,8 +261,8 @@ function buildRatingGameIndex(games: PlayerRatingGame[]): RatingGameIndex {
 }
 
 function getActiveSeasons(settings: ReturnType<typeof getResolvedLeagueSettings>) {
-  return hasActiveSeasonalRanking(settings.standings.seasonalRanking)
-    ? buildLeagueSeasonRanges(settings.standings.seasonalRanking)
+  return hasActiveSeasons(settings.seasons)
+    ? buildLeagueSeasonRanges(settings.seasons)
     : []
 }
 
@@ -271,22 +279,18 @@ export function calculatePlayerRatingValues(
   gameRecords: Record<string, Record<string, PlayerRatingRecord>>,
   games: PlayerRatingGame[],
   settings?: LeagueSettingsDocument | null,
+  /** Point in time the ratings are for; defaults to the present. */
+  now?: number,
+  ratingOptions: PlayerRatingOptions = {},
 ): Record<string, number> {
   const resolved = getResolvedLeagueSettings(settings)
-
-  if (resolved.playerRating.simpleMmr.enabled) {
-    const ratings = calculateSimplePlayerMmrRatings(gameRecords, games)
-    return Object.fromEntries(Object.values(players).map((player) => {
-      const hasRecords = Object.keys(gameRecords[player.name] ?? {}).length > 0
-      return [player.name, hasRecords ? round3(ratings[player.name] ?? SIMPLE_PLAYER_MMR_INITIAL_RATING) : 0]
-    }))
-  }
-
   const options: RatingComputationOptions = {
+    ...ratingOptions,
     resolved,
     index: buildRatingGameIndex(games),
     seasons: getActiveSeasons(resolved),
     scoreOnly: true,
+    now,
   }
 
   return Object.fromEntries(Object.values(players).map((player) => [
@@ -322,7 +326,6 @@ export function buildPlayerRatingDetail(input: CalculatePlayerRatingInput): Play
     input.player.name,
     input.player.gamesPlayed,
     input.player.baseWins,
-    input.player.earnedAchievements.length,
     input.games.length,
     input.games[0]?.gameId ?? '',
     input.games.at(-1)?.gameId ?? '',
@@ -378,11 +381,11 @@ function computePlayerRatingDetail(input: CalculatePlayerRatingInput): PlayerRat
       label: date,
       commander: record.commander,
       placement: record.placement,
+      system: partialComputation.result.system,
       rating: partialComputation.result.rating,
       weightedScore: partialComputation.result.weightedScore,
       provisional: partialComputation.result.provisional,
       gamesPlayed: partialPlayer.gamesPlayed,
-      confidenceMultiplier: partialComputation.confidenceMultiplier,
       breakdown: partialComputation.result.breakdown,
       factors: partialComputation.factors,
     } satisfies PlayerRatingSnapshot
@@ -395,7 +398,6 @@ function computePlayerRatingDetail(input: CalculatePlayerRatingInput): PlayerRat
     weightedScore: computation.result.weightedScore,
     provisional: computation.result.provisional,
     gamesPlayed: input.player.gamesPlayed,
-    confidenceMultiplier: computation.confidenceMultiplier,
     minRating: settings.playerRating.minRating,
     maxRating: settings.playerRating.maxRating,
     provisionalGames: settings.playerRating.provisionalGames,
@@ -410,9 +412,6 @@ function buildPlayerRatingComputation(
 ): RatingComputation {
   const settings = options.resolved ?? getResolvedLeagueSettings(input.settings)
   const config = settings.playerRating
-  if (config.simpleMmr.enabled) {
-    return buildSimplePlayerMmrComputation(input, settings)
-  }
   const index = options.index ?? buildRatingGameIndex(input.games)
   const seasons = options.seasons ?? getActiveSeasons(settings)
   const now = options.now ?? Date.now()
@@ -420,6 +419,16 @@ function buildPlayerRatingComputation(
   const gamesById = index.gamesById
   const weights = config.weights
   const needs = (weight: number) => !options.scoreOnly || weight !== 0
+  const seasonCache = { index, seasons, now, endsNow: options.atLeagueEnd }
+  const averageCommanderMMRFor = () => calculateAverageCommanderMMRScore(
+    records,
+    config.topCommandersForAverageMmr,
+    config.minimumGamesForAverageCommanderMmr,
+    options.atLeagueEnd ? 0 : config.missingCommanderMmr,
+    config.usePeakCommanderMmrForAverage,
+    calculateCommanderSlotReduction(records, input.games, settings, { index, seasons }),
+    options.colorPenaltyPlayers?.has(input.player.name) ?? false,
+  )
   const needsContexts = needs(weights.recentPerformance)
     || needs(weights.allTimePerformance)
     || needs(weights.commanderMMRContext)
@@ -432,19 +441,11 @@ function buildPlayerRatingComputation(
     return buildScoreOnlyComputation(input, settings, weights, [
       [weights.recentPerformance, () => calculateRecentPerformanceScore(records, gameContexts, settings, gamesById, now, seasons)],
       [weights.allTimePerformance, () => calculateAllTimePerformanceScore(records, gameContexts)],
-      [weights.seasonPoints, () => calculateSeasonPointsScore(records, input.games, settings, { index, seasons, now })],
+      [weights.seasonPoints, () => calculateSeasonPointsScore(records, input.games, settings, seasonCache)],
       [weights.winRate, () => calculateWinRateScore(input.player)],
       [weights.commanderMMRContext, () => calculateCommanderMMRContextScore(gameContexts)],
-      [weights.averageCommanderMMR, () => calculateAverageCommanderMMRScore(
-        records,
-        config.topCommandersForAverageMmr,
-        config.minimumGamesForAverageCommanderMmr,
-        config.missingCommanderMmr,
-        config.usePeakCommanderMmrForAverage,
-        calculateCommanderSlotReduction(records, input.games, settings, { index, seasons }),
-      )],
+      [weights.averageCommanderMMR, averageCommanderMMRFor],
       [weights.commanderPoints, () => calculateActivityPointsScore(records, input.games, settings, { index, seasons, now })],
-      [weights.achievements, () => calculateAchievementScore(input.player, settings.achievements)],
       [weights.clutch, () => calculateClutchScore(gameContexts)],
       [weights.commanderDiversity, () => calculateCommanderDiversityScore(records)],
     ])
@@ -452,19 +453,11 @@ function buildPlayerRatingComputation(
 
   const recentPerformance = calculateRecentPerformanceScore(records, gameContexts, settings, gamesById, now, seasons)
   const allTimePerformance = calculateAllTimePerformanceScore(records, gameContexts)
-  const seasonPoints = calculateSeasonPointsScore(records, input.games, settings, { index, seasons, now })
+  const seasonPoints = calculateSeasonPointsScore(records, input.games, settings, seasonCache)
   const winRate = calculateWinRateScore(input.player)
   const commanderMMRContext = calculateCommanderMMRContextScore(gameContexts)
-  const averageCommanderMMR = calculateAverageCommanderMMRScore(
-    records,
-    config.topCommandersForAverageMmr,
-    config.minimumGamesForAverageCommanderMmr,
-    config.missingCommanderMmr,
-    config.usePeakCommanderMmrForAverage,
-    calculateCommanderSlotReduction(records, input.games, settings, { index, seasons }),
-  )
+  const averageCommanderMMR = averageCommanderMMRFor()
   const activityPoints = calculateActivityPointsScore(records, input.games, settings, { index, seasons, now })
-  const achievements = calculateAchievementScore(input.player, settings.achievements)
   const clutch = calculateClutchScore(gameContexts)
   const commanderDiversity = calculateCommanderDiversityScore(records)
 
@@ -476,7 +469,6 @@ function buildPlayerRatingComputation(
     commanderMMRContext: buildBreakdownEntry(commanderMMRContext.rawValue, commanderMMRContext.normalizedScore, weights.commanderMMRContext),
     averageCommanderMMR: buildBreakdownEntry(averageCommanderMMR.rawValue, averageCommanderMMR.normalizedScore, weights.averageCommanderMMR),
     activityPoints: buildBreakdownEntry(activityPoints.rawValue, activityPoints.normalizedScore, weights.commanderPoints),
-    achievements: buildBreakdownEntry(achievements.rawValue, achievements.normalizedScore, weights.achievements),
     clutch: buildBreakdownEntry(clutch.rawValue, clutch.normalizedScore, weights.clutch),
     commanderDiversity: buildBreakdownEntry(commanderDiversity.rawValue, commanderDiversity.normalizedScore, weights.commanderDiversity),
   } satisfies PlayerRatingResult['breakdown']
@@ -485,10 +477,8 @@ function buildPlayerRatingComputation(
   const weightedScore = round3(
     Object.values(breakdown).reduce((sum, entry) => sum + entry.weightedContribution, 0) / totalWeight,
   )
-  const activityConfidence = clamp(input.player.gamesPlayed / 12, 0.45, 1)
-  const weightedWithConfidence = round3(weightedScore * activityConfidence)
   const ratingSpan = Math.max(0, config.maxRating - config.minRating)
-  const rating = round3(config.minRating + (clamp(weightedWithConfidence, 0, 100) / 100) * ratingSpan)
+  const rating = round3(config.minRating + (clamp(weightedScore, 0, 100) / 100) * ratingSpan)
   const factors = buildFactorDetails(
     input.player,
     breakdown,
@@ -500,11 +490,9 @@ function buildPlayerRatingComputation(
       commanderMMRContext,
       averageCommanderMMR,
       activityPoints,
-      achievements,
       clutch,
       commanderDiversity,
     },
-    settings,
   )
 
   return {
@@ -514,10 +502,9 @@ function buildPlayerRatingComputation(
       system: 'composite',
       rating,
       provisional: input.player.gamesPlayed < config.provisionalGames,
-      weightedScore: clamp(weightedWithConfidence, 0, 100),
+      weightedScore: clamp(weightedScore, 0, 100),
       breakdown,
     },
-    confidenceMultiplier: activityConfidence,
     factors,
   }
 }
@@ -542,10 +529,8 @@ function buildScoreOnlyComputation(
 
   const totalWeight = Object.values(weights).reduce((sum, weight) => sum + weight, 0) || 1
   const weightedScore = round3(weightedSum / totalWeight)
-  const activityConfidence = clamp(input.player.gamesPlayed / 12, 0.45, 1)
-  const weightedWithConfidence = round3(weightedScore * activityConfidence)
   const ratingSpan = Math.max(0, config.maxRating - config.minRating)
-  const rating = round3(config.minRating + (clamp(weightedWithConfidence, 0, 100) / 100) * ratingSpan)
+  const rating = round3(config.minRating + (clamp(weightedScore, 0, 100) / 100) * ratingSpan)
 
   return {
     result: {
@@ -554,11 +539,10 @@ function buildScoreOnlyComputation(
       system: 'composite',
       rating,
       provisional: input.player.gamesPlayed < config.provisionalGames,
-      weightedScore: clamp(weightedWithConfidence, 0, 100),
+      weightedScore: clamp(weightedScore, 0, 100),
       // Score-only callers read the rating alone; share one placeholder breakdown.
       breakdown: (scoreOnlyPlaceholders ??= { breakdown: createZeroBreakdown(), factors: createZeroFactorDetails() }).breakdown,
     },
-    confidenceMultiplier: activityConfidence,
     factors: scoreOnlyPlaceholders.factors,
   }
 }
@@ -575,26 +559,59 @@ function getSnapshotReferenceTime(gameDate: string | Date | undefined, fallback:
   return Number.isNaN(timestamp) ? fallback : timestamp + DAY_MS - 1
 }
 
-function buildSimplePlayerMmrComputation(
-  input: CalculatePlayerRatingInput,
-  settings: ReturnType<typeof getResolvedLeagueSettings>,
-): RatingComputation {
-  const rating = calculateSimplePlayerMmrForPlayer(input.player.name, input.gameRecords, input.games)
-  const confidenceMultiplier = clamp(input.player.gamesPlayed / settings.playerRating.provisionalGames, 0, 1)
+/** What decides between players with the same rating, in this order. */
+export type PlayerRatingTiebreak = {
+  /** Average season points (the Season Points factor's raw value). */
+  seasonPoints: number
+  /** Average commander MMR (the Average Commander MMR factor's raw value). */
+  averageCommanderMmr: number
+  /** Win rate, draws left out. */
+  winRate: number
+}
 
-  return {
-    result: {
-      playerId: input.player.name,
-      playerName: input.player.name,
-      system: 'simple_mmr',
-      rating,
-      provisional: input.player.gamesPlayed < settings.playerRating.provisionalGames,
-      weightedScore: rating,
-      breakdown: createZeroBreakdown(),
-    },
-    confidenceMultiplier,
-    factors: createZeroFactorDetails(),
-  }
+/**
+ * Tiebreakers for players whose ratings are equal: average season points first,
+ * then average commander MMR, then win rate. Only worked out for the names given.
+ */
+export function calculatePlayerRatingTiebreakers(
+  names: string[],
+  players: Record<string, PlayerRatingPlayerState>,
+  gameRecords: Record<string, Record<string, PlayerRatingRecord>>,
+  games: PlayerRatingGame[],
+  settings?: LeagueSettingsDocument | null,
+  now?: number,
+  ratingOptions: PlayerRatingOptions = {},
+): Record<string, PlayerRatingTiebreak> {
+  if (names.length === 0) return {}
+  const resolved = getResolvedLeagueSettings(settings)
+  const config = resolved.playerRating
+  const index = buildRatingGameIndex(games)
+  const seasons = getActiveSeasons(resolved)
+  return Object.fromEntries(names.map((name) => {
+    const player = players[name] ?? { name, gamesPlayed: 0, baseWins: 0, totalPoints: 0 }
+    const records = getOrderedPlayerRecords(name, gameRecords, games, index.orderById)
+    return [name, {
+      seasonPoints: calculateSeasonPointsScore(records, games, resolved, { index, seasons, now, endsNow: ratingOptions.atLeagueEnd }).rawValue,
+      averageCommanderMmr: calculateAverageCommanderMMRScore(
+        records,
+        config.topCommandersForAverageMmr,
+        config.minimumGamesForAverageCommanderMmr,
+        ratingOptions.atLeagueEnd ? 0 : config.missingCommanderMmr,
+        config.usePeakCommanderMmrForAverage,
+        calculateCommanderSlotReduction(records, games, resolved, { index, seasons }),
+        ratingOptions.colorPenaltyPlayers?.has(name) ?? false,
+      ).rawValue,
+      winRate: calculateWinRateScore(player).rawValue,
+    } satisfies PlayerRatingTiebreak]
+  }))
+}
+
+/** Negative when a ranks ahead of b. Missing tiebreakers decide nothing. */
+export function comparePlayerRatingTiebreaks(a?: PlayerRatingTiebreak, b?: PlayerRatingTiebreak) {
+  if (!a || !b) return 0
+  return (b.seasonPoints - a.seasonPoints)
+    || (b.averageCommanderMmr - a.averageCommanderMmr)
+    || (b.winRate - a.winRate)
 }
 
 export function calculatePlayerRatings(
@@ -602,9 +619,11 @@ export function calculatePlayerRatings(
   gameRecords: Record<string, Record<string, PlayerRatingRecord>>,
   games: PlayerRatingGame[],
   settings?: LeagueSettingsDocument | null,
+  ratingOptions: PlayerRatingOptions = {},
 ) {
   const resolved = getResolvedLeagueSettings(settings)
   const options: RatingComputationOptions = {
+    ...ratingOptions,
     resolved,
     index: buildRatingGameIndex(games),
     seasons: getActiveSeasons(resolved),
@@ -645,8 +664,7 @@ export function calculateRecentPerformanceScore(
         if (currentSeason) {
           return timestamp >= currentSeason.startMs && timestamp <= currentSeason.endMs
         }
-        const date = new Date(timestamp)
-        return currentSeasonYear !== null && date.getUTCFullYear() === currentSeasonYear
+        return currentSeasonYear !== null && leagueYearForDate(timestamp) === currentSeasonYear
       })
       .map((record) => {
         const context = contextByGameId.get(record.gameId)
@@ -656,7 +674,7 @@ export function calculateRecentPerformanceScore(
   const rawValue = last10Average * 0.3 + last25Average * 0.6 + seasonAverage * 0.1
   return {
     rawValue,
-    normalizedScore: normalizeScore(rawValue, 0, 1.8),
+    normalizedScore: normalizeScore(rawValue, 0, RECENT_PERFORMANCE_MAX),
     last10Average: round3(last10Average),
     last25Average: round3(last25Average),
     seasonAverage: round3(seasonAverage),
@@ -672,7 +690,7 @@ export function calculateAllTimePerformanceScore(
   const rawValue = adjustedAverage * confidenceMultiplier
   return {
     rawValue,
-    normalizedScore: normalizeScore(rawValue, 0, 1.7),
+    normalizedScore: normalizeScore(rawValue, 0, ALL_TIME_PERFORMANCE_MAX),
     adjustedAverage: round3(adjustedAverage),
     confidenceMultiplier: round3(confidenceMultiplier),
   }
@@ -682,6 +700,8 @@ type RatingFactorCache = {
   index?: RatingGameIndex
   seasons?: LeagueSeasonRange[]
   now?: number
+  /** The running season counts as over (the "At League's End" view). */
+  endsNow?: boolean
 }
 
 export function calculateSeasonPointsScore(
@@ -696,22 +716,31 @@ export function calculateSeasonPointsScore(
 
   if (configuredSeasons.length > 0) {
     const now = cache.now ?? Date.now()
-    const startedSeasons = configuredSeasons.filter((season) => season.startMs <= now)
-    const seasonAverages = startedSeasons.flatMap((season) => {
-      const seasonRecords = records.filter((record) => {
-        const timestamp = gameTimeById.get(record.gameId)
-        return timestamp !== null && timestamp !== undefined && timestamp >= season.startMs && timestamp <= season.endMs
-      })
-
-      return seasonRecords.length > 0
-        ? [seasonRecords.reduce((sum, record) => sum + record.finalPoints, 0) / seasonRecords.length]
-        : []
+    const timedRecords = records.flatMap((record) => {
+      const timestamp = gameTimeById.get(record.gameId)
+      return timestamp === null || timestamp === undefined ? [] : [{ timestamp, points: record.finalPoints }]
+    })
+    const firstGameMs = timedRecords.length > 0
+      ? Math.min(...timedRecords.map((record) => record.timestamp))
+      : null
+    // A finished season below the minimum games scores 0 and still counts.
+    const seasonAverages = configuredSeasons.flatMap((season) => {
+      const score = playerSeasonScore(
+        timedRecords
+          .filter((record) => record.timestamp >= season.startMs && record.timestamp <= season.endMs)
+          .map((record) => record.points),
+        season,
+        now,
+        firstGameMs,
+        cache.endsNow,
+      )
+      return score === null ? [] : [score]
     })
     const rawValue = average(seasonAverages)
 
     return {
       rawValue,
-      normalizedScore: normalizeScore(rawValue, 0, 1),
+      normalizedScore: normalizeScore(rawValue, 0, SEASON_POINTS_MAX),
       seasonAverage: round3(rawValue),
       playedSeasons: seasonAverages.length,
       configuredSeasons: configuredSeasons.length,
@@ -724,7 +753,7 @@ export function calculateSeasonPointsScore(
     if (currentSeasonYear === null) return false
     const timestamp = gameTimeById.get(record.gameId)
     if (timestamp === null || timestamp === undefined) return false
-    return new Date(timestamp).getUTCFullYear() === currentSeasonYear
+    return leagueYearForDate(timestamp) === currentSeasonYear
   })
   const rawValue = currentSeasonRecords.length > 0
     ? currentSeasonRecords.reduce((sum, record) => sum + record.finalPoints, 0) / currentSeasonRecords.length
@@ -732,7 +761,7 @@ export function calculateSeasonPointsScore(
 
   return {
     rawValue,
-    normalizedScore: normalizeScore(rawValue, 0, 1.8),
+    normalizedScore: normalizeScore(rawValue, 0, CALENDAR_SEASON_POINTS_MAX),
     seasonAverage: round3(rawValue),
     playedSeasons: currentSeasonYear === null ? 0 : 1,
     configuredSeasons: 0,
@@ -740,22 +769,53 @@ export function calculateSeasonPointsScore(
   }
 }
 
+/** A draw (shared 1st place) is neither a win nor a loss: it is left out of the win rate. */
 export function calculateWinRateScore(player: PlayerRatingPlayerState) {
-  const rawValue = player.gamesPlayed > 0 ? player.baseWins / player.gamesPlayed : 0
+  const rawValue = winRateOf(player)
   return {
     rawValue,
     normalizedScore: normalizeScore(rawValue, 0, 1),
     wins: player.baseWins,
+    draws: player.draws ?? 0,
     gamesPlayed: player.gamesPlayed,
   }
 }
 
-export function calculateCommanderMMRContextScore(gameContexts: RatingGameContext[]) {
-  const rawValue = average(gameContexts.map((context) => context.performanceDelta))
+/**
+ * The pod diff that gives the factor its full score (and its negative none; 0 gives half).
+ * Pod diff only adds up, so a long history moves towards either end.
+ */
+export const POD_DIFF_RANGE = 30
+
+/**
+ * Pod diff: a running sum over all of a player's games. It starts at 0 and every game adds
+ * the placements finished above the one commander MMR predicted against that pod, or takes
+ * those finished below it: expected 1st and finished 4th is −3, expected 4th and finished 1st +3.
+ */
+export function calculatePodDiff(gameContexts: RatingGameContext[]) {
+  let podDiff = 0
+  for (const context of gameContexts) podDiff += context.performanceDelta
+  const last = gameContexts.at(-1)
+  const lastChange = last?.performanceDelta ?? 0
   return {
-    rawValue,
-    normalizedScore: normalizeScore(rawValue, -1.5, 1.5),
-    averagePerformanceDelta: round3(rawValue),
+    podDiff,
+    podDiffBefore: podDiff - lastChange,
+    lastChange,
+    lastExpectedPlacement: last?.expectedPlacement ?? 0,
+    lastPlacement: last?.effectivePlacement ?? 0,
+  }
+}
+
+export function calculateCommanderMMRContextScore(gameContexts: RatingGameContext[]) {
+  const { podDiff, podDiffBefore, lastChange, lastExpectedPlacement, lastPlacement } = calculatePodDiff(gameContexts)
+  return {
+    rawValue: podDiff,
+    normalizedScore: normalizeScore(podDiff, -POD_DIFF_RANGE, POD_DIFF_RANGE),
+    podDiffBefore: round3(podDiffBefore),
+    lastChange: round3(lastChange),
+    lastExpectedPlacement,
+    lastPlacement,
+    averagePerformanceDelta: round3(average(gameContexts.map((context) => context.performanceDelta))),
     averageMmrGap: round3(average(gameContexts.map((context) => context.mmrGap))),
   }
 }
@@ -767,6 +827,8 @@ export function calculateAverageCommanderMMRScore(
   missingCommanderMmr = 0,
   usePeakCommanderMmr = false,
   commanderSlotReduction = 0,
+  /** Colour rule: the lowest counted commander contributes 0. */
+  zeroLowestCommander = false,
 ) {
   const commanderStats = new Map<string, { gamesPlayed: number; latestMmr: number; peakMmr: number }>()
 
@@ -794,6 +856,10 @@ export function calculateAverageCommanderMMRScore(
     .slice(0, sanitizedTopCommanderCount)
   const eligibleCommanderSlots = bestCommanderMmrs.length
   const fallbackSlots = sanitizedTopCommanderCount - eligibleCommanderSlots
+  // The list is sorted best first, so the lowest counted commander is the last one.
+  const colorPenalty = zeroLowestCommander && eligibleCommanderSlots > 0
+  const colorPenaltyMmr = colorPenalty ? bestCommanderMmrs[eligibleCommanderSlots - 1] ?? 0 : 0
+  if (colorPenalty) bestCommanderMmrs[eligibleCommanderSlots - 1] = 0
 
   while (bestCommanderMmrs.length < sanitizedTopCommanderCount) {
     bestCommanderMmrs.push(sanitizedMissingCommanderMmr)
@@ -820,6 +886,8 @@ export function calculateAverageCommanderMMRScore(
     minimumGamesPerCommander: sanitizedMinimumGames,
     missingCommanderMmr: round3(sanitizedMissingCommanderMmr),
     usePeakCommanderMmr: usePeakCommanderMmr ? 1 : 0,
+    colorPenalty: colorPenalty ? 1 : 0,
+    colorPenaltyMmr: round3(colorPenaltyMmr),
   }
 }
 
@@ -905,7 +973,7 @@ export function calculateActivityPointsScore(
     const seasonKey = configuredSeason
       ? `configured-${configuredSeason.index}`
       : date && !Number.isNaN(date.getTime())
-        ? `calendar-${date.getUTCFullYear()}`
+        ? `calendar-${leagueYearForDate(date)}`
         : 'unknown'
     gamesBySeason.set(seasonKey, (gamesBySeason.get(seasonKey) ?? 0) + 1)
   }
@@ -933,36 +1001,6 @@ export function calculateActivityPointsScore(
   }
 }
 
-export function calculateAchievementScore(
-  player: PlayerRatingPlayerState,
-  achievementDefs: ReturnType<typeof getResolvedLeagueSettings>['achievements'],
-) {
-  const counts = new Map<string, number>()
-  for (const achievement of player.earnedAchievements) {
-    counts.set(achievement.id, (counts.get(achievement.id) ?? 0) + 1)
-  }
-
-  let weightedValue = 0
-  for (const [achievementId, count] of counts.entries()) {
-    const definition = achievementDefs[achievementId]
-    if (!definition) continue
-    const rarityMultiplier = ACHIEVEMENT_RARITY_MULTIPLIER[definition.rarity] ?? 1
-    const repetitionValue = definition.repeatable
-      ? [...Array(count)].reduce((sum, _unused, index) => sum + definition.points / (1 + index * 0.8), 0)
-      : definition.points
-    weightedValue += repetitionValue * rarityMultiplier
-  }
-
-  const rawValue = Math.min(weightedValue, 18)
-  return {
-    rawValue,
-    normalizedScore: normalizeScore(rawValue, 0, 18),
-    weightedValue: round3(weightedValue),
-    uniqueAchievements: counts.size,
-    totalUnlocks: player.earnedAchievements.length,
-  }
-}
-
 export function calculateClutchScore(gameContexts: RatingGameContext[]) {
   const clutchValues = gameContexts.map((context) => {
     const winBonus = context.ownRecord.placement === 1
@@ -976,7 +1014,7 @@ export function calculateClutchScore(gameContexts: RatingGameContext[]) {
 
   return {
     rawValue,
-    normalizedScore: normalizeScore(rawValue, 0, 2.5),
+    normalizedScore: normalizeScore(rawValue, 0, CLUTCH_MAX),
     averageWinBonus: round3(average(clutchValues.map((entry) => entry.winBonus))),
     averageOutperformBonus: round3(average(clutchValues.map((entry) => entry.outperformBonus))),
     averagePlayerRatingGap: round3(average(gameContexts.map((context) => context.playerRatingGap))),
@@ -988,16 +1026,15 @@ function buildFactorDetails(
   player: PlayerRatingPlayerState,
   breakdown: Record<PlayerRatingBreakdownKey, RatingBreakdownEntry>,
   factors: Record<PlayerRatingBreakdownKey, ScoreResult & Record<string, number>>,
-  settings: ReturnType<typeof getResolvedLeagueSettings>,
 ) {
-  return {
+  const details = {
     recentPerformance: buildFactorDetail(
       'recentPerformance',
       breakdown.recentPerformance,
       [
-        `last 10 avg: ${round3(factors.recentPerformance.last10Average ?? 0)}`,
-        `last 25 avg: ${round3(factors.recentPerformance.last25Average ?? 0)}`,
-        `current season avg: ${round3(factors.recentPerformance.seasonAverage ?? 0)}`,
+        `last 10 avg: ${formatAveragePoints(factors.recentPerformance.last10Average)}`,
+        `last 25 avg: ${formatAveragePoints(factors.recentPerformance.last25Average)}`,
+        `current season avg: ${formatAveragePoints(factors.recentPerformance.seasonAverage)}`,
         'raw = last10*0.3 + last25*0.6 + season*0.1',
       ],
     ),
@@ -1005,7 +1042,7 @@ function buildFactorDetails(
       'allTimePerformance',
       breakdown.allTimePerformance,
       [
-        `adjusted avg points: ${round3(factors.allTimePerformance.adjustedAverage ?? 0)}`,
+        `adjusted avg points: ${formatAveragePoints(factors.allTimePerformance.adjustedAverage)}`,
         `sample confidence: ${Math.round((factors.allTimePerformance.confidenceMultiplier ?? 0) * 100)}%`,
         'raw = adjusted average * confidence',
       ],
@@ -1014,7 +1051,7 @@ function buildFactorDetails(
       'seasonPoints',
       breakdown.seasonPoints,
       [
-        `season avg points: ${round3(factors.seasonPoints.seasonAverage ?? 0)}`,
+        `season avg points: ${formatAveragePoints(factors.seasonPoints.seasonAverage)}`,
         `played seasons counted: ${Math.round(factors.seasonPoints.playedSeasons ?? 0)}`,
         (factors.seasonPoints.usesConfiguredSeasons ?? 0) > 0
           ? `configured seasons available: ${Math.round(factors.seasonPoints.configuredSeasons ?? 0)}`
@@ -1027,6 +1064,7 @@ function buildFactorDetails(
       [
         `wins: ${Math.round(factors.winRate.wins ?? 0)}`,
         `games played: ${Math.round(factors.winRate.gamesPlayed ?? 0)}`,
+        ...((factors.winRate.draws ?? 0) > 0 ? [`draws (shared 1st, not counted): ${Math.round(factors.winRate.draws ?? 0)}`] : []),
         `raw win rate: ${Math.round((factors.winRate.rawValue ?? 0) * 100)}%`,
       ],
     ),
@@ -1034,9 +1072,12 @@ function buildFactorDetails(
       'commanderMMRContext',
       breakdown.commanderMMRContext,
       [
+        `last game: expected ${round3(factors.commanderMMRContext.lastExpectedPlacement ?? 0)}, finished ${round3(factors.commanderMMRContext.lastPlacement ?? 0)}: ${formatPodDiff(factors.commanderMMRContext.lastChange ?? 0)}`,
+        `pod diff: ${formatPodDiff(factors.commanderMMRContext.podDiffBefore ?? 0)} → ${formatPodDiff(factors.commanderMMRContext.rawValue ?? 0)}`,
         `avg placement over/under expectation: ${round3(factors.commanderMMRContext.averagePerformanceDelta ?? 0)}`,
         `avg MMR gap vs pod: ${round3(factors.commanderMMRContext.averageMmrGap ?? 0)}`,
-        'positive values mean you beat MMR expectations',
+        'starts at 0; positive values mean you beat MMR expectations',
+        `commanders within ${COMMANDER_MMR_TIE_RANGE} MMR of each other count as equally strong; tied finishes count as the average of their places`,
       ],
     ),
     averageCommanderMMR: buildFactorDetail(
@@ -1050,6 +1091,9 @@ function buildFactorDetails(
         `fallback slots used: ${Math.round(factors.averageCommanderMMR.fallbackSlots ?? 0)}`,
         `MMR source: ${(factors.averageCommanderMMR.usePeakCommanderMmr ?? 0) > 0 ? 'peak ever' : 'current'}`,
         `eligible commanders: ${Math.round(factors.averageCommanderMMR.eligibleCommanders ?? 0)}`,
+        ...((factors.averageCommanderMMR.colorPenalty ?? 0) > 0
+          ? [`colour rule: a colour is missing, so the lowest counted commander (${round3(factors.averageCommanderMMR.colorPenaltyMmr ?? 0)} MMR) counts 0`]
+          : []),
         `commanders available: ${Math.round(factors.averageCommanderMMR.availableCommanders ?? 0)}`,
         'higher values mean your regular commander pool is stronger on average',
       ],
@@ -1061,16 +1105,6 @@ function buildFactorDetails(
         `counting games: ${Math.round(factors.activityPoints.countingGames ?? 0)}`,
         `qualifying seasons: ${Math.round(factors.activityPoints.qualifyingSeasons ?? 0)}/${Math.round(factors.activityPoints.totalSeasons ?? 0)}`,
         `maximum at: ${Math.round(factors.activityPoints.gamesForMax ?? 0)} counting games`,
-      ],
-    ),
-    achievements: buildFactorDetail(
-      'achievements',
-      breakdown.achievements,
-      [
-        `unique achievements: ${Math.round(factors.achievements.uniqueAchievements ?? 0)}`,
-        `total unlocks: ${Math.round(factors.achievements.totalUnlocks ?? 0)}`,
-        `weighted before cap: ${round3(factors.achievements.weightedValue ?? 0)}`,
-        'repeat unlocks decay and the category caps at 18',
       ],
     ),
     clutch: buildFactorDetail(
@@ -1094,6 +1128,8 @@ function buildFactorDetails(
       ],
     ),
   } satisfies Record<PlayerRatingBreakdownKey, PlayerRatingFactorDetail>
+  for (const key of FACTOR_KEYS) details[key].values = factors[key]
+  return details
 }
 
 function buildFactorDetail(
@@ -1111,6 +1147,7 @@ function buildFactorDetail(
     weight: breakdown.weight,
     weightedContribution: breakdown.weightedContribution,
     detailLines,
+    values: {},
   }
 }
 
@@ -1118,14 +1155,13 @@ function buildPartialPlayer(
   player: PlayerRatingPlayerState,
   records: PlayerRatingRecord[],
 ): PlayerRatingPlayerState {
-  const earnedAchievements = records.flatMap((record) => record.achievements)
+  const { wins, draws } = countWinsAndDraws(records)
   return {
     ...player,
     gamesPlayed: records.length,
-    baseWins: records.filter((record) => record.placement === 1).length,
+    baseWins: wins,
+    draws,
     totalPoints: round3(records.reduce((sum, record) => sum + record.finalPoints, 0)),
-    achievementPoints: round3(earnedAchievements.reduce((sum, achievement) => sum + achievement.points, 0)),
-    earnedAchievements,
   }
 }
 
@@ -1141,114 +1177,23 @@ function buildFallbackSnapshot(computation: RatingComputation) {
     weightedScore: computation.result.weightedScore,
     provisional: computation.result.provisional,
     gamesPlayed: 0,
-    confidenceMultiplier: computation.confidenceMultiplier,
     breakdown: computation.result.breakdown,
     factors: computation.factors,
   } satisfies PlayerRatingSnapshot
 }
 
-function calculateSimplePlayerMmrForPlayer(
-  playerName: string,
-  gameRecords: Record<string, Record<string, PlayerRatingRecord>>,
-  games: PlayerRatingGame[],
-) {
-  const playerRecords = getOrderedPlayerRecords(playerName, gameRecords, games)
-  if (playerRecords.length === 0) return 0
-  const ratings = calculateSimplePlayerMmrRatings(gameRecords, games)
-  return round3(ratings[playerName] ?? SIMPLE_PLAYER_MMR_INITIAL_RATING)
-}
-
-export function calculateSimplePlayerMmrRatings(
-  gameRecords: Record<string, Record<string, PlayerRatingRecord>>,
-  games: PlayerRatingGame[],
-) {
-  const ratings = new Map<string, number>()
-
-  for (const game of games) {
-    const podRecords = game.players
-      .map((player) => gameRecords[player.name]?.[game.gameId])
-      .filter((entry): entry is PlayerRatingRecord => Boolean(entry))
-      .map((record) => ({
-        playerName: record.playerName,
-        placement: record.placement,
-      }))
-
-    if (podRecords.length < 2) continue
-
-    const updates = calculateSimplePlayerMmrUpdates(
-      Object.fromEntries(ratings.entries()),
-      podRecords,
-    )
-
-    for (const update of updates) {
-      ratings.set(update.playerName, update.newRating)
-    }
-  }
-
-  return Object.fromEntries(ratings.entries()) as Record<string, number>
-}
-
-export function calculateSimplePlayerMmrUpdates(
-  currentRatings: Record<string, number>,
-  podRecords: SimplePlayerMmrPodRecord[],
-): SimplePlayerMmrUpdate[] {
-  if (podRecords.length < 2) return []
-
-  return podRecords.map((record) => {
-    const currentRating = currentRatings[record.playerName] ?? SIMPLE_PLAYER_MMR_INITIAL_RATING
-    let actualScore = 0
-    let expectedScore = 0
-
-    for (const opponent of podRecords) {
-      if (opponent.playerName === record.playerName) continue
-
-      const opponentRating = currentRatings[opponent.playerName] ?? SIMPLE_PLAYER_MMR_INITIAL_RATING
-      expectedScore += 1 / (1 + 10 ** ((opponentRating - currentRating) / 400))
-
-      if (record.placement < opponent.placement) actualScore += 1
-      else if (record.placement === opponent.placement) actualScore += 0.5
-    }
-
-    const perOpponentK = SIMPLE_PLAYER_MMR_K_FACTOR / Math.max(1, podRecords.length - 1)
-    const delta = perOpponentK * (actualScore - expectedScore)
-
-    return {
-      playerName: record.playerName,
-      delta: round3(delta),
-      newRating: round3(currentRating + delta),
-    }
-  })
-}
 
 function createZeroBreakdown(): Record<PlayerRatingBreakdownKey, RatingBreakdownEntry> {
-  return {
-    recentPerformance: buildBreakdownEntry(0, 0, 0),
-    allTimePerformance: buildBreakdownEntry(0, 0, 0),
-    seasonPoints: buildBreakdownEntry(0, 0, 0),
-    winRate: buildBreakdownEntry(0, 0, 0),
-    commanderMMRContext: buildBreakdownEntry(0, 0, 0),
-    averageCommanderMMR: buildBreakdownEntry(0, 0, 0),
-    activityPoints: buildBreakdownEntry(0, 0, 0),
-    achievements: buildBreakdownEntry(0, 0, 0),
-    clutch: buildBreakdownEntry(0, 0, 0),
-    commanderDiversity: buildBreakdownEntry(0, 0, 0),
-  }
+  return Object.fromEntries(
+    FACTOR_KEYS.map((key) => [key, buildBreakdownEntry(0, 0, 0)]),
+  ) as Record<PlayerRatingBreakdownKey, RatingBreakdownEntry>
 }
 
 function createZeroFactorDetails(): Record<PlayerRatingBreakdownKey, PlayerRatingFactorDetail> {
   const breakdown = createZeroBreakdown()
-  return {
-    recentPerformance: buildFactorDetail('recentPerformance', breakdown.recentPerformance, ['Not used in simple player MMR mode.']),
-    allTimePerformance: buildFactorDetail('allTimePerformance', breakdown.allTimePerformance, ['Not used in simple player MMR mode.']),
-    seasonPoints: buildFactorDetail('seasonPoints', breakdown.seasonPoints, ['Not used in simple player MMR mode.']),
-    winRate: buildFactorDetail('winRate', breakdown.winRate, ['Not used in simple player MMR mode.']),
-    commanderMMRContext: buildFactorDetail('commanderMMRContext', breakdown.commanderMMRContext, ['Not used in simple player MMR mode.']),
-    averageCommanderMMR: buildFactorDetail('averageCommanderMMR', breakdown.averageCommanderMMR, ['Not used in simple player MMR mode.']),
-    activityPoints: buildFactorDetail('activityPoints', breakdown.activityPoints, ['Not used in simple player MMR mode.']),
-    achievements: buildFactorDetail('achievements', breakdown.achievements, ['Not used in simple player MMR mode.']),
-    clutch: buildFactorDetail('clutch', breakdown.clutch, ['Not used in simple player MMR mode.']),
-    commanderDiversity: buildFactorDetail('commanderDiversity', breakdown.commanderDiversity, ['Not used in simple player MMR mode.']),
-  }
+  return Object.fromEntries(
+    FACTOR_KEYS.map((key) => [key, buildFactorDetail(key, breakdown[key], [])]),
+  ) as Record<PlayerRatingBreakdownKey, PlayerRatingFactorDetail>
 }
 
 // `toLocaleDateString` builds a new formatter on every call; reuse one instead.
@@ -1272,6 +1217,18 @@ function formatSnapshotDate(value: string | Date | undefined) {
   return label
 }
 
+const FACTOR_KEYS: PlayerRatingBreakdownKey[] = [
+  'recentPerformance',
+  'allTimePerformance',
+  'seasonPoints',
+  'winRate',
+  'commanderMMRContext',
+  'averageCommanderMMR',
+  'activityPoints',
+  'clutch',
+  'commanderDiversity',
+]
+
 const FACTOR_META: Record<PlayerRatingBreakdownKey, { label: string, description: string, formula: string }> = {
   recentPerformance: {
     label: 'Recent Form',
@@ -1290,13 +1247,13 @@ const FACTOR_META: Record<PlayerRatingBreakdownKey, { label: string, description
   },
   winRate: {
     label: 'Win Rate',
-    description: 'How often you actually convert games into wins.',
-    formula: 'Normalize(wins / games played) × weight',
+    description: 'How often you actually convert games into wins. A draw (shared 1st place) counts as neither a win nor a loss.',
+    formula: 'Normalize(wins / (games played - draws)) × weight',
   },
   commanderMMRContext: {
-    label: 'Finishes Against Stronger Commanders',
-    description: 'Rewards beating the placement your commander MMR predicted against the pod you faced.',
-    formula: 'Normalize(avg(expected placement - actual placement)) × weight',
+    label: 'Pod Diff',
+    description: 'Starts at 0. Every game adds the placements you finished above the one your commander MMR predicted against the pod, or takes those you finished below it.',
+    formula: 'Normalize(sum of (expected placement - actual placement)) × weight',
   },
   averageCommanderMMR: {
     label: 'Average Commander MMR',
@@ -1307,11 +1264,6 @@ const FACTOR_META: Record<PlayerRatingBreakdownKey, { label: string, description
     label: 'Activity',
     description: 'Rewards games played regardless of performance. Every game counts toward the configured maximum.',
     formula: 'Normalize(counting games / games for maximum) × weight',
-  },
-  achievements: {
-    label: 'Achievements',
-    description: 'Unique and rare achievements matter most, with repeatable ones decaying and a hard cap applied.',
-    formula: 'Normalize(min(weighted achievement value, 18)) × weight',
   },
   clutch: {
     label: 'Finishes Against Stronger Players',
@@ -1372,8 +1324,9 @@ function buildGameContexts(
         ? clamp((mmrGap / 600) * modifierCap, -modifierCap, modifierCap)
         : 0
       const adjustedBaselinePoints = round3(record.basePoints * (1 + modifierPercent / 100))
-      const expectedPlacement = getExpectedPlacementFromCommanderMMR(record.commanderMMRBefore, podRecords)
-      const performanceDelta = expectedPlacement - record.placement
+      const expectedPlacement = getExpectedPlacementFromCommanderMMR(record, podRecords)
+      const effectivePlacement = getSharedPlacementAverage(record, podRecords)
+      const performanceDelta = expectedPlacement - effectivePlacement
       const averageOpponentPlayerRating = average(opponents.map((entry) => entry.ratingBefore ?? 0))
       const ownPlayerRating = record.ratingBefore ?? 0
       const playerRatingGap = averageOpponentPlayerRating - ownPlayerRating
@@ -1385,6 +1338,7 @@ function buildGameContexts(
         opponents,
         adjustedBaselinePoints,
         expectedPlacement,
+        effectivePlacement,
         performanceDelta,
         mmrGap,
         averageOpponentCommanderMMR,
@@ -1419,14 +1373,58 @@ function getOrderedPlayerRecords(
     .sort((a, b) => (order.get(a.gameId) ?? Number.MAX_SAFE_INTEGER) - (order.get(b.gameId) ?? Number.MAX_SAFE_INTEGER))
 }
 
+/**
+ * Commanders whose MMR is this close (or closer) count as equally strong when
+ * pod diff predicts placements: 1499 and 1500 both expect 1st.
+ */
+export const COMMANDER_MMR_TIE_RANGE = 50
+
+/**
+ * The placement commander MMR predicts for each commander of a pod (same order).
+ *
+ * - A commander more than COMMANDER_MMR_TIE_RANGE stronger puts this one a full place back.
+ * - Commanders within reach of each other count as equally strong and share the
+ *   better place: 1500 and 1499 both expect 1st.
+ * - Where that equality does not carry through the pod (one of the two is within reach
+ *   of a third commander the other is not), the weaker of the two is half a place back:
+ *   1500 / 1470 / 1440 / 1400 expect 1, 1.5, 2.5, 3.5.
+ */
+export function expectedPlacementsFromCommanderMmr(mmrs: number[], tieRange = COMMANDER_MMR_TIE_RANGE) {
+  const within = (a: number, b: number) => Math.abs(mmrs[a]! - mmrs[b]!) <= tieRange
+  // Whether a and b are within reach of the same other commanders.
+  const sameCompany = (a: number, b: number) =>
+    mmrs.every((_, other) => other === a || other === b || within(a, other) === within(b, other))
+
+  return mmrs.map((own, index) => {
+    let expected = 1
+    mmrs.forEach((other, otherIndex) => {
+      if (otherIndex === index || other <= own) return
+      if (other - own > tieRange) expected += 1
+      else if (!sameCompany(index, otherIndex)) expected += 0.5
+    })
+    return expected
+  })
+}
+
 function getExpectedPlacementFromCommanderMMR(
-  ownMmr: number,
+  ownRecord: PlayerRatingRecord,
   podRecords: PlayerRatingRecord[],
 ) {
-  if (podRecords.length === 0) return 1
-  const higher = podRecords.filter((record) => record.commanderMMRBefore > ownMmr).length
-  const tied = podRecords.filter((record) => record.commanderMMRBefore === ownMmr).length
-  return 1 + higher + Math.max(0, tied - 1) / 2
+  const pod = podRecords.includes(ownRecord) ? podRecords : [...podRecords, ownRecord]
+  const mmrs = pod.map((record) => record.commanderMMRBefore)
+  return expectedPlacementsFromCommanderMmr(mmrs)[pod.indexOf(ownRecord)] ?? 1
+}
+
+/**
+ * Tied finishers share the places their tie covers, so pod diff counts the
+ * average of those places: two players dying first in a pod of four both
+ * finish 3.5, not 3rd.
+ */
+function getSharedPlacementAverage(record: PlayerRatingRecord, podRecords: PlayerRatingRecord[]) {
+  const share = podRecords.length > 0
+    ? podRecords.filter((entry) => entry.placement === record.placement).length
+    : (record.placementShare ?? 1)
+  return record.placement + (Math.max(1, share) - 1) / 2
 }
 
 function getExpectedPlacementFromPlayerRating(
@@ -1451,7 +1449,7 @@ function getCurrentSeasonYear(gamesById: Map<string, PlayerRatingGame>) {
   const latest = [...gamesById.values()].at(-1)
   if (!latest) return null
   const date = new Date(latest.date)
-  return Number.isNaN(date.getTime()) ? null : date.getUTCFullYear()
+  return Number.isNaN(date.getTime()) ? null : leagueYearForDate(date)
 }
 
 function getCurrentSeasonRange(
@@ -1464,6 +1462,18 @@ function getCurrentSeasonRange(
   return seasons.find((season) => now >= season.startMs && now <= season.endMs)
     ?? seasons.filter((season) => season.startMs <= now).at(-1)
     ?? null
+}
+
+/**
+ * A pod diff as shown to players, with a sign: "+12", "−3", "+1.5". Placements are whole,
+ * but tied commanders share their expected places, so halves occur.
+ */
+export function formatPodDiff(value: number) {
+  const rounded = Math.round(value * 10) / 10
+  const text = Math.abs(rounded).toLocaleString('en-US', { maximumFractionDigits: 1 })
+  if (rounded > 0) return `+${text}`
+  if (rounded < 0) return `−${text}`
+  return '0'
 }
 
 function average(values: number[]) {

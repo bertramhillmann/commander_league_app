@@ -1,18 +1,15 @@
 import mongoose from 'mongoose'
 
-let isConnected = false
+let connecting: Promise<typeof mongoose> | undefined
 
 export async function connectToDatabase(): Promise<void> {
-  if (isConnected) return
-
-  const config = useRuntimeConfig()
-  const uri = config.mongodbUri
-
-  if (!uri) {
-    throw new Error('MONGODB_URI is not set in environment variables')
+  if (mongoose.connection.readyState === 1) return
+  if (!connecting) {
+    const uri = useRuntimeConfig().mongodbUri
+    if (!uri) throw new Error('MONGODB_URI is not set in environment variables')
+    connecting = mongoose.connect(uri).finally(() => {
+      connecting = undefined
+    })
   }
-
-  await mongoose.connect(uri)
-  isConnected = true
-  console.log('[MongoDB] Connected successfully')
+  await connecting
 }

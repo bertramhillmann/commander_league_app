@@ -1,9 +1,12 @@
 import { connectToDatabase } from '../../../../utils/mongoose'
 import { Player } from '../../../../models/Player'
-import { addCardsToPlayerCardpool, normalizeCardNames } from '../../../../utils/playerData'
+import { normalizeCardNames } from '../../../../utils/playerData'
+import { loosterCardPrinting, syncPurchaseCards } from '../../../../utils/cardpoolCards'
 import { getPlayerSession, isAdminUser } from '../../../../utils/playerAuth'
 import { flattenPlayerPurchases, normalizeCardPrintings, normalizeEuroPrice, parseCardListInput, parsePurchaseDate } from '../../../../utils/purchases'
+import { assertStandardSet, standardSetsOnly } from '../../../../utils/standardSetRestriction'
 import { formatPlayerName } from '~/utils/playerNames'
+import { isLoosterPending } from '~/utils/loosterWitness'
 
 type PurchaseBody = {
   name?: string
@@ -45,6 +48,14 @@ export default defineEventHandler(async (event) => {
 
   await connectToDatabase()
 
+  // With the shop setting on, a Looster moved to another set has to name one that was once
+  // Standard legal. Older Loosters keep their set while they are edited otherwise.
+  if (type === 'looster' && await standardSetsOnly()) {
+    const stored = await Player.findOne({ name: playerName, 'purchases._id': purchaseId }, { 'purchases.$': 1 }).lean()
+    const storedSet = (stored?.purchases?.[0]?.set ?? '').trim().toLowerCase()
+    if (set.toLowerCase() !== storedSet) assertStandardSet(set, 'Looster')
+  }
+
   const updateResult = await Player.updateOne(
     {
       name: playerName,
@@ -68,9 +79,13 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 404, statusMessage: 'Purchase not found' })
   }
 
-  await addCardsToPlayerCardpool(playerName, cards)
-
   const player = await Player.findOne({ name: playerName }).lean()
+  // A Looster still waiting for its witness keeps its cards out of the cardpool until confirmed.
+  const saved = player?.purchases?.find((purchase) => String((purchase as unknown as { _id: unknown })._id) === purchaseId)
+  if (!isLoosterPending(saved ?? {})) {
+    await syncPurchaseCards(playerName, purchaseId, cards, (name) => loosterCardPrinting(name, cardPrintings, set))
+  }
+
   return {
     ok: true,
     playerName,

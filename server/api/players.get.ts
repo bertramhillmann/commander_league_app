@@ -21,13 +21,28 @@ function ensureLoginPlayers(playerLogins: string | undefined) {
   return ensuredLoginPlayers.done
 }
 
-export default defineEventHandler(async () => {
+/**
+ * The players of the current league, by name. Dormant players are left out, so
+ * pickers (new game, shop, trades) only offer active ones.
+ * `?details=1` lists every player instead, as `{ name, dormant }`: the league
+ * computation needs all names to replay old games of dormant players.
+ */
+export default defineEventHandler(async (event) => {
   const config = useRuntimeConfig()
+  const details = ['1', 'true'].includes(String(getQuery(event).details ?? ''))
 
   await connectToDatabase()
   await ensureLoginPlayers(config.playerLogins)
 
-  const players = await Player.find({})
+  if (details) {
+    const players = await Player.find({})
+      .sort({ name: 1 })
+      .select('name dormant')
+      .lean()
+    return players.map((player) => ({ name: player.name, dormant: Boolean(player.dormant) }))
+  }
+
+  const players = await Player.find({ dormant: { $ne: true } })
     .sort({ name: 1 })
     .select('name')
     .lean()

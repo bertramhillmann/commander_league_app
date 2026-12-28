@@ -1,5 +1,6 @@
+import { formatAveragePoints } from '~/utils/averagePoints'
 import type { LeagueStanding, PlayerGameRecord, ProcessedGame, ProcessedGamePlayer } from '~/composables/useLeagueState'
-import { buildLeagueSeasonRanges, getResolvedLeagueSettings, hasActiveSeasonalRanking } from '~/utils/leagueSettings'
+import { buildLeagueSeasonRanges, getResolvedLeagueSettings, hasActiveSeasons } from '~/utils/leagueSettings'
 
 export type CommanderTitleId =
   | 'chaotic_force'
@@ -554,7 +555,7 @@ function evaluateTitle(
         lastRate <= 0.12 &&
         placementStdDev <= 0.8
       ) {
-        return `It quietly outperforms baseline scoring while almost never collapsing, pairing ${fmt(avgBasePoints)} avg points with only ${Math.round(lastRate * 100)}% last places.`
+        return `It quietly outperforms baseline scoring while almost never collapsing, pairing ${formatAveragePoints(avgBasePoints)} avg points with only ${Math.round(lastRate * 100)}% last places.`
       }
       return null
     case 'calculated_pressure':
@@ -691,7 +692,7 @@ function evaluateTitle(
         avgBasePoints <= playerAvgBasePoints * 0.78 &&
         firstRate <= Math.min(leagueWinRate * 0.75, playerWinRate * 0.75 || 1)
       ) {
-        return `Average points trail both the league (${fmt(leagueAvgBasePoints)}) and the player baseline (${fmt(playerAvgBasePoints)}).`
+        return `Average points trail both the league (${formatAveragePoints(leagueAvgBasePoints)}) and the player baseline (${formatAveragePoints(playerAvgBasePoints)}).`
       }
       return null
     case 'wayward_apprentice':
@@ -753,8 +754,8 @@ function getSeasonChampionIndexes(
   allRecords: PlayerGameRecord[],
   games: Pick<ProcessedGame, 'gameId' | 'date'>[],
 ): number[] {
-  const seasonalRanking = getResolvedLeagueSettings().standings.seasonalRanking
-  if (!hasActiveSeasonalRanking(seasonalRanking)) return []
+  const seasonalRanking = getResolvedLeagueSettings().seasons
+  if (!hasActiveSeasons(seasonalRanking)) return []
 
   const timestampByGameId = new Map(games.map((game) => [game.gameId, new Date(game.date).getTime()]))
   const minimumGames = 3

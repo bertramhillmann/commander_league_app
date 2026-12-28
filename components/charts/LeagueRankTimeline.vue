@@ -94,10 +94,10 @@ function buildConfig(): ChartConfiguration<'line' | 'scatter'> {
           backgroundColor: 'rgba(44, 156, 106, 0.12)',
           tension: 0.24,
           borderWidth: props.compact ? 1.6 : 1.9,
-          pointRadius: props.compact ? 1.5 : 2.1,
-          pointHoverRadius: props.compact ? 3 : 3.6,
-          pointBackgroundColor: '#2c9c6a',
-          pointBorderColor: '#242438',
+          pointRadius: props.points.map((point) => pointRadius(point)),
+          pointHoverRadius: props.compact ? 3 : 4,
+          pointBackgroundColor: props.points.map((point) => pointColor(point)),
+          pointBorderColor: '#13110f',
           pointBorderWidth: 0.9,
           fill: false,
         },
@@ -128,11 +128,11 @@ function buildConfig(): ChartConfiguration<'line' | 'scatter'> {
         legend: { display: false },
         tooltip: {
           displayColors: false,
-          backgroundColor: 'rgba(36, 36, 56, 0.96)',
+          backgroundColor: 'rgba(18, 16, 14, 0.96)',
           borderColor: 'rgba(44, 156, 106, 0.24)',
           borderWidth: 1,
-          titleColor: '#f3f3ff',
-          bodyColor: '#c8c8df',
+          titleColor: '#f1ebe0',
+          bodyColor: '#cfc5b4',
           padding: 10,
           callbacks: {
             title(items) {
@@ -143,9 +143,11 @@ function buildConfig(): ChartConfiguration<'line' | 'scatter'> {
             label(item: TooltipItem<'line' | 'scatter'>) {
               const point = props.points[item.dataIndex]
               if (!point) return ''
-              const bits = [`Rank ${point.rank} of ${point.totalPlayers}`, `${fmt(point.totalScore)} score`]
-              if (!point.participated) bits.push('Did not participate')
-              return bits.join(' • ')
+              const rank = [`Rank ${point.rank} of ${point.totalPlayers}`, `${fmt(point.totalScore)} score`].join(' • ')
+              const result = point.placement === null
+                ? 'Did not participate'
+                : [`Finished ${point.placement} of ${point.playerCount}`, point.commander].filter(Boolean).join(' • ')
+              return [rank, result]
             },
           },
         },
@@ -155,7 +157,7 @@ function buildConfig(): ChartConfiguration<'line' | 'scatter'> {
           grid: { display: false },
           border: { display: false },
           ticks: {
-            color: 'rgba(136, 136, 170, 0.72)',
+            color: 'rgba(142, 135, 124, 0.72)',
             maxRotation: 0,
             autoSkip: true,
             maxTicksLimit: 5,
@@ -168,7 +170,7 @@ function buildConfig(): ChartConfiguration<'line' | 'scatter'> {
           max: maxRank.value + 0.5,
           ticks: {
             autoSkip: false,
-            color: 'rgba(136, 136, 170, 0.78)',
+            color: 'rgba(142, 135, 124, 0.78)',
             callback(value) {
               const numericValue = Number(value)
               if (!Number.isInteger(numericValue)) return ''
@@ -178,7 +180,7 @@ function buildConfig(): ChartConfiguration<'line' | 'scatter'> {
             padding: 6,
           },
           grid: {
-            color: 'rgba(136, 136, 170, 0.1)',
+            color: 'rgba(142, 135, 124, 0.1)',
             drawTicks: false,
           },
           border: { display: false, dash: [2, 3] },
@@ -187,6 +189,24 @@ function buildConfig(): ChartConfiguration<'line' | 'scatter'> {
     },
     plugins: [missedGamePlugin],
   }
+}
+
+function isLastPlace(point: LeagueRankTimelinePoint) {
+  return point.placement !== null && point.placement === point.playerCount
+}
+
+// Dots show the game's result: first place yellow, last place red, missed games gray.
+function pointColor(point: LeagueRankTimelinePoint) {
+  if (point.placement === null) return '#8e877c'
+  if (point.placement === 1) return '#f5c93b'
+  if (isLastPlace(point)) return '#e5404a'
+  return '#2c9c6a'
+}
+
+function pointRadius(point: LeagueRankTimelinePoint) {
+  const highlighted = point.placement === 1 || isLastPlace(point)
+  if (props.compact) return highlighted ? 2.2 : 1.5
+  return highlighted ? 3.2 : 2.1
 }
 
 const missedGamePlugin: Plugin<'line' | 'scatter'> = {
@@ -204,7 +224,7 @@ const missedGamePlugin: Plugin<'line' | 'scatter'> = {
     datasetMeta.data.forEach((element, index) => {
       const point = props.points[index]
       if (point?.participated) return
-      ctx.fillStyle = 'rgba(136, 136, 170, 0.88)'
+      ctx.fillStyle = 'rgba(142, 135, 124, 0.88)'
       ctx.fillText('x', element.x, element.y - 9)
     })
 
@@ -221,7 +241,6 @@ function fmt(n: number) {
 <style lang="scss" scoped>
 .league-chart {
   background: rgba($color-bg-elevated, 0.45);
-  border: 1px solid $border-color;
   border-radius: $border-radius-lg;
   padding: $spacing-2 $spacing-3;
   display: flex;

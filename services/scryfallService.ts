@@ -1,5 +1,6 @@
-const BASE_URL = 'https://api.scryfall.com'
 const COLLECTION_CHUNK_SIZE = 75
+// Lookup requests running side by side (a large cardpool needs a dozen of them).
+const LOOKUP_CONCURRENCY = 4
 const CARD_STORAGE_KEY = 'scryfall-card-cache:v3'
 const LEGACY_CARD_STORAGE_KEYS = ['scryfall-card-cache:v2']
 const SET_STORAGE_KEY = 'scryfall-set-cache:v2'
@@ -12,21 +13,7 @@ const PERSIST_DELAY_MS = 1500
 const MAX_PERSISTED_CARDS = 3000
 // Cards Scryfall definitively reported as unknown are not asked for again for a while.
 const NOT_FOUND_TTL_MS = 12 * 60 * 60 * 1000
-
-// Scryfall asks for 50-100 ms of delay between requests sent in a single-threaded
-// manner (~10 req/s). All outbound requests share one queue so bursts from unrelated
-// callers (shop, dashboard, sidebar, deck views, ...) never stack up concurrently.
-const MIN_REQUEST_INTERVAL_MS = 110
-const MAX_RATE_LIMIT_RETRIES = 4
-
-// Scryfall rejects requests carrying a generic HTTP-library User-Agent (e.g. Node's
-// default) with a 400 "generic_user_agent" error. Server-side requests need an explicit
-// override; browsers ignore this header (forbidden to override) and send their own, which
-// Scryfall already accepts.
-const SCRYFALL_HEADERS = {
-  'User-Agent': 'CmdApp/1.0 (+https://github.com/)',
-  Accept: 'application/json',
-}
+const CARD_TTL_MS = 24 * 60 * 60 * 1000
 
 export interface ScryfallCard {
   id: string
@@ -48,22 +35,14 @@ export interface ScryfallCard {
   }[]
   type_line: string
   oracle_text?: string
+  // The card catalog keeps only the tokens a card makes: { id, name }.
+  all_parts?: Array<{ id: string, name: string }>
   colors?: string[]
   color_identity: string[]
   set: string
   set_name: string
   rarity: string
   scryfall_uri: string
-}
-
-interface ScryfallCollectionResponse {
-  data: ScryfallCard[]
-}
-
-interface ScryfallSearchResponse {
-  data: ScryfallCard[]
-  has_more?: boolean
-  next_page?: string
 }
 
 interface FetchCardsByNameOptions {
@@ -74,6 +53,7 @@ interface FetchCardsByNameOptions {
 export interface ScryfallCardIdentifier {
   name: string
   setCode?: string
+  id?: string
 }
 
 export interface ScryfallSet {
@@ -89,7 +69,7 @@ interface NotFoundEntry {
   notFoundAt: number
 }
 
-type CardCacheEntry = ScryfallCard | NotFoundEntry
+type CardCacheEntry = (ScryfallCard & { cachedAt?: number }) | NotFoundEntry
 
 /** The outcome of a lookup: `definitive` is false for network / rate-limit failures. */
 interface CardLookup {
@@ -99,6 +79,9 @@ interface CardLookup {
 
 // Module-level cache persists for the lifetime of the page.
 const cache = new Map<string, CardCacheEntry>()
+// Exact printings by Scryfall id, kept for this visit only: a cardpool can have
+// more of them than localStorage holds.
+const printingCache = new Map<string, ScryfallCard & { cachedAt: number }>()
 const setCache = new Map<string, ScryfallSet | null>()
 const pendingCardRequests = new Map<string, Promise<ScryfallCard | null>>()
 const pendingSetRequests = new Map<string, Promise<ScryfallSet | null>>()
@@ -116,10 +99,6 @@ function getCardCacheKey(name: string, setCode?: string) {
   const normalizedName = normalizeCardName(name)
   const normalizedSetCode = normalizeSetCode(setCode ?? '')
   return normalizedSetCode ? `${normalizedSetCode}::${normalizedName}` : normalizedName
-}
-
-function escapeScryfallQueryValue(value: string) {
-  return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
 }
 
 /**
@@ -268,7 +247,9 @@ function persistCardCache() {
   const now = Date.now()
   // Map order is insertion order, so the newest entries are kept.
   const entries = [...cache.entries()]
-    .filter(([, entry]) => !isNotFoundEntry(entry) || now - entry.notFoundAt < NOT_FOUND_TTL_MS)
+    .filter(([, entry]) => isNotFoundEntry(entry)
+      ? now - entry.notFoundAt < NOT_FOUND_TTL_MS
+      : Boolean(entry.cachedAt && now - entry.cachedAt < CARD_TTL_MS))
     .slice(-MAX_PERSISTED_CARDS)
 
   try {
@@ -296,7 +277,7 @@ function setCardCache(cacheKey: string, lookup: CardLookup) {
   // Re-inserting moves the entry to the end, so eviction drops the least recently fetched.
   cache.delete(cacheKey)
   if (lookup.card) {
-    cache.set(cacheKey, toCachedCard(lookup.card))
+    cache.set(cacheKey, { ...toCachedCard(lookup.card), cachedAt: Date.now() })
   } else if (lookup.definitive) {
     cache.set(cacheKey, { notFoundAt: Date.now() })
   } else {
@@ -319,7 +300,17 @@ function getCachedCardBySet(name: string, setCode?: string): ScryfallCard | null
     cache.delete(key)
     return undefined
   }
+  if (!entry.cachedAt || Date.now() - entry.cachedAt >= CARD_TTL_MS) {
+    cache.delete(key)
+    return undefined
+  }
   return entry
+}
+
+/** `undefined` = needs a request; printings not found are always asked for again. */
+function getCachedPrinting(id: string): ScryfallCard | undefined {
+  const entry = printingCache.get(id.toLowerCase())
+  return entry && Date.now() - entry.cachedAt < CARD_TTL_MS ? entry : undefined
 }
 
 function setSetCacheEntry(code: string, set: ScryfallSet | null) {
@@ -343,259 +334,67 @@ function chunk<T>(items: T[], size: number) {
   return chunks
 }
 
-function sleep(ms: number) {
-  return new Promise<void>((resolve) => setTimeout(resolve, ms))
-}
-
-// Serializes every outbound Scryfall request behind a single tail promise so
-// concurrent callers (e.g. several components preloading images at once) still
-// only ever send one request per MIN_REQUEST_INTERVAL_MS, app-wide.
-let requestQueueTail: Promise<void> = Promise.resolve()
-let lastRequestStartedAt = 0
-
-function scheduleSlot(): Promise<void> {
-  const slot = requestQueueTail.then(async () => {
-    const wait = Math.max(0, lastRequestStartedAt + MIN_REQUEST_INTERVAL_MS - Date.now())
-    if (wait > 0) await sleep(wait)
-    lastRequestStartedAt = Date.now()
-  })
-  // Keep the chain alive even if this slot's request later throws.
-  requestQueueTail = slot.catch(() => {})
-  return slot
-}
-
-function getResponseStatus(error: unknown): number | undefined {
-  return (error as { response?: { status?: number } } | undefined)?.response?.status
-}
-
-function isNotFoundError(error: unknown) {
-  return getResponseStatus(error) === 404
-}
-
-function getRetryAfterMs(error: unknown): number | null {
-  const headers = (error as { response?: { headers?: Headers } } | undefined)?.response?.headers
-  const retryAfterHeader = headers?.get?.('retry-after')
-  if (!retryAfterHeader) return null
-  const seconds = Number(retryAfterHeader)
-  return Number.isFinite(seconds) ? seconds * 1000 : null
-}
-
-/**
- * Runs a Scryfall request through the shared throttle queue, retrying with
- * backoff (honoring Retry-After when present) if Scryfall responds with 429.
- */
-async function scryfallFetch<T>(request: () => Promise<T>, attempt = 0): Promise<T> {
-  await scheduleSlot()
-
-  try {
-    return await request()
-  } catch (error) {
-    if (attempt < MAX_RATE_LIMIT_RETRIES && getResponseStatus(error) === 429) {
-      const backoffMs = getRetryAfterMs(error) ?? MIN_REQUEST_INTERVAL_MS * 2 ** (attempt + 2)
-      await sleep(backoffMs)
-      return scryfallFetch(request, attempt + 1)
-    }
-    throw error
-  }
-}
-
-/**
- * Whether a collection result is the requested card. Double-faced cards are
- * returned as "Front // Back", but are usually requested by their front face.
- */
-function matchesRequestedName(card: ScryfallCard, name: string) {
-  const requested = normalizeCardName(name)
-  const cardName = normalizeCardName(card.name)
-  return cardName === requested
-    || cardName.startsWith(`${requested} // `)
-    || Boolean(card.card_faces?.some((face) => normalizeCardName(face.name) === requested))
-}
-
-async function requestCardByName(name: string, setCode?: string): Promise<CardLookup> {
-  if (setCode) {
-    const normalizedSetCode = normalizeSetCode(setCode)
-
-    try {
-      const response = await scryfallFetch(() => $fetch<ScryfallCollectionResponse>(`${BASE_URL}/cards/collection`, {
-        method: 'POST',
-        headers: SCRYFALL_HEADERS,
-        body: {
-          identifiers: [{ name, set: normalizedSetCode }],
-        },
-      }))
-
-      const match = response.data.find((card) => (
-        normalizeCardName(card.name) === normalizeCardName(name)
-        && normalizeSetCode(card.set) === normalizedSetCode
-      )) ?? null
-
-      if (match) return { card: match, definitive: true }
-    } catch {
-      // Fall back to a set-scoped search below.
-    }
-
-    try {
-      const response = await scryfallFetch(() => $fetch<ScryfallSearchResponse>(`${BASE_URL}/cards/search`, {
-        headers: SCRYFALL_HEADERS,
-        params: {
-          q: `!"${escapeScryfallQueryValue(name)}" set:${normalizedSetCode}`,
-        },
-      }))
-
-      const match = response.data.find((card) => (
-        normalizeCardName(card.name) === normalizeCardName(name)
-        && normalizeSetCode(card.set) === normalizedSetCode
-      )) ?? null
-
-      return { card: match, definitive: true }
-    } catch (error) {
-      return { card: null, definitive: isNotFoundError(error) }
-    }
-  }
-
-  try {
-    const card = await scryfallFetch(() => $fetch<ScryfallCard>(`${BASE_URL}/cards/named`, {
-      headers: SCRYFALL_HEADERS,
-      params: { fuzzy: name },
-    }))
-    return { card, definitive: true }
-  } catch (error) {
-    return { card: null, definitive: isNotFoundError(error) }
-  }
-}
-
-/**
- * Fetch a card by exact or fuzzy name match.
- * Returns null when the card is not found.
- */
 export async function fetchCardByName(name: string, setCode?: string): Promise<ScryfallCard | null> {
   const cacheKey = getCardCacheKey(name, setCode)
   const cachedCard = getCachedCardBySet(name, setCode)
   if (cachedCard !== undefined) return cachedCard
+  const existing = pendingCardRequests.get(cacheKey)
+  if (existing) return existing
 
-  const existingRequest = pendingCardRequests.get(cacheKey)
-  if (existingRequest) return existingRequest
-
-  const request = requestCardByName(name, setCode)
-    .then((lookup) => {
-      setCardCache(cacheKey, lookup)
-      return lookup.card ? getCachedCardBySet(name, setCode) ?? null : null
-    })
-    .finally(() => {
-      pendingCardRequests.delete(cacheKey)
-    })
-
+  const request = fetchCardsByIdentifiers([{ name, setCode }], { wait: true })
+    .then(results => results.get(cacheKey) ?? null)
+    .finally(() => pendingCardRequests.delete(cacheKey))
   pendingCardRequests.set(cacheKey, request)
   return request
 }
 
+/** The key fetchCardsByIdentifiers files a result under. */
+export function cardIdentifierKey(item: ScryfallCardIdentifier) {
+  return item.id ? 'id:' + item.id.toLowerCase() : getCardCacheKey(item.name, item.setCode)
+}
+
 export async function fetchCardsByIdentifiers(
   identifiers: ScryfallCardIdentifier[],
-  options: Pick<FetchCardsByNameOptions, 'onProgress'> = {},
+  options: Pick<FetchCardsByNameOptions, 'onProgress'> & { wait?: boolean } = {},
 ): Promise<Map<string, ScryfallCard | null>> {
-  const uniqueIdentifiers = [...new Map(
-    identifiers
-      .map((identifier) => ({
-        name: identifier.name.trim(),
-        setCode: normalizeSetCode(identifier.setCode ?? ''),
-      }))
-      .filter((identifier) => identifier.name)
-      .map((identifier) => [getCardCacheKey(identifier.name, identifier.setCode), identifier] as const),
-  ).values()]
+  const keyFor = cardIdentifierKey
+  const unique = [...new Map(identifiers.filter(item => item.name.trim() || item.id)
+    .map(item => [keyFor(item), item])).values()]
   const results = new Map<string, ScryfallCard | null>()
-  let loaded = 0
-
-  const reportProgress = () => {
-    options.onProgress?.(loaded, uniqueIdentifiers.length)
-  }
-
-  if (uniqueIdentifiers.length === 0) return results
-
-  loadBrowserCache()
-
-  const uncachedIdentifiers = uniqueIdentifiers.filter((identifier) => {
-    const cachedCard = getCachedCardBySet(identifier.name, identifier.setCode)
-
-    if (cachedCard !== undefined) {
-      results.set(getCardCacheKey(identifier.name, identifier.setCode), cachedCard)
-      loaded += 1
-      return false
-    }
-
-    return true
+  const uncached = unique.filter(item => {
+    const card = item.id ? getCachedPrinting(item.id) : getCachedCardBySet(item.name, item.setCode)
+    if (card === undefined) return true
+    results.set(keyFor(item), card)
+    return false
   })
+  options.onProgress?.(results.size, unique.length)
 
-  reportProgress()
-
-  for (const identifiersChunk of chunk(uncachedIdentifiers, COLLECTION_CHUNK_SIZE)) {
+  const loadBatch = async (batch: ScryfallCardIdentifier[]) => {
     try {
-      const response = await scryfallFetch(() => $fetch<ScryfallCollectionResponse>(`${BASE_URL}/cards/collection`, {
+      const response = await $fetch<{ cards: (ScryfallCard | null)[], pending: boolean[] }>('/api/card-catalog/lookup', {
         method: 'POST',
-        headers: SCRYFALL_HEADERS,
-        body: {
-          identifiers: identifiersChunk.map((identifier) => (
-            identifier.setCode
-              ? { name: identifier.name, set: identifier.setCode }
-              : { name: identifier.name }
-          )),
-        },
-      }))
-
-      const unmatched: ScryfallCardIdentifier[] = []
-      for (const identifier of identifiersChunk) {
-        const match = response.data.find((card) => (
-          matchesRequestedName(card, identifier.name)
-          && (!identifier.setCode || normalizeSetCode(card.set) === identifier.setCode)
-        )) ?? null
-        const cacheKey = getCardCacheKey(identifier.name, identifier.setCode)
-
-        if (match) {
-          setCardCache(cacheKey, { card: match, definitive: true })
-          results.set(cacheKey, getCachedCardBySet(identifier.name, identifier.setCode) ?? null)
-          loaded += 1
-          continue
-        }
-
-        unmatched.push(identifier)
-      }
-
-      // Names the collection endpoint could not resolve exactly get a fuzzy lookup
-      // (still throttled through the shared queue).
-      const fallbackResults = await Promise.all(unmatched.map(async (identifier) => {
-        const card = await fetchCardByName(identifier.name, identifier.setCode)
-        loaded += 1
-        return [getCardCacheKey(identifier.name, identifier.setCode), card] as const
-      }))
-      for (const [cacheKey, card] of fallbackResults) results.set(cacheKey, card)
-
-      reportProgress()
+        body: { identifiers: batch, wait: options.wait === true },
+        // Nitro and ofetch should not retry interactive lookup requests.
+        retry: 0,
+      })
+      batch.forEach((item, index) => {
+        const card = response.cards[index]
+        if (!item.id) setCardCache(keyFor(item), { card, definitive: !response.pending[index] })
+        else if (card) printingCache.set(item.id.toLowerCase(), { ...toCachedCard(card), cachedAt: Date.now() })
+        results.set(keyFor(item), card)
+      })
     } catch {
-      const chunkResults = await Promise.all(identifiersChunk.map(async (identifier) => {
-        const card = await fetchCardByName(identifier.name, identifier.setCode)
-        loaded += 1
-        reportProgress()
-        return [getCardCacheKey(identifier.name, identifier.setCode), card] as const
-      }))
-
-      for (const [cacheKey, card] of chunkResults) {
-        results.set(cacheKey, card)
-      }
+      for (const item of batch) results.set(keyFor(item), null)
     }
+    options.onProgress?.(results.size, unique.length)
   }
-
-  for (const identifier of uniqueIdentifiers) {
-    const cacheKey = getCardCacheKey(identifier.name, identifier.setCode)
-    if (results.has(cacheKey)) continue
-    results.set(cacheKey, getCachedCardBySet(identifier.name, identifier.setCode) ?? null)
-  }
-
+  const queue = chunk(uncached, COLLECTION_CHUNK_SIZE)
+  await Promise.all(Array.from({ length: Math.min(LOOKUP_CONCURRENCY, queue.length) }, async () => {
+    for (let batch = queue.shift(); batch; batch = queue.shift()) await loadBatch(batch)
+  }))
   return results
 }
 
-/**
- * Fetch many cards at once through Scryfall's collection endpoint.
- * Falls back to fuzzy single-card lookups for any unresolved chunk.
- */
 export async function fetchCardsByName(
   names: string[],
   options: FetchCardsByNameOptions = {},
@@ -614,60 +413,24 @@ export async function fetchCardsByName(
   return results
 }
 
-const printingCache = new Map<string, Promise<ScryfallCard[]>>()
-
-/**
- * Fetch every available printing of one card. This is intentionally only used
- * after the user asks to choose a printing; normal card entry remains batched
- * through the collection endpoint above.
- */
-export async function fetchCardPrintingsByName(name: string): Promise<ScryfallCard[]> {
-  const normalizedName = normalizeCardName(name)
-  if (!normalizedName) return []
-
-  const existing = printingCache.get(normalizedName)
-  if (existing) return existing
-
-  const request = (async () => {
-    const printings: ScryfallCard[] = []
-    let pageUrl: string | null = `${BASE_URL}/cards/search`
-    let params: Record<string, string> | undefined = {
-      q: `!\"${escapeScryfallQueryValue(name)}\" unique:prints`,
-      order: 'released',
-      dir: 'desc',
-    }
-
-    while (pageUrl) {
-      const response = await scryfallFetch(() => $fetch<ScryfallSearchResponse>(pageUrl!, {
-        headers: SCRYFALL_HEADERS,
-        params,
-      }))
-      printings.push(...response.data.map(toCachedCard))
-      pageUrl = response.has_more && response.next_page ? response.next_page : null
-      params = undefined
-    }
-
-    return printings
-  })().catch(() => {
-    // Allow a retry after a failed (e.g. offline) request.
-    printingCache.delete(normalizedName)
-    return []
-  })
-
-  printingCache.set(normalizedName, request)
-  return request
+export async function fetchCardPrintingsByName(name: string, options: { throwOnError?: boolean } = {}): Promise<ScryfallCard[]> {
+  if (!normalizeCardName(name)) return []
+  const request = $fetch<ScryfallCard[]>('/api/card-catalog/printings', { query: { name }, retry: 0 })
+  return options.throwOnError ? await request : await request.catch(() => [])
 }
 
 let allSetsRequest: Promise<Map<string, ScryfallSet> | null> | null = null
 
-/**
- * The complete set list in one request (~70 KB gzipped). Views like the dashboard
- * look up dozens of set codes at once; one list request replaces that many
- * throttled single-set requests. Kept in memory; only used codes are persisted.
- */
+/** Read the shared set catalog in one request for views that need many set codes. */
 function loadAllSets() {
-  allSetsRequest ??= scryfallFetch(() => $fetch<{ data: ScryfallSet[] }>(`${BASE_URL}/sets`, { headers: SCRYFALL_HEADERS }))
-    .then((response) => new Map(response.data.map((set) => [normalizeSetCode(set.code), toCachedSet(set)])))
+  allSetsRequest ??= $fetch<ScryfallSet[]>('/api/card-catalog/sets', { retry: 0 })
+    .then((sets) => {
+      if (!sets.length) {
+        allSetsRequest = null
+        return null
+      }
+      return new Map(sets.map(set => [normalizeSetCode(set.code), toCachedSet(set)]))
+    })
     .catch(() => {
       allSetsRequest = null
       return null
@@ -691,7 +454,7 @@ export async function fetchSetByCode(code: string): Promise<ScryfallSet | null> 
 
   const request = loadAllSets()
     .then((allSets) => {
-      if (!allSets) return fetchSingleSet(normalizedCode)
+      if (!allSets) return null
       const set = allSets.get(normalizedCode) ?? null
       setSetCacheEntry(normalizedCode, set)
       return set
@@ -702,19 +465,6 @@ export async function fetchSetByCode(code: string): Promise<ScryfallSet | null> 
 
   pendingSetRequests.set(normalizedCode, request)
   return request
-}
-
-function fetchSingleSet(normalizedCode: string): Promise<ScryfallSet | null> {
-  return scryfallFetch(() => $fetch<ScryfallSet>(`${BASE_URL}/sets/${normalizedCode}`, { headers: SCRYFALL_HEADERS }))
-    .then((data) => {
-      setSetCacheEntry(normalizedCode, data)
-      return data
-    })
-    .catch((error) => {
-      // Only remember a missing set when Scryfall says so; network errors retry later.
-      if (isNotFoundError(error)) setSetCacheEntry(normalizedCode, null)
-      return null
-    })
 }
 
 /**
