@@ -1,5 +1,12 @@
 import type { AppNotification, RealtimeEvent } from '~/utils/realtime'
 
+let sendToServer: (payload: object) => boolean = () => false
+
+/** Sends over the open realtime connection; false while there is none. */
+export function sendRealtime(payload: object) {
+  return sendToServer(payload)
+}
+
 export function useRealtimeNotifications() {
   const notifications = useState<AppNotification[]>('realtime:notifications', () => [])
   const tradeRevision = useState<number>('realtime:trade-revision', () => 0)
@@ -114,6 +121,8 @@ export function startRealtimeNotifications() {
           if (message.version === 1 && message.type === 'cardpool.changed' && !stopped) {
             cardpoolChange.value = { playerKey: message.data.playerKey, seq: cardpoolChange.value.seq + 1 }
           }
+          if (message.version === 1 && message.type === 'chat.message' && !stopped) receiveChatMessage(message.data)
+          if (message.version === 1 && message.type === 'chat.failed' && !stopped) receiveChatFailure(message.data)
           if (message.version === 1 && message.type === 'players.online' && !stopped) {
             onlinePlayers.value = message.data.playerKeys
           }
@@ -130,6 +139,11 @@ export function startRealtimeNotifications() {
       }
     }
 
+    sendToServer = (payload) => {
+      if (socket?.readyState !== WebSocket.OPEN) return false
+      socket.send(JSON.stringify(payload))
+      return true
+    }
     connect()
     void sync()
     const heartbeat = setInterval(() => {
@@ -146,6 +160,7 @@ export function startRealtimeNotifications() {
 
     onCleanup(() => {
       stopped = true
+      sendToServer = () => false
       socket?.close()
       clearTimeout(reconnect)
       clearInterval(heartbeat)

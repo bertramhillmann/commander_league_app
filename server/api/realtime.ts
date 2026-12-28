@@ -1,7 +1,8 @@
 import type { Peer } from 'crossws'
+import { relayChat } from '../utils/chat'
 import {
   announceOnlinePlayers, authenticateRealtimeMessage, authorizeRealtime, clearRealtimeAuthTimer,
-  noteRealtimeActivity, registerRealtimePeer, removeRealtimePeer, sendOnlinePlayers, sendRealtime,
+  hasRealtimeSession, noteRealtimeActivity, registerRealtimePeer, removeRealtimePeer, sendOnlinePlayers, sendRealtime,
   startRealtimeAuthTimer,
 } from '../utils/realtime'
 
@@ -24,11 +25,17 @@ export default defineWebSocketHandler({
       return
     }
     noteRealtimeActivity(peer)
-    if (message.uint8Array().length > 1024) return peer.close(1009, 'Message too large')
+    // Room for a chat message of the longest length (MAX_CHAT_LENGTH), whatever its characters.
+    if (message.uint8Array().length > 8192) return peer.close(1009, 'Message too large')
     try {
-      const payload = message.json<{ version?: number, type?: string }>()
+      const payload = message.json<{ version?: number, type?: string, id?: unknown, to?: unknown, text?: unknown }>()
       if (payload?.version === 1 && payload.type === 'connection.ping') {
         sendRealtime(peer, { version: 1, type: 'connection.pong' })
+        return
+      }
+      if (payload?.version === 1 && payload.type === 'chat.send') {
+        if (!hasRealtimeSession(peer)) return peer.close(1008, 'Session expired')
+        relayChat(peer, payload)
         return
       }
     } catch {

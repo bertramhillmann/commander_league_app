@@ -2928,6 +2928,8 @@ onBeforeUnmount(() => {
         <figcaption v-else>{{ preview.name }}<p>{{ preview.text || fallbackText || preview.note }}</p></figcaption>
       </figure>
     </template>
+    <!-- In here, not in app.vue, so it stays under the table's popups. -->
+    <ClientOnly><UIChatWindow /></ClientOnly>
   </main>
 </template>
 

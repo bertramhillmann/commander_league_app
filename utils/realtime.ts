@@ -1,3 +1,5 @@
+import type { ChatFailure, ChatMessage } from '~/utils/chat'
+
 export interface AppNotification {
   id: string
   /**
@@ -10,15 +12,18 @@ export interface AppNotification {
    * shop.return-reviewed: an admin confirmed or denied the player's return.
    * looster.witness-requested: a player named this one as the witness of their Looster (see server/utils/loosterWitness).
    * looster.witness-reviewed: the Looster's buyer (and, when the witness declined, admins) learn what was decided.
+   * discord.invited: a player asks this one to join the league's Discord server (link).
    * placement.changed: the player's place in the standings changed (see server/utils/placementChanges).
    */
   type: 'trade.created' | 'trade.updated' | 'announcement' | 'admin.log' | 'cardpool.reviewed' | 'date.reminder' | 'season.started'
     | 'prize-pool.reminder' | 'shop.return-requested' | 'shop.return-reviewed'
-    | 'looster.witness-requested' | 'looster.witness-reviewed' | 'placement.changed'
+    | 'looster.witness-requested' | 'looster.witness-reviewed' | 'placement.changed' | 'discord.invited'
   title: string
   message: string
   createdAt: string
   tradeId?: string
+  /** Where a missive leads outside the app (discord.invited). */
+  link?: string
   /** Internal names of the players the text mentions, to show their display names. */
   players?: string[]
 }
@@ -30,5 +35,9 @@ export type RealtimeEvent =
   | { version: 1, type: 'cardpool.changed', data: { playerKey: string } }
   /** Who is connected right now: sent on connecting and whenever it changes. */
   | { version: 1, type: 'players.online', data: { playerKeys: string[] } }
+  /** A chat message, to both players: the sender's copy is the receipt. */
+  | { version: 1, type: 'chat.message', data: ChatMessage }
+  /** A chat message that did not reach the other player, to its sender. */
+  | { version: 1, type: 'chat.failed', data: { id: string, to: string, reason: ChatFailure } }
   /** A player set or cleared their display name. name stays the identifier. */
   | { version: 1, type: 'player.renamed', data: { name: string, displayName: string | null } }

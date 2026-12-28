@@ -8,6 +8,7 @@ export interface INotification {
   title: string
   message: string
   tradeId?: string
+  link?: string
   /** Internal names the title and message mention (shown as display names). */
   players?: string[]
   createdAt: Date
@@ -19,10 +20,11 @@ export interface INotification {
 const NotificationSchema = new Schema<INotification>({
   recipientKey: { type: String, required: true },
   sourceEventId: { type: String, required: true },
-  type: { type: String, enum: ['trade.created', 'trade.updated', 'announcement', 'admin.log', 'cardpool.reviewed', 'date.reminder', 'season.started', 'prize-pool.reminder', 'shop.return-requested', 'shop.return-reviewed', 'looster.witness-requested', 'looster.witness-reviewed', 'placement.changed'], required: true },
+  type: { type: String, enum: ['trade.created', 'trade.updated', 'announcement', 'admin.log', 'cardpool.reviewed', 'date.reminder', 'season.started', 'prize-pool.reminder', 'shop.return-requested', 'shop.return-reviewed', 'looster.witness-requested', 'looster.witness-reviewed', 'placement.changed', 'discord.invited'], required: true },
   title: { type: String, required: true },
   message: { type: String, required: true },
   tradeId: String,
+  link: String,
   players: { type: [String], default: undefined },
   createdAt: { type: Date, required: true, default: Date.now },
   readAt: Date,

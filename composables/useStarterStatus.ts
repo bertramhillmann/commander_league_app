@@ -4,12 +4,12 @@ import type { StarterStatus } from '~/utils/starterSets'
 export const STARTING_DISPLAY_PATH = '/starting-display'
 
 /** Pages a player may see while the league is being started and their starting display is not complete. */
-const OPEN_WHILE_STARTING = new Set([STARTING_DISPLAY_PATH, '/account'])
+const OPEN_WHILE_STARTING = new Set([STARTING_DISPLAY_PATH, '/account', '/rules'])
 
 /**
  * The signed-in player's starting display (server/api/starter/status). While an
  * admin has "Start the league" on and the player's starting display is not
- * complete, they see nothing but their account and the starting display page.
+ * complete, they see nothing but their account, the rules and the starting display page.
  */
 export function useStarterStatus() {
   const status = useState<StarterStatus | null>('starter:status', () => null)

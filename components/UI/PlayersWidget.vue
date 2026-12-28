@@ -35,6 +35,7 @@
           :key="player.name"
           class="players-widget__row"
           :class="`players-widget__row--${player.presence}`"
+          @contextmenu.prevent="openMenu(player.name, $event)"
         >
           <NuxtLink
             :to="player.path"
@@ -69,11 +70,23 @@
         All<span class="players-widget__all-label">&nbsp;players <span aria-hidden="true">→</span></span>
       </NuxtLink>
     </div>
+
+    <PlayersCardpoolContextMenu
+      :open="Boolean(menu.player)"
+      :title="displayName(menu.player)"
+      :items="menuItems"
+      :x="menu.x"
+      :y="menu.y"
+      @select="onMenuSelect"
+      @close="closeMenu"
+    />
   </aside>
 </template>
 
 <script setup lang="ts">
+import type { CardMenuItem } from '~/utils/cardpool'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
+import type { DiscordSettings } from '~/utils/discord'
 
 const route = useRoute()
 const { user } = useAuth()
@@ -129,6 +142,8 @@ function onPointerLeave(event: PointerEvent) {
   if (event.pointerType !== 'mouse') return
   hovered = false
   clearTimeout(closeTimer)
+  // The pointer went to the right-click menu: the list stays until that closes.
+  if (menu.player) return
   closeTimer = setTimeout(() => (open.value = false), 180)
 }
 
@@ -144,6 +159,54 @@ function onFocusOut(event: FocusEvent) {
 
 function onOutsidePointer(event: PointerEvent) {
   if (!root.value?.contains(event.target as Node)) open.value = false
+}
+
+// ── Right-click menu of a player ─────────────────────────────────────────────
+
+const { openChat } = useChat()
+// The Play lobby shows these at the top of the page (GamesPlayLobby).
+const { notice } = useReadyPod()
+
+const menu = reactive({ player: '', x: 0, y: 0 })
+/** The league's Discord link; undefined until it was looked up. */
+const discordUrl = ref<string>()
+
+const menuItems = computed<CardMenuItem[]>(() => [
+  {
+    key: 'discord', label: 'Invite to Discord', icon: '✦',
+    disabled: discordUrl.value === '',
+    hint: discordUrl.value === '' ? 'No admin has set a Discord link yet' : undefined,
+  },
+  {
+    key: 'chat', label: 'Chat', icon: '❝',
+    hint: menu.player && presenceOf(menu.player) === 'offline' ? 'Offline: messages cannot arrive now' : undefined,
+  },
+])
+
+function openMenu(player: string, event: MouseEvent) {
+  Object.assign(menu, { player, x: event.clientX, y: event.clientY })
+  // Looked up every time: an admin may have changed it.
+  $fetch<DiscordSettings>('/api/discord').then(({ url }) => (discordUrl.value = url)).catch(() => {})
+}
+
+function closeMenu() {
+  menu.player = ''
+  if (!hovered) open.value = false
+}
+
+function onMenuSelect(key: string) {
+  if (key === 'chat') openChat(menu.player)
+  else if (key === 'discord') void inviteToDiscord(menu.player)
+}
+
+async function inviteToDiscord(player: string) {
+  notice.value = ''
+  try {
+    await $fetch(`/api/players/${encodeURIComponent(player)}/discord-invite`, { method: 'POST' })
+    notice.value = `${displayName(player)} got a missive with the Discord link.`
+  } catch (error: any) {
+    notice.value = `Could not invite ${displayName(player)}. ${error?.data?.statusMessage ?? 'Try again.'}`
+  }
 }
 
 onMounted(() => document.addEventListener('pointerdown', onOutsidePointer))

@@ -65,6 +65,9 @@
 <script setup lang="ts">
 import { listRuleVariables, renderRuleVariables } from '~/utils/ruleVariables'
 
+// Readable without signing in (middleware/auth.global.ts).
+definePageMeta({ public: true })
+
 type RuleSection = { title: string; body: string }
 type LeagueRules = { title: string; subtitle: string; sections: RuleSection[] }
 

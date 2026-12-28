@@ -45,6 +45,9 @@
             <UITradeCardsIcon />
             Open trade
           </button>
+          <a v-else-if="item.link" :href="item.link" target="_blank" rel="noopener noreferrer" class="notice__open" @click="dismissNotification(item.id)">
+            Join the Discord server
+          </a>
           <button v-else-if="MISSIVE_PAGES[item.type]" type="button" class="notice__open" @click.stop="openPage(item)">
             {{ MISSIVE_PAGES[item.type]!.label }}
           </button>
@@ -77,7 +80,8 @@ const MAX_SHOWN = 5
 const { notifications, dismiss } = useRealtimeNotifications()
 const { openTrade } = useTradeDialog()
 const error = ref('')
-const collapsed = ref(false)
+// Shared: the chat window makes room for the collapsed panel.
+const collapsed = useState('missives:collapsed', () => false)
 
 async function dismissNotification(id: string) {
   error.value = ''
@@ -130,6 +134,7 @@ function icon(item: AppNotification) {
   if (item.type === 'looster.witness-requested') return '?'
   if (item.type === 'looster.witness-reviewed') return /declined/i.test(item.title) ? '×' : '✓'
   if (item.type === 'placement.changed') return /climbed/i.test(item.title) ? '▲' : '▼'
+  if (item.type === 'discord.invited') return '✦'
   if (/comment/i.test(item.title)) return '❝'
   if (/completed|confirmed|accepted/i.test(item.title)) return '✓'
   return '⇄'

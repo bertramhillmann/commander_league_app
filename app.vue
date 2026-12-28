@@ -1,12 +1,14 @@
 <template>
   <div class="app-shell">
     <UITopMenu v-if="showTopMenu" />
+    <!-- Signed out on a public page (the rules): only the brand and "Sign in". -->
+    <UIPublicBar v-else-if="showPublicBar" />
     <!-- While the league is being started: only the account and the starting display. -->
     <UIStarterBar v-else-if="showStarterBar" />
     <div class="app-shell__main">
       <NuxtPage />
     </div>
-    <UIAppFooter v-if="showTopMenu || showStarterBar" />
+    <UIAppFooter v-if="showTopMenu || showStarterBar || showPublicBar" />
     <UINotifications v-if="user" />
     <TradesTradeDialog v-if="user" />
     <!-- Card scanner (user menu, dashboard, cardpool) and its "where do these cards come from?" question. -->
@@ -18,6 +20,8 @@
       <UIConfirmDialog />
       <!-- Desktop: every player and who is online, at the right edge. -->
       <UIPlayersWidget v-if="user && showTopMenu" />
+      <!-- Chats with other players. The play table shows its own, to keep it under its popups. -->
+      <UIChatWindow v-if="user && !route.path.startsWith('/play/table/')" />
       <!-- Hold Space to go to your own cardpool. -->
       <UICardpoolShortcut />
     </ClientOnly>
@@ -63,7 +67,8 @@ function usesLeagueShell(path: string) {
 
 const { locked: starterLocked } = useStarterStatus()
 const showStarterBar = computed(() => Boolean(user.value) && starterLocked.value && isOpenWhileStarting(route.path))
-const showTopMenu = computed(() => usesLeagueShell(route.path) && !showStarterBar.value)
+const showPublicBar = computed(() => !user.value && route.meta.public === true)
+const showTopMenu = computed(() => usesLeagueShell(route.path) && !showStarterBar.value && !showPublicBar.value)
 // League data is computed in the browser, so protected pages start behind this
 // overlay. It is part of the server render too, which avoids a flash of empty pages
 // and keeps server and client markup identical during hydration.
@@ -80,12 +85,14 @@ if (import.meta.server && usesLeagueShell(route.path)) {
 }
 
 if (import.meta.client) {
+  onMounted(startChat)
   onMounted(startRealtimeNotifications)
   onMounted(startPushNotifications)
   watch(
     () => route.path,
     (path) => {
-      if (usesLeagueShell(path)) void init()
+      // Signed out on a public page: no league to compute.
+      if (usesLeagueShell(path) && !showPublicBar.value) void init()
     },
     { immediate: true },
   )
