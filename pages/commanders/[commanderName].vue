@@ -52,7 +52,7 @@
               <span class="cmd-page__agg-lbl">Players</span>
             </div>
             <div class="cmd-page__agg-stat">
-              <span class="cmd-page__agg-val cmd-page__agg-val--lp">{{ fmtLooster(cmdState.totalLPoints) }}</span>
+              <span class="cmd-page__agg-val cmd-page__agg-val--lp"><IconsLPointIcon :size="16" />{{ fmtLooster(cmdState.totalLPoints) }}</span>
               <span class="cmd-page__agg-lbl">L-Points</span>
             </div>
           </div>

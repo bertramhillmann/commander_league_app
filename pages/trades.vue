@@ -91,8 +91,9 @@
                         :title="side.exchanged ? 'The cards were handed over or sent' : 'The cards still have to be handed over or sent'"
                       >{{ side.exchanged ? 'Exchanged ✓' : 'Not exchanged' }}</span>
                     </p>
-                    <p v-if="side.cards.length === 0" class="trade__side-empty">{{ side.empty }}</p>
+                    <p v-if="side.cards.length === 0 && !side.points" class="trade__side-empty">{{ side.empty }}</p>
                     <ul v-else class="trade__cards">
+                      <li v-if="side.points" class="trade__card trade__card--points"><TradesLPointCard :points="side.points" /></li>
                       <li
                         v-for="(card, index) in side.cards"
                         :key="`${card.name}-${index}`"
@@ -283,6 +284,7 @@ function searchText(value: string) {
 function matchesSearch(trade: TradeRecord, words: string[]) {
   const players = searchText([trade.requester, trade.owner].flatMap((name) => [name, displayName(name)]).join(' '))
   const cards = [...trade.requestedCards, ...trade.offeredCards].map((card) => searchText(card.name))
+  if (trade.requestedPoints || trade.offeredPoints) cards.push(searchText('L-Points'))
   return ['', ...cards].some((card) => words.every((word) => card.includes(word) || players.includes(word)))
 }
 
@@ -377,6 +379,7 @@ function tradeSides(trade: TradeRecord, viewer: string) {
       key: 'get',
       label: gets(viewer),
       cards: outgoing ? trade.requestedCards : trade.offeredCards,
+      points: outgoing ? trade.requestedPoints : trade.offeredPoints,
       empty: trade.paper ? 'Nothing handed over' : 'Nothing picked yet',
       // Handed over by the other player.
       exchanged: cardsExchanged(trade, !outgoing),
@@ -385,6 +388,7 @@ function tradeSides(trade: TradeRecord, viewer: string) {
       key: 'give',
       label: gets(counterpart(trade, viewer)),
       cards: outgoing ? trade.offeredCards : trade.requestedCards,
+      points: outgoing ? trade.offeredPoints : trade.requestedPoints,
       empty: trade.paper ? 'Nothing handed over' : 'Nothing picked yet',
       exchanged: cardsExchanged(trade, outgoing),
     },
@@ -814,6 +818,10 @@ $faulty-color: #e0605a;
   gap: 4px;
   width: 92px;
   cursor: zoom-in;
+
+  &--points {
+    cursor: default;
+  }
 }
 
 .trade__card-img {

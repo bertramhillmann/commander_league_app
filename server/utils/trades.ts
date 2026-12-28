@@ -8,7 +8,9 @@ import { normalizeStoredCards } from './cardpoolCards'
 import { findOneWayTradesToday, findPaperHalf, giverField, joinPaperHalf, matchPaperCards } from './paperTrades'
 import { formatCardpoolDeck } from './decklists'
 import { removeReceivedFromWantlist } from './wantlist'
+import { loadEarnedLoosterPoints, loosterPointBalance } from './loosterBalance'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
+import { formatLoosterPoints } from '~/utils/loosterPoints'
 import type { CardpoolCardRecord, TradeCard, TradeRecord } from '~/utils/cardpool'
 import { deckRemovalImpact, planPaperTransfer, planTradeTransfer, TradeTransferError, type DeckState, type TradeSideState } from './tradeTransfer'
 
@@ -32,6 +34,8 @@ export function formatTrade(trade: StoredTrade): TradeRecord {
     owner: trade.owner,
     requestedCards: formatTradeCards(trade.requestedCards),
     offeredCards: formatTradeCards(trade.offeredCards),
+    requestedPoints: trade.requestedPoints ?? 0,
+    offeredPoints: trade.offeredPoints ?? 0,
     status,
     ...(trade.outcome ? { outcome: trade.outcome } : {}),
     ...(trade.closedBy ? { closedBy: trade.closedBy } : {}),
@@ -63,7 +67,13 @@ export function describeCards(names: string[]) {
   return names.length === 1 ? names[0]! : `${names.length} cards: ${names.join(', ')}`
 }
 
+/** "500 L-Points" for the other player's notification. */
+export const describePoints = (points: number) => `${formatLoosterPoints(points)} L-Points`
+
 export type TradeRole = 'requester' | 'owner'
+
+/** The field with the L-Points a player gives away in a trade. */
+export const pointsField = (role: TradeRole) => (role === 'requester' ? 'offeredPoints' as const : 'requestedPoints' as const)
 
 /**
  * The trade named in the route, for one of its two players (anyone else gets a
@@ -239,17 +249,44 @@ export async function sendPaperTrade(
   }
 }
 
+/** Refuses L-Points a player does not have (any more). */
+async function assertPointsCovered(
+  player: { name: string, nameKey: string },
+  points: number,
+  earned: Map<string, number>,
+  session: ClientSession,
+) {
+  if (!points) return
+  const balance = await loosterPointBalance(player.nameKey, earned, session)
+  if (balance < points) {
+    throw new TradeTransferError(`${player.name} only has ${describePoints(Math.max(0, balance))} left, not the ${formatLoosterPoints(points)} in this trade`)
+  }
+}
+
 /**
  * Completes a trade both players confirmed: in one transaction, closes it and
- * moves the cards. Returns false when it was not (or no longer) ready, e.g.
- * because the other confirmation settled it first.
+ * moves the cards. Its L-Points change hands by it being completed: balances
+ * count them from there (see ./loosterBalance). Returns false when it was not
+ * (or no longer) ready, e.g. because the other confirmation settled it first.
  */
 export async function settleTrade(tradeId: unknown, actor: { name: string, nameKey: string }) {
+  // What players earned comes from replaying the league: worked out before the transaction, which stays short.
+  const pending = await Trade.findById(tradeId).select('requestedPoints offeredPoints').lean()
+  const earned = pending?.requestedPoints || pending?.offeredPoints ? await loadEarnedLoosterPoints() : new Map<string, number>()
+
   const session = await mongoose.startSession()
   try {
     let settled = false
     await session.withTransaction(async () => {
       settled = false
+      const ready = await Trade.findOne({ _id: tradeId, status: 'open', requesterConfirmed: true, ownerConfirmed: true })
+        .session(session).lean()
+      if (!ready) return
+      // While the trade is still open, so the balances do not count it yet. Both cardpools are
+      // written below, also without cards: two trades of one player never settle side by side.
+      await assertPointsCovered({ name: ready.requester, nameKey: ready.requesterKey }, ready.offeredPoints ?? 0, earned, session)
+      await assertPointsCovered({ name: ready.owner, nameKey: ready.ownerKey }, ready.requestedPoints ?? 0, earned, session)
+
       const trade = await Trade.findOneAndUpdate(
         { _id: tradeId, status: 'open', requesterConfirmed: true, ownerConfirmed: true },
         {

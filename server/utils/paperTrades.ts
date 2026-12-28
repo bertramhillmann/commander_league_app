@@ -11,22 +11,22 @@ import { leagueDayEnd, leagueDayStart } from '~/utils/timeZone'
 // half may also be an online trade in which only the other player gives cards.
 
 type StoredTrade = ITrade & { _id: Types.ObjectId }
-type TradeSides = Pick<ITrade, 'requesterKey' | 'requestedCards' | 'offeredCards'>
+type TradeSides = Pick<ITrade, 'requesterKey' | 'requestedCards' | 'offeredCards' | 'requestedPoints' | 'offeredPoints'>
 
 /** The field with the cards this player gives away in a trade. */
 export function giverField(trade: Pick<ITrade, 'requesterKey'>, playerKey: string) {
   return trade.requesterKey === playerKey ? 'offeredCards' as const : 'requestedCards' as const
 }
 
-/** The only player giving cards in a trade; null when both do (or none). */
+/** The only player giving cards or L-Points in a trade; null when both do (or none). */
 function onlyGiver(trade: TradeSides & Pick<ITrade, 'ownerKey'>) {
-  const requesterGives = (trade.offeredCards?.length ?? 0) > 0
-  const ownerGives = (trade.requestedCards?.length ?? 0) > 0
+  const requesterGives = (trade.offeredCards?.length ?? 0) > 0 || (trade.offeredPoints ?? 0) > 0
+  const ownerGives = (trade.requestedCards?.length ?? 0) > 0 || (trade.requestedPoints ?? 0) > 0
   if (requesterGives === ownerGives) return null
   return requesterGives ? trade.requesterKey : trade.ownerKey
 }
 
-/** Completed trades between two players on the given days (YYYY-MM-DD) in which only one of them gave cards, latest first. */
+/** Completed trades between two players on the given days (YYYY-MM-DD) in which only one of them gave something (cards or L-Points), latest first. */
 async function findOneWayTrades(leftKey: string, rightKey: string, days: string[], session: ClientSession | null) {
   return await Trade.find({
     status: 'closed',
@@ -35,7 +35,12 @@ async function findOneWayTrades(leftKey: string, rightKey: string, days: string[
     $and: [
       { $or: [{ requesterKey: leftKey, ownerKey: rightKey }, { requesterKey: rightKey, ownerKey: leftKey }] },
       { $or: [...new Set(days)].map((day) => ({ closedAt: { $gte: new Date(leagueDayStart(day)), $lte: new Date(leagueDayEnd(day)) } })) },
-      { $or: [{ requestedCards: { $size: 0 } }, { offeredCards: { $size: 0 } }] },
+      {
+        $or: [
+          { requestedCards: { $size: 0 }, requestedPoints: { $not: { $gt: 0 } } },
+          { offeredCards: { $size: 0 }, offeredPoints: { $not: { $gt: 0 } } },
+        ],
+      },
     ],
   }).sort({ closedAt: -1 }).session(session).lean<StoredTrade[]>()
 }

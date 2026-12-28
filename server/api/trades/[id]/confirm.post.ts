@@ -3,15 +3,17 @@ import { Trade } from '../../../models/Trade'
 import {
   formatTrade,
   loadTradeForParticipant,
+  pointsField,
   requireOpenTrade,
   settleTrade,
   tradeDeckImpact,
   tradeEvent,
 } from '../../../utils/trades'
 import { TradeTransferError } from '../../../utils/tradeTransfer'
+import { assertOwnLoosterPoints } from '../../../utils/loosterBalance'
 
-// Confirms (or withdraws the confirmation of) a trade, for the cards as of
-// `revision`. Once both players confirmed, the cards change hands.
+// Confirms (or withdraws the confirmation of) a trade, for the cards and
+// L-Points as of `revision`. Once both players confirmed, they change hands.
 export default defineEventHandler(async (event) => {
   const body = await readBody<{ confirmed?: unknown, revision?: unknown, acceptDeckRemoval?: unknown }>(event)
   const confirmed = body?.confirmed !== false
@@ -32,12 +34,14 @@ export default defineEventHandler(async (event) => {
     return { trade: formatTrade(updated!), completed: false }
   }
 
-  if (!(trade.requestedCards?.length || trade.offeredCards?.length)) {
-    throw createError({ statusCode: 400, statusMessage: 'There are no cards in this trade' })
+  if (!(trade.requestedCards?.length || trade.offeredCards?.length || trade.requestedPoints || trade.offeredPoints)) {
+    throw createError({ statusCode: 400, statusMessage: 'There is nothing in this trade' })
   }
   if (!Number.isFinite(revision) || revision !== (trade.revision ?? 0)) {
-    throw createError({ statusCode: 409, statusMessage: 'The cards in this trade changed. Have another look, then confirm.' })
+    throw createError({ statusCode: 409, statusMessage: 'This trade changed. Have another look, then confirm.' })
   }
+  // The L-Points may have been spent since they were put in.
+  await assertOwnLoosterPoints(me.nameKey, trade[pointsField(role)] ?? 0)
   // Giving away the last copy of a card a deck plays takes it out of that deck:
   // the player has to agree to that first (the dialog asks).
   if (body?.acceptDeckRemoval !== true) {

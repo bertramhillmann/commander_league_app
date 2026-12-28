@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>L-Points</title>
+  <!-- One colour, struck in relief: lit from the top left, like the MMR and rating icons -->
+  <defs>
+    <linearGradient id="metal" gradientUnits="userSpaceOnUse" x1="10" y1="4" x2="52" y2="60">
+      <stop offset="0" stop-color="#9263ec"/>
+      <stop offset="0.5" stop-color="#6937c4"/>
+      <stop offset="1" stop-color="#4c2499"/>
+    </linearGradient>
+    <filter id="relief" x="-10%" y="-10%" width="120%" height="120%">
+      <feOffset in="SourceAlpha" dx="1" dy="1.2" result="low"/>
+      <feFlood flood-color="#241050"/>
+      <feComposite in2="low" operator="in" result="shade"/>
+      <feOffset in="SourceAlpha" dx="0.8" dy="0.9" result="inner"/>
+      <feComposite in="SourceAlpha" in2="inner" operator="out" result="edge"/>
+      <feFlood flood-color="#c0a2fb" flood-opacity="0.75"/>
+      <feComposite in2="edge" operator="in" result="light"/>
+      <feMerge>
+        <feMergeNode in="shade"/>
+        <feMergeNode in="SourceGraphic"/>
+        <feMergeNode in="light"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <circle cx="32" cy="32" r="28" fill="#150a2b"/>
+  <g filter="url(#relief)" fill="none" stroke="url(#metal)" stroke-linejoin="round">
+    <!-- The coin's rim -->
+    <circle cx="32" cy="32" r="28" stroke-width="5"/>
+    <!-- The eye -->
+    <path d="M12.5 27 Q32 8.5 51.5 27 Q32 43.5 12.5 27 Z" stroke-width="4"/>
+    <circle cx="32" cy="26" r="5.6" fill="url(#metal)" stroke="none"/>
+    <!-- The tear -->
+    <path d="M32 38.5 C35.5 44 38 46.6 38 49.6 A6 6 0 0 1 26 49.6 C26 46.6 28.5 44 32 38.5 Z" fill="url(#metal)" stroke="none"/>
+  </g>
+</svg>

@@ -41,7 +41,7 @@
                 </time>
               </p>
               <p class="return-entry__meta">
-                {{ fmt(entry.purchase.cost) }} L-Pts<template v-if="entry.purchase.priceEuro > 0"> · {{ formatEuro(entry.purchase.priceEuro) }}</template>
+                <IconsLPointIcon :size="12" />{{ fmt(entry.purchase.cost) }} L-Pts<template v-if="entry.purchase.priceEuro > 0"> · {{ formatEuro(entry.purchase.priceEuro) }}</template>
                 · bought {{ entry.purchase.date || 'on an unknown date' }}
               </p>
               <p class="return-entry__effect">If confirmed: {{ describeReturnEffect(entry.purchase, displayName(entry.player)) }}</p>
@@ -88,7 +88,7 @@
                 </time>
               </p>
               <p class="return-entry__meta">
-                {{ fmt(entry.purchase.cost) }} L-Pts · bought {{ entry.purchase.date || 'on an unknown date' }}
+                <IconsLPointIcon :size="12" />{{ fmt(entry.purchase.cost) }} L-Pts · bought {{ entry.purchase.date || 'on an unknown date' }}
               </p>
               <p v-if="entry.note" class="return-entry__meta">“{{ entry.note }}”</p>
               <p v-if="entry.decks?.length" class="return-entry__meta">Left {{ entry.decks.length === 1 ? 'the deck' : 'the decks' }} {{ entry.decks.join(', ') }}</p>

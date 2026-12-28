@@ -86,7 +86,8 @@
                     {{ isOutgoing(trade) ? `You asked ${displayName(trade.owner)}` : `${displayName(trade.requester)} asked you` }}
                   </span>
                   <span class="menu-trade__cards">
-                    You get {{ cardsFor(trade).get }} · you give {{ cardsFor(trade).give }}
+                    You get {{ cardsFor(trade).get }}<template v-if="pointsFor(trade).get"> + <IconsLPointIcon :size="11" />{{ formatLoosterPoints(pointsFor(trade).get) }}</template>
+                    · you give {{ cardsFor(trade).give }}<template v-if="pointsFor(trade).give"> + <IconsLPointIcon :size="11" />{{ formatLoosterPoints(pointsFor(trade).give) }}</template>
                   </span>
                 </span>
                 <span class="menu-trade__status" :class="`menu-trade__status--${statusOf(trade).tone}`">{{ statusOf(trade).label }}</span>
@@ -181,6 +182,7 @@
 
 <script setup lang="ts">
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
+import { formatLoosterPoints } from '~/utils/loosterPoints'
 import { formatPlayerName } from '~/utils/playerNames'
 import type { TradeRecord } from '~/utils/cardpool'
 
@@ -380,6 +382,14 @@ function cardsFor(trade: TradeRecord) {
   return {
     get: (outgoing ? trade.requestedCards : trade.offeredCards).length,
     give: (outgoing ? trade.offeredCards : trade.requestedCards).length,
+  }
+}
+
+function pointsFor(trade: TradeRecord) {
+  const outgoing = isOutgoing(trade)
+  return {
+    get: outgoing ? trade.requestedPoints : trade.offeredPoints,
+    give: outgoing ? trade.offeredPoints : trade.requestedPoints,
   }
 }
 

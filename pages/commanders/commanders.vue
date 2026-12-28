@@ -93,7 +93,7 @@
               <span class="commander-row__stat-lbl">{{ leaderMode === 'overall' ? 'Players' : 'Player' }}</span>
             </div>
             <div class="commander-row__stat">
-              <span class="commander-row__stat-val commander-row__stat-val--danger">{{ fmtLooster(displayLPoints(row)) }}</span>
+              <span class="commander-row__stat-val commander-row__stat-val--danger"><IconsLPointIcon :size="12" />{{ fmtLooster(displayLPoints(row)) }}</span>
               <span class="commander-row__stat-lbl">L-Points</span>
             </div>
           </div>

@@ -10,6 +10,9 @@ export type TradeEventKind =
   | 'offered'
   | 'card-offered'
   | 'card-removed'
+  /** L-Points put into the trade (or their amount changed), and taken out again. */
+  | 'points-offered'
+  | 'points-removed'
   | 'comment'
   | 'confirmed'
   | 'unconfirmed'
@@ -48,13 +51,17 @@ export interface ITrade {
   requestedCards: TradeCard[]
   /** Cards the requester gives the owner. */
   offeredCards: TradeCard[]
+  /** L-Points the owner gives the requester. */
+  requestedPoints?: number
+  /** L-Points the requester gives the owner. */
+  offeredPoints?: number
   status: TradeStatus
   outcome?: TradeOutcome
   closedBy?: string
   closedAt?: Date
   requesterConfirmed?: boolean
   ownerConfirmed?: boolean
-  /** Goes up when the cards change, so a confirmation is for what the player saw. */
+  /** Goes up when the cards or L-Points change, so a confirmation is for what the player saw. */
   revision?: number
   comments?: ITradeComment[]
   lastEvent?: TradeEvent
@@ -108,6 +115,8 @@ const TradeSchema = new Schema<ITrade>(
     ownerKey: { type: String, required: true },
     requestedCards: { type: [TradeCardSchema], default: [] },
     offeredCards: { type: [TradeCardSchema], default: [] },
+    requestedPoints: { type: Number, default: 0, min: 0 },
+    offeredPoints: { type: Number, default: 0, min: 0 },
     status: { type: String, enum: ['open', 'closed'], default: 'open' },
     outcome: { type: String, enum: ['completed', 'cancelled'] },
     closedBy: { type: String },

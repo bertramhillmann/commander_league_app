@@ -31,10 +31,12 @@ function describeTradeEvent(lastEvent: unknown, counterpart: string): { title: s
     case 'offered': return { title: 'New trade offer', message: `${who} offers you ${detail ?? 'a card'}.` }
     case 'card-offered': return { title: 'Card offered', message: `${who} offers you ${detail ?? 'a card'} in your trade.` }
     case 'card-removed': return { title: 'Card taken out', message: `${who} took ${detail ?? 'a card'} out of your trade.` }
+    case 'points-offered': return { title: 'L-Points offered', message: `${who} offers you ${detail ?? 'L-Points'} in your trade.` }
+    case 'points-removed': return { title: 'L-Points taken out', message: `${who} took ${detail ?? 'the L-Points'} out of your trade.` }
     case 'comment': return { title: `${who} commented`, message: excerpt ? `“${excerpt}”` : 'New comment on your trade.' }
     case 'confirmed': return { title: `${who} accepted the conditions`, message: `${who} confirmed your trade. Confirm it too to complete it.` }
     case 'unconfirmed': return { title: 'Confirmation withdrawn', message: `${who} withdrew their confirmation.` }
-    case 'completed': return { title: 'Trade completed', message: `The cards of your trade with ${counterpart} changed hands.` }
+    case 'completed': return { title: 'Trade completed', message: `Your trade with ${counterpart} is done: everything in it changed hands.` }
     case 'paper': return {
       title: 'Cards handed over',
       message: `${who} handed you ${detail ?? 'cards'} in person, now in your cardpool. Gave something back? Scan it today with Paper Trade Cards.`,

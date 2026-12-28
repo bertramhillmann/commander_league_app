@@ -1233,6 +1233,10 @@ export interface TradeRecord {
   requestedCards: TradeCard[]
   /** Cards the requester gives the owner. */
   offeredCards: TradeCard[]
+  /** L-Points the owner gives the requester (0: none). */
+  requestedPoints: number
+  /** L-Points the requester gives the owner (0: none). */
+  offeredPoints: number
   status: TradeStatus
   outcome?: TradeOutcome
   /** Who cancelled, for a cancelled trade. */
@@ -1240,7 +1244,7 @@ export interface TradeRecord {
   closedAt?: string
   requesterConfirmed: boolean
   ownerConfirmed: boolean
-  /** Goes up whenever the cards change; a confirmation names the revision it agrees to. */
+  /** Goes up whenever the cards or L-Points change; a confirmation names the revision it agrees to. */
   revision: number
   comments: TradeComment[]
   /** Cards were handed over in person and scanned (Paper Trade Cards). */
@@ -1257,10 +1261,11 @@ export interface TradeRecord {
   updatedAt?: string
 }
 
-/** What a trade done in person is called: a Paper Trade once both players' cards are in, one way until then. */
-export function paperTradeLabel(trade: Pick<TradeRecord, 'paper' | 'requestedCards' | 'offeredCards'>) {
+/** What a trade done in person is called: a Paper Trade once both players gave something, one way until then. */
+export function paperTradeLabel(trade: Pick<TradeRecord, 'paper' | 'requestedCards' | 'offeredCards' | 'requestedPoints' | 'offeredPoints'>) {
   if (!trade.paper) return ''
-  return trade.requestedCards.length && trade.offeredCards.length ? 'Paper Trade' : 'Paper, one way'
+  const bothGave = (trade.requestedCards.length || trade.requestedPoints) && (trade.offeredCards.length || trade.offeredPoints)
+  return bothGave ? 'Paper Trade' : 'Paper, one way'
 }
 
 /**

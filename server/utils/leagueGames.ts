@@ -1,5 +1,9 @@
+import { Decklist } from '../models/Decklist'
+import { Game } from '../models/Game'
+import { Player } from '../models/Player'
 import { Settings } from '../models/Settings'
 import { toPublicSettings } from './leagueSettingsDocument'
+import type { LeagueComputationInput, RawLeagueGame, SavedCommanderTitle } from '~/utils/league/engine'
 import { getLeagueWindow, getResolvedLeagueSettings } from '~/utils/leagueSettings'
 
 /**
@@ -35,4 +39,26 @@ export function filterGamesToScope<T extends { date?: unknown }>(games: T[], sco
     if (!Number.isFinite(time)) return false
     return (startMs === null || time >= startMs) && (endMs === null || time <= endMs)
   })
+}
+
+/** What the browser replays the league from (composables/useLeagueState), for replaying it on the server. */
+export async function loadLeagueInput() {
+  const [doc, scope, players, savedCommanderTitles] = await Promise.all([
+    Settings.findOne({ key: 'league' }).lean(),
+    loadLeagueGameScope(),
+    Player.find({}).sort({ name: 1 }).select('name dormant').lean(),
+    Decklist.find({ selectedTitle: { $exists: true, $nin: ['', null] } })
+      .select('playerName playerNameKey commanderName commanderNameKey selectedTitle -_id').lean(),
+  ])
+  const games = await Game.find({ hidden: { $ne: true }, ...leagueScopeQuery(scope) }, { 'players.decklist': 0 })
+    .sort({ gameId: 1 }).lean()
+
+  const input: LeagueComputationInput = {
+    // As JSON, the way the browser gets them.
+    rawGames: JSON.parse(JSON.stringify(filterGamesToScope(games, scope))) as RawLeagueGame[],
+    roster: players.map((player) => player.name),
+    savedCommanderTitles: savedCommanderTitles as SavedCommanderTitle[],
+    rawSettings: doc ? toPublicSettings(doc) : null,
+  }
+  return { input, players }
 }

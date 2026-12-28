@@ -2,6 +2,10 @@ import { connectToDatabase } from '../utils/mongoose'
 import { Player } from '../models/Player'
 import { getPlayerSession } from '../utils/playerAuth'
 import { flattenPlayerPurchases } from '../utils/purchases'
+import { tradedLoosterPoints } from '../utils/loosterBalance'
+
+// Every player's purchases, and the L-Points they got (or, below zero, gave) in completed trades by
+// player key: with what they earned in games, that makes their balance (utils/loosterPoints).
 
 export default defineEventHandler(async (event) => {
   const session = getPlayerSession(event)
@@ -11,10 +15,10 @@ export default defineEventHandler(async (event) => {
 
   await connectToDatabase()
 
-  const players = await Player.find({})
-    .sort({ name: 1 })
-    .select('name purchases')
-    .lean()
+  const [players, traded] = await Promise.all([
+    Player.find({}).sort({ name: 1 }).select('name purchases').lean(),
+    tradedLoosterPoints(),
+  ])
 
   const purchases = players
     .flatMap((player) => flattenPlayerPurchases(player.name, player.purchases ?? []))
@@ -26,5 +30,5 @@ export default defineEventHandler(async (event) => {
       return a.playerName.localeCompare(b.playerName)
     })
 
-  return { purchases }
+  return { purchases, tradedPoints: Object.fromEntries(traded) }
 })

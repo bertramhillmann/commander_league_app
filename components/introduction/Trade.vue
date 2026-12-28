@@ -4,6 +4,7 @@
     <template #notes>
       <ul>
         <li><strong>Beide sagen Ja.</strong> Erst dann wechseln die Karten den Pool.</li>
+        <li><strong>Oder mit L‑Punkten.</strong> Leg <IconsLPointIcon :size="13" />L‑Punkte auf deine Seite, statt Karten oder obendrauf.</li>
         <li><strong>Auch am echten Tisch.</strong> Karten scannen, Person wählen, fertig.</li>
       </ul>
     </template>

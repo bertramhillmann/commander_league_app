@@ -5,11 +5,11 @@
         <li v-for="(place, position) in places" :key="position">
           <span>{{ position + 1 }}. Platz</span>
           <span class="loser__bar"><i :style="{ transform: `scaleX(${active ? place.lPoints / most : 0})`, transitionDelay: `${position * 110}ms` }" /></span>
-          <b>{{ germanNumber(place.lPoints) }}</b>
+          <b><IconsLPointIcon :size="16" />{{ germanNumber(place.lPoints) }}</b>
         </li>
       </ol>
       <div class="loser__shop">
-        <span class="loser__price">{{ germanNumber(shop.loosterCost) }}</span>
+        <span class="loser__price"><IconsLPointIcon :size="34" />{{ germanNumber(shop.loosterCost) }}</span>
         <p><strong>L‑Punkte für einen Looster:</strong> ein Extra-Booster für deinen Pool.</p>
       </div>
     </div>
@@ -47,7 +47,7 @@ const most = computed(() => Math.max(1, ...places.value.map(place => place.lPoin
 
     li {
       display: grid;
-      grid-template-columns: 4.4rem minmax(0, 1fr) 2.6rem;
+      grid-template-columns: 4.4rem minmax(0, 1fr) 4.2rem;
       align-items: center;
       gap: $spacing-3;
     }

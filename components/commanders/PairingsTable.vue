@@ -142,7 +142,7 @@
             <td class="standings__td standings__td--num">{{ row.totalLosses }}</td>
             <td class="standings__td standings__td--num">{{ row.winRate }}%</td>
             <td class="standings__td standings__td--num">{{ formatAveragePoints(row.avgPerGame) }}</td>
-            <td class="standings__td standings__td--num standings__td--lp">{{ fmtLooster(row.totalLPoints) }}</td>
+            <td class="standings__td standings__td--num standings__td--lp"><IconsLPointIcon :size="11" />{{ fmtLooster(row.totalLPoints) }}</td>
           </tr>
         </tbody>
       </table>

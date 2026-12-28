@@ -12,7 +12,7 @@
         </div>
         <div class="ledger__summary-item">
           <dt>L-Pts spent</dt>
-          <dd>{{ fmtNumber(summary.points) }}</dd>
+          <dd><IconsLPointIcon :size="16" />{{ fmtNumber(summary.points) }}</dd>
         </div>
         <div class="ledger__summary-item">
           <dt>Spent</dt>
@@ -81,7 +81,7 @@
             </div>
 
             <div class="ledger__price">
-              <span class="ledger__cost">{{ fmtNumber(purchase.cost) }} <small>L-Pts</small></span>
+              <span class="ledger__cost"><IconsLPointIcon :size="13" />{{ fmtNumber(purchase.cost) }} <small>L-Pts</small></span>
               <span v-if="purchase.priceEuro > 0" class="ledger__euro">{{ formatEuro(purchase.priceEuro) }}</span>
             </div>
           </div>

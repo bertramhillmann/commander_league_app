@@ -47,11 +47,11 @@
         <span
           class="game-info__value"
           :class="record.lPoints > 0 ? 'game-info__value--lp' : 'game-info__value--muted'"
-        >{{ fmt(record.lPoints) }}</span>
+        ><IconsLPointIcon :size="11" />{{ fmt(record.lPoints) }}</span>
       </div>
       <div v-if="lPointModifierSummary" class="game-info__row game-info__row--stacked">
         <span class="game-info__label">L-Points modifier</span>
-        <span class="game-info__value" :class="lPointModifierClass">{{ lPointModifierSummary }}</span>
+        <span class="game-info__value" :class="lPointModifierClass"><IconsLPointIcon :size="11" />{{ lPointModifierSummary }}</span>
         <span class="game-info__subvalue">{{ lPointModifierDetail }}</span>
       </div>
       <div v-if="showDetailedHoverContent" class="game-info__row">

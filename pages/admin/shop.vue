@@ -30,7 +30,7 @@
           </div>
           <div class="settings-subgrid">
             <label class="form-field">
-              <span class="form-label">Looster Cost (L-Points)</span>
+              <span class="form-label">Looster Cost (<IconsLPointIcon :size="12" />L-Points)</span>
               <input
                 v-if="autoCost.cost !== null && form.autoLoosterCost"
                 :value="autoCost.cost"
@@ -58,7 +58,7 @@
                   ({{ AUTO_LOOSTER_REFERENCE.players }} players, {{ AUTO_LOOSTER_REFERENCE.games }} games, {{ AUTO_LOOSTER_REFERENCE.cost }} L-Points).
                   Now: {{ autoCost.playerCount }} players × {{ fmtWhole(AUTO_LOOSTER_GAMES_PER_PLAYER) }} = {{ fmtWhole(autoCost.leagueGames) }} games
                   × {{ fmtWhole(AUTO_LOOSTER_LPOINTS_PER_GAME) }} = {{ fmtWhole(autoCost.lPointsPerPlayer) }} L-Points per player ÷ {{ fmtWhole(AUTO_LOOSTER_LOOSTERS_PER_PLAYER) }}
-                  = <strong>{{ autoCost.cost ?? '–' }} L-Points</strong>.
+                  = <strong><IconsLPointIcon :size="12" />{{ autoCost.cost ?? '–' }} L-Points</strong>.
                   The cost follows when players join; Loosters already bought keep their price.
                 </span>
               </span>
@@ -80,7 +80,7 @@
           </div>
           <div v-for="slot in form.slots" :key="slot.label" class="settings-subgrid">
             <label class="form-field">
-              <span class="form-label">{{ slot.label }} Cost (L-Points)</span>
+              <span class="form-label">{{ slot.label }} Cost (<IconsLPointIcon :size="12" />L-Points)</span>
               <input v-model.number="slot.cost" type="number" step="any" min="0" class="form-input" />
             </label>
             <label class="form-field">
@@ -112,7 +112,7 @@
               <textarea v-model="addForm.text" rows="4" class="form-input" placeholder="Azorius Cluestone&#10;Evolving Wilds" spellcheck="false" />
             </label>
             <label class="form-field">
-              <span class="form-label">Price (L-Points)</span>
+              <span class="form-label">Price (<IconsLPointIcon :size="12" />L-Points)</span>
               <input v-model.number="addForm.cost" type="number" step="any" min="0" class="form-input" />
             </label>
             <label class="form-field">

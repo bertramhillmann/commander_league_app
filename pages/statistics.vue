@@ -288,8 +288,8 @@
                 </NuxtLink>
                 <template v-else>{{ row.availableLoosters }}</template>
               </td>
-              <td class="looster-table__td looster-table__td--num">{{ fmtLoosterOneDecimal(row.currentLoosterPoints) }}</td>
-              <td v-if="showLoosterDetailColumns" class="looster-table__td looster-table__td--num looster-table__td--spent">{{ fmtLooster(row.spentLoosterPoints) }}</td>
+              <td class="looster-table__td looster-table__td--num"><IconsLPointIcon :size="12" />{{ fmtLoosterOneDecimal(row.currentLoosterPoints) }}</td>
+              <td v-if="showLoosterDetailColumns" class="looster-table__td looster-table__td--num looster-table__td--spent"><IconsLPointIcon :size="12" />{{ fmtLooster(row.spentLoosterPoints) }}</td>
               <td class="looster-table__td looster-table__td--num">{{ row.boughtLoosters }}</td>
               <td class="looster-table__td looster-table__td--set">
                 <a
@@ -316,7 +316,7 @@
                 @mousemove="onMouseMove($event)"
                 @mouseleave="onLoosterLeave"
               >
-                {{ fmtLooster(row.gameLoosterPoints) }}
+                <IconsLPointIcon :size="12" />{{ fmtLooster(row.gameLoosterPoints) }}
               </td>
               <td
                 v-if="showLoosterDetailColumns"
@@ -325,9 +325,9 @@
                 @mousemove="onMouseMove($event)"
                 @mouseleave="onLoosterLeave"
               >
-                {{ fmtLooster(row.missedGameLoosterPoints) }}
+                <IconsLPointIcon :size="12" />{{ fmtLooster(row.missedGameLoosterPoints) }}
               </td>
-              <td v-if="showLoosterDetailColumns" class="looster-table__td looster-table__td--num">{{ fmtLooster(row.totalLoosterPoints) }}</td>
+              <td v-if="showLoosterDetailColumns" class="looster-table__td looster-table__td--num"><IconsLPointIcon :size="12" />{{ fmtLooster(row.totalLoosterPoints) }}</td>
               <td class="looster-table__td looster-table__td--num" :class="row.prizePoolBalance < 0 ? 'looster-table__td--balance-negative' : 'looster-table__td--balance-positive'">
                 {{ formatEuro(row.prizePoolBalance) }}
               </td>
@@ -688,7 +688,7 @@
               <td class="mult-tooltip__label">Total</td>
               <td class="mult-tooltip__op">=</td>
               <td class="mult-tooltip__detail">{{ loosterHover.totalLabel }}</td>
-              <td class="mult-tooltip__value">{{ loosterHover.totalValue }}</td>
+              <td class="mult-tooltip__value"><IconsLPointIcon :size="12" />{{ loosterHover.totalValue }}</td>
             </tr>
           </tbody>
         </table>
@@ -960,6 +960,8 @@ const showLoosterDetailColumns = false
 // Featured player, stat tiles, top commanders and the commander MMR chart: hidden for now.
 const showHighlights = false
 const purchases = ref<LoosterPurchaseRecord[]>([])
+/** L-Points each player (by key) got in completed trades, minus those they gave. */
+const tradedPoints = ref<Record<string, number>>({})
 const prizePoolItems = ref<PrizePoolItemRecord[]>([])
 const prizePoolSidebarOpen = ref(false)
 useScrollLock(prizePoolSidebarOpen)
@@ -1162,7 +1164,9 @@ const loosterTable = computed<LoosterTableRow[]>(() =>
     const missedGameLoosterPoints = roundLoosterPoints(
       Math.max(0, totalLoosterPoints - gameLoosterPoints),
     )
-    const currentLoosterPoints = roundLoosterPoints(totalLoosterPoints - spentLoosterPoints)
+    const currentLoosterPoints = roundLoosterPoints(
+      totalLoosterPoints - spentLoosterPoints + (tradedPoints.value[normalizeDeckIdentityKey(playerName)] ?? 0),
+    )
     const owedEuro = owedToPrizePool(playerPurchases)
     const contributedEuro = prizePoolValueByPlayer.value.get(normalizeDeckIdentityKey(playerName)) ?? 0
     const prizePoolBalance = Math.round((contributedEuro - owedEuro) * 100) / 100
@@ -1260,14 +1264,16 @@ async function checkForNewGames() {
 async function loadPrizePool() {
   try {
     const [purchaseResponse, itemResponse] = await Promise.all([
-      $fetch<{ purchases: LoosterPurchaseRecord[] }>('/api/purchases'),
+      $fetch<{ purchases: LoosterPurchaseRecord[], tradedPoints: Record<string, number> }>('/api/purchases'),
       $fetch<{ items: PrizePoolItemRecord[] }>('/api/prize-pool-items'),
     ])
     purchases.value = purchaseResponse.purchases ?? []
+    tradedPoints.value = purchaseResponse.tradedPoints ?? {}
     prizePoolItems.value = itemResponse.items ?? []
     await loadLoosterSetMeta()
   } catch {
     purchases.value = []
+    tradedPoints.value = {}
     prizePoolItems.value = []
     loosterSetMeta.value = {}
   }

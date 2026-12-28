@@ -13,8 +13,12 @@
         <div class="shop-purse__item">
           <dt>Your balance</dt>
           <dd :class="{ 'shop-purse__value--low': ownRemainingBalance < selectedShopItemCost }">
-            {{ fmt(ownRemainingBalance) }} <small>L-Pts</small>
+            <IconsLPointIcon :size="20" />{{ fmt(ownRemainingBalance) }} <small>L-Pts</small>
           </dd>
+        </div>
+        <div v-if="ownTradedPoints" class="shop-purse__item">
+          <dt>From trades</dt>
+          <dd><IconsLPointIcon :size="20" />{{ ownTradedPoints > 0 ? '+' : '−' }}{{ fmt(Math.abs(ownTradedPoints)) }} <small>L-Pts</small></dd>
         </div>
         <div class="shop-purse__item">
           <dt>Your purchases</dt>
@@ -158,7 +162,7 @@
 
             <footer class="shop-item__footer">
               <p class="shop-item__price">
-                <span class="shop-item__price-amount">{{ fmt(item.cost) }}</span>
+                <span class="shop-item__price-amount"><IconsLPointIcon :size="18" />{{ fmt(item.cost) }}</span>
                 <span class="shop-item__price-unit">L-Pts</span>
               </p>
               <button
@@ -235,7 +239,7 @@
               <h4 class="shop-card__name">{{ item.name }}</h4>
               <p v-if="isOnceOnlyShopCard(item.name)" class="shop-card__rule">Once per player · not tradable</p>
               <p class="shop-item__price shop-card__price">
-                <span class="shop-item__price-amount">{{ fmt(item.cost) }}</span>
+                <span class="shop-item__price-amount"><IconsLPointIcon :size="18" />{{ fmt(item.cost) }}</span>
                 <span class="shop-item__price-unit">L-Pts</span>
               </p>
               <!-- Later seasons: on view, on sale once their season starts. -->
@@ -386,7 +390,7 @@
                   </div>
 
                   <div class="purchase__price">
-                    <span class="purchase__cost">{{ fmt(purchase.cost) }} <small>L-Pts</small></span>
+                    <span class="purchase__cost"><IconsLPointIcon :size="13" />{{ fmt(purchase.cost) }} <small>L-Pts</small></span>
                     <span v-if="purchase.priceEuro > 0" class="purchase__euro">{{ formatEuro(purchase.priceEuro) }}</span>
                   </div>
                 </header>
@@ -694,15 +698,15 @@
                 <dl v-if="!editingPurchaseId" class="shop-dialog__ledger">
                   <div class="shop-dialog__ledger-item">
                     <dt>Current L-Points</dt>
-                    <dd>{{ fmt(selectedRemainingBalance) }}</dd>
+                    <dd><IconsLPointIcon :size="16" />{{ fmt(selectedRemainingBalance) }}</dd>
                   </div>
                   <div class="shop-dialog__ledger-item">
                     <dt>Cost</dt>
-                    <dd class="shop-dialog__ledger-cost">−{{ fmt(selectedShopItemCost) }}</dd>
+                    <dd class="shop-dialog__ledger-cost"><IconsLPointIcon :size="16" />−{{ fmt(selectedShopItemCost) }}</dd>
                   </div>
                   <div class="shop-dialog__ledger-item">
                     <dt>After purchase</dt>
-                    <dd :class="{ 'shop-dialog__ledger-low': projectedRemainingBalance < 0 }">{{ fmt(projectedRemainingBalance) }}</dd>
+                    <dd :class="{ 'shop-dialog__ledger-low': projectedRemainingBalance < 0 }"><IconsLPointIcon :size="16" />{{ fmt(projectedRemainingBalance) }}</dd>
                   </div>
                 </dl>
 
@@ -887,6 +891,8 @@ const selectedHistorySet = ref('')
 const purchaseCardImages = ref<Record<string, PurchaseCardImage>>({})
 const purchaseCardSortMeta = ref<Record<string, PurchaseCardSortMeta>>({})
 const purchaseSetImages = ref<Record<string, PurchaseSetImage>>({})
+/** L-Points each player (by key) got in completed trades, minus those they gave. */
+const tradedPoints = ref<Record<string, number>>({})
 const loadingPurchases = ref(false)
 /** Until then it is unknown which single cards the player owns, so none are offered. */
 const purchasesLoaded = ref(false)
@@ -1157,13 +1163,19 @@ const earnedByPlayer = computed(() => {
   return totals
 })
 
-const selectedEarnedBalance = computed(() => earnedByPlayer.value.get(form.playerName) ?? 0)
+/** What a player has left: earned in games, minus spent here, plus or minus L-Points that changed hands in trades. */
+function remainingBalance(playerName: string) {
+  return round3(
+    (earnedByPlayer.value.get(playerName) ?? 0)
+    - (spentByPlayer.value.get(playerName) ?? 0)
+    + (tradedPoints.value[normalizeDeckIdentityKey(playerName)] ?? 0),
+  )
+}
+
+const ownTradedPoints = computed(() => tradedPoints.value[normalizeDeckIdentityKey(currentPlayerName.value)] ?? 0)
 /** What the signed-in player has left: upgrades and single cards are always bought for oneself. */
-const ownRemainingBalance = computed(() => round3(
-  (earnedByPlayer.value.get(currentPlayerName.value) ?? 0) - (spentByPlayer.value.get(currentPlayerName.value) ?? 0),
-))
-const selectedSpentBalance = computed(() => spentByPlayer.value.get(form.playerName) ?? 0)
-const selectedRemainingBalance = computed(() => round3(selectedEarnedBalance.value - selectedSpentBalance.value))
+const ownRemainingBalance = computed(() => remainingBalance(currentPlayerName.value))
+const selectedRemainingBalance = computed(() => remainingBalance(form.playerName))
 const projectedRemainingBalance = computed(() => round3(selectedRemainingBalance.value - selectedShopItemCost.value))
 const ownPurchaseCount = computed(() =>
   purchases.value.filter((purchase) => purchase.playerName === currentPlayerName.value).length,
@@ -1521,14 +1533,25 @@ async function buyShopItem(item: ShopItem) {
   }
 }
 
+type PurchasesResponse = { purchases: LoosterPurchaseRecord[], tradedPoints: Record<string, number> }
+
+// A trade completed while the shop is open can move L-Points.
+const { tradeRevision } = useRealtimeNotifications()
+const { lastChanged: lastChangedTrade } = useTradeDialog()
+watch([tradeRevision, lastChangedTrade], async () => {
+  const response = await $fetch<PurchasesResponse>('/api/purchases').catch(() => null)
+  if (response) tradedPoints.value = response.tradedPoints ?? {}
+})
+
 async function loadPurchases() {
   loadingPurchases.value = true
   // Purchases (bought cards, returns, confirmed Loosters) change the cardpool too.
   void loadOwnCardpool()
 
   try {
-    const response = await $fetch<{ purchases: LoosterPurchaseRecord[] }>('/api/purchases')
+    const response = await $fetch<PurchasesResponse>('/api/purchases')
     purchases.value = response.purchases ?? []
+    tradedPoints.value = response.tradedPoints ?? {}
     purchasesLoaded.value = true
 
     if (viewMode.value === 'history') {

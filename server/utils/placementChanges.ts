@@ -1,40 +1,18 @@
 import { createHash } from 'node:crypto'
-import { Decklist } from '../models/Decklist'
-import { Game } from '../models/Game'
 import { Notification } from '../models/Notification'
-import { Player } from '../models/Player'
-import { Settings } from '../models/Settings'
 import { StandingsSnapshot } from '../models/StandingsSnapshot'
-import { filterGamesToScope, leagueScopeQuery, loadLeagueGameScope } from './leagueGames'
-import { toPublicSettings } from './leagueSettingsDocument'
+import { loadLeagueInput } from './leagueGames'
 import { connectToDatabase } from './mongoose'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
-import {
-  buildLeagueStandings, compareGamesChronological, computeLeagueState, type RawLeagueGame, type SavedCommanderTitle,
-} from '~/utils/league/engine'
+import { buildLeagueStandings, compareGamesChronological, computeLeagueState } from '~/utils/league/engine'
 import { getResolvedLeagueSettings } from '~/utils/leagueSettings'
 import { getPlacementLabel } from '~/utils/placements'
 
 /** The standings as the pages show them (composables/useLeagueState), dormant players left out. */
 async function currentStandings() {
-  const [doc, scope, players, savedCommanderTitles] = await Promise.all([
-    Settings.findOne({ key: 'league' }).lean(),
-    loadLeagueGameScope(),
-    Player.find({}).sort({ name: 1 }).select('name dormant').lean(),
-    Decklist.find({ selectedTitle: { $exists: true, $nin: ['', null] } })
-      .select('playerName playerNameKey commanderName commanderNameKey selectedTitle -_id').lean(),
-  ])
-  const games = await Game.find({ hidden: { $ne: true }, ...leagueScopeQuery(scope) }, { 'players.decklist': 0 })
-    .sort({ gameId: 1 }).lean()
-  const rawSettings = doc ? toPublicSettings(doc) : null
-
-  const state = await computeLeagueState({
-    // As JSON, the way the browser gets them.
-    rawGames: JSON.parse(JSON.stringify(filterGamesToScope(games, scope))) as RawLeagueGame[],
-    roster: players.map((player) => player.name),
-    savedCommanderTitles: savedCommanderTitles as SavedCommanderTitle[],
-    rawSettings,
-  }, { yieldEvery: 5 })
+  const { input, players } = await loadLeagueInput()
+  const { rawSettings } = input
+  const state = await computeLeagueState(input, { yieldEvery: 5 })
 
   const dormant = players.filter((player) => player.dormant).map((player) => normalizeDeckIdentityKey(player.name)).sort()
   const ranks = buildLeagueStandings(state.players, rawSettings, {

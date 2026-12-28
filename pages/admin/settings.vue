@@ -184,7 +184,7 @@
           <label class="toggle-field">
             <input v-model="form.playerRating.lPointMmrModifier.enabled" type="checkbox" class="toggle-field__input" />
             <span class="toggle-field__copy">
-              <span class="toggle-field__label">Use MMR-based L-Points modifier</span>
+              <span class="toggle-field__label">Use MMR-based <IconsLPointIcon :size="12" />L-Points modifier</span>
               <span class="toggle-field__hint">For non-winning finishes, compare 50% player rating and 50% commander MMR against the pod average and adjust L-Points between -100% and +100%.</span>
             </span>
           </label>
@@ -248,7 +248,7 @@
               <div class="placement-panel__row placement-panel__row--head">
                 <span>Place</span>
                 <span>Points</span>
-                <span>L-Points</span>
+                <span><IconsLPointIcon :size="12" />L-Points</span>
               </div>
 
               <div

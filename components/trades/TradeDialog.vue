@@ -70,10 +70,22 @@
                       :class="{ 'trade-side__exchange--done': side.exchanged }"
                     >{{ side.exchanged ? 'Exchanged ✓' : 'Not exchanged yet' }}</p>
                   </div>
-                  <span class="trade-side__count">{{ side.cards.length }}</span>
+                  <span class="trade-side__count">{{ side.cards.length + (side.points ? 1 : 0) }}</span>
                 </header>
 
-                <ul v-if="side.cards.length" class="trade-side__cards">
+                <ul v-if="side.cards.length || side.points" class="trade-side__cards">
+                  <li v-if="side.points" class="trade-card trade-card--points">
+                    <TradesLPointCard :points="side.points" />
+                    <button
+                      v-if="isOpen"
+                      type="button"
+                      class="trade-card__remove"
+                      :disabled="busy"
+                      title="Take the L-Points out of the trade"
+                      aria-label="Take the L-Points out of the trade"
+                      @click="removePoints(side.key)"
+                    >×</button>
+                  </li>
                   <li
                     v-for="(card, index) in side.cards"
                     :key="`${card.name}-${index}`"
@@ -112,6 +124,31 @@
                 >
                   <span aria-hidden="true">⌕</span> Pick from {{ themShown }}'s cardpool
                 </NuxtLink>
+
+                <!-- Own L-Points, on top of or instead of cards. -->
+                <form v-if="isOpen && side.mine" class="trade-points" @submit.prevent="offerPoints">
+                  <label class="trade-points__field">
+                    <IconsLPointIcon :size="18" />
+                    <span class="visually-hidden">L-Points you give</span>
+                    <input
+                      v-model="pointsDraft"
+                      type="number"
+                      inputmode="decimal"
+                      min="0"
+                      step="any"
+                      class="trade-points__input"
+                      placeholder="L-Points"
+                      aria-describedby="trade-points-hint"
+                    />
+                  </label>
+                  <button type="submit" class="trade-dialog__button trade-dialog__button--minor" :disabled="busy || !canOfferPoints">
+                    {{ side.points ? 'Change' : 'Add' }}
+                  </button>
+                  <p id="trade-points-hint" class="trade-points__hint" :class="{ 'trade-points__hint--over': pointsTooMany }">
+                    <template v-if="myBalance === null">Add L-Points to your side.</template>
+                    <template v-else>You have <IconsLPointIcon :size="11" />{{ formatLoosterPoints(Math.max(0, myBalance)) }} L-Points.</template>
+                  </p>
+                </form>
               </section>
             </div>
 
@@ -137,14 +174,14 @@
             <!-- Agreeing -->
             <footer v-if="isOpen" class="trade-dialog__actions">
               <p class="trade-dialog__hint">
-                Once you both confirm, the cards move to their new cardpools. Any change to the cards resets both confirmations.
+                Once you both confirm, the cards move to their new cardpools and L-Points to their new owner. Any change to them resets both confirmations.
               </p>
               <div class="trade-dialog__buttons">
                 <button
                   v-if="!myConfirmed"
                   type="button"
                   class="trade-dialog__button trade-dialog__button--primary"
-                  :disabled="busy || cardCount === 0"
+                  :disabled="busy || tradeEmpty"
                   @click="setConfirmed(true)"
                 >
                   {{ theirConfirmed ? 'Confirm & complete trade' : 'Confirm trade' }}
@@ -269,6 +306,7 @@ import {
   type ScryfallCardIdentifier,
 } from '~/services/scryfallService'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
+import { formatLoosterPoints, roundLoosterPoints } from '~/utils/loosterPoints'
 import { formatPlayerName } from '~/utils/playerNames'
 import {
   cardsExchanged,
@@ -299,6 +337,10 @@ const actionError = ref('')
 const actionMessage = ref('')
 const cancelArmed = ref(false)
 const draft = ref('')
+/** The L-Points field: a number, or '' while it is empty. */
+const pointsDraft = ref<number | ''>('')
+/** Own L-Points left to give; null while unknown. */
+const myBalance = ref<number | null>(null)
 const panel = ref<HTMLElement | null>(null)
 /** Own cards that would leave decks; set while the warning is open. */
 const deckWarning = ref<DeckImpactCard[] | null>(null)
@@ -314,6 +356,7 @@ async function load(id: string, quiet = false) {
     if (openTradeId.value === id) {
       trade.value = response.trade
       paperHalf.value = response.paperHalf
+      if (!quiet && response.trade.status === 'open') void loadBalance()
     }
   } catch (error: any) {
     if (openTradeId.value === id && !quiet) {
@@ -325,8 +368,15 @@ async function load(id: string, quiet = false) {
   }
 }
 
+async function loadBalance() {
+  const response = await $fetch<{ balance: number }>('/api/l-points').catch(() => null)
+  if (response) myBalance.value = response.balance
+}
+
 function show(id: string | null) {
   trade.value = null
+  pointsDraft.value = ''
+  myBalance.value = null
   paperHalf.value = null
   actionError.value = ''
   actionMessage.value = ''
@@ -371,19 +421,25 @@ const themShown = computed(() => displayName(them.value))
 const isOpen = computed(() => trade.value?.status === 'open')
 const myConfirmed = computed(() => Boolean(trade.value && (iAmRequester.value ? trade.value.requesterConfirmed : trade.value.ownerConfirmed)))
 const theirConfirmed = computed(() => Boolean(trade.value && (iAmRequester.value ? trade.value.ownerConfirmed : trade.value.requesterConfirmed)))
-const cardCount = computed(() => (trade.value ? trade.value.requestedCards.length + trade.value.offeredCards.length : 0))
+const hasCards = computed(() => Boolean(trade.value && (trade.value.requestedCards.length || trade.value.offeredCards.length)))
+const hasPoints = computed(() => Boolean(trade.value && (trade.value.requestedPoints || trade.value.offeredPoints)))
+const tradeEmpty = computed(() => !hasCards.value && !hasPoints.value)
+/** What this trade moves, for sentences about it. */
+const tradedThings = computed(() => (!hasPoints.value ? 'cards' : hasCards.value ? 'cards and L-Points' : 'L-Points'))
 
 const parties = computed(() => [
   { name: user.value ?? '', label: 'You', confirmed: myConfirmed.value },
   { name: them.value, label: themShown.value, confirmed: theirConfirmed.value },
 ])
 
-/** requestedCards go from owner to requester; offeredCards the other way. */
+/** requestedCards and requestedPoints go from owner to requester; the offered ones the other way. */
 const sides = computed(() => {
   const current = trade.value
   if (!current) return []
   const toMe = iAmRequester.value ? current.requestedCards : current.offeredCards
   const fromMe = iAmRequester.value ? current.offeredCards : current.requestedCards
+  const pointsToMe = iAmRequester.value ? current.requestedPoints : current.offeredPoints
+  const pointsFromMe = iAmRequester.value ? current.offeredPoints : current.requestedPoints
   const toMeKey = iAmRequester.value ? 'requested' : 'offered'
   const fromMeKey = iAmRequester.value ? 'offered' : 'requested'
   return [
@@ -393,6 +449,7 @@ const sides = computed(() => {
       title: `You get`,
       subtitle: `from ${themShown.value}'s cardpool`,
       cards: toMe,
+      points: pointsToMe,
       exchanged: cardsExchanged(current, !iAmRequester.value),
       empty: current.paper ? 'Nothing handed over.' : `Nothing picked from ${themShown.value} yet.`,
     },
@@ -402,8 +459,9 @@ const sides = computed(() => {
       title: `${themShown.value} gets`,
       subtitle: 'from your cardpool',
       cards: fromMe,
+      points: pointsFromMe,
       exchanged: cardsExchanged(current, iAmRequester.value),
-      empty: current.paper ? 'Nothing handed over.' : `${themShown.value} has not picked any of your cards yet. Suggest some in the talk below.`,
+      empty: current.paper ? 'Nothing handed over.' : `${themShown.value} has not picked any of your cards yet. Suggest some in the talk below, or add L-Points.`,
     },
   ]
 })
@@ -412,7 +470,7 @@ const statusText = computed(() => {
   const current = trade.value
   if (!current) return ''
   if (current.status === 'closed') {
-    if (current.outcome === 'completed') return `Completed ${formatDate(current.closedAt ?? current.updatedAt)}. The cards changed hands.`
+    if (current.outcome === 'completed') return `Completed ${formatDate(current.closedAt ?? current.updatedAt)}. The ${tradedThings.value} changed hands.`
     if (current.outcome === 'cancelled') {
       const who = current.closedBy && isMe(current.closedBy) ? 'You' : current.closedBy ?? 'Someone'
       return `${who} called it off on ${formatDate(current.closedAt ?? current.updatedAt)}.`
@@ -421,8 +479,8 @@ const statusText = computed(() => {
   }
   if (myConfirmed.value) return `You confirmed. Waiting for ${themShown.value}.`
   if (theirConfirmed.value) return `${themShown.value} confirmed. Your turn.`
-  if (cardCount.value === 0) return 'No cards in this trade yet.'
-  return 'Pick cards, talk it through, then confirm.'
+  if (tradeEmpty.value) return 'Nothing in this trade yet.'
+  return 'Pick cards, add L-Points, talk it through, then confirm.'
 })
 
 /** An open trade in which only one of you gives cards, while the other handed theirs over in person. */
@@ -432,7 +490,7 @@ const paperNote = computed(() => {
   const fromMe = isMe(half.giver)
   const given = sides.value.find((side) => side.mine === fromMe)
   const returned = sides.value.find((side) => side.mine !== fromMe)
-  if (given?.cards.length || !returned?.cards.length) return ''
+  if (given?.cards.length || given?.points || !(returned?.cards.length || returned?.points)) return ''
   const cards = half.cards.map((card) => card.name).join(', ')
   return `${fromMe ? `You handed ${themShown.value}` : `${themShown.value} handed you`} ${cards} in person. When this trade completes, both become one Paper Trade.`
 })
@@ -519,6 +577,25 @@ function removeCard(side: 'requested' | 'offered', card: TradeCard) {
   void act(() => $fetch(tradeUrl('/cards'), { method: 'DELETE', query: { side, name: card.name } }))
 }
 
+// The field shows what is in the trade: also after a change on the other side.
+const myPoints = computed(() => sides.value.find((side) => side.mine)?.points ?? 0)
+watch(myPoints, (points) => { pointsDraft.value = points || '' })
+
+const pointsWanted = computed(() => (typeof pointsDraft.value === 'number' ? roundLoosterPoints(pointsDraft.value) : 0))
+const pointsTooMany = computed(() => myBalance.value !== null && pointsWanted.value > 0 && pointsWanted.value > myBalance.value)
+const canOfferPoints = computed(() => pointsWanted.value >= 0 && pointsWanted.value !== myPoints.value && !pointsTooMany.value)
+
+async function offerPoints() {
+  if (busy.value || !canOfferPoints.value) return
+  await act(() => $fetch(tradeUrl('/points'), { method: 'POST', body: { points: pointsWanted.value } }))
+  // Refused, or spent elsewhere meanwhile: show what is left.
+  if (actionError.value) void loadBalance()
+}
+
+function removePoints(side: 'requested' | 'offered') {
+  void act(() => $fetch(tradeUrl('/points'), { method: 'POST', body: { side, points: 0 } }))
+}
+
 async function setConfirmed(confirmed: boolean, acceptDeckRemoval = false) {
   const revision = trade.value!.revision
   if (confirmed && !acceptDeckRemoval) {
@@ -538,7 +615,7 @@ async function setConfirmed(confirmed: boolean, acceptDeckRemoval = false) {
     actionError.value = ''
   }
   if (trade.value?.status === 'closed' && trade.value.outcome === 'completed') {
-    actionMessage.value = 'Done! The cards are in their new cardpools.'
+    actionMessage.value = `Done! The ${tradedThings.value} changed hands.`
   }
 }
 
@@ -553,7 +630,7 @@ function cancelTrade() {
     return
   }
   cancelArmed.value = false
-  void act(() => $fetch(tradeUrl('/cancel'), { method: 'POST' }), 'Trade called off. No cards moved.')
+  void act(() => $fetch(tradeUrl('/cancel'), { method: 'POST' }), 'Trade called off. Nothing changed hands.')
 }
 
 function setExchanged(exchanged: boolean) {
@@ -1033,6 +1110,70 @@ $duel-bar-height: 52px;
   }
 }
 
+// ── Own L-Points ─────────────────────────────────────────────────────────────
+
+.trade-points {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: $spacing-2;
+  margin-top: auto;
+}
+
+.trade-points__field {
+  flex: 1 1 130px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  max-width: 220px;
+  padding: 0 $spacing-2;
+  border: 1px solid rgba($color-arcane-light, 0.35);
+  border-radius: $border-radius-md;
+  background: $color-bg-sunken;
+  transition: border-color $transition-fast;
+
+  &:focus-within {
+    border-color: $color-arcane-light;
+  }
+}
+
+.trade-points__input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  color: $color-text;
+  font: inherit;
+  font-size: $font-size-sm;
+  appearance: textfield;
+
+  &:focus {
+    outline: none;
+  }
+
+  &::placeholder {
+    color: $color-text-muted;
+  }
+
+  &::-webkit-inner-spin-button,
+  &::-webkit-outer-spin-button {
+    appearance: none;
+    margin: 0;
+  }
+}
+
+.trade-points__hint {
+  flex-basis: 100%;
+  font-size: $font-size-xs;
+  color: $color-text-muted;
+
+  &--over {
+    color: $faulty-color;
+  }
+}
+
 .trade-card {
   position: relative;
   display: flex;
@@ -1041,6 +1182,10 @@ $duel-bar-height: 52px;
   min-width: 0;
   cursor: zoom-in;
   outline: none;
+
+  &--points {
+    cursor: default;
+  }
 
   &:focus-visible .trade-card__img {
     box-shadow: 0 0 0 2px $color-accent;
