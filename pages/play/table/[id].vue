@@ -7,6 +7,7 @@ import {
 import { fetchCardByName, getCardImageUrl } from '~/services/scryfallService'
 import { vDraggablePanel } from '~/composables/useDraggablePanel'
 import type { IntroFighter } from '~/components/games/PlayIntro.vue'
+import type { CardMenuItem } from '~/utils/cardpool'
 
 const { displayName, withKnownDisplayNames } = usePlayerNames()
 
@@ -1029,9 +1030,10 @@ function startPan(event: PointerEvent) {
     else leftClick = { x: event.clientX, y: event.clientY, pointer: event.pointerId }
     return
   }
-  // Right- or middle-dragging anything but a card or a control moves the board.
+  // Right- or middle-dragging anything but a card or a control moves the board. A player's
+  // name counts as one here: right-clicking it opens their menu.
   if (event.button !== 0 && event.button !== 1 && event.button !== 2) return
-  if (control) return
+  if (control || target.closest('.seat__player')) return
   event.preventDefault()
   closeMenu()
   viewport.value?.setPointerCapture(event.pointerId)
@@ -2018,6 +2020,21 @@ function closeMenu() {
   pasteHover.value = false
 }
 
+// ── Player menu: right-click another player's portrait or name ──────────────
+
+const { openChat } = useChat()
+const { presenceOf } = usePlayerPresence()
+const playerMenu = reactive({ player: '', x: 0, y: 0 })
+const playerMenuItems = computed<CardMenuItem[]>(() => [{
+  key: 'chat', label: 'Chat', icon: '❝',
+  hint: playerMenu.player && presenceOf(playerMenu.player) === 'offline' ? 'Offline: messages cannot arrive now' : undefined,
+}])
+
+function openPlayerMenu(player: TablePlayer, event: MouseEvent) {
+  closeMenu()
+  Object.assign(playerMenu, { player: player.name, x: event.clientX, y: event.clientY })
+}
+
 // ── Library menu: right-click your library ──────────────────────────────────
 
 const libraryMenu = ref<{ x: number, y: number }>()
@@ -2336,6 +2353,7 @@ onBeforeUnmount(() => {
             <p>Click a graveyard, exile or your library to list it in order</p>
             <p>Click or right-click a card for actions</p>
             <p>Right-click your hand (or <kbd>⋯</kbd> beside it) to discard at random or show it to a player</p>
+            <p>Right-click another player's name or portrait to chat with them</p>
             <p>Drag cards between zones and seats · drag within your hand to reorder it</p>
             <p>Drag your library to move its top card · right-click it to shuffle, scry, surveil or search for a basic land</p>
             <p><kbd>Ctrl</kbd>+<kbd>C</kbd> copy the hovered card · <kbd>Ctrl</kbd>+<kbd>V</kbd> put a copy on your battlefield</p>
@@ -2423,7 +2441,7 @@ onBeforeUnmount(() => {
                   :compact="!expandedSeats.includes(player.key)" :land-bottom="landBottom(player.key)" :areas="areasOf(player.key)" :dragging-id="dragging?.id" :lifted="remoteLifted" :still="stillCards" :tokens-of="tokensOf"
                   :upkeep="player.key === you ? upkeepReminder : undefined"
                   @compact="setCompact(player, $event)"
-                  @menu="openMenu" @hover="hover" @drag="startDrag" @drop="drop" @view="viewFromSeat" @drag-top="startTopDrag" @library-menu="openLibraryMenu" @select-pile="selectPile"
+                  @menu="openMenu" @hover="hover" @drag="startDrag" @drop="drop" @view="viewFromSeat" @drag-top="startTopDrag" @library-menu="openLibraryMenu" @select-pile="selectPile" @player-menu="openPlayerMenu"
                   @token="createTokenFrom" @area-edit="editArea" @area-delete="act({ type: 'areaDelete', id: $event })"
                   @area-move="(id, x, y) => act({ type: 'areaMove', id, x, y })"
                 >
@@ -3013,7 +3031,13 @@ onBeforeUnmount(() => {
       </figure>
     </template>
     <!-- In here, not in app.vue, so it stays under the table's popups. -->
-    <ClientOnly><UIChatWindow /></ClientOnly>
+    <ClientOnly>
+      <UIChatWindow place="table-chat" />
+      <PlayersCardpoolContextMenu
+        :open="Boolean(playerMenu.player)" :title="displayName(playerMenu.player)" :items="playerMenuItems"
+        :x="playerMenu.x" :y="playerMenu.y" @select="openChat(playerMenu.player)" @close="playerMenu.player = ''"
+      />
+    </ClientOnly>
   </main>
 </template>
 

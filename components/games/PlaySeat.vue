@@ -58,6 +58,8 @@ const emit = defineEmits<{
   areaDelete: [id: string]
   areaMove: [id: string, x: number, y: number]
   selectPile: [zone: PlayZone]
+  // Right-clicking another player's portrait or name.
+  playerMenu: [player: TablePlayer, event: MouseEvent]
 }>()
 
 // Holding the left button on your graveyard or exile selects the whole pile, to move it at once.
@@ -245,19 +247,24 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
     :class="{ 'seat--top': top, 'seat--headless': headless, 'seat--zones-left': zones === 'left', 'seat--current': current, 'seat--out': player.conceded, 'seat--self': mine, 'seat--blue': felt === 'blue', 'seat--slate': felt === 'slate', 'seat--ember': felt === 'ember', 'seat--compact': compact }"
   >
     <header v-if="!headless" class="seat__head">
-      <PlayersPlayerPortrait
-        class="seat__portrait" :name="player.name" :size="38" alt=""
-        :tone="current ? 'gold' : 'default'" :muted="player.conceded || player.online === false"
-      />
-      <div class="seat__who">
-        <h2>
-          {{ displayName(player.name) }}
-          <span v-if="mine" class="seat__tag seat__tag--you">You</span>
-          <span v-if="player.conceded" class="seat__tag">Conceded</span>
-          <span v-else-if="player.online === false" class="seat__tag seat__tag--offline" title="This player's table is closed. They can rejoin from Play.">Disconnected</span>
-          <span v-else-if="current" class="seat__tag seat__tag--turn">On turn</span>
-        </h2>
-        <p>{{ commanderLine }}</p>
+      <div
+        class="seat__player" :title="mine ? undefined : `Right-click to chat with ${displayName(player.name)}`"
+        @contextmenu.prevent.stop="!mine && emit('playerMenu', player, $event)"
+      >
+        <PlayersPlayerPortrait
+          class="seat__portrait" :name="player.name" :size="38" alt=""
+          :tone="current ? 'gold' : 'default'" :muted="player.conceded || player.online === false"
+        />
+        <div class="seat__who">
+          <h2>
+            {{ displayName(player.name) }}
+            <span v-if="mine" class="seat__tag seat__tag--you">You</span>
+            <span v-if="player.conceded" class="seat__tag">Conceded</span>
+            <span v-else-if="player.online === false" class="seat__tag seat__tag--offline" title="This player's table is closed. They can rejoin from Play.">Disconnected</span>
+            <span v-else-if="current" class="seat__tag seat__tag--turn">On turn</span>
+          </h2>
+          <p>{{ commanderLine }}</p>
+        </div>
       </div>
 
       <!-- The table fills in this player's life and commander damage, right beside the name. -->
@@ -527,6 +534,15 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   gap: $spacing-3;
   min-width: 0;
   padding: 2px 4px;
+}
+
+// Portrait and name: the target of the right-click menu.
+.seat__player {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: $spacing-3;
+  min-width: 0;
 }
 
 .seat__portrait {

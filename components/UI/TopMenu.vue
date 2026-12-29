@@ -1,5 +1,5 @@
 <template>
-  <nav ref="menuEl" class="top-menu" aria-label="Primary">
+  <nav ref="menuEl" class="top-menu" data-top-bar aria-label="Primary">
     <NuxtLink to="/dashboard" class="top-menu__brand" aria-label="LCL 2027 dashboard">
       <span class="top-menu__brand-mark">LCL</span>
       <span class="top-menu__brand-season">

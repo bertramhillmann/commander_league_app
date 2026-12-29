@@ -1,7 +1,7 @@
 <template>
   <!-- While the league is being started: the only menu a player sees before their starting display is complete.
        On the starting display page it floats over the page, without a bar of its own. -->
-  <nav class="starter-bar" :class="{ 'starter-bar--floating': floating }" aria-label="Account">
+  <nav class="starter-bar" data-top-bar :class="{ 'starter-bar--floating': floating }" aria-label="Account">
     <NuxtLink :to="STARTING_DISPLAY_PATH" class="starter-bar__brand" aria-label="Your starting display">
       <span class="starter-bar__mark">LCL</span>
       <span class="starter-bar__season">

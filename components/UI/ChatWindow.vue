@@ -1,7 +1,7 @@
 <template>
-  <!-- Chat with other players (useChat). Under the missives and every game popup. -->
-  <aside v-if="open && activeTab" class="chat" :class="{ 'chat--lifted': notifications.length && missivesCollapsed }" :aria-label="`Chat with ${shownName}`">
-    <header class="chat__head">
+  <!-- Chat with other players (useChat). Under the missives and every game popup. Dragged by its head. -->
+  <aside v-if="open && activeTab" v-draggable-panel.inside="place" class="chat" :class="{ 'chat--lifted': notifications.length && missivesCollapsed }" :aria-label="`Chat with ${shownName}`">
+    <header class="chat__head" @dragstart.prevent>
       <button v-if="tabs.length > 1" type="button" class="chat__nav" aria-label="Previous chat" title="Previous chat" @click="cycle(-1)">‹</button>
       <PlayersPlayerPortrait :name="name" :size="34" :muted="presence === 'offline'" alt="" />
       <div class="chat__who">
@@ -45,9 +45,13 @@
 </template>
 
 <script setup lang="ts">
+import { vDraggablePanel } from '~/composables/useDraggablePanel'
 import { MAX_CHAT_LENGTH } from '~/utils/chat'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import type { StoredChatMessage } from '~/composables/useChat'
+
+// The name its dragged position is remembered under: the play table keeps one of its own.
+withDefaults(defineProps<{ place?: string }>(), { place: 'chat' })
 
 const { tabs, active, activeTab, open, unread, messages, focusRequests, cycle, close, send } = useChat()
 const { displayName } = usePlayerNames()
@@ -154,6 +158,9 @@ $online-color: #8fbf73;
   gap: $spacing-2;
   padding: $spacing-2 $spacing-3;
   border-bottom: 1px solid $border-color;
+  cursor: move;
+  user-select: none;
+  touch-action: none; // a finger drags the window, not the page
 }
 
 .chat__who {
