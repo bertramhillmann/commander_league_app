@@ -5,7 +5,11 @@
       <span class="gilt-line">Ein Display.</span>
       <span class="gilt-line">Ein Jahr.</span>
       <!-- The longest line: on a phone it breaks in two rather than shrinking the others. -->
-      <span class="welcome__long"><span class="gilt-line">Unzählige</span> <span class="gilt-line">Schlachten.</span></span>
+      <span class="welcome__long">
+        <span class="welcome__fire">Unzählige</span> <span class="welcome__fire">Schlachten.</span>
+        <!-- Sparks flying off the burning words, only while the chapter is on screen. -->
+        <span v-if="active" class="welcome__sparks"><UIPlayEmbers :speed="2.6" :max="46" /></span>
+      </span>
     </h1>
     <p class="welcome__lead">
       Du öffnest ein Booster-Display, baust daraus dein erstes Commander-Deck und verbesserst es ein Jahr lang mit Karten, die du in der Liga bekommst.
@@ -60,13 +64,69 @@ const seasons = computed(() => settings.value.seasons)
     // Bounded by the height too, for phones on their side.
     font-size: min(10vw, 11dvh, 5rem);
     line-height: 1.12;
-    @include cast-gilt-shadow;
+
+    // The bevel shadow on the gilt lines only: the fire has its own glow.
+    > .gilt-line {
+      @include cast-gilt-shadow;
+    }
   }
 
   // "Unzählige Schlachten." on two lines on a phone, on one where it fits.
   &__long {
+    position: relative;
     display: grid;
     justify-items: center;
+
+    // Heat haze behind the words, swelling and sinking like a fire breathing.
+    &::before {
+      content: '';
+      position: absolute;
+      inset: 10% -8% -6%;
+      z-index: -1;
+      background:
+        radial-gradient(50% 60% at 30% 70%, rgba(#f4581c, 0.45), transparent 70%),
+        radial-gradient(45% 55% at 72% 65%, rgba($color-primary-light, 0.5), transparent 70%);
+      filter: blur(18px);
+      animation: welcome-haze 2.8s ease-in-out infinite alternate;
+      pointer-events: none;
+    }
+  }
+
+  // The burning words: molten bands flowing up through the letters, a flickering glow round them.
+  &__fire {
+    display: block;
+    margin-right: -0.06em;
+    white-space: nowrap;
+    background:
+      linear-gradient(0deg, rgba(70, 0, 0, 0.75) 0%, transparent 45%),
+      repeating-linear-gradient(0deg, #9e0d0a 0, #d8240f 0.22em, #ff5a1a 0.4em, #ff9a2e 0.52em, #ffd27a 0.6em, #ff7a1f 0.68em, #d8240f 0.85em, #9e0d0a 1em);
+    background-size: 100% 100%, 100% 1em;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    filter:
+      drop-shadow(0 0 0.06em rgba(255, 170, 60, 0.7))
+      drop-shadow(0 0 0.3em rgba(230, 50, 15, 0.55))
+      drop-shadow(0 5px 7px rgba(0, 0, 0, 0.85));
+    animation: welcome-flow 1.4s linear infinite, welcome-flicker 2.3s steps(1, end) infinite;
+
+    & + & {
+      animation-delay: 0s, -1.1s;
+    }
+  }
+
+  // Taller than the words: the sparks rise well above them.
+  &__sparks {
+    position: absolute;
+    inset: -0.9em -0.4em -0.05em;
+    z-index: 1;
+    pointer-events: none;
+    mix-blend-mode: screen;
+
+    // Only the sparks: the embers' own coals would draw a box round the words.
+    :deep(.play-embers__heat) {
+      display: none;
+    }
   }
 
   &__lead {
@@ -114,6 +174,38 @@ const seasons = computed(() => settings.value.seasons)
   }
 }
 
+@keyframes welcome-flow {
+  to { background-position: 0 0, 0 -1em; }
+}
+
+// Uneven, like a real flame: brighter, dimmer, a flare, settle.
+@keyframes welcome-flicker {
+  0% {
+    filter: drop-shadow(0 0 0.06em rgba(255, 170, 60, 0.7)) drop-shadow(0 0 0.3em rgba(230, 50, 15, 0.55)) drop-shadow(0 5px 7px rgba(0, 0, 0, 0.85));
+  }
+
+  23% {
+    filter: drop-shadow(0 0 0.08em rgba(255, 190, 80, 0.85)) drop-shadow(0 0 0.42em rgba(240, 70, 20, 0.7)) drop-shadow(0 5px 7px rgba(0, 0, 0, 0.85));
+  }
+
+  41% {
+    filter: drop-shadow(0 0 0.05em rgba(255, 150, 50, 0.6)) drop-shadow(0 0 0.24em rgba(210, 40, 12, 0.45)) drop-shadow(0 5px 7px rgba(0, 0, 0, 0.85));
+  }
+
+  67% {
+    filter: drop-shadow(0 0 0.1em rgba(255, 210, 110, 0.9)) drop-shadow(0 0 0.5em rgba(255, 80, 25, 0.75)) drop-shadow(0 5px 7px rgba(0, 0, 0, 0.85));
+  }
+
+  82% {
+    filter: drop-shadow(0 0 0.06em rgba(255, 165, 55, 0.7)) drop-shadow(0 0 0.32em rgba(225, 50, 15, 0.55)) drop-shadow(0 5px 7px rgba(0, 0, 0, 0.85));
+  }
+}
+
+@keyframes welcome-haze {
+  from { opacity: 0.55; transform: scale(0.96, 0.9); }
+  to { opacity: 1; transform: scale(1.04, 1.08); }
+}
+
 @keyframes welcome-swipe {
   0%, 60%, 100% { transform: none; }
   80% { transform: translateX(-10px); }
@@ -145,6 +237,10 @@ const seasons = computed(() => settings.value.seasons)
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .welcome__hint span { animation: none; }
+  .welcome__hint span,
+  .welcome__long::before,
+  .welcome__fire { animation: none; }
+
+  .welcome__sparks { display: none; }
 }
 </style>

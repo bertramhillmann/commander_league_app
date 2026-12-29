@@ -15,7 +15,7 @@
       @pointermove="onPointerMove"
       @pointerup="onPointerUp"
       @pointercancel="endDrag"
-      @lostpointercapture="endDrag"
+      @lostpointercapture.self="endDrag"
       @click.capture="swallowClickAfterDrag"
     >
       <article
@@ -146,6 +146,8 @@ function onPointerMove(event: PointerEvent) {
     if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy)) return
     dragging.value = true
     dragged = true
+    // A finger is already captured by the slide under it; taking it over makes that slide
+    // lose its capture, hence .self on lostpointercapture above.
     ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
   }
   // At most two steps at once, as far as the slides are shown.

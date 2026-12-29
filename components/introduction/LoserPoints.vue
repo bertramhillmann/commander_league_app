@@ -100,12 +100,25 @@ const most = computed(() => Math.max(1, ...places.value.map(place => place.lPoin
     }
   }
 
+  // The icon in front of the number; on phones centred above it, so the text keeps its room.
   &__price {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: $spacing-2;
+    white-space: nowrap;
     font-family: $font-family-display;
     font-size: 2.6rem;
     font-weight: $font-weight-semibold;
     line-height: 1;
     color: $color-accent;
+  }
+}
+
+@media (max-width: #{$breakpoint-lg - 1px}) {
+  .loser__price {
+    flex-direction: column;
+    gap: 4px;
   }
 }
 

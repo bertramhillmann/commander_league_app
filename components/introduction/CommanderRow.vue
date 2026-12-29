@@ -1,7 +1,8 @@
 <template>
-  <!-- A commander as the player page shows it (pages/players/[playerId].vue, cmd-row), with
-       made-up numbers: art and tier, MMR, stats, and the MMR curve drawn up to `progress`. -->
   <article class="row" :class="[`row--tier-${tier}`, { 'row--tribute': tribute, 'row--brief': brief }]" :style="{ '--art': `url(${JSON.stringify(commander.art)})` }">
+    <!-- A commander as the player page shows it (pages/players/[playerId].vue, cmd-row), with
+         made-up numbers: art and tier, MMR, stats, and the MMR curve drawn up to `progress`.
+         The comment sits inside the root: <Transition> needs a single element. -->
     <div class="row__art">
       <div class="row__foot">
         <span v-if="tribute" class="row__tribute"><i aria-hidden="true" />Tribute</span>

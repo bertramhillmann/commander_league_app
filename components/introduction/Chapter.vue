@@ -1,7 +1,7 @@
 <template>
-  <!-- One screen of the introduction: heading, something to look at or play with, a few notes.
-       Phones stack them; wide screens lay them out as the chapter asks (layout). -->
   <div class="chapter">
+    <!-- One screen of the introduction: heading, something to look at or play with, a few notes.
+         Phones stack them; wide screens lay them out as the chapter asks (layout). -->
     <div class="chapter__inner" :class="`chapter__inner--${solo ? 'solo' : layout}`">
       <header class="chapter__head">
         <p v-if="eyebrow" class="chapter__eyebrow">{{ eyebrow }}</p>
@@ -9,7 +9,7 @@
         <p v-if="lead || $slots.lead" class="chapter__lead"><slot name="lead">{{ lead }}</slot></p>
       </header>
       <div class="chapter__visual"><slot /></div>
-      <div v-if="$slots.notes" class="chapter__notes"><slot name="notes" /></div>
+      <div v-if="$slots.notes" ref="notes" class="chapter__notes"><slot name="notes" /></div>
     </div>
   </div>
 </template>
@@ -24,6 +24,39 @@ withDefaults(defineProps<{
   solo?: boolean
   layout?: 'side' | 'flip' | 'stack'
 }>(), { layout: 'side' })
+
+// Phones with room for one note only: the notes take turns, five seconds each.
+// The query matches the one-note rule below (and stops where the notes give way).
+const ONE_NOTE = '(max-width: 1023px) and (max-height: 700px) and (min-height: 661px)'
+const notes = ref<HTMLElement>()
+let turn = 0
+let rotation: ReturnType<typeof setInterval> | undefined
+let query: MediaQueryList | undefined
+
+const items = () => [...(notes.value?.querySelectorAll<HTMLElement>('li') ?? [])]
+function mark() {
+  items().forEach((item, position) => item.classList.toggle('is-shown', position === turn))
+}
+function rotate() {
+  clearInterval(rotation)
+  turn = 0
+  mark()
+  if (!query?.matches || items().length < 2) return
+  rotation = setInterval(() => {
+    turn = (turn + 1) % items().length
+    mark()
+  }, 5000)
+}
+
+onMounted(() => {
+  query = window.matchMedia(ONE_NOTE)
+  query.addEventListener('change', rotate)
+  rotate()
+})
+onBeforeUnmount(() => {
+  clearInterval(rotation)
+  query?.removeEventListener('change', rotate)
+})
 </script>
 
 <style lang="scss" scoped>
@@ -137,8 +170,25 @@ withDefaults(defineProps<{
       font-size: 0.88rem;
     }
 
-    &__notes :deep(li:nth-child(n + 2)) {
-      display: none;
+    // All notes in one cell, one shown at a time: they fade over into each other.
+    &__notes :deep(ul) {
+      grid-template-areas: 'note';
+    }
+
+    &__notes :deep(li),
+    &__notes :deep(li:nth-child(n + 3)) {
+      display: block;
+      grid-area: note;
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 0.6s ease, visibility 0.6s;
+    }
+
+    // The first one until the turns begin (and on the server).
+    &__notes :deep(ul:not(:has(.is-shown)) > li:first-child),
+    &__notes :deep(li.is-shown) {
+      opacity: 1;
+      visibility: visible;
     }
   }
 }
@@ -227,6 +277,12 @@ withDefaults(defineProps<{
   .chapter__inner--side,
   .chapter__inner--flip {
     column-gap: $spacing-6;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chapter__notes :deep(li) {
+    transition: none;
   }
 }
 </style>
