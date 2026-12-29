@@ -53,7 +53,7 @@ onMounted(() => {
 .clip {
   position: relative;
   // As wide as there is room for, but never so tall that the text beside it is pushed out.
-  width: min(100%, calc(var(--clip-height, 48dvh) * var(--ratio)));
+  width: min(100%, calc(var(--clip-height, 42dvh) * var(--ratio)));
   aspect-ratio: var(--ratio);
   margin: 0 auto;
   border: 1px solid rgba($color-accent, 0.35);

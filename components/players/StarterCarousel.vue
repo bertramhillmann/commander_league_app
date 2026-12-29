@@ -10,9 +10,13 @@
       @keydown.left.prevent="step(-1)"
       @keydown.right.prevent="step(1)"
       @keydown.enter.prevent="sets[model] && emit('choose', sets[model])"
+      :class="{ 'carousel--dragging': dragging }"
       @pointerdown="onPointerDown"
+      @pointermove="onPointerMove"
       @pointerup="onPointerUp"
-      @pointercancel="pointerStart = null"
+      @pointercancel="endDrag"
+      @lostpointercapture="endDrag"
+      @click.capture="swallowClickAfterDrag"
     >
       <article
         v-for="(set, position) in sets"
@@ -93,29 +97,81 @@ function step(delta: number) {
   goTo(model.value + delta)
 }
 
+/** Opacity by distance from the front: 1, 0.75, 0.35, then gone; in between while dragged. */
+const FADE = [1, 0.75, 0.35, 0]
+
 /** A coverflow: the chosen display in front, its neighbours turned away to the sides. */
 function slideStyle(position: number) {
-  const offset = circularOffset(position)
+  // While dragged, every slide follows the pointer by a fraction of a step.
+  const offset = circularOffset(position) + drag.value
   const distance = Math.abs(offset)
+  const near = Math.min(distance, 1)
+  const at = Math.min(distance, FADE.length - 1)
+  const opacity = FADE[Math.floor(at)]! + (FADE[Math.ceil(at)]! - FADE[Math.floor(at)]!) * (at - Math.floor(at))
   return {
-    transform: `translateX(${offset * 58}%) translateZ(${-distance * 140}px) rotateY(${Math.sign(offset) * -32}deg) scale(${distance ? 0.86 : 1})`,
-    zIndex: String(20 - distance),
-    opacity: distance > 2 ? '0' : distance === 0 ? '1' : distance === 1 ? '0.75' : '0.35',
+    transform: `translateX(${offset * 58}%) translateZ(${-distance * 140}px) rotateY(${Math.max(-1, Math.min(1, offset)) * -32}deg) scale(${1 - near * 0.14})`,
+    zIndex: String(20 - Math.round(distance)),
+    opacity: String(opacity),
     pointerEvents: distance > 2 ? 'none' : 'auto',
     ...(jumping.value.has(position) ? { transition: 'opacity 420ms ease' } : {}),
   } as Record<string, string>
 }
 
-let pointerStart: { x: number, y: number } | null = null
+// Swiping, with a finger or the mouse: the slides follow the pointer, and on release
+// the carousel settles on the display nearest the front.
+let pointerStart: { x: number, y: number, id: number } | null = null
+/** How far the slides are dragged, in steps: positive to the right. */
+const drag = ref(0)
+const dragging = ref(false)
+/** A drag ends with a click on whatever slide is under the pointer: that click is not a choice. */
+let dragged = false
+
+/** One step of the coverflow in pixels: 58 % of a slide's width. */
+function stepWidth(target: EventTarget | null) {
+  const slide = (target as HTMLElement | null)?.closest('.carousel')?.querySelector<HTMLElement>('.slide')
+  return Math.max(1, (slide?.offsetWidth ?? 300) * 0.58)
+}
+
 function onPointerDown(event: PointerEvent) {
-  pointerStart = { x: event.clientX, y: event.clientY }
+  if (event.button !== 0) return
+  pointerStart = { x: event.clientX, y: event.clientY, id: event.pointerId }
+  dragged = false
+}
+function onPointerMove(event: PointerEvent) {
+  if (!pointerStart || event.pointerId !== pointerStart.id) return
+  const dx = event.clientX - pointerStart.x
+  const dy = event.clientY - pointerStart.y
+  if (!dragging.value) {
+    // A small wobble is still a click; up and down is the page's.
+    if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy)) return
+    dragging.value = true
+    dragged = true
+    ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+  }
+  // At most two steps at once, as far as the slides are shown.
+  drag.value = Math.max(-2, Math.min(2, dx / stepWidth(event.currentTarget)))
 }
 function onPointerUp(event: PointerEvent) {
   if (!pointerStart) return
   const dx = event.clientX - pointerStart.x
   const dy = event.clientY - pointerStart.y
+  const steps = dragging.value
+    ? Math.round(drag.value) || (Math.abs(dx) > 40 ? Math.sign(dx) : 0)
+    // A quick flick that never counted as a drag.
+    : Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) ? Math.sign(dx) : 0
+  endDrag()
+  if (steps) goTo(model.value - steps)
+}
+function endDrag() {
   pointerStart = null
-  if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) step(dx < 0 ? 1 : -1)
+  dragging.value = false
+  drag.value = 0
+}
+function swallowClickAfterDrag(event: MouseEvent) {
+  if (!dragged) return
+  dragged = false
+  event.stopPropagation()
+  event.preventDefault()
 }
 
 // Covers load once their display comes near the front: the slides all lie on top of each
@@ -152,6 +208,16 @@ watch([model, () => props.sets], () => {
   touch-action: pan-y;
   user-select: none;
   outline: none;
+  cursor: grab;
+
+  // Following the pointer: no easing behind it.
+  &--dragging {
+    cursor: grabbing;
+
+    .slide {
+      transition: none;
+    }
+  }
 
   &:focus-visible .slide--active {
     box-shadow: 0 0 0 2px $color-accent, 0 2.5rem 5rem -1rem rgba(0, 0, 0, 0.9);
@@ -182,8 +248,9 @@ watch([model, () => props.sets], () => {
     background: linear-gradient(90deg, $color-accent-dark, $color-accent 50%, $color-accent-dark);
   }
 
+  // The front one is there to be swiped.
   &--active {
-    cursor: default;
+    cursor: inherit;
   }
 }
 

@@ -1,5 +1,10 @@
 <template>
-  <IntroductionChapter eyebrow="L‑Punkte" title="Verlieren lohnt sich" lead="Je schlechter dein Platz, desto mehr L‑Punkte. Damit kaufst du im Liga-Shop ein.">
+  <IntroductionChapter
+    layout="stack"
+    eyebrow="L‑Punkte"
+    title="Verlieren lohnt sich"
+    lead="L‑Punkte sind der Motor der Liga: Je schlechter dein Platz, desto mehr bekommst du. Und genau damit kommen neue Karten ins Spiel. Wer verliert, rüstet auf, und die Liga bleibt ausgeglichen."
+  >
     <div class="loser">
       <ol class="loser__places">
         <li v-for="(place, position) in places" :key="position">
@@ -15,7 +20,8 @@
     </div>
     <template #notes>
       <ul>
-        <li><strong>Einzelkarten und Slots</strong> für Game Changer gibt es im Shop auch.</li>
+        <li><strong>Der wichtigste Weg für neue Karten.</strong> Was im Lauf des Jahres neu in die Liga kommt, kaufen vor allem die Verlierer mit ihren L‑Punkten.</li>
+        <li><strong>Wer verliert, bringt frische Karten.</strong> Über Trades landen sie früher oder später bei allen am Tisch.</li>
         <li><strong>Nicht dabei gewesen?</strong> Für verpasste Partien bekommst du trotzdem L‑Punkte.</li>
       </ul>
     </template>
@@ -38,6 +44,13 @@ const most = computed(() => Math.max(1, ...places.value.map(place => place.lPoin
 .loser {
   display: grid;
   gap: $spacing-4;
+
+  // Wide screens: the places and the Looster side by side.
+  @media (min-width: $breakpoint-lg) {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: center;
+    gap: $spacing-8;
+  }
 
   &__places {
     display: grid;

@@ -2,7 +2,8 @@
   <IntroductionChapter
     eyebrow="Das Ligajahr"
     :title="`${ranges.length} Seasons, ein Ziel`"
-    :lead="`Spiel in jeder Season mindestens ${SEASON_MINIMUM_GAMES} Partien. Wann und mit wem, macht ihr selbst aus.`"
+    layout="flip"
+    :lead="`Spiel in jeder Season mindestens ${SEASON_MINIMUM_GAMES} Partien, wann und mit wem, macht ihr selbst aus. Schlechter Start oder eine verkorkste Season? Abgehakt: Jede neue beginnt mit frischem Punkteschnitt, und alles ist wieder drin.`"
   >
     <div class="seasons">
       <div class="seasons__tabs" role="group" aria-label="Season wählen">
@@ -158,6 +159,24 @@ const happenings = computed(() => {
     dd {
       font-size: $font-size-sm;
       line-height: 1.4;
+    }
+  }
+}
+
+// Small phones: the lead already says what starts over.
+@media (max-width: #{$breakpoint-lg - 1px}) and (max-height: 660px) {
+  .seasons {
+    &__number {
+      font-size: 1.5rem;
+    }
+
+    &__card {
+      min-height: 9.5rem;
+      padding: $spacing-3;
+    }
+
+    &__carry {
+      display: none;
     }
   }
 }

@@ -3,16 +3,17 @@
     <p class="welcome__eyebrow">Limited Commander League 2027</p>
     <h1 class="welcome__title">
       <span class="gilt-line">Ein Display.</span>
-      <span class="gilt-line">Ein Commander.</span>
       <span class="gilt-line">Ein Jahr.</span>
+      <!-- The longest line: on a phone it breaks in two rather than shrinking the others. -->
+      <span class="welcome__long"><span class="gilt-line">Unzählige</span> <span class="gilt-line">Schlachten.</span></span>
     </h1>
     <p class="welcome__lead">
-      Du öffnest ein Booster-Display, baust daraus dein Commander-Deck und verbesserst es ein Jahr lang mit Karten, die du in der Liga bekommst.
+      Du öffnest ein Booster-Display, baust daraus dein erstes Commander-Deck und verbesserst es ein Jahr lang mit Karten, die du in der Liga bekommst.
     </p>
     <dl class="welcome__facts">
       <div v-if="seasons.leagueStartDate"><dt>Start</dt><dd>{{ germanDay(seasons.leagueStartDate) }}</dd></div>
       <div><dt>Seasons</dt><dd>{{ seasons.seasonCount }}</dd></div>
-      <div><dt>Gespielt</dt><dd>online&nbsp;+&nbsp;live</dd></div>
+      <div v-if="seasons.leagueEndDate"><dt>Ende</dt><dd>{{ germanDay(seasons.leagueEndDate) }}</dd></div>
     </dl>
     <p class="welcome__hint"><span aria-hidden="true">←</span> Wischen, um dich umzusehen</p>
   </div>
@@ -57,9 +58,15 @@ const seasons = computed(() => settings.value.seasons)
     display: grid;
     justify-items: center;
     // Bounded by the height too, for phones on their side.
-    font-size: min(9.2vw, 14dvh, 5.4rem);
+    font-size: min(10vw, 11dvh, 5rem);
     line-height: 1.12;
     @include cast-gilt-shadow;
+  }
+
+  // "Unzählige Schlachten." on two lines on a phone, on one where it fits.
+  &__long {
+    display: grid;
+    justify-items: center;
   }
 
   &__lead {
@@ -117,9 +124,23 @@ const seasons = computed(() => settings.value.seasons)
   .welcome__hint { display: none; }
 }
 
+@media (min-width: $breakpoint-md) {
+  .welcome__title { font-size: min(6.4vw, 12dvh, 5rem); }
+
+  .welcome__long {
+    display: flex;
+    gap: 0.3em;
+  }
+}
+
 @media (max-height: 480px) {
   .welcome { gap: $spacing-2; }
-  .welcome__title { font-size: 12dvh; }
+  .welcome__title { font-size: 11dvh; }
+
+  .welcome__long {
+    display: flex;
+    gap: 0.3em;
+  }
   .welcome__lead { font-size: $font-size-sm; }
 }
 

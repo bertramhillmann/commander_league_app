@@ -538,7 +538,7 @@
       </Transition>
 
       <!-- ─── Purchase dialog: registering or editing a Looster ─── -->
-      <Transition name="shop-dialog">
+      <Transition :name="dialogFromPack ? 'shop-dialog-flip' : 'shop-dialog'" @after-enter="dialogFromPack = false">
         <div v-if="showModal" class="shop-dialog" @mousedown.self="closePurchaseModal">
           <section
             ref="purchasePanel"
@@ -905,6 +905,8 @@ const showModal = ref(false)
 /** The pack-opening animation that plays before the purchase dialog, and where its pack starts. */
 const packOpening = ref(false)
 const packOrigin = ref<DOMRect | null>(null)
+/** The dialog turns in from the pack's last card instead of fading in. */
+const dialogFromPack = ref(false)
 
 // Yes/no questions (unlocking an upgrade, deleting a purchase) use the app's standard modal.
 const { askConfirm, question: confirmQuestion } = useConfirmDialog()
@@ -1511,6 +1513,7 @@ function playPackOpening(event?: Event) {
 
 function onPackOpened() {
   packOpening.value = false
+  dialogFromPack.value = true
   openPurchaseModal()
 }
 
@@ -4094,6 +4097,25 @@ select.shop-field__input {
 
   .shop-dialog__panel {
     transform: translateY(12px) scale(0.985);
+  }
+}
+
+// After the pack: the panel turns in from edge-on, where the pack's last card left off.
+.shop-dialog-flip-enter-active {
+  transition: opacity 160ms ease;
+  perspective: 1400px;
+
+  .shop-dialog__panel {
+    transition: transform 420ms cubic-bezier(0.2, 0.8, 0.3, 1), opacity 260ms ease;
+  }
+}
+
+.shop-dialog-flip-enter-from {
+  opacity: 0;
+
+  .shop-dialog__panel {
+    opacity: 0.4;
+    transform: rotateY(-90deg) scale(0.6);
   }
 }
 

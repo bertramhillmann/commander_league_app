@@ -1,12 +1,12 @@
 <template>
   <!-- One screen of the introduction: heading, something to look at or play with, a few notes.
-       Phones stack them; wide screens put the text beside the visual. -->
+       Phones stack them; wide screens lay them out as the chapter asks (layout). -->
   <div class="chapter">
-    <div class="chapter__inner" :class="{ 'chapter__inner--solo': solo }">
+    <div class="chapter__inner" :class="`chapter__inner--${solo ? 'solo' : layout}`">
       <header class="chapter__head">
         <p v-if="eyebrow" class="chapter__eyebrow">{{ eyebrow }}</p>
         <h2 class="chapter__title">{{ title }}</h2>
-        <p v-if="lead" class="chapter__lead">{{ lead }}</p>
+        <p v-if="lead || $slots.lead" class="chapter__lead"><slot name="lead">{{ lead }}</slot></p>
       </header>
       <div class="chapter__visual"><slot /></div>
       <div v-if="$slots.notes" class="chapter__notes"><slot name="notes" /></div>
@@ -15,8 +15,15 @@
 </template>
 
 <script setup lang="ts">
-// solo: one centred column on wide screens too.
-defineProps<{ title: string, eyebrow?: string, lead?: string, solo?: boolean }>()
+// On wide screens: side puts the text left of the visual, flip right of it, stack above it
+// with the notes in columns below. solo: one narrow centred column.
+withDefaults(defineProps<{
+  title: string
+  eyebrow?: string
+  lead?: string
+  solo?: boolean
+  layout?: 'side' | 'flip' | 'stack'
+}>(), { layout: 'side' })
 </script>
 
 <style lang="scss" scoped>
@@ -107,6 +114,13 @@ defineProps<{ title: string, eyebrow?: string, lead?: string, solo?: boolean }>(
   }
 }
 
+// Phones: two notes at most, so the chapter fits its screen.
+@media (max-width: #{$breakpoint-lg - 1px}) {
+  .chapter__notes :deep(li:nth-child(n + 3)) {
+    display: none;
+  }
+}
+
 // A phone with the browser's own bars showing: tighter, and one note instead of two.
 @media (max-width: #{$breakpoint-lg - 1px}) and (max-height: 700px) and (min-height: 481px) {
   .chapter {
@@ -129,8 +143,17 @@ defineProps<{ title: string, eyebrow?: string, lead?: string, solo?: boolean }>(
   }
 }
 
+// Small phones: the lead and the visual tell it, the notes wait for a bigger screen.
+@media (max-width: #{$breakpoint-lg - 1px}) and (max-height: 660px) and (min-height: 481px) {
+  .chapter__notes {
+    display: none;
+  }
+}
+
+// Wide screens: text and visual side by side, either way round.
 @media (min-width: $breakpoint-lg), (max-height: 480px) and (min-width: 640px) {
-  .chapter__inner:not(.chapter__inner--solo) {
+  .chapter__inner--side,
+  .chapter__inner--flip {
     grid-template: 'head visual' auto 'notes visual' auto / minmax(0, 2fr) minmax(0, 3fr);
     column-gap: $spacing-12;
     width: min(100%, 76rem);
@@ -156,6 +179,36 @@ defineProps<{ title: string, eyebrow?: string, lead?: string, solo?: boolean }>(
       font-size: $font-size-base;
     }
   }
+
+  .chapter__inner--flip {
+    grid-template: 'visual head' auto 'visual notes' auto / minmax(0, 3fr) minmax(0, 2fr);
+  }
+}
+
+@media (min-width: $breakpoint-lg) {
+  .chapter__notes :deep(ul) {
+    gap: $spacing-4;
+  }
+
+  // Heading on top, the visual across the whole width below it, the notes side by side under that.
+  .chapter__inner--stack {
+    gap: $spacing-6;
+    width: min(100%, 72rem);
+
+    .chapter__lead {
+      max-width: 44rem;
+    }
+
+    .chapter__notes {
+      font-size: $font-size-base;
+
+      :deep(ul) {
+        grid-auto-columns: minmax(0, 1fr);
+        grid-auto-flow: column;
+        gap: $spacing-8;
+      }
+    }
+  }
 }
 
 // A phone on its side: hardly any height, so the title gives way first.
@@ -171,7 +224,8 @@ defineProps<{ title: string, eyebrow?: string, lead?: string, solo?: boolean }>(
     }
   }
 
-  .chapter__inner:not(.chapter__inner--solo) {
+  .chapter__inner--side,
+  .chapter__inner--flip {
     column-gap: $spacing-6;
   }
 }

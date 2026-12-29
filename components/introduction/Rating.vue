@@ -1,5 +1,5 @@
 <template>
-  <IntroductionChapter eyebrow="Player Rating" title="So entsteht dein Tabellenplatz" lead="Fünf Werte, ein Rating. Tipp einen an.">
+  <IntroductionChapter layout="flip" eyebrow="Player Rating" title="So entsteht dein Tabellenplatz" lead="Fünf Werte, ein Rating. Tipp einen an.">
     <div class="rating">
       <div class="rating__bar" aria-hidden="true">
         <span
@@ -29,7 +29,7 @@
 
         <dl v-if="factor.key === 'seasonPoints'" class="rating__points">
           <div v-for="(place, position) in places" :key="position">
-            <dd :style="{ height: `${1.4 + place.points * 1.7}rem` }">{{ germanNumber(place.points, 2) }}</dd>
+            <dd :style="{ '--points': place.points }">{{ germanNumber(place.points, 2) }}</dd>
             <dt>{{ position + 1 }}. Platz</dt>
           </div>
         </dl>
@@ -175,6 +175,7 @@ const diff = computed(() => expected.value - reached.value)
     dd {
       display: grid;
       align-items: start;
+      height: calc(1.4rem + var(--points) * 1.7rem);
       padding-top: 2px;
       background: linear-gradient(180deg, var(--tone), color-mix(in srgb, var(--tone) 35%, #0a0908));
       color: #fff;
@@ -247,6 +248,21 @@ const diff = computed(() => expected.value - reached.value)
     display: grid;
     gap: $spacing-3;
     text-align: center;
+  }
+}
+
+// Small phones: the same points, drawn flatter.
+@media (max-width: #{$breakpoint-lg - 1px}) and (max-height: 660px) and (min-height: 481px) {
+  .rating {
+    &__detail {
+      min-height: 10rem;
+      padding: $spacing-2 $spacing-3;
+      font-size: 0.88rem;
+    }
+
+    &__points dd {
+      height: calc(1.3rem + var(--points) * 1.1rem);
+    }
   }
 }
 </style>

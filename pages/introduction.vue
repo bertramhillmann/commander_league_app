@@ -1,5 +1,5 @@
 <template>
-  <!-- A guided tour for people thinking about joining: ten chapters side by side, one per screen,
+  <!-- A guided tour for people thinking about joining: chapters side by side, one per screen,
        to swipe through. Reached by its link only: nothing in the app points here. -->
   <main class="intro">
     <ClientOnly>
@@ -23,11 +23,17 @@
       <NuxtLink to="/rules" class="intro__rules">Regeln</NuxtLink>
     </header>
 
+    <!-- Sparks fly across at every change of chapter. -->
+    <ClientOnly>
+      <IntroductionSparks ref="sparks" class="intro__sparks" />
+    </ClientOnly>
+
     <div ref="track" class="intro__track" @scroll.passive="onScroll">
       <section
         v-for="(chapter, position) in chapters"
         :id="chapter.id"
         :key="chapter.id"
+        :ref="element => { if (element) sections[position] = element as HTMLElement }"
         class="intro__chapter"
         :aria-label="chapter.label"
         :inert="position !== index"
@@ -49,9 +55,12 @@
         <span class="intro__count">{{ index + 1 }} / {{ chapters.length }}</span>
         {{ chapters[index]?.label }}
       </p>
-      <button v-if="index < chapters.length - 1" type="button" class="intro__next" @click="goTo(index + 1)">
-        {{ index === 0 ? 'Los geht’s' : 'Weiter' }}
+      <!-- On the first chapter the button burns like "Play a game" in the app's menu. -->
+      <button v-if="index === 0" type="button" class="intro__next intro__next--burn" @click="goTo(1)">
+        <UIPlayEmbers :speed="2" :max="30" />
+        <span class="intro__next-label">Los geht’s</span>
       </button>
+      <button v-else-if="index < chapters.length - 1" type="button" class="intro__next" @click="goTo(index + 1)">Weiter</button>
       <button v-else type="button" class="intro__next intro__next--quiet" @click="goTo(0)">Von vorn</button>
     </footer>
   </main>
@@ -60,8 +69,9 @@
 <script setup lang="ts">
 import IntroductionWelcome from '~/components/introduction/Welcome.vue'
 import {
-  LazyIntroductionDeck, LazyIntroductionDisplay, LazyIntroductionJoin, LazyIntroductionLoserPoints,
-  LazyIntroductionMmr, LazyIntroductionRating, LazyIntroductionSeasons, LazyIntroductionTable, LazyIntroductionTrade,
+  LazyIntroductionDeck, LazyIntroductionDisplay, LazyIntroductionJoin, LazyIntroductionLeague, LazyIntroductionLooster,
+  LazyIntroductionLoserPoints, LazyIntroductionMmr, LazyIntroductionMmrLadder, LazyIntroductionPod, LazyIntroductionRating,
+  LazyIntroductionScan, LazyIntroductionSeasons, LazyIntroductionSets, LazyIntroductionTable, LazyIntroductionTrade,
 } from '#components'
 import type { StarterSetView } from '~/utils/starterSets'
 
@@ -90,17 +100,26 @@ await initSettings()
 const chapters = [
   { id: 'start', label: 'Willkommen', component: IntroductionWelcome },
   { id: 'display', label: 'Dein Display', component: LazyIntroductionDisplay },
+  { id: 'scannen', label: 'Karten scannen', component: LazyIntroductionScan },
   { id: 'deck', label: 'Dein Deck', component: LazyIntroductionDeck },
-  { id: 'tausch', label: 'Tauschen', component: LazyIntroductionTrade },
-  { id: 'tisch', label: 'Der Tisch', component: LazyIntroductionTable },
+  { id: 'tausch', label: 'Traden', component: LazyIntroductionTrade },
+  { id: 'tisch', label: 'Online spielen', component: LazyIntroductionTable },
+  { id: 'pod', label: 'Losspielen', component: LazyIntroductionPod },
   { id: 'seasons', label: 'Vier Seasons', component: LazyIntroductionSeasons },
-  { id: 'mmr', label: 'Commander-MMR', component: LazyIntroductionMmr },
+  { id: 'mmr', label: 'Commander-MMR', component: LazyIntroductionMmrLadder },
+  { id: 'platz', label: 'Jeder Platz zählt', component: LazyIntroductionMmr },
   { id: 'rating', label: 'Player Rating', component: LazyIntroductionRating },
   { id: 'l-punkte', label: 'L-Punkte', component: LazyIntroductionLoserPoints },
+  { id: 'looster', label: 'Looster', component: LazyIntroductionLooster },
+  { id: 'sets', label: 'Erlaubte Sets', component: LazyIntroductionSets },
+  { id: 'liga', label: 'Die Liga', component: LazyIntroductionLeague },
   { id: 'mitmachen', label: 'Mitmachen', component: LazyIntroductionJoin },
 ]
 
 const track = ref<HTMLElement | null>(null)
+/** The chapters' elements, by position (a v-for ref array would not keep the order). */
+const sections: HTMLElement[] = []
+const sparks = ref<{ burst: (direction: number) => void } | null>(null)
 const index = ref(0)
 /** The display picked in chapter two; the last chapter comes back to it. */
 const starter = ref<StarterSetView | null>(null)
@@ -121,11 +140,31 @@ function show(position: number) {
   // The address names the chapter, so a single one can be shared. Not a navigation.
   history.replaceState(history.state, '', position ? `#${chapters[position]!.id}` : location.pathname)
 }
-watch(index, position => [position - 1, position + 1].forEach(open))
+watch(index, (position, previous) => {
+  [position - 1, position + 1].forEach(open)
+  sparks.value?.burst(Math.sign(position - previous))
+})
+
+// The change of chapter as a cross-fade: while the track scrolls, each chapter's content
+// moves only part of the way, shrinks and fades by how far it is from the middle
+// (--offset, signed, in chapter widths; --distance, the same without its sign).
+let framed = 0
+function stage() {
+  framed = 0
+  const element = track.value
+  if (!element?.clientWidth) return
+  const at = element.scrollLeft / element.clientWidth
+  sections.forEach((section, position) => {
+    const offset = Math.max(-1.5, Math.min(1.5, position - at))
+    section.style.setProperty('--offset', offset.toFixed(4))
+    section.style.setProperty('--distance', Math.abs(offset).toFixed(4))
+  })
+}
 
 function onScroll() {
   const element = track.value
   if (element?.clientWidth) show(Math.round(element.scrollLeft / element.clientWidth))
+  if (!framed) framed = requestAnimationFrame(stage)
 }
 
 function goTo(position: number, smooth = true) {
@@ -151,6 +190,7 @@ function onKey(event: KeyboardEvent) {
 let resize: ResizeObserver | undefined
 onMounted(() => {
   window.addEventListener('keydown', onKey)
+  stage()
   const wanted = chapters.findIndex(chapter => `#${chapter.id}` === location.hash)
   if (wanted > 0) {
     show(wanted)
@@ -170,6 +210,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKey)
+  cancelAnimationFrame(framed)
   resize?.disconnect()
 })
 </script>
@@ -262,6 +303,20 @@ onBeforeUnmount(() => {
     min-width: 0;
     scroll-snap-align: start;
     scroll-snap-stop: always;
+
+    // The chapter's own content: follows the scroll only part of the way, and fades.
+    > :deep(*) {
+      opacity: calc(1 - var(--distance, 0) * 1.1);
+      transform: translateX(calc(var(--offset, 0) * -28%)) scale(calc(1 - var(--distance, 0) * 0.06));
+      will-change: transform, opacity;
+    }
+  }
+
+  &__sparks {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    pointer-events: none;
   }
 
   &__bottom {
@@ -320,6 +375,103 @@ onBeforeUnmount(() => {
       background: rgba(5, 4, 4, 0.8);
       box-shadow: none;
     }
+
+    // The first chapter's button: a smouldering plate with embers rising inside and a
+    // tongue of fire running round its edge, as "Play a game" in the app's top menu.
+    &--burn {
+      position: relative;
+      isolation: isolate;
+      overflow: hidden;
+      border-color: rgba($color-primary-light, 0.55);
+      background: linear-gradient(180deg, rgba($color-primary, 0.45), rgba($color-primary-dark, 0.55));
+      color: $color-accent-light;
+      animation: intro-smoulder 2.4s ease-in-out infinite;
+
+      &::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        z-index: 2;
+        padding: 1px;
+        background: conic-gradient(
+          from var(--intro-fire-angle),
+          transparent 0deg,
+          transparent 160deg,
+          rgba($color-primary-dark, 0.6) 230deg,
+          rgba($color-primary, 0.9) 290deg,
+          $color-primary-light 330deg,
+          #f48034 352deg,
+          transparent 360deg
+        );
+        -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+        -webkit-mask-composite: xor;
+        mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+        animation: intro-fire-run 2.6s linear infinite;
+        pointer-events: none;
+      }
+
+      &:hover,
+      &:focus-visible {
+        border-color: #f48034;
+        background: linear-gradient(180deg, rgba($color-primary-light, 0.55), rgba($color-primary, 0.55));
+        color: $color-text;
+      }
+    }
+  }
+
+  &__next-label {
+    position: relative;
+    z-index: 1;
+    text-shadow: 0 0 6px rgba(0, 0, 0, 0.8);
+  }
+}
+
+// Desktop: a bolder change of chapter, the leaving one sinking back out of focus.
+@media (hover: hover) and (pointer: fine) {
+  .intro__chapter > :deep(*) {
+    opacity: calc(1 - var(--distance, 0) * 1.4);
+    transform:
+      translateX(calc(var(--offset, 0) * -55%))
+      scale(calc(1 - var(--distance, 0) * 0.14));
+    filter: blur(calc(var(--distance, 0) * 9px));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .intro__chapter > :deep(*) {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+
+  .intro__next--burn,
+  .intro__next--burn::before {
+    animation: none;
+  }
+}
+
+@property --intro-fire-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes intro-fire-run {
+  to { --intro-fire-angle: 360deg; }
+}
+
+@keyframes intro-smoulder {
+  0%, 100% {
+    box-shadow: inset 0 0 6px rgba($color-primary-light, 0.25), 0 0 8px rgba($color-primary, 0.35);
+  }
+  30% {
+    box-shadow: inset 0 0 12px rgba($color-primary-light, 0.45), 0 0 18px rgba($color-primary-light, 0.5);
+  }
+  45% {
+    box-shadow: inset 0 0 8px rgba($color-primary-light, 0.3), 0 0 10px rgba($color-primary, 0.4);
+  }
+  70% {
+    box-shadow: inset 0 0 14px rgba(#f48034, 0.35), 0 0 22px rgba($color-primary-light, 0.55);
   }
 }
 

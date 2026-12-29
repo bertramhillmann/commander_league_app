@@ -111,4 +111,33 @@ const { settings } = useLeagueSettings()
     text-underline-offset: 3px;
   }
 }
+
+// Small phones: smaller type, so the buttons stay on screen.
+@media (max-width: #{$breakpoint-lg - 1px}) and (max-height: 660px) and (min-height: 481px) {
+  .join {
+    gap: $spacing-2;
+
+    &__title {
+      font-size: min(12vw, 9dvh, 5.4rem);
+    }
+
+    &__steps {
+      gap: $spacing-2;
+      font-size: 0.88rem;
+
+      li::before {
+        font-size: 1.7rem;
+      }
+    }
+
+    &__links {
+      gap: 0;
+      margin-top: 0;
+    }
+
+    &__main {
+      padding-block: 12px;
+    }
+  }
+}
 </style>

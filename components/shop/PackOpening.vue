@@ -1,8 +1,9 @@
 <script setup lang="ts">
 /**
  * Buying a Looster: the pack flies from the shop item to the middle of the
- * screen, is torn open and fans out its cards. Then `done` opens the purchase
- * dialog. A click skips ahead to it; Escape calls the purchase off (`cancel`).
+ * screen, is torn open and fans out its cards. The middle card steps forward and
+ * turns edge-on; `done` then opens the purchase dialog, which turns in from there
+ * (pages/shop.vue). A click skips ahead to it; Escape calls the purchase off (`cancel`).
  */
 const props = defineProps<{
   /** Where the pack starts: the clicked item's artwork. Without it the pack rises from below. */
@@ -16,14 +17,18 @@ const PACK_HEIGHT = 230
 /** Width the fanned cards need; narrower screens shrink the whole stage. */
 const STAGE_WIDTH = 540
 
-/** Fanned out: offset, lift and tilt of each card, left to right. The middle one is the rare. */
+const CARD_HEIGHT = 168
+
+/** Fanned out: offset, lift and tilt of each card, left to right. */
 const FAN = [
-  { x: -170, y: 34, angle: -18, tone: 'white' },
-  { x: -86, y: 9, angle: -9, tone: 'blue' },
-  { x: 0, y: 0, angle: 0, tone: 'rare' },
-  { x: 86, y: 9, angle: 9, tone: 'red' },
-  { x: 170, y: 34, angle: 18, tone: 'green' },
+  { x: -170, y: 34, angle: -18 },
+  { x: -86, y: 9, angle: -9 },
+  { x: 0, y: 0, angle: 0 },
+  { x: 86, y: 9, angle: 9 },
+  { x: 170, y: 34, angle: 18 },
 ] as const
+/** The card that turns into the purchase dialog. */
+const FOCUS_INDEX = 2
 
 // One torn edge for both halves of the pack, so they fit together.
 const tearLine = Array.from({ length: 11 }, (_, index) => `${index * 10}% ${index % 2 ? 23.5 : 20}%`)
@@ -75,7 +80,7 @@ async function play() {
     { transform: `translate(${startX}px, ${startY}px) scale(${startSize}) rotate(0deg)`, opacity: 0.7 },
     { transform: `translate(${startX * 0.35}px, ${startY * 0.35 - 70}px) scale(${(startSize + 1) / 2}) rotate(-10deg)`, opacity: 1, offset: 0.55 },
     { transform: 'translate(0, 0) scale(1) rotate(0deg)', opacity: 1 },
-  ], { duration: 620, easing: 'cubic-bezier(0.22, 0.8, 0.3, 1)' })
+  ], { duration: 440, easing: 'cubic-bezier(0.22, 0.8, 0.3, 1)' })
 
   // 2. A shake before it gives.
   await animate(pack.value, [
@@ -85,7 +90,7 @@ async function play() {
     { transform: 'rotate(-3deg) scale(1.03)' },
     { transform: 'rotate(2deg) scale(1.02)' },
     { transform: 'rotate(0deg) scale(1)' },
-  ], { duration: 340, easing: 'ease-in-out' })
+  ], { duration: 240, easing: 'ease-in-out' })
 
   // 3. Rip: the top tears off, light spills out.
   if (ended) return
@@ -94,45 +99,63 @@ async function play() {
     { opacity: 0, transform: 'scale(0.4)' },
     { opacity: 1, transform: 'scale(1)', offset: 0.3 },
     { opacity: 0, transform: 'scale(1.5)' },
-  ], { duration: 560, easing: 'ease-out' })
+  ], { duration: 420, easing: 'ease-out' })
   void animate(packTop.value, [
     { transform: 'translate(0, 0) rotate(0deg)', opacity: 1 },
     { transform: 'translate(36px, -48px) rotate(14deg)', opacity: 1, offset: 0.35 },
     { transform: 'translate(130px, -190px) rotate(48deg)', opacity: 0 },
-  ], { duration: 560, easing: 'cubic-bezier(0.3, 0.6, 0.4, 1)' })
-  await pause(160)
+  ], { duration: 420, easing: 'cubic-bezier(0.3, 0.6, 0.4, 1)' })
+  await pause(100)
 
   // 4. The cards come up out of the pack, the empty pack drops away.
   const rise = cards.value.map((card, index) => animate(card, [
     { transform: 'translate(0, 12px)' },
     { transform: `translate(0, ${-170 - index * 4}px)` },
-  ], { duration: 440, delay: index * 45, easing: 'cubic-bezier(0.25, 0.9, 0.35, 1)' }))
+  ], { duration: 320, delay: index * 30, easing: 'cubic-bezier(0.25, 0.9, 0.35, 1)' }))
   void animate(packBody.value, [
     { transform: 'translate(0, 0) rotate(0deg)', opacity: 1 },
     { transform: 'translate(0, 300px) rotate(7deg)', opacity: 0 },
-  ], { duration: 560, delay: 200, easing: 'cubic-bezier(0.5, 0, 0.8, 0.4)' })
+  ], { duration: 420, delay: 120, easing: 'cubic-bezier(0.5, 0, 0.8, 0.4)' })
   await Promise.all(rise)
 
   // 5. They fan out and turn face up.
   if (ended) return
-  const fan = cards.value.map((card, index) => {
+  const fan = cards.value.flatMap((card, index) => {
     const spot = FAN[index]!
     const lift = -170 - index * 4
     const inner = card.querySelector<HTMLElement>('.pack-card__inner')
-    void animate(inner, [
-      { transform: 'rotateY(0deg)' },
-      { transform: 'rotateY(180deg)' },
-    ], { duration: 520, delay: 120 + index * 70, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' })
-    return animate(card, [
-      { transform: `translate(0, ${lift}px) rotate(0deg)` },
-      { transform: `translate(${spot.x}px, ${spot.y}px) rotate(${spot.angle}deg)` },
-    ], { duration: 560, delay: index * 40, easing: 'cubic-bezier(0.2, 0.85, 0.3, 1.1)' })
+    return [
+      animate(inner, [
+        { transform: 'rotateY(0deg)' },
+        { transform: 'rotateY(180deg)' },
+      ], { duration: 340, delay: 60 + index * 35, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' }),
+      animate(card, [
+        { transform: `translate(0, ${lift}px) rotate(0deg)` },
+        { transform: `translate(${spot.x}px, ${spot.y}px) rotate(${spot.angle}deg)` },
+      ], { duration: 420, delay: index * 30, easing: 'cubic-bezier(0.2, 0.85, 0.3, 1.1)' }),
+    ]
   })
   await Promise.all(fan)
   revealed.value = true
 
-  // 6. A moment to look, then the dialog.
-  await pause(750)
+  // 6. A short look, then the others fall away and the middle card steps forward,
+  //    growing towards the dialog and turning edge-on. The dialog turns in from there.
+  await pause(300)
+  if (ended) return
+  cards.value.forEach((card, index) => {
+    if (index === FOCUS_INDEX) return
+    const spot = FAN[index]!
+    void animate(card, [
+      { transform: `translate(${spot.x}px, ${spot.y}px) rotate(${spot.angle}deg)`, opacity: 1 },
+      { transform: `translate(${spot.x * 1.6}px, ${spot.y + 140}px) rotate(${spot.angle * 1.8}deg)`, opacity: 0 },
+    ], { duration: 340, delay: Math.abs(index - FOCUS_INDEX) * 40, easing: 'cubic-bezier(0.5, 0, 0.75, 0)' })
+  })
+  const growTo = Math.max(1.5, (window.innerHeight * 0.6) / (CARD_HEIGHT * scale))
+  await animate(cards.value[FOCUS_INDEX], [
+    { transform: 'perspective(1000px) translate(0, 0) scale(1) rotateY(0deg)', opacity: 1 },
+    { transform: 'perspective(1000px) translate(0, -8px) scale(1.2) rotateY(0deg)', opacity: 1, offset: 0.3 },
+    { transform: `perspective(1000px) translate(0, 0) scale(${growTo}) rotateY(90deg)`, opacity: 0.7 },
+  ], { duration: 480, easing: 'cubic-bezier(0.55, 0, 0.75, 0.45)' })
   finish('done')
 }
 
@@ -182,8 +205,8 @@ onBeforeUnmount(() => {
         :key="index"
         :ref="(el) => { if (el) cards[index] = el as HTMLElement }"
         class="pack-card"
-        :class="[`pack-card--${spot.tone}`, { 'pack-card--revealed': revealed }]"
-        :style="{ zIndex: index === 2 ? 2 : 1 }"
+        :class="{ 'pack-card--focus': index === FOCUS_INDEX, 'pack-card--revealed': revealed }"
+        :style="{ zIndex: index === FOCUS_INDEX ? 2 : 1 }"
       >
         <div class="pack-card__inner">
           <div class="pack-card__back"><span class="pack-card__back-glyph">✦</span></div>
@@ -216,6 +239,12 @@ onBeforeUnmount(() => {
 <style scoped lang="scss">
 $card-width: 120px;
 $card-height: 168px;
+// The L-Points icon's amethyst (assets/img/icons/l_points.svg).
+$lp-light: #c0a2fb;
+$lp: #9263ec;
+$lp-mid: #6937c4;
+$lp-deep: #4c2499;
+$lp-dark: #241050;
 
 .pack-opening {
   position: fixed;
@@ -263,7 +292,7 @@ $card-height: 168px;
     letter-spacing: 0.18em;
     color: $color-text-muted;
     opacity: 0;
-    animation: pack-hint-in 400ms ease 900ms forwards;
+    animation: pack-hint-in 300ms ease 600ms forwards;
   }
 }
 
@@ -368,14 +397,13 @@ $card-height: 168px;
 
   // Face up: a frame in the card's colour, with art box and text lines.
   &__face {
-    --tone: #8a8478;
     display: flex;
     flex-direction: column;
     gap: 6px;
     padding: 8px;
     overflow: hidden;
-    border: 1px solid rgba($color-accent, 0.6);
-    background: linear-gradient(170deg, color-mix(in srgb, var(--tone) 45%, #14110e), #0c0a09);
+    border: 1px solid rgba($lp-light, 0.55);
+    background: linear-gradient(170deg, $lp-deep, $lp-dark 70%);
     transform: rotateY(180deg);
   }
 
@@ -383,8 +411,8 @@ $card-height: 168px;
   &__type {
     height: 12px;
     border-radius: 2px;
-    background: color-mix(in srgb, var(--tone) 30%, #2a241d);
-    box-shadow: inset 0 0 0 1px rgba($color-accent, 0.25);
+    background: rgba($lp-mid, 0.55);
+    box-shadow: inset 0 0 0 1px rgba($lp-light, 0.3);
   }
 
   &__art {
@@ -392,7 +420,7 @@ $card-height: 168px;
     border-radius: 2px;
     background:
       radial-gradient(circle at 30% 30%, rgba(255, 255, 255, 0.35), transparent 45%),
-      linear-gradient(200deg, var(--tone), color-mix(in srgb, var(--tone) 40%, #000));
+      linear-gradient(200deg, $lp, $lp-deep);
     box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.5);
   }
 
@@ -400,20 +428,15 @@ $card-height: 168px;
     height: 5px;
     margin: 0 4px;
     border-radius: 2px;
-    background: rgba(255, 255, 255, 0.14);
+    background: rgba($lp-light, 0.25);
 
     &--short { margin-right: 34px; }
   }
 
-  &--white .pack-card__face { --tone: #d9cfb4; }
-  &--blue .pack-card__face { --tone: #3d6fb4; }
-  &--red .pack-card__face { --tone: #b8402f; }
-  &--green .pack-card__face { --tone: #3f8a4b; }
-
-  // The rare in the middle: gilt, with a sheen running over it once it lies face up.
-  &--rare .pack-card__face {
-    --tone: #{$color-accent};
-    border-color: $color-accent-light;
+  // The card that becomes the dialog: brighter, with a sheen running over it once it lies face up.
+  &--focus .pack-card__face {
+    border-color: $lp-light;
+    background: linear-gradient(170deg, $lp-mid, $lp-deep 70%);
 
     &::after {
       content: '';
@@ -424,12 +447,12 @@ $card-height: 168px;
     }
   }
 
-  &--rare.pack-card--revealed .pack-card__face {
+  &--focus.pack-card--revealed .pack-card__face {
     box-shadow:
-      0 0 26px rgba($color-accent, 0.55),
+      0 0 28px rgba($lp, 0.65),
       0 10px 24px rgba(0, 0, 0, 0.7);
 
-    &::after { animation: pack-sheen 900ms ease-out forwards; }
+    &::after { animation: pack-sheen 650ms ease-out forwards; }
   }
 }
 

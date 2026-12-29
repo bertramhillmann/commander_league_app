@@ -1,11 +1,16 @@
 <template>
-  <IntroductionChapter eyebrow="Tauschen" title="Was dir fehlt, hat jemand anderes" lead="Stöbere in den Pools der anderen, frag Karten an und biete eigene dafür.">
+  <IntroductionChapter
+    layout="flip"
+    eyebrow="Tauschen"
+    title="Traden im Old-School Sammelkarten-Style"
+    lead="Getauscht wird digital, aber es fühlt sich an wie früher auf dem Schulhof: Jeder Pool wächst nur langsam, jede gute Karte ist begehrt. Die eine, die dir fehlt, liegt bei jemand anderem, und der will was dafür."
+  >
     <IntroductionClip name="trade" label="Karten mit einem anderen Ligamitglied tauschen" ratio="0.8" :active="active" />
     <template #notes>
       <ul>
-        <li><strong>Beide sagen Ja.</strong> Erst dann wechseln die Karten den Pool.</li>
-        <li><strong>Oder mit L‑Punkten.</strong> Leg <IconsLPointIcon :size="13" />L‑Punkte auf deine Seite, statt Karten oder obendrauf.</li>
-        <li><strong>Auch am echten Tisch.</strong> Karten scannen, Person wählen, fertig.</li>
+        <li><strong>Hand drauf.</strong> Zeigen, feilschen, nachlegen. Erst wenn beide einschlagen, wechseln die Karten den Besitzer.</li>
+        <li><strong>Wer hat sie?</strong> Ein Klick auf eine Karte zeigt, in wessen Pool sie liegt, wie das Blättern in fremden Sammelordnern.</li>
+        <li><strong>Traden auch in Paper.</strong> Scannt eure Karten und aktualisiert Paper-Trades direkt in der App.</li>
       </ul>
     </template>
   </IntroductionChapter>

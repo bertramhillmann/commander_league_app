@@ -2,7 +2,7 @@
   <IntroductionChapter
     eyebrow="Commander-MMR"
     title="Jeder Platz zählt"
-    :lead="`Jeder Commander startet bei ${germanNumber(start)} MMR und misst sich mit allen am Tisch.`"
+    lead="Jede Partie misst deinen Commander an allen am Tisch. Probier aus, was dein Platz bringt, gegen schwächere, gleich starke oder stärkere Gegner."
   >
     <div class="mmr">
       <fieldset class="mmr__choice">
@@ -126,6 +126,12 @@ const rows = computed(() => {
 
   &__place {
     color: $color-accent;
+  }
+
+  &__name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   &__delta {
