@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document, Model } from 'mongoose'
+import { GAME_COMMENT_MAX } from '~/utils/gameComments'
 import { leagueYearForDate } from '~/utils/leagueSettings'
 import { MAX_RECORDED_PLAYERS, MIN_RECORDED_PLAYERS, PLAY_ZONES, type PlayZone } from '~/utils/play'
 
@@ -59,6 +60,13 @@ export interface IGamePlayer {
   } | null
 }
 
+/** Commentary a player wrote before the game was saved; see ~/utils/gameComments. */
+export interface IGameComment {
+  author: string
+  text: string
+  createdAt: Date
+}
+
 export interface IGame extends Document {
   gameId: string
   sourceTableId?: string
@@ -68,6 +76,7 @@ export interface IGame extends Document {
   hidden: boolean
   players: IGamePlayer[]
   playStats?: IGamePlayStats
+  comments?: IGameComment[]
 }
 
 const ZoneTimeSchema = new Schema<Record<PlayZone, number>>(
@@ -139,6 +148,15 @@ const GamePlayerSchema = new Schema<IGamePlayer>(
   { _id: false }
 )
 
+export const GameCommentSchema = new Schema<IGameComment>(
+  {
+    author: { type: String, required: true },
+    text: { type: String, required: true, maxlength: GAME_COMMENT_MAX },
+    createdAt: { type: Date, required: true, default: Date.now },
+  },
+  { _id: false }
+)
+
 const GameSchema = new Schema<IGame>(
   {
     gameId: { type: String, required: true, unique: true },
@@ -157,6 +175,7 @@ const GameSchema = new Schema<IGame>(
       },
     },
     playStats: { type: GamePlayStatsSchema, default: undefined },
+    comments: { type: [GameCommentSchema], default: undefined },
   },
   { timestamps: true }
 )

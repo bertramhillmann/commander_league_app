@@ -1,3 +1,5 @@
+import type { GameComment } from './gameComments'
+
 export const PLAY_ZONES = {
   battlefield: 'Battlefield',
   hand: 'Hand',
@@ -143,7 +145,22 @@ export const MAX_AREAS = 20
 export type RestartVote = { by: string, required: string[], accepted: string[] }
 
 // A result proposed by one player; it is recorded once every connected player confirmed it.
-export type FinishVote = { by: string, required: string[], accepted: string[], placements: PlayPlacement[] }
+// comments: what the asker and the players who confirmed wrote about the game, saved with it.
+export type FinishVote = { by: string, required: string[], accepted: string[], placements: PlayPlacement[], comments?: GameComment[] }
+
+// How long the table is asked whether anyone acts in the end step before the turn passes.
+export const END_STEP_MS = 3000
+
+// The end of a turn, put to the other players before the turn passes. While open, everyone
+// in asked may answer; whoever wants to respond holds the turn until they are done.
+export type EndStep = {
+  // The player whose turn ends.
+  by: string
+  open: boolean
+  asked: string[]
+  answered: string[]
+  responding: string[]
+}
 
 // Each viewer picks the cloth under every battlefield for themselves.
 export const TABLE_FELTS = ['green', 'blue', 'slate', 'ember'] as const
@@ -225,6 +242,8 @@ export type TableView = {
   areas?: TableArea[]
   restartVote?: RestartVote
   finishVote?: FinishVote
+  // leftMs: what is left of the time to answer, as of this message.
+  endStep?: EndStep & { leftMs: number }
   // Hands other players are showing you.
   revealed?: HandReveal[]
   // The players your own hand is shown to, by key.
@@ -251,6 +270,8 @@ export type TableAction =
   | { type: 'stackItem', name: string }
   | { type: 'lockLife', locked: boolean }
   | { type: 'restartVote', accept: boolean }
+  // Answers the end-step question; false also says a response is done.
+  | { type: 'endStep', respond: boolean }
   | { type: 'area', x: number, y: number, w: number, h: number, text: string }
   | { type: 'areaText', id: string, text: string }
   | { type: 'areaMove', id: string, x: number, y: number }

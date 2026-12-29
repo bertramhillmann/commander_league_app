@@ -232,8 +232,9 @@ export function isLandEntry(entry: Pick<CardpoolEntry, 'name' | 'typeLine'>) {
   return /\bland\b/i.test(front) || isBasicLand(entry.name)
 }
 
-/** Main card types the cardpool filter offers. */
+/** What the cardpool's type filter offers: every card that can lead a deck, then the main card types. */
 export const CARDPOOL_TYPE_FILTERS = [
+  'Commander',
   'Creature',
   'Planeswalker',
   'Battle',
@@ -245,9 +246,15 @@ export const CARDPOOL_TYPE_FILTERS = [
 ] as const
 export type CardpoolTypeFilter = typeof CARDPOOL_TYPE_FILTERS[number]
 
+/** A card that can lead a deck right now: neither banned nor waiting for an admin's confirmation. */
+export function canLeadDeck(entry: Pick<CardpoolEntry, 'canBeCommander' | 'banned' | 'quantity' | 'irregular' | 'unlimited'>) {
+  return Boolean(entry.canBeCommander) && !entry.banned && !isIrregularCard(entry)
+}
+
 /** Whether a card's front face has the type; an Artifact Creature counts as both. */
-export function matchesCardTypeFilter(entry: Pick<CardpoolEntry, 'name' | 'typeLine'>, type: CardpoolTypeFilter | 'all') {
+export function matchesCardTypeFilter(entry: CardpoolEntry, type: CardpoolTypeFilter | 'all') {
   if (type === 'all') return true
+  if (type === 'Commander') return canLeadDeck(entry)
   if (type === 'Land') return isLandEntry(entry)
   const front = (entry.typeLine ?? '').split('//')[0] ?? ''
   return new RegExp(`\\b${type}\\b`, 'i').test(front)
@@ -1073,6 +1080,8 @@ export interface CardTileDecor {
   slotMark?: DeckSlotMark
   /** Greyed out: it cannot go into the deck being built (no slot left). */
   blocked?: boolean
+  /** On a commander: how many cards of the cardpool could go into its deck. */
+  deckCards?: number
 }
 
 // ── Commander rules ──────────────────────────────────────────────────────────
@@ -1085,6 +1094,44 @@ const CARD_COLORS: CardpoolColor[] = ['W', 'U', 'B', 'R', 'G']
 /** Only the five colours, in the order given. */
 export function toCardpoolColors(values: string[] | undefined): CardpoolColor[] {
   return (values ?? []).filter((color): color is CardpoolColor => CARD_COLORS.includes(color as CardpoolColor))
+}
+
+/**
+ * Counts the cards of a pool that could go into a deck led by the given
+ * commanders: everything within their colour identity, each card once and the
+ * commanders themselves left out. Free basic lands (everyone has as many as they
+ * need), banned cards and cards waiting for confirmation do not count.
+ */
+export function createDeckCardCounter(pool: CardpoolEntry[]) {
+  // Cards per colour identity: at most 32 of them, so a count never walks the whole pool.
+  const counts = new Map<number, number>()
+  const countedKeys = new Set<string>()
+  const maskOf = (colors: CardpoolColor[]) => colors.reduce((mask, color) => mask | (1 << CARD_COLORS.indexOf(color)), 0)
+  for (const entry of pool) {
+    if (!entry.colorIdentity || entry.unlimited || entry.banned || isIrregularCard(entry)) continue
+    const mask = maskOf(entry.colorIdentity)
+    counts.set(mask, (counts.get(mask) ?? 0) + 1)
+    countedKeys.add(cardNameKey(entry.name))
+  }
+
+  /** Undefined while a commander's colours are not known yet. */
+  return (commanders: Array<Pick<CardpoolEntry, 'name' | 'colorIdentity'>>): number | undefined => {
+    let identity = 0
+    for (const commander of commanders) {
+      if (!commander.colorIdentity) return undefined
+      identity |= maskOf(commander.colorIdentity)
+    }
+    let total = 0
+    for (const [mask, count] of counts) if ((mask & ~identity) === 0) total += count
+    return total - commanders.filter((commander) => countedKeys.has(cardNameKey(commander.name))).length
+  }
+}
+
+/** Puts the number of cards a commander's deck can choose from on its tile. */
+export function withDeckCards(decor: CardTileDecor, count: number | undefined, whose: string): CardTileDecor {
+  if (count === undefined) return decor
+  const line = `${count} card${count === 1 ? '' : 's'} in ${whose} cardpool fit${count === 1 ? 's' : ''} its colours (basic lands not counted)`
+  return { ...decor, deckCards: count, title: `${decor.title}\n${line}` }
 }
 
 /**

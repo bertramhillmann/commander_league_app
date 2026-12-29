@@ -1,6 +1,7 @@
 <template>
   <!-- The shop's table: a wooden top tilted away into the blurred back room
-       (body.backdrop-tavern). Fixed behind the page, in front of the room. -->
+       (body.backdrop-tavern). Fixed behind the page, in front of the room.
+       The sparks come after the table in the body, so they drift over it. -->
   <ClientOnly>
     <Teleport to="body">
       <div class="tavern-table" aria-hidden="true">
@@ -11,6 +12,7 @@
           <div class="tavern-table__edge" />
         </div>
       </div>
+      <UIParallaxSparks :density="0.45" />
     </Teleport>
   </ClientOnly>
 </template>
@@ -38,7 +40,7 @@ $far-half: min(640px, 50%);
   z-index: -1;
   pointer-events: none;
   // Out of focus and half in the dark, behind the wares.
-  opacity: 0.65;
+  opacity: 0.5;
   filter: blur(5px);
   will-change: transform; // one GPU layer: the blur is painted once, not per scroll
 }
@@ -48,8 +50,8 @@ $far-half: min(640px, 50%);
   position: absolute;
   inset: 0;
   overflow: hidden;
-  clip-path: polygon(calc(50% - #{$far-half}) 0, calc(50% + #{$far-half}) 0, 125% 100%, -25% 100%);
-  perspective: 380px;
+  clip-path: polygon(calc(50% - #{$far-half}) 0, calc(50% + #{$far-half}) 0, 165% 100%, -65% 100%);
+  perspective: 300px;
   perspective-origin: 50% -40%;
 }
 
@@ -60,7 +62,7 @@ $far-half: min(640px, 50%);
   bottom: 3vh;
   height: 320%;
   transform-origin: 50% 100%;
-  transform: rotateX(74deg);
+  transform: rotateX(78deg);
   background:
     // the lights of the room caught in the old polish
     radial-gradient(6% 22% at 41% 52%, rgba(255, 120, 70, 0.12), transparent 70%),

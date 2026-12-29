@@ -1,9 +1,11 @@
 import { randomInt, randomUUID } from 'node:crypto'
 import {
-  AREA_TEXT_MAX, LIBRARY_TOP, MAX_AREAS, MAX_DIE_SIDES, PLAY_ZONES, canHandle, isBasicLandCard, scryfallImage,
-  type FinishVote, type LiveTable, type LogPart, type PlayPlacement, type PlayZone, type RestartVote, type TableArea, type TableCard,
+  AREA_TEXT_MAX, END_STEP_MS, LIBRARY_TOP, MAX_AREAS, MAX_DIE_SIDES, PLAY_ZONES, canHandle, isBasicLandCard, scryfallImage,
+  type EndStep, type FinishVote, type LiveTable, type LogPart, type PlayPlacement, type PlayZone, type RestartVote, type TableArea, type TableCard,
   type TableEvent, type TableLogEntry, type TablePlayer, type TableSleeve, type TableView,
 } from '../../utils/play'
+import { normalizeGameComment } from '../../utils/gameComments'
+import { formatPlayerName } from '../../utils/playerNames'
 
 export type TablePrefs = { playmat: string, tapLeft: boolean, manualLands: boolean, sleeve?: TableSleeve }
 export type ImportedCard = Pick<TableCard, 'name' | 'image' | 'backImage' | 'text' | 'typeLine' | 'tokens' | 'commander'> & { name: string }
@@ -72,6 +74,8 @@ export type PlayTable = {
   areas?: TableArea[]
   restartVote?: RestartVote
   finishVote?: FinishVote
+  // Lives in memory only: a table restored from its snapshot has none.
+  endStep?: EndStep & { endsAt: number }
   // Older snapshots have none: tracking starts with their next action, marked partial.
   stats?: TableStats
   // Hands shown to other players: `by` shows `to` the cards its hand held then, by id.
@@ -468,6 +472,7 @@ function restartPlayTable(table: PlayTable, by: Seat) {
   table.areas = []
   endRound(table)
   table.restartVote = undefined
+  table.endStep = undefined
   // A new game starts a new log.
   table.log = []
   table.startedAt = Date.now()
@@ -492,18 +497,29 @@ export function settleRestartVote(table: PlayTable, online: Set<string>) {
 
 // Asking to finish puts the result to the table: every seated player who has it open,
 // conceded or not, confirms it. With nobody else there it stands at once. An admin
-// watching without a seat records it directly: nobody has to confirm.
-export function proposeFinish(table: PlayTable, byKey: string, placements: PlayPlacement[], online: Set<string>) {
+// watching without a seat records it directly: nobody has to confirm. The asker may add a
+// comment, signed with byName.
+export function proposeFinish(
+  table: PlayTable, byKey: string, placements: PlayPlacement[], online: Set<string>, byName = '', comment?: unknown,
+) {
   if (table.finishVote || table.restartVote) return false
   const seat = table.players.find(player => player.key === byKey)
   const required = seat ? table.players.filter(player => player.key === byKey || online.has(player.key)).map(player => player.key) : []
-  table.finishVote = { by: byKey, required, accepted: seat ? [byKey] : [], placements }
+  table.finishVote = { by: byKey, required, accepted: seat ? [byKey] : [], placements, comments: [] }
+  addFinishComment(table.finishVote, byName, comment)
   if (seat && required.length > 1) logEvent(table, seat, 'asked to finish the game')
   return true
 }
 
-// Declining, or withdrawing your own request, drops the result; the game goes on.
-export function voteFinish(table: PlayTable, key: string, accept: unknown) {
+function addFinishComment(vote: FinishVote, name: string, comment: unknown) {
+  const text = normalizeGameComment(comment)
+  const author = formatPlayerName(name)
+  if (text && author) vote.comments = [...vote.comments ?? [], { author, text }]
+}
+
+// Declining, or withdrawing your own request, drops the result; the game goes on. Whoever
+// confirms may add a comment of their own.
+export function voteFinish(table: PlayTable, key: string, accept: unknown, comment?: unknown) {
   const vote = table.finishVote
   const seat = table.players.find(player => player.key === key)
   if (!vote || !seat || !vote.required.includes(key) || typeof accept !== 'boolean') return false
@@ -512,7 +528,10 @@ export function voteFinish(table: PlayTable, key: string, accept: unknown) {
     logEvent(table, seat, vote.by === key ? 'withdrew the result' : 'rejected the result')
     return true
   }
-  if (!vote.accepted.includes(key)) vote.accepted.push(key)
+  if (!vote.accepted.includes(key)) {
+    vote.accepted.push(key)
+    addFinishComment(vote, seat.name, comment)
+  }
   return true
 }
 
@@ -606,6 +625,7 @@ export function viewPlayTable(
     areas: table.areas ?? [],
     ...(table.restartVote ? { restartVote: table.restartVote } : {}),
     ...(table.finishVote ? { finishVote: table.finishVote } : {}),
+    ...(table.endStep ? { endStep: viewEndStep(table.endStep) } : {}),
     stackOpen: Boolean(table.stackOpen),
     ...(seat?.searching ? { library: [...seat.library] } : {}),
     ...(seat ? { basics: basicsIn(seat.library) } : {}),
@@ -723,6 +743,7 @@ function moveCard(table: PlayTable, actor: Seat, card: LiveCard, action: Record<
 }
 
 function advanceTurn(table: PlayTable) {
+  table.endStep = undefined
   const count = table.players.length
   const seatInRound = (index: number) => (index - table.startIndex + count) % count
   for (let offset = 1; offset <= count; offset++) {
@@ -736,6 +757,57 @@ function advanceTurn(table: PlayTable) {
     table.turnIndex = next
     break
   }
+}
+
+function passTurn(table: PlayTable, seat: Seat) {
+  advanceTurn(table)
+  const next = table.players[table.turnIndex]!
+  const entry = addLog(table, seat, [next.key === seat.key ? `took another turn · turn ${table.turnNumber}` : `passed the turn to ${shown(next.name)} · turn ${table.turnNumber}`])
+  entry.kind = 'turn'
+  entry.turn = shown(next.name)
+}
+
+// ── End step ────────────────────────────────────────────────────────────────
+
+function viewEndStep({ endsAt, ...step }: EndStep & { endsAt: number }) {
+  return { ...step, leftMs: Math.max(0, endsAt - Date.now()) }
+}
+
+// The player on turn wants to pass: asks every other player at the table whether they act in
+// the end step. False when there is nobody to ask, or it is not theirs to ask: then the
+// ordinary pass decides.
+export function openEndStep(table: PlayTable, actorKey: string, online: Set<string>, now = Date.now()) {
+  const seat = table.players[table.turnIndex]
+  if (!seat || seat.key !== actorKey || seat.conceded || table.endStep) return false
+  const asked = table.players.filter(player => player.key !== actorKey && !player.conceded && online.has(player.key)).map(player => player.key)
+  if (!asked.length) return false
+  table.endStep = { by: actorKey, open: true, asked, answered: [], responding: [], endsAt: now + END_STEP_MS }
+  return true
+}
+
+// Where the end step stands: 'asking' while answers are awaited, 'holding' while someone
+// responds, 'over' when the turn can pass. Closes the question once its time is up or everyone
+// still at the table has answered. A responder who lost the connection may come back, so only
+// conceding ends their response.
+export function updateEndStep(table: PlayTable, online: Set<string>, now = Date.now()): 'asking' | 'holding' | 'over' | undefined {
+  const step = table.endStep
+  if (!step) return undefined
+  const playing = (key: string) => table.players.some(player => player.key === key && !player.conceded)
+  step.responding = step.responding.filter(playing)
+  const open = step.asked.filter(key => !step.answered.includes(key) && playing(key) && online.has(key))
+  if (step.open && open.length && now < step.endsAt) return 'asking'
+  step.open = false
+  return step.responding.length ? 'holding' : 'over'
+}
+
+// Passes the turn once the end step is over.
+export function finishEndStep(table: PlayTable) {
+  const seat = table.players[table.turnIndex]
+  if (!table.endStep || !seat || seat.key !== table.endStep.by) return false
+  passTurn(table, seat)
+  tidyReveals(table)
+  trackStats(table)
+  return true
 }
 
 // online: the players who have the table open right now, for the restart vote.
@@ -827,11 +899,24 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
       return true
     case 'pass': {
       if (table.players[table.turnIndex]?.key !== seat.key) return false
-      advanceTurn(table)
-      const next = table.players[table.turnIndex]!
-      const entry = addLog(table, seat, [next.key === seat.key ? `took another turn · turn ${table.turnNumber}` : `passed the turn to ${shown(next.name)} · turn ${table.turnNumber}`])
-      entry.kind = 'turn'
-      entry.turn = shown(next.name)
+      // The others still have time to answer; after that, the player on turn may pass anyway.
+      if (table.endStep?.open && Date.now() < table.endStep.endsAt) return false
+      passTurn(table, seat)
+      return true
+    }
+    case 'endStep': {
+      const step = table.endStep
+      if (!step || typeof action.respond !== 'boolean') return false
+      if (!action.respond && step.responding.includes(seat.key)) {
+        step.responding = step.responding.filter(key => key !== seat.key)
+        return true
+      }
+      if (!step.open || !step.asked.includes(seat.key) || step.answered.includes(seat.key)) return false
+      step.answered.push(seat.key)
+      if (action.respond) {
+        step.responding.push(seat.key)
+        addLog(table, seat, ['responds in the end step'])
+      }
       return true
     }
     case 'concede':

@@ -233,6 +233,9 @@
             <svg v-if="cardType === 'Land'" viewBox="0 0 20 20" aria-hidden="true" class="filters__pill-icon">
               <path d="M2 16 L7.5 7 L10.5 11.5 L13 8 L18 16 Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
             </svg>
+            <svg v-else-if="cardType === 'Commander'" viewBox="0 0 20 20" aria-hidden="true" class="filters__pill-icon">
+              <path d="M3 15.5 L2.5 6 L7 10 L10 4 L13 10 L17.5 6 L17 15.5 Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+            </svg>
             <svg v-else viewBox="0 0 20 20" aria-hidden="true" class="filters__pill-icon">
               <rect x="5" y="2.5" width="10" height="15" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5" />
               <path d="M7.5 6 H12.5 M7.5 13.5 H12.5" stroke="currentColor" stroke-width="1.2" />
@@ -372,6 +375,7 @@ const emit = defineEmits<{
 }>()
 
 const TYPE_PLURALS: Record<CardpoolTypeFilter, string> = {
+  Commander: 'Commanders',
   Creature: 'Creatures',
   Planeswalker: 'Planeswalkers',
   Battle: 'Battles',

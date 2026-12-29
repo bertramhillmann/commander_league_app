@@ -13,6 +13,8 @@ export const MISSIVE_PAGES: Partial<Record<MissiveType, { path: string, label: s
   'looster.witness-requested': { path: '/shop', label: 'Open the shop to confirm' },
   'looster.witness-reviewed': { path: '/shop?view=history', label: 'Open shop history' },
   'placement.changed': { path: '/statistics', label: 'Open standings' },
+  'game.submitted': { path: '/gameList', label: 'Review the game' },
+  'game.reviewed': { path: '/gameList', label: 'Open games' },
 }
 
 /** Where a notification about a pod invitation leads. */
@@ -25,10 +27,10 @@ export const PUSH_CATEGORIES = [
   { id: 'trades', label: 'Trades', hint: 'Requests, offers, comments and confirmations', byDefault: true },
   { id: 'events', label: 'Events', hint: 'Drafts, sealed events, season starts and ends', byDefault: true },
   { id: 'placement', label: 'Placement changes', hint: 'You move up or down in the standings', byDefault: true },
-  { id: 'admin', label: 'Admin notes', hint: 'Announcements and decisions about your cards and returns', byDefault: true },
+  { id: 'admin', label: 'Admin notes', hint: 'Announcements and decisions about your cards, returns and paper games', byDefault: true },
   { id: 'loosters', label: 'Looster witnesses', hint: 'You are asked as a witness, or yours has answered', byDefault: true },
   { id: 'prizePool', label: 'Prize pool', hint: 'Reminders while you owe the prize pool', byDefault: true },
-  { id: 'adminWork', label: 'Admin log', hint: 'Cardpool changes and return requests that wait for an admin', byDefault: false, adminOnly: true },
+  { id: 'adminWork', label: 'Admin log', hint: 'Cardpool changes, return requests and paper games that wait for an admin', byDefault: false, adminOnly: true },
 ] as const satisfies ReadonlyArray<{ id: string, label: string, hint: string, byDefault: boolean, adminOnly?: boolean }>
 
 export type PushCategory = typeof PUSH_CATEGORIES[number]['id']
@@ -50,6 +52,8 @@ export const PUSH_CATEGORY_OF: Record<MissiveType, PushCategory> = {
   'prize-pool.reminder': 'prizePool',
   'admin.log': 'adminWork',
   'shop.return-requested': 'adminWork',
+  'game.submitted': 'adminWork',
+  'game.reviewed': 'admin',
 }
 
 /** The stored choices, with the default for every category the player has not touched. */

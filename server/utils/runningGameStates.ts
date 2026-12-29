@@ -61,7 +61,8 @@ export async function loadPlayCheckpoint(id: string) {
   await connectToDatabase()
   const doc = await RunningGameState.findById(id).select('state').lean<Pick<StoredGameState, 'state'>>()
   if (!doc) return undefined
-  const table: PlayTable = { ...doc.state, cards: new Map(doc.state.cards) }
+  // An open end step ran on a timer that is gone: the player on turn passes again.
+  const table: PlayTable = { ...doc.state, cards: new Map(doc.state.cards), endStep: undefined }
   return table
 }
 
@@ -161,7 +162,10 @@ export async function recordFinishedPlayTable(table: PlayTable, input: unknown):
         const removed = await RunningGameState.deleteOne({ _id: table.id, revision: table.revision }, { session })
         if (!removed.deletedCount) throw new CheckpointConflictError('The table changed on another connection. Review the latest saved turn before finishing.')
         const gameId = await nextGameId(session)
-        await Game.create([{ gameId, sourceTableId: table.id, date: new Date(table.startedAt), players, playStats: stats.game }], { session })
+        await Game.create([{
+          gameId, sourceTableId: table.id, date: new Date(table.startedAt), players, playStats: stats.game,
+          ...(table.finishVote?.comments?.length ? { comments: table.finishVote.comments } : {}),
+        }], { session })
         return gameId
       })
     } catch (error) {

@@ -849,6 +849,7 @@ import {
   cardNameKey,
   COMMANDER_DECK_SIZE,
   COMMANDER_NAME_JOINER,
+  createDeckCardCounter,
   deckRuleData,
   toCardpoolColors,
   DECK_COLOR_PALETTE,
@@ -894,6 +895,7 @@ import {
   type CardTileDecor,
   withBannedMark,
   withComboMark,
+  withDeckCards,
   withGameChangerMark,
   type TradeRecord,
   type CardTileDot,
@@ -1476,8 +1478,13 @@ function decorateCard(card: CardpoolEntry): CardTileDecor {
     const owner = isOwner.value ? 'your' : `${shownPlayerName.value}'s`
     return { highlight: null, label: '', title: `${card.name}\nNot in ${owner} cardpool`, dots: [], blocked: true }
   }
-  return withBannedMark(card, withComboMark(card, withGameChangerMark(card, decorateBaseCard(card))))
+  const decor = withBannedMark(card, withComboMark(card, withGameChangerMark(card, decorateBaseCard(card))))
+  return cardType.value === 'Commander' ? withDeckCards(decor, countDeckCards.value([card]), poolOwnerLabel.value) : decor
 }
+
+/** How many cards of this cardpool a commander's deck can choose from. */
+const countDeckCards = computed(() => createDeckCardCounter(allEntries.value))
+const poolOwnerLabel = computed(() => (isOwner.value ? 'your' : `${shownPlayerName.value}'s`))
 
 /**
  * Highlight, label, tooltip and deck dots of a card tile. Others learn that a
@@ -2465,9 +2472,14 @@ function onCommanderGridClick(event: MouseEvent) {
 function decorateCommanderChoice(card: CardpoolEntry): CardTileDecor {
   const base = decorateBaseCard(card)
   const picked = commanderPicks.value.some((entry) => entry.id === card.id)
-  return picked
+  const decor: CardTileDecor = picked
     ? { ...base, highlight: 'in-deck', label: 'Commander', accentColor: undefined }
     : withBannedMark(card, { ...base, highlight: null, label: '', accentColor: undefined }, true)
+  if (card.banned) return decor
+  // A second commander brings its colours along: count for the pair.
+  const first = choosingPartner.value ? commanderPicks.value[0] : undefined
+  const pair = first && first.id !== card.id ? [first, card] : [card]
+  return withDeckCards(decor, countDeckCards.value(pair), poolOwnerLabel.value)
 }
 
 /** Decks led by exactly these commanders, copies ("Atraxa (2)") included. */

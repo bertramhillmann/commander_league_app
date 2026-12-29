@@ -75,7 +75,7 @@
         :aria-label="loostersLabel"
         :title="loostersLabel"
       >
-        <IconsLoosterIcon :size="22" animated />{{ openableLoosters }}
+        <IconsLoosterIcon :size="17" animated />{{ openableLoosters }}
       </NuxtLink>
       <NuxtLink
         v-if="user && lPointBalance !== null"
@@ -84,7 +84,7 @@
         :aria-label="balanceLabel"
         :title="balanceLabel"
       >
-        <IconsLPointIcon :size="18" />{{ formatLoosterPoints(lPointBalance) }}
+        <IconsLPointIcon :size="14" />{{ formatLoosterPoints(lPointBalance) }}
       </NuxtLink>
       <!-- Player menu: My Commanders / Cardpool / Shop History / Open Trades -->
       <UIUserMenu v-if="user" />
@@ -123,7 +123,7 @@
         :aria-label="balanceLabel"
         :title="balanceLabel"
       >
-        <IconsLPointIcon :size="18" />{{ formatLoosterPoints(lPointBalance) }}
+        <IconsLPointIcon :size="14" />{{ formatLoosterPoints(lPointBalance) }}
       </NuxtLink>
       <button
         type="button"
@@ -942,7 +942,7 @@ $lp-light: #c0a2fb;
   align-self: center;
   color: $lp-light;
   font-family: $font-family-ui;
-  font-size: 0.82rem;
+  font-size: 0.7rem;
   font-weight: $font-weight-normal;
   font-variant-numeric: tabular-nums;
   line-height: 1;
@@ -965,10 +965,10 @@ $lp-light: #c0a2fb;
   display: inline-flex;
   align-items: center;
   align-self: center;
-  gap: 5px;
+  gap: 4px;
   color: $color-accent;
   font-family: $font-family-ui;
-  font-size: 0.82rem;
+  font-size: 0.7rem;
   font-weight: $font-weight-normal;
   font-variant-numeric: tabular-nums;
   line-height: 1;

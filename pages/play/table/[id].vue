@@ -40,7 +40,8 @@ const { connected, send } = usePlaySocket({
     if (event.type === 'cursor') {
       cursorLayer.value?.receive(event)
     } else if (event.type === 'table') {
-      if (state.value?.savedAt !== event.state.savedAt) savingTurn.value = false
+      // Passing first asks the others about the end step: nothing is being saved yet.
+      if (state.value?.savedAt !== event.state.savedAt || event.state.endStep) savingTurn.value = false
       noteRandomDiscard(event.state)
       settleMoves(event.state)
       state.value = event.state
@@ -308,10 +309,10 @@ function openFinishForm() {
 // With other players at the table, the result waits for them to confirm it.
 const finishNeedsConfirm = computed(() => !spectating.value && players.value.some(player => player.key !== you.value && player.online))
 
-function finishGame(placements: PlayPlacement[]) {
+function finishGame(placements: PlayPlacement[], comment: string) {
   if (!connected.value || recording.value) return
   message.value = ''
-  recording.value = send({ type: 'finish', placements })
+  recording.value = send({ type: 'finish', placements, comment })
 }
 
 // Ends the game for everyone and records nothing (admins only; the server checks).
@@ -374,8 +375,16 @@ const finishStandings = computed(() => [...finishVote.value?.placements ?? []]
 function voteFinish(accept: boolean) {
   if (!connected.value || !self.value) return
   message.value = ''
-  send({ type: 'finishVote', accept })
+  send({ type: 'finishVote', accept, ...(accept ? { comment: toStoredComment(finishComment.value, playerNames.value) } : {}) })
 }
+// Whoever confirms may add a comment of their own; a new proposal starts with an empty one.
+const { toStoredComment } = useGameComments()
+const finishComment = ref('')
+const playerNames = computed(() => players.value.map(player => player.name))
+const commanderNames = computed(() => players.value.flatMap(player => player.commanders.map(commander => commander.name)))
+watch(finishVoting, (voting) => {
+  if (voting) finishComment.value = ''
+})
 
 // ── Table settings ──────────────────────────────────────────────────────────
 
@@ -638,6 +647,51 @@ function showTurnBanner() {
   if (yours) for (const type of TURN_BANNER_EVENTS) window.addEventListener(type, dismissTurnBanner, { capture: true, passive: true })
   else turnBannerTimer = setTimeout(hideTurnBanner, TURN_BANNER_MS)
 }
+// ── End step ────────────────────────────────────────────────────────────────
+
+// Someone ends their turn: everyone else is asked for a few seconds whether they act in the
+// end step. The server keeps the time; whoever responds holds the turn until they are done.
+const endStep = computed(() => state.value?.endStep)
+const endStepAsking = ref(false)
+const endStepLeftMs = ref(0)
+let endStepSince = 0
+let endStepTimer: ReturnType<typeof setTimeout> | undefined
+// A click meant for the table, made just as the question appears, does not answer it.
+const END_STEP_GUARD_MS = 250
+
+const askedAboutEndStep = computed(() => {
+  const step = endStep.value
+  return Boolean(step?.open && step.leftMs > 0 && step.asked.includes(you.value) && !step.answered.includes(you.value)
+    && self.value && !self.value.conceded)
+})
+watch(askedAboutEndStep, (asked) => {
+  clearTimeout(endStepTimer)
+  endStepAsking.value = asked
+  if (!asked) return
+  endStepSince = Date.now()
+  endStepLeftMs.value = endStep.value!.leftMs
+  sound.turn(false)
+  // Gone in time even when the server's word is late.
+  endStepTimer = setTimeout(() => (endStepAsking.value = false), endStepLeftMs.value)
+})
+onBeforeUnmount(() => clearTimeout(endStepTimer))
+
+function answerEndStep(respond: boolean) {
+  if (!connected.value || (endStepAsking.value && Date.now() - endStepSince < END_STEP_GUARD_MS)) return
+  if (send({ type: 'action', action: { type: 'endStep', respond } })) endStepAsking.value = false
+}
+
+const endStepResponders = computed(() => (endStep.value?.responding ?? []).filter(key => key !== you.value).map(nameOfKey))
+const youRespond = computed(() => Boolean(endStep.value?.responding.includes(you.value)))
+// The question is over and someone is responding.
+const endStepHeld = computed(() => Boolean(endStep.value && !endStep.value.open && endStep.value.responding.length))
+const passLabel = computed(() => {
+  if (savingTurn.value) return 'Saving…'
+  if (!yourTurn.value) return 'Waiting'
+  if (endStep.value?.open) return 'End step…'
+  return endStepHeld.value ? 'Pass anyway' : 'Pass turn'
+})
+
 // ── Upkeep reminder ─────────────────────────────────────────────────────────
 
 // When the turn passes to you and a face-up permanent on your battlefield triggers at the
@@ -2496,9 +2550,9 @@ onBeforeUnmount(() => {
         <div class="pass-dock">
           <button
             type="button" class="pass-turn" :class="{ 'pass-turn--active': yourTurn && canPlay }"
-            :disabled="!canPlay || !yourTurn" @click.stop="act({ type: 'pass' })"
+            :disabled="!canPlay || !yourTurn || endStep?.open" @click.stop="act({ type: 'pass' })"
           >
-            <span class="pass-turn__label">{{ savingTurn ? 'Saving…' : yourTurn ? 'Pass turn' : 'Waiting' }}</span>
+            <span class="pass-turn__label">{{ passLabel }}</span>
             <small>{{ yourTurn ? `Next: ${displayName(nextPlayer?.name) || '—'}` : `${displayName(turnPlayer?.name) || '—'} is on turn` }}</small>
           </button>
         </div>
@@ -2613,6 +2667,16 @@ onBeforeUnmount(() => {
               ? 'The game is recorded with these places once every player at the table confirms them.'
               : 'The game ends once every player at the table confirms. Games with two players are not recorded.' }}
           </p>
+          <template v-if="players.length >= MIN_RECORDED_PLAYERS">
+            <figure v-for="(comment, index) in finishVote.comments ?? []" :key="index" class="vote__comment">
+              <blockquote><GamesGameCommentText :text="comment.text" :players="playerNames" /></blockquote>
+              <figcaption>{{ displayName(comment.author) }}</figcaption>
+            </figure>
+            <GamesGameCommentField
+              v-model="finishComment" :players="playerNames" :cards="commanderNames" :disabled="!connected"
+              label="Your comment (optional)"
+            />
+          </template>
           <div class="opening__actions">
             <button type="button" class="tbtn--primary" :disabled="!connected" @click="voteFinish(true)">Confirm result</button>
             <button type="button" :disabled="!connected" @click="voteFinish(false)">Reject</button>
@@ -2719,6 +2783,26 @@ onBeforeUnmount(() => {
         v-if="introFighters" :fighters="introFighters" :volume="introVolume" :prime="sound.prime" :stage="sound.stage"
         @done="introFighters = undefined"
       />
+
+      <!-- Someone ends their turn: a last chance to act before it passes. -->
+      <Transition name="turn-banner">
+        <div v-if="endStepAsking" class="end-step">
+          <section class="end-step__plate" role="alertdialog" aria-labelledby="end-step-title" aria-describedby="end-step-body" @click.stop>
+            <p id="end-step-title" class="end-step__who">{{ nameOfKey(endStep?.by ?? '') || 'A player' }} wants to end their turn</p>
+            <p id="end-step-body" class="end-step__ask">Do you want to play something in their <strong>End step</strong>?</p>
+            <div class="end-step__actions">
+              <button type="button" class="tbtn--danger" :disabled="!connected" @click="answerEndStep(true)">Yes, wait for me</button>
+              <button type="button" class="tbtn--primary" :disabled="!connected" @click="answerEndStep(false)">No, go on</button>
+            </div>
+            <span class="end-step__time" :style="{ animationDuration: `${endStepLeftMs}ms` }" aria-hidden="true" />
+          </section>
+        </div>
+      </Transition>
+      <div v-if="youRespond || endStepHeld" class="vote-banner" role="status" @click.stop>
+        <span v-if="youRespond">You are responding in {{ nameOfKey(endStep?.by ?? '') }}'s end step</span>
+        <span v-else>{{ endStepResponders.join(', ') }} {{ endStepResponders.length === 1 ? 'responds' : 'respond' }} in the end step</span>
+        <button v-if="youRespond" type="button" :disabled="!connected" @click="answerEndStep(false)">Done, go on</button>
+      </div>
 
       <Transition name="turn-banner">
         <div
@@ -3284,6 +3368,83 @@ kbd {
 .turn-banner--yours .turn-banner__plate {
   border-color: $color-accent;
   box-shadow: 0 20px 60px -12px rgba(0, 0, 0, 0.95), 0 0 70px -10px rgba($color-accent, 0.8);
+}
+
+// The end-step question: like the turn banner, but it takes clicks. The table around it stays usable.
+.end-step {
+  position: fixed;
+  z-index: 47;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.end-step__plate {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: $spacing-3;
+  width: min(46rem, calc(100vw - 2rem));
+  padding: 28px 40px 30px;
+  border-block: 2px solid $color-primary-light;
+  background: radial-gradient(ellipse at center, rgba(30, 10, 8, 0.96), rgba(6, 5, 4, 0.94));
+  text-align: center;
+  pointer-events: auto;
+  animation: end-step-flash 0.5s ease-in-out 3 alternate;
+}
+
+.end-step__who {
+  margin: 0;
+  @include ui-label(0.9rem);
+  color: $color-text;
+}
+
+.end-step__ask {
+  margin: 0;
+  color: $color-accent-light;
+  font-family: $font-family-ui;
+  font-size: clamp(1.3rem, 2.8vw, 2.1rem);
+  font-weight: $font-weight-bold;
+  line-height: 1.25;
+
+  strong {
+    color: $color-primary-light;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+}
+
+.end-step__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: $spacing-3;
+}
+
+// What is left of the time to answer.
+.end-step__time {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 4px;
+  background: $color-accent;
+  transform-origin: left;
+  animation: end-step-time linear forwards;
+}
+
+@keyframes end-step-flash {
+  from { box-shadow: 0 20px 60px -12px rgba(0, 0, 0, 0.95), 0 0 20px -8px rgba($color-primary-light, 0.5); }
+  to { box-shadow: 0 20px 60px -12px rgba(0, 0, 0, 0.95), 0 0 90px 0 rgba($color-primary-light, 0.9); }
+}
+
+@keyframes end-step-time {
+  to { transform: scaleX(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .end-step__plate { animation: none; }
 }
 
 .turn-banner-enter-active,
@@ -4154,6 +4315,8 @@ kbd {
   justify-items: center;
   gap: $spacing-2;
   max-width: min(32rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
   padding: $spacing-6 $spacing-8 $spacing-4;
   background: linear-gradient(180deg, rgba(18, 16, 14, 0.97), rgba(8, 7, 6, 0.98));
   border: 1px solid rgba($color-danger, 0.45);
@@ -4183,6 +4346,27 @@ kbd {
   span {
     color: $color-text-muted;
     font-size: $font-size-sm;
+  }
+}
+
+.vote__comment {
+  width: 100%;
+  margin: 0;
+  padding: $spacing-2 $spacing-3;
+  border-left: 2px solid rgba($color-accent, 0.45);
+  background: rgba($color-accent, 0.05);
+  text-align: left;
+
+  blockquote {
+    margin: 0;
+    font-size: $font-size-sm;
+    line-height: 1.5;
+  }
+
+  figcaption {
+    margin-top: 2px;
+    @include ui-label(0.58rem);
+    color: $color-text-muted;
   }
 }
 

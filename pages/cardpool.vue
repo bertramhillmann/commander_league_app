@@ -188,6 +188,7 @@ import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { playerColorMap } from '~/utils/playerColors'
 import {
   cardNameKey,
+  createDeckCardCounter,
   isUntradableCard,
   DECK_COLOR_PALETTE,
   DEFAULT_CARDPOOL_SORT,
@@ -205,6 +206,7 @@ import {
   type CardPrinting,
   type CardTileDecor,
   withBannedMark,
+  withDeckCards,
   withGameChangerMark,
 } from '~/utils/cardpool'
 
@@ -482,7 +484,7 @@ function decorateCard(entry: CardpoolEntry): CardTileDecor {
   const lines = [entry.name, ...owners.map((owner) =>
     `${playerByKey.value.get(owner.key)?.shownName ?? owner.key}: ${ownerNote(owner)}`)]
   const inDeckOwners = owners.filter((owner) => owner.inDeck).length
-  return withBannedMark(entry, withGameChangerMark(entry, {
+  const decor = withBannedMark(entry, withGameChangerMark(entry, {
     wanted: wantlist.has(entry.name),
     highlight: entry.inDeck ? 'in-deck' : 'owner',
     label: !entry.inDeck ? '' : owners.length > 1 ? `In deck · ${inDeckOwners}/${owners.length}` : 'In deck',
@@ -490,7 +492,16 @@ function decorateCard(entry: CardpoolEntry): CardTileDecor {
     accentColor: owners.length === 1 ? dots[0]!.color : undefined,
     dots,
   }))
+  return cardType.value === 'Commander' ? withDeckCards(decor, countOwnDeckCards.value([entry]), 'your') : decor
 }
+
+/** Whoever owns the commander: how many cards of your own cardpool could go into its deck. */
+const countOwnDeckCards = computed(() => createDeckCardCounter(
+  [...poolCards.value.values()].flatMap((card) => {
+    const owners = card.owners.filter((owner) => owner.key === selfKey.value)
+    return owners.length ? [poolEntry({ ...card, owners })] : []
+  }),
+))
 
 const listGroups = computed(() => groupEntriesByType(visibleCards.value, decorateCard))
 

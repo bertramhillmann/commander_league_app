@@ -13,11 +13,14 @@ export interface AppNotification {
    * looster.witness-requested: a player named this one as the witness of their Looster (see server/utils/loosterWitness).
    * looster.witness-reviewed: the Looster's buyer (and, when the witness declined, admins) learn what was decided.
    * discord.invited: a player asks this one to join the league's Discord server (link).
+   * game.submitted: a player entered a paper game that waits for approval (to admins, see server/utils/pendingGames).
+   * game.reviewed: an admin approved or declined the paper game the player entered.
    * placement.changed: the player's place in the standings changed (see server/utils/placementChanges).
    */
   type: 'trade.created' | 'trade.updated' | 'announcement' | 'admin.log' | 'cardpool.reviewed' | 'date.reminder' | 'season.started'
     | 'prize-pool.reminder' | 'shop.return-requested' | 'shop.return-reviewed'
     | 'looster.witness-requested' | 'looster.witness-reviewed' | 'placement.changed' | 'discord.invited'
+    | 'game.submitted' | 'game.reviewed'
   title: string
   message: string
   createdAt: string

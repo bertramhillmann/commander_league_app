@@ -53,6 +53,10 @@
       <span v-if="trade" class="card-tile__trade" :class="{ 'card-tile__trade--low': slotMark }" :title="title">⇄ {{ trade }}</span>
       <span v-if="entry.setCode && !$slots.actions" class="card-tile__set">{{ entry.setCode.toUpperCase() }}</span>
 
+      <span v-if="deckCards !== undefined" class="card-tile__deck-cards" :title="title">
+        <strong>{{ deckCards }}</strong> {{ deckCards === 1 ? 'card' : 'cards' }}
+      </span>
+
       <span v-if="dots.length" class="card-tile__dots">
         <span
           v-for="dot in dots"
@@ -96,6 +100,8 @@ const props = withDefaults(defineProps<{
   slotMark?: DeckSlotMark
   /** Greyed out: it cannot go into the deck (no slot left). */
   blocked?: boolean
+  /** On a commander: how many cards of the cardpool could go into its deck. */
+  deckCards?: number
 }>(), {
   highlight: null,
   accentColor: undefined,
@@ -108,6 +114,7 @@ const props = withDefaults(defineProps<{
   wanted: false,
   slotMark: undefined,
   blocked: false,
+  deckCards: undefined,
 })
 
 // Two layers at most: enough to read as a stack, the badge carries the number.
@@ -372,6 +379,28 @@ $card-radius: unquote("4.5% / 3.2%");
     border-color: rgba($faulty-color, 0.8);
     background: rgba(34, 12, 12, 0.94);
     color: $faulty-color;
+  }
+}
+
+// How many cards a commander's deck can choose from: above the deck dots and the set code.
+.card-tile__deck-cards {
+  position: absolute;
+  bottom: 30px;
+  left: 6px;
+  max-width: calc(100% - 12px);
+  padding: 2px 8px;
+  border: 1px solid rgba($color-accent, 0.6);
+  background: rgba(3, 3, 3, 0.9);
+  color: $color-accent-light;
+  font-family: $font-family-ui;
+  font-size: 0.7rem;
+  font-weight: $font-weight-semibold;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+
+  strong {
+    font-size: 0.95rem;
+    font-weight: $font-weight-bold;
   }
 }
 

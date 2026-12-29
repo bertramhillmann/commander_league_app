@@ -110,10 +110,10 @@ async function dismissAll() {
 
 function tone(item: AppNotification) {
   if (item.type === 'announcement' || item.type === 'season.started') return 'announcement'
-  if (item.type === 'admin.log' || item.type === 'shop.return-requested') return 'admin'
+  if (item.type === 'admin.log' || item.type === 'shop.return-requested' || item.type === 'game.submitted') return 'admin'
   if (item.type === 'shop.return-reviewed') return /denied/i.test(item.title) ? 'muted' : 'done'
   if (item.type === 'date.reminder' || item.type === 'prize-pool.reminder') return 'date'
-  if (item.type === 'cardpool.reviewed') return /declined/i.test(item.title) ? 'muted' : 'done'
+  if (item.type === 'cardpool.reviewed' || item.type === 'game.reviewed') return /declined/i.test(item.title) ? 'muted' : 'done'
   if (item.type === 'looster.witness-requested') return 'admin'
   if (item.type === 'looster.witness-reviewed') return /declined/i.test(item.title) ? 'muted' : 'done'
   if (item.type === 'placement.changed') return /climbed/i.test(item.title) ? 'done' : 'muted'
@@ -130,7 +130,8 @@ function icon(item: AppNotification) {
   if (item.type === 'admin.log') return /removed/i.test(item.title) ? '−' : '!'
   if (item.type === 'shop.return-requested') return '↩'
   if (item.type === 'shop.return-reviewed') return /denied/i.test(item.title) ? '×' : '↩'
-  if (item.type === 'cardpool.reviewed') return /declined/i.test(item.title) ? '×' : '✓'
+  if (item.type === 'cardpool.reviewed' || item.type === 'game.reviewed') return /declined/i.test(item.title) ? '×' : '✓'
+  if (item.type === 'game.submitted') return '?'
   if (item.type === 'looster.witness-requested') return '?'
   if (item.type === 'looster.witness-reviewed') return /declined/i.test(item.title) ? '×' : '✓'
   if (item.type === 'placement.changed') return /climbed/i.test(item.title) ? '▲' : '▼'

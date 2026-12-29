@@ -56,6 +56,7 @@
             </svg>
             {{ gameLength }}
           </span>
+          <GamesGameComments v-if="game.comments?.length" :comments="game.comments" :players="game.players.map((player) => player.name)" />
           <span v-if="game.hidden" class="game-card__hidden-pill">Hidden</span>
           <span class="game-card__id">{{ game.gameId }}</span>
         </div>

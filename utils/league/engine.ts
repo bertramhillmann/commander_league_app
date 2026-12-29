@@ -22,6 +22,7 @@ import {
   getInitialCommanderMMR,
   type CommanderMMRTier,
 } from '~/composables/useCommanderMMR'
+import type { GameComment } from '~/utils/gameComments'
 import {
   calculatePlayerRatings,
   calculatePlayerRatingTiebreakers,
@@ -64,6 +65,8 @@ export interface ProcessedGame {
   /** Games played on the online table: how long they lasted (see onlineGameLengthMs) and how many turns. */
   lengthMs?: number | null
   turns?: number | null
+  /** Commentary the players wrote before the game was saved. */
+  comments?: GameComment[]
 }
 
 export interface PlayerGameRecord {
@@ -465,6 +468,7 @@ export interface RawLeagueGame {
   date: string | Date
   players?: any[]
   playStats?: GameDocumentPlayStats | null
+  comments?: GameComment[]
   [key: string]: any
 }
 
@@ -720,6 +724,7 @@ export async function computeLeagueState(
       week: isoWeek(new Date(game.date)),
       players: computed,
       ...(game.playStats ? { lengthMs: onlineGameLengthMs(game.playStats), turns: game.playStats.turns ?? null } : {}),
+      ...(game.comments?.length ? { comments: game.comments } : {}),
     }
     processedGames.push(processedGame)
     const rankAfterList = buildLeagueRankings(

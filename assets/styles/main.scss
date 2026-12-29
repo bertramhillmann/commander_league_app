@@ -75,37 +75,20 @@ body.backdrop-plain::after {
 }
 
 // Pages that set `bodyAttrs: { class: 'backdrop-tavern' }` (the shop): the far,
-// out-of-focus back room of an inn: a few candle and ember lights blurred to
-// bokeh in a dim red-black haze, with two dark beams. The table in front is
-// ShopTavernTable.
+// out-of-focus back room of an inn: a dim red-black haze with two dark beams.
+// The table in front and the sparks over it are ShopTavernTable.
 body.backdrop-tavern::before {
   background:
-    // candles and embers, out of focus
-    radial-gradient(circle 34px at 14% 22%, rgba(255, 120, 70, 0.19) 0%, rgba(255, 120, 70, 0.15) 55%, rgba(255, 120, 70, 0.00) 100%),
-    radial-gradient(circle 18px at 23% 31%, rgba(255, 120, 70, 0.24) 0%, rgba(255, 120, 70, 0.19) 55%, rgba(255, 120, 70, 0.00) 100%),
-    radial-gradient(circle 26px at 36% 17%, rgba(210, 32, 24, 0.20) 0%, rgba(210, 32, 24, 0.16) 55%, rgba(210, 32, 24, 0.00) 100%),
-    radial-gradient(circle 14px at 47% 27%, rgba(255, 120, 70, 0.26) 0%, rgba(255, 120, 70, 0.21) 55%, rgba(255, 120, 70, 0.00) 100%),
-    radial-gradient(circle 22px at 55% 21%, rgba(255, 120, 70, 0.19) 0%, rgba(255, 120, 70, 0.15) 55%, rgba(255, 120, 70, 0.00) 100%),
-    radial-gradient(circle 40px at 63% 13%, rgba(210, 32, 24, 0.14) 0%, rgba(210, 32, 24, 0.11) 55%, rgba(210, 32, 24, 0.00) 100%),
-    radial-gradient(circle 16px at 71% 29%, rgba(255, 120, 70, 0.22) 0%, rgba(255, 120, 70, 0.18) 55%, rgba(255, 120, 70, 0.00) 100%),
-    radial-gradient(circle 28px at 81% 19%, rgba(255, 120, 70, 0.16) 0%, rgba(255, 120, 70, 0.13) 55%, rgba(255, 120, 70, 0.00) 100%),
-    radial-gradient(circle 20px at 89% 33%, rgba(210, 32, 24, 0.21) 0%, rgba(210, 32, 24, 0.17) 55%, rgba(210, 32, 24, 0.00) 100%),
-    radial-gradient(circle 24px at 7% 38%, rgba(210, 32, 24, 0.15) 0%, rgba(210, 32, 24, 0.12) 55%, rgba(210, 32, 24, 0.00) 100%),
-    radial-gradient(circle 12px at 30% 42%, rgba(255, 120, 70, 0.19) 0%, rgba(255, 120, 70, 0.15) 55%, rgba(255, 120, 70, 0.00) 100%),
-    radial-gradient(circle 14px at 76% 44%, rgba($color-accent, 0.16) 0%, rgba($color-accent, 0.13) 55%, rgba($color-accent, 0.00) 100%),
-    radial-gradient(circle 18px at 42% 8%, rgba($color-accent, 0.11) 0%, rgba($color-accent, 0.09) 55%, rgba($color-accent, 0.00) 100%),
-    radial-gradient(circle 30px at 95% 12%, rgba(255, 120, 70, 0.11) 0%, rgba(255, 120, 70, 0.09) 55%, rgba(255, 120, 70, 0.00) 100%),
-    radial-gradient(circle 10px at 59% 40%, rgba(255, 120, 70, 0.20) 0%, rgba(255, 120, 70, 0.16) 55%, rgba(255, 120, 70, 0.00) 100%),
-    // a red haze around the lights, falling off hard into black
-    radial-gradient(55% 34% at 50% 28%, rgba($color-primary, 0.24), transparent 70%),
-    radial-gradient(30% 20% at 50% 30%, rgba($color-primary, 0.12), transparent 70%),
+    // a faint red haze, falling off hard into black
+    radial-gradient(55% 34% at 50% 28%, rgba($color-primary, 0.15), transparent 70%),
+    radial-gradient(30% 20% at 50% 30%, rgba($color-primary, 0.07), transparent 70%),
     // two beams, blurred
     linear-gradient(90deg, transparent 17%, rgba(0, 0, 0, 0.55) 20%, transparent 23%, transparent 76%, rgba(0, 0, 0, 0.5) 79%, transparent 82%),
     linear-gradient(180deg, #040101 0%, #030101 55%, #010000 100%);
   background-blend-mode: normal;
 }
 
-// Lighter grain over the soft lights.
+// Lighter grain over the soft haze.
 body.backdrop-tavern::after {
   opacity: 0.25;
 }

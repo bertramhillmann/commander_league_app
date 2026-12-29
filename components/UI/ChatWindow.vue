@@ -120,7 +120,7 @@ onMounted(scrollToEnd)
 <style lang="scss" scoped>
 $online-color: #8fbf73;
 
-// Same framed plate as the Missives panel (UINotifications).
+// Framed like the Missives panel (UINotifications), but on dark frosted glass.
 .chat {
   position: fixed;
   right: 4rem; // beside the players widget's rail
@@ -133,8 +133,10 @@ $online-color: #8fbf73;
   height: min(26rem, calc(100vh - 7rem));
   border: 1px solid rgba($color-accent, 0.3);
   background:
-    radial-gradient(120% 60% at 50% 0%, rgba($color-accent, 0.07), transparent 65%),
-    linear-gradient(180deg, #15120f, #0a0908);
+    radial-gradient(120% 60% at 50% 0%, rgba($color-accent, 0.04), transparent 65%),
+    linear-gradient(180deg, rgba(8, 7, 6, 0.74), rgba(3, 3, 3, 0.82));
+  backdrop-filter: blur(16px) saturate(1.2);
+  -webkit-backdrop-filter: blur(16px) saturate(1.2);
   box-shadow: 0 1.2rem 3rem rgba(0, 0, 0, 0.7);
   color: $color-text;
 
@@ -295,7 +297,7 @@ $online-color: #8fbf73;
   min-width: 0;
   padding: 6px 8px;
   border: 1px solid $border-color-strong;
-  background: $color-bg-sunken;
+  background: rgba(0, 0, 0, 0.4);
   color: $color-text;
   font: inherit;
   font-size: $font-size-sm;

@@ -1,3 +1,5 @@
+import type { GameComment } from './gameComments'
+
 export interface GameDecklistCard {
   name: string
   quantity: number
@@ -18,6 +20,8 @@ export interface GameDocumentPlayer {
   placement: number
   points: number | null
   eliminations: number | null
+  /** Who eliminated this player, when it was recorded. */
+  eliminatedBy?: string | null
   commanderCasts: number | null
   decklist: GameDecklist | null
 }
@@ -37,6 +41,7 @@ export interface GameDocument {
   hidden?: boolean
   players: GameDocumentPlayer[]
   playStats?: GameDocumentPlayStats | null
+  comments?: GameComment[]
 }
 
 /**
@@ -55,6 +60,23 @@ export function formatGameLength(ms: number): string {
   const minutes = Math.max(1, Math.round(ms / 60_000))
   if (minutes < 60) return `${minutes} min`
   return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')} min`
+}
+
+/** A paper game a player entered that waits for an admin's approval. */
+export interface PendingGameEntry {
+  id: string
+  submittedBy: string
+  date: string
+  createdAt: string
+  players: Array<{
+    name: string
+    commander: string
+    placement: number
+    eliminations: number | null
+    eliminatedBy: string | null
+    commanderCasts: number | null
+  }>
+  comments: GameComment[]
 }
 
 export interface EditableGamePlayer {

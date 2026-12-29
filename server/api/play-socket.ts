@@ -4,8 +4,8 @@ import { normalizeDeckIdentityKey } from '../../utils/deckLinks'
 import { MAX_RECORDED_PLAYERS, MIN_RECORDED_PLAYERS, normalizeCursor, normalizePlaymat, normalizeSleeve, type LiveTable, type LobbyPod, type PlayEvent, type PlayPresence, type PodMember, type PodPick } from '../../utils/play'
 import { importPlayDecks } from '../utils/playDecks'
 import {
-  applyTableAction, applyTablePrefs, createPlayTable, isPlayTableRunning, notePlayActivity, proposeFinish, settleFinishVote,
-  settleRestartVote, summarizePlayTable, viewPlayTable, voteFinish, type PlayTable,
+  applyTableAction, applyTablePrefs, createPlayTable, finishEndStep, isPlayTableRunning, notePlayActivity, openEndStep, proposeFinish,
+  settleFinishVote, settleRestartVote, summarizePlayTable, updateEndStep, viewPlayTable, voteFinish, type PlayTable,
 } from '../utils/playTable'
 import { loadTablePrefs, saveManualLands, savePlaymat, saveSleeve, saveTapLeft, sleeveKey } from '../utils/playmats'
 import { authenticateRealtimeMessage, authorizeRealtime, clearRealtimeAuthTimer, hasRealtimeSession, isPlayerConnected, startRealtimeAuthTimer } from '../utils/realtime'
@@ -324,6 +324,36 @@ async function checkpointAction(
     pendingWrites.delete(table.id)
     publishPresence()
   }
+}
+
+// ── End step: the others may act before the turn passes ─────────────────────
+
+const endStepTimers = new Map<string, ReturnType<typeof setTimeout>>()
+// While another action is being saved, the end step looks again after this long.
+const END_STEP_RETRY = 100
+
+function scheduleEndStep(id: string, delay: number) {
+  clearTimeout(endStepTimers.get(id))
+  endStepTimers.set(id, setTimeout(() => void settleEndStep(id), delay))
+}
+
+// Moves an end step along after an answer, when its time is up, or when a player left: the
+// turn passes once nobody wants to respond any more.
+async function settleEndStep(id: string) {
+  clearTimeout(endStepTimers.get(id))
+  endStepTimers.delete(id)
+  const table = tables.get(id)
+  if (!table?.endStep) return
+  if (pendingWrites.has(id)) return scheduleEndStep(id, END_STEP_RETRY)
+  const phase = updateEndStep(table, audienceOf(table).online)
+  if (phase !== 'over') {
+    if (phase === 'asking') scheduleEndStep(id, Math.max(0, table.endStep.endsAt - Date.now()) + 10)
+    return broadcastTable(table)
+  }
+  await checkpointAction(undefined, table, finishEndStep)
+  // Not saved: the question is closed, so the player on turn can pass again themselves.
+  const after = tables.get(id)
+  if (after?.endStep) broadcastTable(after)
 }
 
 // Mats are cosmetic: a table still opens when they cannot be read.
@@ -704,26 +734,34 @@ export default defineWebSocketHandler({
       if (table.finishVote) return send(peer, { type: 'error', message: 'A result is already waiting for the table to confirm it.' })
       if (table.restartVote) return send(peer, { type: 'error', message: 'Settle the restart vote before finishing the game.' })
       return await checkpointAction(state, table, (next, online) =>
-        proposeFinish(next, state.key, validatePlacements(next, payload.placements), online), RESULT_UNSAVED)
+        proposeFinish(next, state.key, validatePlacements(next, payload.placements), online, state.name, payload.comment), RESULT_UNSAVED)
     }
     // Ends the game for everyone without writing a result.
     if (payload.type === 'discard') return await deleteTable(state, table.id)
     if (state.spectator) return send(peer, { type: 'error', message: 'Spectators cannot change the table.' })
     if (payload.type === 'finishVote') {
-      return await checkpointAction(state, table, next => voteFinish(next, state.key, payload.accept), RESULT_UNSAVED)
+      return await checkpointAction(state, table, next => voteFinish(next, state.key, payload.accept, payload.comment), RESULT_UNSAVED)
     }
     if (payload.type === 'playmat') return await setPlaymat(state, payload.url)
     if (payload.type === 'tap') return await setTapLeft(state, payload.left)
     if (payload.type === 'lands') return await setManualLands(state, payload.manual)
     if (payload.type === 'sleeve') return await setSleeve(state, table, payload.sleeve)
     const action = payload.action as Record<string, unknown> | undefined
+    // Before the turn passes, the others are asked whether they act in the end step.
+    if (payload.type === 'action' && action?.type === 'pass' && openEndStep(table, state.key, audienceOf(table).online)) {
+      table.updatedAt = Date.now()
+      return await settleEndStep(table.id)
+    }
     if (payload.type === 'action' && typeof action?.type === 'string' && CHECKPOINTED.has(action.type)) {
-      return await checkpointAction(state, table, (next, online) => applyTableAction(next, state.key, action, online))
+      await checkpointAction(state, table, (next, online) => applyTableAction(next, state.key, action, online))
+      // Someone the end step waited for may have conceded.
+      return await settleEndStep(table.id)
     }
     if (payload.type !== 'action' || !applyTableAction(table, state.key, action, audienceOf(table).online)) {
       return send(peer, { type: 'error', message: 'That action is unavailable.' })
     }
     table.updatedAt = Date.now()
+    if (action?.type === 'endStep') return await settleEndStep(table.id)
     broadcastTable(table)
     publishPresence()
   },
@@ -750,6 +788,7 @@ export default defineWebSocketHandler({
           return true
         })
       }
+      void settleEndStep(room.id)
     }
     publishPresence()
   },

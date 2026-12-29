@@ -12,6 +12,11 @@
 // content move faster than the page. The differing speeds read as depth.
 // Two fixed canvases fill the screen: one under the content, one over it.
 
+const props = withDefaults(defineProps<{
+  /** Share of the usual number of sparks: 0.5 is half as many. */
+  density?: number
+}>(), { density: 1 })
+
 type Layer = {
   /** Share of the page's scroll the layer moves by: < 1 behind the page, > 1 in front. */
   parallax: number
@@ -136,7 +141,7 @@ function resize() {
   // Keep the sparks already on screen; add or drop some to match the new area.
   const kept: Spark[] = []
   for (const layer of LAYERS) {
-    const target = Math.max(layer.front ? 2 : 6, Math.round((width * height) / layer.areaPerSpark))
+    const target = Math.round(Math.max(layer.front ? 2 : 6, (width * height) / layer.areaPerSpark) * props.density)
     const own = sparks.filter(spark => spark.layer === layer).slice(0, target)
     if (oldWidth && oldWidth !== width) for (const spark of own) spark.x *= width / oldWidth
     while (own.length < target) own.push(makeSpark(layer))

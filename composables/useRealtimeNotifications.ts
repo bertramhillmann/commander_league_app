@@ -31,7 +31,9 @@ export function useRealtimeNotifications() {
  * events pushed live, not for ones fetched on a later sync.
  */
 function showSystemNotification(item: AppNotification, text: (value: string) => string) {
-  const page = item.type === 'admin.log' ? '/admin/log' : item.type === 'shop.return-requested' ? '/admin/returns' : ''
+  const page = item.type === 'admin.log' ? '/admin/log'
+    : item.type === 'shop.return-requested' ? '/admin/returns'
+      : item.type === 'game.submitted' ? '/gameList' : ''
   if (!page || typeof Notification === 'undefined') return
   if (Notification.permission !== 'granted' || document.visibilityState === 'visible') return
   try {

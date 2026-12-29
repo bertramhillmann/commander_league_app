@@ -2,13 +2,14 @@
 import { leagueDayOf } from '~/utils/timeZone'
 import { computeGamePoints } from '~/utils/placements'
 import type { NuxtApp } from '#app'
-import { onlineGameLengthMs, type GameDocument } from '~/utils/gameTypes'
+import { onlineGameLengthMs, type GameDocument, type PendingGameEntry } from '~/utils/gameTypes'
 import { compareGamesForDisplay, type ProcessedGame, type ProcessedGamePlayer } from '~/composables/useLeagueState'
 import { formatPlayerName } from '~/utils/playerNames'
+import type { AppNotification } from '~/utils/realtime'
 
 const { displayName } = usePlayerNames()
 
-const { ensureSession, isAdmin } = useAuth()
+const { ensureSession, isAdmin, user } = useAuth()
 await ensureSession()
 const runtimeConfig = useRuntimeConfig()
 const route = useRoute()
@@ -62,6 +63,47 @@ const {
   immediate: isAdmin.value,
   lazy: true,
   getCachedData: reuseCachedData,
+})
+
+// ── Paper games: entered here, and waiting for an admin when a player entered them ──
+
+const addGameOpen = ref(false)
+const {
+  data: pendingGames,
+  refresh: refreshPendingGames,
+} = useFetch<PendingGameEntry[]>('/api/games/pending', {
+  key: 'game-list:pending',
+  default: () => [],
+  immediate: Boolean(user.value),
+  lazy: true,
+  server: false,
+})
+
+/** An admin's game counts at once; anyone else's joins the waiting ones. */
+async function onGameEntered(result: { pending: boolean }) {
+  addGameOpen.value = false
+  await (result.pending ? refreshPendingGames() : onGameUpdated())
+}
+
+async function onPendingGameDecided(approved: boolean) {
+  await Promise.all([refreshPendingGames(), approved ? onGameUpdated() : Promise.resolve(), dropDecidedMissives()])
+}
+
+/** The server marks an admin's missive as read once its game is decided: take it off the screen too. */
+async function dropDecidedMissives() {
+  if (!notifications.value.some((item) => item.type === 'game.submitted')) return
+  const unread = await $fetch<AppNotification[]>('/api/notifications').catch(() => null)
+  if (!unread) return
+  const ids = new Set(unread.map((item) => item.id))
+  notifications.value = notifications.value.filter((item) => item.type !== 'game.submitted' || ids.has(item.id))
+}
+
+// A missive about a paper game arrived while the page is open: show where things stand now.
+const { notifications } = useRealtimeNotifications()
+watch(() => notifications.value.filter((item) => item.type === 'game.submitted' || item.type === 'game.reviewed').length, (count, previous) => {
+  if (count <= previous) return
+  const approved = notifications.value.some((item) => item.type === 'game.reviewed' && /approved/i.test(item.title))
+  void onPendingGameDecided(approved)
 })
 
 const displayGames = computed(() => {
@@ -300,6 +342,7 @@ function toProcessedGame(game: GameDocument): ProcessedGame {
     hidden: Boolean(game.hidden),
     players: computedPlayers,
     ...(game.playStats ? { lengthMs: onlineGameLengthMs(game.playStats), turns: game.playStats.turns ?? null } : {}),
+    ...(game.comments?.length ? { comments: game.comments } : {}),
   }
 }
 
@@ -367,6 +410,9 @@ function sampleGames<T>(items: T[], count: number) {
             >{{ commander }}</option>
           </select>
         </label>
+        <button v-if="user" type="button" class="game-list__tool-btn game-list__add" @click="addGameOpen = true">
+          + Add paper game
+        </button>
         <button
           v-if="isAdmin"
           type="button"
@@ -428,6 +474,8 @@ function sampleGames<T>(items: T[], count: number) {
       <p v-if="adminToolsOpen && actionSuccess" class="game-list__action-msg game-list__action-msg--success">{{ actionSuccess }}</p>
       <p v-if="adminToolsOpen && actionError" class="game-list__action-msg game-list__action-msg--error">{{ actionError }}</p>
 
+      <GamesPendingGames v-if="pendingGames.length" :games="pendingGames" class="game-list__pending" @decided="onPendingGameDecided" />
+
       <div class="game-list__layout">
         <div class="game-list__grid">
           <div class="game-list__section-head">
@@ -470,6 +518,8 @@ function sampleGames<T>(items: T[], count: number) {
         </aside>
       </div>
     </template>
+
+    <GamesAddGamePopup v-if="user" :open="addGameOpen" @close="addGameOpen = false" @saved="onGameEntered" />
   </div>
 </template>
 
@@ -676,6 +726,15 @@ function sampleGames<T>(items: T[], count: number) {
         background: rgba($color-danger, 0.2);
       }
     }
+  }
+
+  &__add {
+    border-color: rgba($color-accent, 0.45);
+    color: $color-accent;
+  }
+
+  &__pending {
+    margin-bottom: $spacing-6;
   }
 
   &__random-export {

@@ -39,6 +39,8 @@ const game = computed(() => {
 
 function onOutsidePointerDown(event: PointerEvent) {
   if (modalRef.value && modalRef.value.contains(event.target as Node)) return
+  // The game's comments open outside the popup, but belong to it.
+  if ((event.target as Element | null)?.closest?.('[data-game-comments]')) return
   emit('close')
 }
 

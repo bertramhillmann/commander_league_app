@@ -14,10 +14,16 @@ const props = defineProps<{
   // Other players at the table confirm the result before it is recorded.
   needsConfirm: boolean
 }>()
-const emit = defineEmits<{ cancel: [], submit: [placements: PlayPlacement[]], discard: [] }>()
+const emit = defineEmits<{ cancel: [], submit: [placements: PlayPlacement[], comment: string], discard: [] }>()
 
 // A two-player game ends like any other, but the game history never records it.
 const recorded = computed(() => props.players.length >= MIN_RECORDED_PLAYERS)
+
+// What the finisher writes about the game; saved with it, so only a recorded game has one.
+const comment = ref('')
+const { toStoredComment } = useGameComments()
+const playerNames = computed(() => props.players.map(player => player.name))
+const commanderNames = computed(() => props.players.flatMap(player => player.commanders.map(commander => commander.name)))
 
 // Shown only while open: the table behind stays put.
 useScrollLock(true)
@@ -155,7 +161,7 @@ function submit() {
     placement: Number(places.value[player.key]),
     eliminations: null,
     eliminatedBy: kills.value[player.key] ?? null,
-  })))
+  })), recorded.value ? toStoredComment(comment.value, playerNames.value) : '')
 }
 
 const form = ref<HTMLFormElement>()
@@ -231,6 +237,11 @@ onMounted(() => form.value?.querySelector<HTMLInputElement>('input')?.focus())
           </label>
         </div>
       </div>
+
+      <GamesGameCommentField
+        v-if="recorded" v-model="comment" class="finish__comment"
+        :players="playerNames" :cards="commanderNames" :disabled="recording"
+      />
 
       <p v-if="message" class="finish__error" role="alert">{{ message }}</p>
       <button type="submit" class="finish__submit" :disabled="!connected || recording">
@@ -523,6 +534,11 @@ $card-radius: unquote("4.5% / 3.2%");
   font-size: 1.1rem;
   font-weight: $font-weight-bold;
   text-align: center;
+}
+
+.finish__comment {
+  justify-self: center;
+  max-width: 40rem;
 }
 
 .finish__error {
