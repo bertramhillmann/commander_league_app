@@ -1,6 +1,6 @@
 import type { Peer } from 'crossws'
 import { isPlayerConnected, publishToPlayer, sendRealtime } from './realtime'
-import { normalizeChatText } from '~/utils/chat'
+import { normalizeChatText, type ChatFailure, type ChatMessage } from '~/utils/chat'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 
 // Per player: more than anyone types, but it stops a flood.
@@ -17,6 +17,20 @@ function withinBudget(playerKey: string) {
   return allowed
 }
 
+/** Why a message cannot go out now, or null. Counts towards the sender's budget. */
+export function chatObstacle(from: string, to: string): ChatFailure | null {
+  return !isPlayerConnected(to) ? 'offline' : !withinBudget(from) ? 'busy' : null
+}
+
+/** Sends a message to both players, as of now. */
+export function publishChat(message: Omit<ChatMessage, 'sentAt'>): ChatMessage {
+  const data = { ...message, sentAt: new Date().toISOString() }
+  const event = { version: 1 as const, type: 'chat.message' as const, data }
+  publishToPlayer(message.to, event)
+  publishToPlayer(message.from, event)
+  return data
+}
+
 /**
  * Passes a chat message on to the other player, and back to every connection of the sender,
  * whose browsers take that as the receipt. Nothing is stored, so a player who is not
@@ -29,14 +43,8 @@ export function relayChat(peer: Peer, payload: { id?: unknown, to?: unknown, tex
   const text = normalizeChatText(payload.text)
   if (!id || !text || !to || to === from) return
 
-  const reason = !isPlayerConnected(to) ? 'offline' : !withinBudget(from) ? 'busy' : null
+  const reason = chatObstacle(from, to)
   if (reason) return sendRealtime(peer, { version: 1, type: 'chat.failed', data: { id, to, reason } })
 
-  const event = {
-    version: 1 as const,
-    type: 'chat.message' as const,
-    data: { id, from, to, fromName: peer.context.playerName as string, text, sentAt: new Date().toISOString() },
-  }
-  publishToPlayer(to, event)
-  publishToPlayer(from, event)
+  publishChat({ id, from, to, fromName: peer.context.playerName as string, text })
 }

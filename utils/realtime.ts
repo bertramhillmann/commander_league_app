@@ -1,4 +1,5 @@
 import type { ChatFailure, ChatMessage } from '~/utils/chat'
+import type { QuickTradeStatus } from '~/utils/quickTrade'
 
 export interface AppNotification {
   id: string
@@ -42,5 +43,7 @@ export type RealtimeEvent =
   | { version: 1, type: 'chat.message', data: ChatMessage }
   /** A chat message that did not reach the other player, to its sender. */
   | { version: 1, type: 'chat.failed', data: { id: string, to: string, reason: ChatFailure } }
+  /** A quick trade from the chat was answered or withdrawn, to both players. id is the message's. */
+  | { version: 1, type: 'chat.trade', data: { id: string, from: string, to: string, status: QuickTradeStatus, tradeId?: string } }
   /** A player set or cleared their display name. name stays the identifier. */
   | { version: 1, type: 'player.renamed', data: { name: string, displayName: string | null } }

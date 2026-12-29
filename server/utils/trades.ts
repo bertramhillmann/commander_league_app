@@ -295,62 +295,67 @@ export async function settleTrade(tradeId: unknown, actor: { name: string, nameK
 
   const session = await mongoose.startSession()
   try {
-    let settled = false
-    await session.withTransaction(async () => {
-      settled = false
-      const ready = await Trade.findOne({ _id: tradeId, status: 'open', requesterConfirmed: true, ownerConfirmed: true })
-        .session(session).lean()
-      if (!ready) return
-      // While the trade is still open, so the balances do not count it yet. Both cardpools are
-      // written below, also without cards: two trades of one player never settle side by side.
-      await assertPointsCovered({ name: ready.requester, nameKey: ready.requesterKey }, ready.offeredPoints ?? 0, earned, session)
-      await assertPointsCovered({ name: ready.owner, nameKey: ready.ownerKey }, ready.requestedPoints ?? 0, earned, session)
-
-      const trade = await Trade.findOneAndUpdate(
-        { _id: tradeId, status: 'open', requesterConfirmed: true, ownerConfirmed: true },
-        {
-          $set: {
-            status: 'closed',
-            outcome: 'completed',
-            closedAt: new Date(),
-            lastEvent: tradeEvent('completed', actor),
-          },
-        },
-        { new: true, session },
-      ).lean()
-      if (!trade) return
-      // Online, the cards only move in the cardpools: each player who gives some still has to hand them over.
-      const exchange = {
-        ...(trade.offeredCards?.length ? { requesterExchanged: false } : {}),
-        ...(trade.requestedCards?.length ? { ownerExchanged: false } : {}),
-      }
-      await Trade.updateOne({ _id: trade._id }, { $set: exchange }, { session })
-
-      const requester = { name: trade.requester, nameKey: trade.requesterKey }
-      const owner = { name: trade.owner, nameKey: trade.ownerKey }
-      const [requesterSide, ownerSide] = await Promise.all([
-        loadSide(requester.name, requester.nameKey, session),
-        loadSide(owner.name, owner.nameKey, session),
-      ])
-      const { changedDecks } = planTradeTransfer(requesterSide.state, ownerSide.state, {
-        requestedCards: trade.requestedCards ?? [],
-        offeredCards: trade.offeredCards ?? [],
-      })
-
-      await savePool(requester, requesterSide.pool, requesterSide.state.cards, session)
-      await savePool(owner, ownerSide.pool, ownerSide.state.cards, session)
-      await saveDecks(changedDecks, session)
-      // Cards each player received leave their wantlist.
-      await removeReceivedFromWantlist(requester.nameKey, (trade.requestedCards ?? []).map((card) => card.name), session)
-      await removeReceivedFromWantlist(owner.nameKey, (trade.offeredCards ?? []).map((card) => card.name), session)
-
-      // One player's cards only, and the other handed theirs over in person that day: one Paper Trade.
-      const half = await findPaperHalf(trade, session)
-      if (half) await joinPaperHalf(trade, half, session)
-      settled = true
-    })
-    return settled
+    return await session.withTransaction(() => settleReadyTrade(tradeId, actor, earned, session))
   } finally {
     await session.endSession()
   }
+}
+
+/** settleTrade within a transaction of the caller's. `earned` comes from loadEarnedLoosterPoints. */
+export async function settleReadyTrade(
+  tradeId: unknown,
+  actor: { name: string, nameKey: string },
+  earned: Map<string, number>,
+  session: ClientSession,
+) {
+  const ready = await Trade.findOne({ _id: tradeId, status: 'open', requesterConfirmed: true, ownerConfirmed: true })
+    .session(session).lean()
+  if (!ready) return false
+  // While the trade is still open, so the balances do not count it yet. Both cardpools are
+  // written below, also without cards: two trades of one player never settle side by side.
+  await assertPointsCovered({ name: ready.requester, nameKey: ready.requesterKey }, ready.offeredPoints ?? 0, earned, session)
+  await assertPointsCovered({ name: ready.owner, nameKey: ready.ownerKey }, ready.requestedPoints ?? 0, earned, session)
+
+  const trade = await Trade.findOneAndUpdate(
+    { _id: tradeId, status: 'open', requesterConfirmed: true, ownerConfirmed: true },
+    {
+      $set: {
+        status: 'closed',
+        outcome: 'completed',
+        closedAt: new Date(),
+        lastEvent: tradeEvent('completed', actor),
+      },
+    },
+    { new: true, session },
+  ).lean()
+  if (!trade) return false
+  // Online, the cards only move in the cardpools: each player who gives some still has to hand them over.
+  const exchange = {
+    ...(trade.offeredCards?.length ? { requesterExchanged: false } : {}),
+    ...(trade.requestedCards?.length ? { ownerExchanged: false } : {}),
+  }
+  await Trade.updateOne({ _id: trade._id }, { $set: exchange }, { session })
+
+  const requester = { name: trade.requester, nameKey: trade.requesterKey }
+  const owner = { name: trade.owner, nameKey: trade.ownerKey }
+  const [requesterSide, ownerSide] = await Promise.all([
+    loadSide(requester.name, requester.nameKey, session),
+    loadSide(owner.name, owner.nameKey, session),
+  ])
+  const { changedDecks } = planTradeTransfer(requesterSide.state, ownerSide.state, {
+    requestedCards: trade.requestedCards ?? [],
+    offeredCards: trade.offeredCards ?? [],
+  })
+
+  await savePool(requester, requesterSide.pool, requesterSide.state.cards, session)
+  await savePool(owner, ownerSide.pool, ownerSide.state.cards, session)
+  await saveDecks(changedDecks, session)
+  // Cards each player received leave their wantlist.
+  await removeReceivedFromWantlist(requester.nameKey, (trade.requestedCards ?? []).map((card) => card.name), session)
+  await removeReceivedFromWantlist(owner.nameKey, (trade.offeredCards ?? []).map((card) => card.name), session)
+
+  // One player's cards only, and the other handed theirs over in person that day: one Paper Trade.
+  const half = await findPaperHalf(trade, session)
+  if (half) await joinPaperHalf(trade, half, session)
+  return true
 }

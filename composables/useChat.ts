@@ -1,5 +1,6 @@
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { normalizeChatText, type ChatFailure, type ChatMessage } from '~/utils/chat'
+import type { QuickTradeStatus } from '~/utils/quickTrade'
 
 /**
  * Chats with other players. The server only passes messages on (server/utils/chat): what was
@@ -80,7 +81,7 @@ export function receiveChatMessage(message: ChatMessage) {
   // Your own message coming back: it arrived. Your other tabs and devices get it here too.
   if (message.from === owner) {
     update(message.to, messages => (messages.some(entry => entry.id === message.id)
-      ? messages.map(entry => (entry.id === message.id ? message : entry))
+      ? messages.map(entry => (entry.id === message.id && entry.state ? message : entry))
       : [...messages, message]))
     return
   }
@@ -100,6 +101,13 @@ export function receiveChatMessage(message: ChatMessage) {
 
 export function receiveChatFailure({ id, to, reason }: { id: string, to: string, reason: ChatFailure }) {
   setState(to, id, reason)
+}
+
+/** What became of a quick trade: its message shows it from now on. */
+export function receiveQuickTradeAnswer({ id, from, to, status, tradeId }: { id: string, from: string, to: string, status: QuickTradeStatus, tradeId?: string }) {
+  update(from === owner ? to : from, messages => messages.map(message => (message.id === id && message.trade
+    ? { ...message, trade: { ...message.trade, status, ...(tradeId ? { tradeId } : {}) } }
+    : message)))
 }
 
 function loadWindow() {

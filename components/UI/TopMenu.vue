@@ -73,18 +73,18 @@
         to="/shop"
         class="top-menu__loosters"
         :aria-label="loostersLabel"
-        :title="loostersLabel"
       >
         <IconsLoosterIcon :size="17" animated />{{ openableLoosters }}
+        <UIHoverTip title="Loosters">{{ loostersLabel }}</UIHoverTip>
       </NuxtLink>
       <NuxtLink
         v-if="user && lPointBalance !== null"
         to="/shop"
         class="top-menu__balance"
         :aria-label="balanceLabel"
-        :title="balanceLabel"
       >
         <IconsLPointIcon :size="14" />{{ formatLoosterPoints(lPointBalance) }}
+        <UIHoverTip title="Your balance">{{ formatLoosterPoints(lPointBalance) }} L-Points</UIHoverTip>
       </NuxtLink>
       <!-- Player menu: My Commanders / Cardpool / Shop History / Open Trades -->
       <UIUserMenu v-if="user" />
@@ -121,9 +121,9 @@
         to="/shop"
         class="top-menu__balance"
         :aria-label="balanceLabel"
-        :title="balanceLabel"
       >
         <IconsLPointIcon :size="14" />{{ formatLoosterPoints(lPointBalance) }}
+        <UIHoverTip title="Your balance">{{ formatLoosterPoints(lPointBalance) }} L-Points</UIHoverTip>
       </NuxtLink>
       <button
         type="button"
@@ -937,6 +937,7 @@ async function signOut() {
 $lp-light: #c0a2fb;
 
 .top-menu__balance {
+  position: relative; // for its mouse-over
   display: inline-flex;
   align-items: center;
   align-self: center;
@@ -962,6 +963,7 @@ $lp-light: #c0a2fb;
 
 // Loosters the player could open, left of the balance: the packs' gold, softly glowing.
 .top-menu__loosters {
+  position: relative; // for its mouse-over
   display: inline-flex;
   align-items: center;
   align-self: center;

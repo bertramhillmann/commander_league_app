@@ -1,3 +1,5 @@
+import type { QuickTradeOffer } from './quickTrade'
+
 /**
  * Chat between two players. Messages only pass through the server (server/utils/chat):
  * they are kept in the browsers of the two players (composables/useChat), never in the database.
@@ -13,6 +15,8 @@ export interface ChatMessage {
   text: string
   /** When the server passed it on (ISO). */
   sentAt: string
+  /** A quick trade offered with this message, whose id is then the offer's. */
+  trade?: QuickTradeOffer
 }
 
 /** offline: the other player is not connected. busy: too many messages at once. */

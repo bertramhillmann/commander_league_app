@@ -17,11 +17,12 @@
     </header>
 
     <div ref="list" class="chat__messages" role="log" tabindex="0" :aria-label="`Messages with ${shownName}`" @scroll.passive="onScroll">
-      <p v-if="!messages.length" class="chat__empty">No messages yet. They are kept in this browser only.</p>
+      <p v-if="!messages.length" class="chat__empty">No messages yet. They are kept in this browser only.<br><br>Offer a quick trade, your side first:<br>{{ QUICK_TRADE_EXAMPLE }}</p>
       <template v-for="(message, index) in messages" :key="message.id">
         <p v-if="startsDay(index)" class="chat__day">{{ dayOf(message) }}</p>
-        <div class="chat__message" :class="{ 'chat__message--own': message.from !== active }">
-          <p class="chat__text"><GamesGameCommentText :text="message.text" /></p>
+        <div class="chat__message" :class="{ 'chat__message--own': message.from !== active, 'chat__message--trade': message.trade }">
+          <UIChatTrade v-if="message.trade" :message="message" :own="message.from !== active" :other-name="shownName" />
+          <p v-else class="chat__text"><GamesGameCommentText :text="message.text" /></p>
           <p class="chat__meta">
             <span v-if="message.state && message.state !== 'sending'" class="chat__failed">{{ failureText(message.state) }}</span>
             <span v-else-if="message.state">Sending…</span>
@@ -31,18 +32,10 @@
       </template>
     </div>
 
+    <p v-if="tradeError" class="chat__error" role="alert">{{ tradeError }}</p>
     <form class="chat__form" @submit.prevent="submit">
-      <textarea
-        ref="field"
-        v-model="draft"
-        class="chat__field"
-        rows="2"
-        :maxlength="MAX_CHAT_LENGTH"
-        :placeholder="`Write to ${shownName}`"
-        :aria-label="`Message to ${shownName}`"
-        @keydown.enter.exact="onEnter"
-      />
-      <button type="submit" class="chat__send" :disabled="!draft.trim()">Send</button>
+      <UIChatField ref="field" v-model="draft" :other="name" :other-name="shownName" @submit="submit" />
+      <button type="submit" class="chat__send" :disabled="!draft.trim() || offering">{{ isQuickTradeText(draft) ? 'Offer' : 'Send' }}</button>
     </form>
   </aside>
 </template>
@@ -50,8 +43,8 @@
 <script setup lang="ts">
 import { vDraggablePanel } from '~/composables/useDraggablePanel'
 import { splitCardReferences } from '~/utils/cardpool'
-import { MAX_CHAT_LENGTH } from '~/utils/chat'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
+import { isQuickTradeText, parseQuickTrade, QUICK_TRADE_EXAMPLE } from '~/utils/quickTrade'
 import type { StoredChatMessage } from '~/composables/useChat'
 
 // The name its dragged position is remembered under: the play table keeps one of its own.
@@ -65,7 +58,7 @@ const { notifications } = useRealtimeNotifications()
 const missivesCollapsed = useState('missives:collapsed', () => false)
 
 const list = ref<HTMLElement | null>(null)
-const field = ref<HTMLTextAreaElement | null>(null)
+const field = ref<{ focus: () => void } | null>(null)
 
 // The league's spelling of the name, which portraits go by.
 const name = computed(() => standings.value.find(player => normalizeDeckIdentityKey(player.name) === active.value)?.name ?? activeTab.value?.name ?? '')
@@ -93,7 +86,9 @@ function failureText(state: NonNullable<StoredChatMessage['state']>) {
 // [Cards] in the messages: looked up right away, so the picture is there once someone points at one.
 const { preloadCommanderImages } = useImageCache()
 watch(messages, (list) => {
-  const cards = list.flatMap(message => splitCardReferences(message.text).flatMap(part => part.card ?? []))
+  const cards = list.flatMap(message => (message.trade
+    ? [...message.trade.gives.cards, ...message.trade.gets.cards]
+    : splitCardReferences(message.text).flatMap(part => part.card ?? [])))
   if (cards.length) void preloadCommanderImages(cards, ['normal'])
 }, { immediate: true })
 
@@ -104,18 +99,43 @@ const draft = computed({
   set: (value: string) => { drafts.value[active.value] = value },
 })
 
+// "trade: [card] vs. [card] [1000]" offers a quick trade instead of sending a message.
+const { offerQuickTrade, refreshQuickTrades } = useQuickTrade()
+const offering = ref(false)
+const tradeError = ref('')
+watch([draft, active], () => { tradeError.value = '' })
+
+async function offerTrade() {
+  const to = active.value
+  const text = draft.value
+  if (!parseQuickTrade(text)) {
+    tradeError.value = `Write it like this: ${QUICK_TRADE_EXAMPLE}`
+    return
+  }
+  offering.value = true
+  const { sent, error } = await offerQuickTrade(name.value, text)
+  offering.value = false
+  if (sent) {
+    // Unless something else was typed, or another chat opened, meanwhile.
+    if (drafts.value[to] === text) drafts.value[to] = ''
+    if (active.value === to) following = true
+  } else if (active.value === to) {
+    tradeError.value = error
+  }
+}
+
+// An offer may have been answered while this browser was not connected.
+watch([open, active], () => {
+  if (open.value) void refreshQuickTrades(messages.value)
+}, { immediate: true })
+
 function submit() {
+  if (offering.value) return
+  if (isQuickTradeText(draft.value)) return void offerTrade()
   if (!send(draft.value)) return
   draft.value = ''
   following = true
   field.value?.focus()
-}
-
-function onEnter(event: KeyboardEvent) {
-  // Enter that finishes a composed character (IME) does not send.
-  if (event.isComposing) return
-  event.preventDefault()
-  submit()
 }
 
 // ── Scrolling: follow the newest message, unless the player scrolled up to read ──
@@ -294,6 +314,11 @@ $online-color: #8fbf73;
   &--own {
     align-self: flex-end;
   }
+
+  &--trade {
+    width: 92%;
+    max-width: none;
+  }
 }
 
 .chat__text {
@@ -328,6 +353,13 @@ $online-color: #8fbf73;
   color: #e0605a;
 }
 
+.chat__error {
+  flex: none;
+  padding: $spacing-2 $spacing-3 0;
+  color: #e0605a;
+  font-size: $font-size-xs;
+}
+
 .chat__form {
   display: flex;
   flex: none;
@@ -337,37 +369,15 @@ $online-color: #8fbf73;
   border-top: 1px solid $border-color;
 }
 
-.chat__field {
-  flex: 1;
-  min-width: 0;
-  padding: 6px 8px;
-  border: 1px solid $border-color-strong;
-  background: rgba(0, 0, 0, 0.4);
-  color: $color-text;
-  font: inherit;
-  font-size: $font-size-sm;
-  line-height: 1.4;
-  resize: none;
-
-  &:focus {
-    border-color: $color-accent;
-    outline: none;
-  }
-}
-
 .chat__send {
   padding: 0 $spacing-3;
   @include button-major(0.66rem, 0.12em);
 }
 
-// No players widget here; phones zoom into smaller text fields.
+// No players widget here.
 @media (max-width: $breakpoint-lg) {
   .chat {
     right: $spacing-4;
-  }
-
-  .chat__field {
-    font-size: 1rem;
   }
 }
 </style>
