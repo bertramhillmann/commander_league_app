@@ -1585,6 +1585,8 @@ async function buyShopItem(item: ShopItem) {
 
 type PurchasesResponse = { purchases: LoosterPurchaseRecord[], tradedPoints: Record<string, number> }
 
+const { refreshLPointBalance } = useLPointBalance()
+
 // A trade completed while the shop is open can move L-Points.
 const { tradeRevision } = useRealtimeNotifications()
 const { lastChanged: lastChangedTrade } = useTradeDialog()
@@ -1603,6 +1605,8 @@ async function loadPurchases() {
     purchases.value = response.purchases ?? []
     tradedPoints.value = response.tradedPoints ?? {}
     purchasesLoaded.value = true
+    // Bought, returned or confirmed: the balance in the top menu moves with it.
+    void refreshLPointBalance()
 
     if (viewMode.value === 'history') {
       void ensurePurchaseAssetsLoaded()

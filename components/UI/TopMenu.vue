@@ -67,6 +67,15 @@
 
     <!-- Desktop auth -->
     <div class="top-menu__auth">
+      <NuxtLink
+        v-if="user && lPointBalance !== null"
+        to="/shop"
+        class="top-menu__balance"
+        :aria-label="balanceLabel"
+        :title="balanceLabel"
+      >
+        <IconsLPointIcon :size="18" />{{ formatLoosterPoints(lPointBalance) }}
+      </NuxtLink>
       <!-- Player menu: My Commanders / Cardpool / Shop History / Open Trades -->
       <UIUserMenu v-if="user" />
       <!-- Create Game, Settings and Players live behind one entry, switched by the admin nav. -->
@@ -96,6 +105,15 @@
         />
         <span class="top-menu__user-name">{{ shownName }}</span>
         <span v-if="mustChangePassword" class="top-menu__badge top-menu__badge--alert" aria-label="Password change required">!</span>
+      </NuxtLink>
+      <NuxtLink
+        v-if="user && lPointBalance !== null"
+        to="/shop"
+        class="top-menu__balance"
+        :aria-label="balanceLabel"
+        :title="balanceLabel"
+      >
+        <IconsLPointIcon :size="18" />{{ formatLoosterPoints(lPointBalance) }}
       </NuxtLink>
       <button
         type="button"
@@ -231,6 +249,7 @@
 </template>
 
 <script setup lang="ts">
+import { formatLoosterPoints } from '~/utils/loosterPoints'
 import { formatPlayerName } from '~/utils/playerNames'
 
 const route = useRoute()
@@ -303,6 +322,11 @@ const { witnessCount } = usePendingLoosters()
 const witnessLabel = computed(() =>
   `${witnessCount.value} Looster${witnessCount.value === 1 ? '' : 's'} waiting for you to confirm as witness`)
 if (import.meta.client) watchPendingLoosters()
+
+// The player's L-Point balance, beside their portrait; a click opens the shop.
+const { lPointBalance } = useLPointBalance()
+const balanceLabel = computed(() => `Your balance: ${formatLoosterPoints(lPointBalance.value)} L-Points`)
+if (import.meta.client) watchLPointBalance()
 
 function isActive(item: NavItem) {
   const path = route.path
@@ -860,6 +884,36 @@ async function signOut() {
   @include ui-label(0.8rem);
 }
 
+// L-Point balance beside the player's portrait: left of it on desktop, right of it on mobile.
+.top-menu__balance {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  padding: 4px 10px 4px 7px;
+  border: 1px solid rgba($color-accent, 0.25);
+  background: rgba($color-accent, 0.05);
+  color: $color-accent;
+  font-family: $font-family-ui;
+  font-size: 0.82rem;
+  font-weight: $font-weight-bold;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+  text-decoration: none;
+  transition: border-color $transition-fast, background $transition-fast, color $transition-fast;
+
+  &:hover {
+    border-color: rgba($color-accent, 0.5);
+    background: rgba($color-accent, 0.1);
+    color: $color-accent-light;
+  }
+
+  &:focus-visible {
+    outline: 1px solid $color-accent;
+    outline-offset: 2px;
+  }
+}
+
 .top-menu__logout {
   appearance: none;
   display: inline-flex;
@@ -950,6 +1004,11 @@ async function signOut() {
     align-items: center;
     justify-content: space-between;
     gap: $spacing-2;
+  }
+
+  // Right after the name, not centred between it and the hamburger.
+  .top-menu__mobile-bar .top-menu__balance {
+    margin-right: auto;
   }
 
   // Holds both panes; scrolls on its own when taller than the screen, never the page.

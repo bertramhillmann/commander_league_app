@@ -328,7 +328,7 @@
                 <IconsLPointIcon :size="12" />{{ fmtLooster(row.missedGameLoosterPoints) }}
               </td>
               <td v-if="showLoosterDetailColumns" class="looster-table__td looster-table__td--num"><IconsLPointIcon :size="12" />{{ fmtLooster(row.totalLoosterPoints) }}</td>
-              <td class="looster-table__td looster-table__td--num" :class="row.prizePoolBalance < 0 ? 'looster-table__td--balance-negative' : 'looster-table__td--balance-positive'">
+              <td class="looster-table__td looster-table__td--num" :class="{ 'looster-table__td--balance-negative': row.prizePoolBalance < 0, 'looster-table__td--balance-positive': row.prizePoolBalance > 0 }">
                 {{ formatEuro(row.prizePoolBalance) }}
               </td>
             </tr>
@@ -3029,7 +3029,7 @@ $table-row-height: 52px;
   }
 
   &__td--balance-positive {
-    color: $color-info;
+    color: $color-success;
     font-weight: $font-weight-semibold;
   }
 

@@ -17,7 +17,7 @@
           class="rating__factor"
           :style="{ '--tone': factor.color }"
           :aria-pressed="factor.key === chosen"
-          @click="chosen = factor.key"
+          @click="pick(factor.key)"
         >
           <span class="rating__label">{{ factor.label }}</span>
           <span class="rating__weight">{{ germanNumber(factor.weight * 100) }} %</span>
@@ -55,6 +55,20 @@
         </div>
       </div>
     </div>
+
+    <!-- The five values as columns of light in their colours, each as wide as it weighs;
+         the one on show burns brightest. -->
+    <template #backdrop>
+      <div class="aurora" :class="{ 'aurora--live': active }">
+        <span
+          v-for="(entry, position) in factors"
+          :key="entry.key"
+          class="aurora__beam"
+          :class="{ 'is-on': entry.key === chosen }"
+          :style="{ '--tone': entry.color, flexGrow: entry.weight, '--delay': `${position * -2.3}s` }"
+        />
+      </div>
+    </template>
   </IntroductionChapter>
 </template>
 
@@ -63,7 +77,7 @@ import { germanNumber, signed } from '~/utils/introduction'
 import type { PlayerRatingWeights } from '~/utils/leagueSettings'
 import { RATING_FACTOR_COLORS } from '~/utils/ratingFactorColors'
 
-defineProps<{ active?: boolean, starter?: unknown }>()
+const props = defineProps<{ active?: boolean, starter?: unknown }>()
 defineEmits<{ next: [], starter: [value: unknown] }>()
 
 const { settings } = useLeagueSettings()
@@ -91,6 +105,27 @@ const factors = computed(() => {
 })
 const chosen = ref<keyof PlayerRatingWeights>(factors.value[0]?.key ?? 'seasonPoints')
 const factor = computed(() => factors.value.find(entry => entry.key === chosen.value))
+
+// Until the visitor taps one, the values take turns.
+let tour: ReturnType<typeof setInterval> | undefined
+let touched = false
+function pick(key: keyof PlayerRatingWeights) {
+  touched = true
+  clearInterval(tour)
+  chosen.value = key
+}
+onMounted(() => {
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  watch(() => props.active, (active) => {
+    clearInterval(tour)
+    if (!active || touched || calm) return
+    tour = setInterval(() => {
+      const keys = factors.value.map(entry => entry.key)
+      chosen.value = keys[(keys.indexOf(chosen.value) + 1) % keys.length]!
+    }, 4200)
+  }, { immediate: true })
+})
+onBeforeUnmount(() => clearInterval(tour))
 
 const expected = ref(3)
 const reached = ref(1)
@@ -263,6 +298,70 @@ const diff = computed(() => expected.value - reached.value)
     &__points dd {
       height: calc(1.3rem + var(--points) * 1.1rem);
     }
+  }
+}
+
+// ── The beams behind ─────────────────────────────────────────────────────────
+
+.aurora {
+  position: absolute;
+  inset: 0 -5%;
+  display: flex;
+  gap: 2vw;
+  // Rising from the bottom, gone before the top.
+  mask-image: linear-gradient(0deg, #000 10%, rgba(0, 0, 0, 0.5) 50%, transparent 85%);
+}
+
+.aurora__beam {
+  position: relative;
+  flex-basis: 0;
+  // The light ones still get a visible sliver.
+  min-width: 7vw;
+  background: linear-gradient(0deg, color-mix(in srgb, var(--tone) 75%, transparent), transparent 85%);
+  filter: blur(18px);
+  opacity: 0.32;
+  transform-origin: 50% 100%;
+  transition: opacity 0.8s ease;
+  animation: aurora-sway 9s ease-in-out var(--delay) infinite alternate paused;
+
+  .aurora--live & {
+    animation-play-state: running;
+  }
+
+  &.is-on {
+    opacity: 0.85;
+  }
+
+  // A brighter band climbing each column.
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(0deg, transparent 0 40%, color-mix(in srgb, var(--tone) 60%, #fff) 50%, transparent 60% 100%);
+    background-size: 100% 220%;
+    opacity: 0.5;
+    animation: aurora-climb 7s linear var(--delay) infinite paused;
+  }
+
+  .aurora--live &::after {
+    animation-play-state: running;
+  }
+}
+
+@keyframes aurora-climb {
+  from { background-position: 0 0; }
+  to { background-position: 0 -220%; }
+}
+
+@keyframes aurora-sway {
+  0% { transform: scaleY(0.75) skewX(-4deg); }
+  50% { transform: scaleY(1) skewX(3deg); }
+  100% { transform: scaleY(0.85) skewX(-2deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aurora__beam, .aurora__beam::after {
+    animation: none;
   }
 }
 </style>

@@ -3,6 +3,7 @@
        table and league charts live on /statistics. Before the first games there
        are no standings yet: the dashboard lists every player's starting set. -->
   <div class="page page--dashboard">
+    <UIParallaxSparks />
     <UIOrnateHeading
       class="dashboard-heading"
       tag="h1"
@@ -126,6 +127,9 @@ const { displayName } = usePlayerNames()
 const { openCardImport, completed } = useCardImport()
 const { access: cameraAccess, requesting: cameraRequesting, hint: cameraHint } = useCameraAccess()
 const { cardpoolChange } = useRealtimeNotifications()
+
+// The plain dark backdrop of the introduction instead of the grunge photo.
+useHead({ bodyAttrs: { class: 'backdrop-plain' } })
 
 /** No games yet: nothing to rank, the starting sets are what there is to see. */
 const preseason = computed(() => games.value.length === 0)

@@ -57,6 +57,17 @@ body::before {
   z-index: -1;
 }
 
+// Pages that set `bodyAttrs: { class: 'backdrop-plain' }` (the dashboard): no
+// grunge photo, the introduction's near-black plate with a dark red glow at the
+// top and bottom instead.
+body.backdrop-plain::before {
+  background:
+    radial-gradient(70% 45% at 50% 0%, rgba($color-primary-dark, 0.28), transparent 70%),
+    radial-gradient(80% 40% at 50% 100%, rgba($color-primary-dark, 0.25), transparent 70%),
+    #050404;
+  background-blend-mode: normal;
+}
+
 // Film grain + heavy vignette.
 body::after {
   content: '';

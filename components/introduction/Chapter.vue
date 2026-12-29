@@ -2,6 +2,8 @@
   <div class="chapter">
     <!-- One screen of the introduction: heading, something to look at or play with, a few notes.
          Phones stack them; wide screens lay them out as the chapter asks (layout). -->
+    <!-- Behind it all, filling the screen: a picture the chapter may set (backdrop). -->
+    <div v-if="$slots.backdrop" class="chapter__backdrop" aria-hidden="true"><slot name="backdrop" /></div>
     <div class="chapter__inner" :class="`chapter__inner--${solo ? 'solo' : layout}`">
       <header class="chapter__head">
         <p v-if="eyebrow" class="chapter__eyebrow">{{ eyebrow }}</p>
@@ -61,6 +63,8 @@ onBeforeUnmount(() => {
 
 <style lang="scss" scoped>
 .chapter {
+  position: relative;
+  isolation: isolate;
   display: flex;
   height: 100%;
   // Small phones and large type: the chapter scrolls inside its own screen.
@@ -69,6 +73,14 @@ onBeforeUnmount(() => {
 
   &::-webkit-scrollbar {
     display: none;
+  }
+
+  &__backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    overflow: hidden;
+    pointer-events: none;
   }
 
   &__inner {

@@ -26,13 +26,11 @@ export const DEMO_COMMANDERS = {
   ghalta: card('Ghalta, Primal Hunger', '6a9c39e4-a8cf-42dd-8d0e-45634b335546', '1783909058'),
   yarok: card('Yarok, the Desecrated', 'c08a2da8-3ce7-4e0d-bdb0-81b6cdf3126a', '1783904533'),
   lightPaws: card('Light-Paws, Emperor’s Voice', '39555a72-a57b-45ee-9222-ce3b9e8de126', '1791803693'),
+  // The towering figures behind the commander MMR chapter.
+  sheoldred: card('Sheoldred, the Apocalypse', 'd67be074-cdd4-41d9-ac89-0a0456c4e4b2', '1783921327'),
+  eleshNorn: card('Elesh Norn, Mother of Machines', '44dcab01-1d13-4dfc-ae2f-fbaa3dd35087', '1783918082'),
   atraxa: card('Atraxa, Grand Unifier', '4a1f905f-1d55-4d02-9d24-e58070793d3f', '1783918003'),
-  jodah: card('Jodah, the Unifier', 'e4b1aa1e-b4e3-4346-8937-76b312501c70', '1783921283'),
-  isshin: card('Isshin, Two Heavens as One', 'a062a004-984e-4b62-960c-af7288f7a3e9', '1783923833'),
-  tergrid: card('Tergrid, God of Fright', '14dc88ee-bba9-4625-af0d-89f3762a0ead', '1783928244'),
-  anim: card('Anim Pakal, Thousandth Moon', '868856b7-8875-43c1-8249-0f8fb2c8319b', '1783913734'),
-  zimone: card('Zimone and Dina', 'bf2af874-1052-4cad-90ed-d80e49d4c68c', '1783916936'),
-  ziatora: card('Ziatora, the Incinerator', 'ba4fa4c8-f09f-4d97-a7d1-1b93caf7d4f9', '1783923066'),
+  valgavoth: card('Valgavoth, Terror Eater', '7740ff55-67bb-409e-90f7-2c2c8b8c770a', '1783909475'),
 }
 
 /** A Bloomburrow booster, as the scanner and the Looster open it. */

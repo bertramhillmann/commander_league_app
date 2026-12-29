@@ -7,11 +7,11 @@
     <div class="mmr">
       <fieldset class="mmr__choice">
         <legend>Wie stark ist der Tisch?</legend>
-        <button v-for="(pod, key) in PODS" :key="key" type="button" :aria-pressed="strength === key" @click="strength = key">{{ pod.label }}</button>
+        <button v-for="(pod, key) in PODS" :key="key" type="button" :aria-pressed="strength === key" @click="pickStrength(key)">{{ pod.label }}</button>
       </fieldset>
       <fieldset class="mmr__choice">
         <legend>Dein Platz</legend>
-        <button v-for="place in 4" :key="place" type="button" :aria-pressed="placement === place" @click="placement = place">{{ place }}.</button>
+        <button v-for="place in 4" :key="place" type="button" :aria-pressed="placement === place" @click="pickPlace(place)">{{ place }}.</button>
       </fieldset>
 
       <TransitionGroup tag="ol" name="mmr-row" class="mmr__pod">
@@ -23,6 +23,33 @@
         </li>
       </TransitionGroup>
     </div>
+    <!-- The table as an arcane ring: four seats, turning slowly; each result sends a pulse through it,
+         green when your commander gains, red when it loses. -->
+    <template #backdrop>
+      <div class="arena" :class="{ 'arena--live': active }">
+        <svg class="arena__ring arena__ring--outer" viewBox="0 0 400 400" aria-hidden="true">
+          <circle cx="200" cy="200" r="194" />
+          <circle cx="200" cy="200" r="182" class="arena__ticks" />
+        </svg>
+        <svg class="arena__ring arena__ring--inner" viewBox="0 0 400 400" aria-hidden="true">
+          <circle cx="200" cy="200" r="150" class="arena__dashes" />
+          <circle cx="200" cy="200" r="96" />
+          <path v-for="seat in 4" :key="seat" :d="spoke(seat)" class="arena__spoke" />
+        </svg>
+        <svg class="arena__ring arena__ring--seats" viewBox="0 0 400 400" aria-hidden="true">
+          <circle
+            v-for="seat in 4"
+            :key="seat"
+            :cx="seatAt(seat).x"
+            :cy="seatAt(seat).y"
+            r="9"
+            class="arena__seat"
+            :class="{ 'is-you': seat === placement, 'is-up': you.delta > 0 }"
+          />
+        </svg>
+        <span :key="pulse" class="arena__pulse" :class="you.delta > 0 ? 'is-up' : 'is-down'" />
+      </div>
+    </template>
     <template #notes>
       <ul>
         <li><strong>Gegen Stärkere zu gewinnen, bringt mehr.</strong> Gegen Schwächere zu verlieren, kostet mehr.</li>
@@ -36,7 +63,6 @@
 import { calculateCommanderMMRChanges, getCommanderTierFromMMR, getInitialCommanderMMR } from '~/composables/useCommanderMMR'
 import { germanNumber, signed } from '~/utils/introduction'
 
-defineProps<{ active?: boolean, starter?: unknown }>()
 defineEmits<{ next: [], starter: [value: unknown] }>()
 
 const start = getInitialCommanderMMR()
@@ -47,6 +73,50 @@ const PODS = {
 }
 const strength = ref<keyof typeof PODS>('equal')
 const placement = ref(1)
+
+// Until the visitor picks something, the calculator plays itself: every place, then the next table.
+const props = defineProps<{ active?: boolean, starter?: unknown }>()
+const touched = ref(false)
+let demo: ReturnType<typeof setInterval> | undefined
+function pickStrength(key: keyof typeof PODS) {
+  touched.value = true
+  clearInterval(demo)
+  strength.value = key
+}
+function pickPlace(place: number) {
+  touched.value = true
+  clearInterval(demo)
+  placement.value = place
+}
+function demoStep() {
+  if (placement.value < 4) {
+    placement.value++
+    return
+  }
+  placement.value = 1
+  const keys = Object.keys(PODS) as (keyof typeof PODS)[]
+  strength.value = keys[(keys.indexOf(strength.value) + 1) % keys.length]!
+}
+onMounted(() => {
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  watch(() => props.active, (active) => {
+    clearInterval(demo)
+    if (active && !touched.value && !calm) demo = setInterval(demoStep, 2600)
+  }, { immediate: true })
+})
+onBeforeUnmount(() => clearInterval(demo))
+
+// The ring: four seats on the diagonals, place 1 at the top left, clockwise.
+function seatAt(seat: number) {
+  const angle = (-135 + (seat - 1) * 90) * (Math.PI / 180)
+  return { x: 200 + Math.cos(angle) * 150, y: 200 + Math.sin(angle) * 150 }
+}
+function spoke(seat: number) {
+  const angle = (-135 + (seat - 1) * 90) * (Math.PI / 180)
+  const from = { x: 200 + Math.cos(angle) * 96, y: 200 + Math.sin(angle) * 96 }
+  const to = seatAt(seat)
+  return `M${from.x.toFixed(1)},${from.y.toFixed(1)} L${to.x.toFixed(1)},${to.y.toFixed(1)}`
+}
 
 // The league's own calculation, on a made-up pod.
 const rows = computed(() => {
@@ -62,6 +132,10 @@ const rows = computed(() => {
     tier: getCommanderTierFromMMR(change.newMMR),
   }))
 })
+const you = computed(() => rows.value.find(row => row.id === 'you')!)
+// Each new result: one more pulse through the ring.
+const pulse = ref(0)
+watch([strength, placement], () => pulse.value++)
 </script>
 
 <style lang="scss" scoped>
@@ -151,7 +225,130 @@ const rows = computed(() => {
   transition: transform 380ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
+// ── The arena behind ─────────────────────────────────────────────────────────
+
+.arena {
+  --mmr: #{$color-mmr};
+
+  position: absolute;
+  inset: 0;
+  // Behind the calculator on wide screens, behind everything on phones.
+  --x: 50%;
+  --size: min(120vw, 80dvh);
+}
+
+.arena__ring {
+  position: absolute;
+  top: 50%;
+  left: var(--x);
+  width: var(--size);
+  height: var(--size);
+  overflow: visible;
+  translate: -50% -50%;
+  fill: none;
+  stroke: var(--mmr);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+  opacity: 0.22;
+  animation: arena-turn 90s linear infinite paused;
+
+  .arena--live & {
+    animation-play-state: running;
+  }
+
+  &--inner {
+    opacity: 0.3;
+    animation-duration: 140s;
+    animation-direction: reverse;
+  }
+
+  &--seats {
+    opacity: 1;
+    animation: none;
+  }
+}
+
+.arena__ticks {
+  stroke-width: 8;
+  stroke-dasharray: 1 10.4;
+}
+
+.arena__dashes {
+  stroke-dasharray: 18 10;
+}
+
+.arena__spoke {
+  stroke-dasharray: 3 5;
+}
+
+.arena__seat {
+  fill: rgba(5, 4, 4, 0.9);
+  stroke: rgba($color-mmr, 0.35);
+  stroke-width: 1.5;
+  transition: fill 0.4s ease, stroke 0.4s ease, filter 0.4s ease;
+
+  &.is-you {
+    fill: $color-alert;
+    stroke: #fff;
+    filter: drop-shadow(0 0 10px $color-alert);
+
+    &.is-up {
+      fill: $color-mmr;
+      filter: drop-shadow(0 0 12px $color-mmr);
+    }
+  }
+}
+
+// One ring of light running outward from the middle.
+.arena__pulse {
+  position: absolute;
+  top: 50%;
+  left: var(--x);
+  width: calc(var(--size) * 0.5);
+  aspect-ratio: 1;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  color: $color-mmr;
+  box-shadow: 0 0 2.5rem currentColor, inset 0 0 2.5rem currentColor;
+  opacity: 0;
+  translate: -50% -50%;
+  pointer-events: none;
+  animation: arena-pulse 1.6s ease-out;
+
+  &.is-down {
+    color: $color-alert;
+  }
+}
+
+@keyframes arena-turn {
+  to { rotate: 360deg; }
+}
+
+@keyframes arena-pulse {
+  from {
+    opacity: 0.55;
+    transform: scale(0.3);
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(2.1);
+  }
+}
+
+@media (min-width: $breakpoint-lg) {
+  .arena {
+    --x: 64%;
+    --size: min(96dvh, 56vw);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .arena__ring,
+  .arena__pulse {
+    animation: none;
+  }
+
   .mmr-row-move { transition: none; }
 }
 </style>

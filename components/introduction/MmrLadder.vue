@@ -5,27 +5,7 @@
     title="Die Kraftprobe der Commander"
     :lead="`Jeder Commander startet bei ${germanNumber(start)} MMR und muss sich Partie für Partie beweisen: Siege tragen ihn die Tiers hinauf, Niederlagen werfen ihn zurück. Wie weit schafft es deiner?`"
   >
-    <div class="ladder" :class="{ 'ladder--live': active }">
-      <!-- The field: the league's other commanders, around the one in the spotlight. -->
-      <div class="ladder__crowd" aria-hidden="true">
-        <span
-          v-for="rival in CROWD"
-          :key="rival.key"
-          class="ladder__rival"
-          :class="[`ladder__rival--${rival.side}`, `tone--${tierOf(rival.mmr)}`, { 'ladder__rival--far': rival.far }]"
-          :style="{
-            '--art': `url(${JSON.stringify(DEMO_COMMANDERS[rival.key].art)})`,
-            '--off': `${rival.off}rem`,
-            '--top': `${rival.top}%`,
-            '--width': `${rival.width}rem`,
-            '--rot': `${rival.rot}deg`,
-            '--delay': `${rival.delay}s`,
-          }"
-        >
-          <span class="ladder__badge"><IconsTierIcon :tier="tierOf(rival.mmr)" :size="18" />{{ germanNumber(rival.mmr, 0) }}</span>
-        </span>
-      </div>
-
+    <div class="ladder">
       <!-- In the spotlight, one after another: a climb to Diamond, one to Gold, one to God. -->
       <Transition name="ladder-swap" mode="out-in">
         <IntroductionCommanderRow
@@ -55,6 +35,20 @@
         </li>
       </ol>
     </div>
+    <!-- Desktop: the league's giants towering behind the climb, merged into one dark backdrop. -->
+    <template #backdrop>
+      <div class="colossi" :class="{ 'colossi--live': active }">
+        <div
+          v-for="giant in GIANTS"
+          :key="giant.key"
+          class="colossi__giant"
+          :class="`colossi__giant--${giant.place}`"
+          :style="{ backgroundImage: `url(${JSON.stringify(DEMO_COMMANDERS[giant.key].art)})`, backgroundPosition: giant.focus }"
+        />
+        <!-- Each new climb wakes them for a moment. -->
+        <div :key="shown" class="colossi__flare" />
+      </div>
+    </template>
     <template #notes>
       <ul>
         <li><strong>Rauf und runter.</strong> Ein Sieg gegen einen starken Tisch katapultiert dich nach oben, eine Pleite gegen schwächere kostet richtig.</li>
@@ -91,14 +85,14 @@ const SHOWCASES: {
     curve: [start, 1471, 1523, 1566, 1540, 1602, 1655, 1618, 1689, 1742, 1706, 1771, 1830, 1797, 1864, 1918, 1889, 1952, 2008, 1975, 2049, 2077, 2052, 2041],
     stats: { plays: 38, winRate: 37, edge: 9.8, first: 14, last: 6 },
     recent: [2, 1, 3, 1, 1, 2, 4, 1, 2, 1],
-    duration: 5200,
+    duration: 3800,
   },
   {
     key: 'lightPaws', // to Gold
     curve: [start, 1532, 1494, 1458, 1511, 1563, 1529, 1590, 1641, 1604, 1662, 1631, 1697, 1745, 1712, 1771, 1823, 1786, 1760, 1788],
     stats: { plays: 27, winRate: 30, edge: 3.1, first: 8, last: 7 },
     recent: [3, 1, 2, 4, 2, 1, 3, 2, 1, 2],
-    duration: 4600,
+    duration: 3300,
   },
   {
     key: 'maralen', // to God
@@ -108,26 +102,17 @@ const SHOWCASES: {
     ],
     stats: { plays: 61, winRate: 48, edge: 18.2, first: 29, last: 4 },
     recent: [1, 1, 2, 1, 3, 1, 1, 2, 1, 1],
-    duration: 6800,
+    duration: 4800,
   },
 ]
 
-// The rest of the field, left and right of the spotlight. off: how far out from the row's
-// edge (negative: tucked behind it), top: % of the ladder's height, far: smaller and dimmer.
-const CROWD: { key: CommanderKey, mmr: number, side: 'left' | 'right', off: number, top: number, width: number, rot: number, far?: boolean, delay: number }[] = [
-  { key: 'atraxa', mmr: 2231, side: 'left', off: -2.5, top: -10, width: 13, rot: -5, delay: 0 },
-  { key: 'isshin', mmr: 1902, side: 'left', off: 7, top: 18, width: 10, rot: 4, far: true, delay: -3.1 },
-  { key: 'gishath', mmr: 2104, side: 'left', off: -1.5, top: 36, width: 14, rot: 3, delay: -5.4 },
-  { key: 'zimone', mmr: 1488, side: 'left', off: 8, top: 64, width: 9.5, rot: -3, far: true, delay: -1.7 },
-  { key: 'yarok', mmr: 1706, side: 'left', off: 1, top: 80, width: 11, rot: -6, delay: -6.6 },
-  { key: 'niv', mmr: 2268, side: 'right', off: -2, top: -6, width: 13, rot: 5, delay: -2.2 },
-  { key: 'tergrid', mmr: 2017, side: 'right', off: 7.5, top: 22, width: 10, rot: -4, far: true, delay: -4.8 },
-  { key: 'ghalta', mmr: 1812, side: 'right', off: -1.5, top: 42, width: 14, rot: -3, delay: -0.9 },
-  { key: 'jodah', mmr: 1544, side: 'right', off: 8, top: 68, width: 9.5, rot: 4, far: true, delay: -6.1 },
-  { key: 'teysa', mmr: 1968, side: 'right', off: 1, top: 82, width: 11, rot: 6, delay: -3.7 },
+// The giants behind it all, outermost the largest and nearest. focus: where the figure stands in its art.
+const GIANTS: { key: CommanderKey, place: 'far-left' | 'left' | 'right' | 'far-right', focus: string }[] = [
+  { key: 'sheoldred', place: 'far-left', focus: '47% 20%' },
+  { key: 'eleshNorn', place: 'left', focus: '50% 25%' },
+  { key: 'atraxa', place: 'right', focus: '52% 20%' },
+  { key: 'valgavoth', place: 'far-right', focus: '50% 30%' },
 ]
-
-const tierOf = (mmr: number) => getCommanderTierFromMMR(mmr)
 
 // Bottom to top, Bronze to God.
 const tiers = [...COMMANDER_MMR_CONFIG.tiers].reverse().filter(entry => entry.tier !== 'trash')
@@ -148,8 +133,8 @@ const tier = computed(() => getCommanderTierFromMMR(mmr.value))
 const reached = (minimum: number) => peak.value >= minimum
 
 // While on screen: climb, hold at the top, hand the spotlight on, and round again.
-const HOLD = 2600
-const SWAP = 420
+const HOLD = 1700
+const SWAP = 320
 let frame = 0
 let timer: ReturnType<typeof setTimeout> | undefined
 let still = false
@@ -217,77 +202,10 @@ onBeforeUnmount(stop)
   }
 }
 
-// The field: wider than the chapter, cut off by the screen's edges.
-.ladder__crowd {
-  --bleed: 30rem;
-
-  position: absolute;
-  inset: -3rem calc(var(--bleed) * -1);
-  z-index: -1;
-  pointer-events: none;
-  mask-image: linear-gradient(90deg, transparent, #000 20%, #000 80%, transparent);
-}
-
-.ladder__rival {
-  position: absolute;
-  top: calc(3rem + (100% - 6rem) * var(--top) / 100);
-  width: var(--width);
-  aspect-ratio: 4 / 3;
-  border: 1px solid color-mix(in srgb, var(--tone) 45%, transparent);
-  background: #0b0908 var(--art) center 25% / cover;
-  box-shadow: 0 1rem 2.5rem -0.5rem #000, 0 0 1.6rem -0.6rem var(--tone);
-  opacity: 0.5;
-  transform: rotate(var(--rot));
-  animation: ladder-float 9s ease-in-out var(--delay) infinite paused;
-
-  // Darker towards the foot, under the badge.
-  &::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(180deg, transparent 45%, rgba(5, 4, 4, 0.9));
-  }
-
-  &--left {
-    right: calc(100% - var(--bleed) + var(--off));
-  }
-
-  &--right {
-    left: calc(100% - var(--bleed) + var(--off));
-  }
-
-  &--far {
-    z-index: -1;
-    opacity: 0.3;
-    filter: blur(1.5px) saturate(0.7);
-    animation-duration: 12s;
-  }
-
-  .ladder--live & {
-    animation-play-state: running;
-  }
-}
-
-.ladder__badge {
-  position: absolute;
-  left: 8px;
-  bottom: 6px;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: #f6eddc;
-  font-family: $font-family-display;
-  font-size: 0.85rem;
-  font-weight: $font-weight-semibold;
-  font-variant-numeric: tabular-nums;
-  text-shadow: 0 1px 4px #000;
-}
-
 // Handing on the spotlight: the old one sinks back, the next steps forward.
 .ladder-swap-enter-active,
 .ladder-swap-leave-active {
-  transition: opacity 0.38s ease, transform 0.38s cubic-bezier(0.2, 0.8, 0.3, 1), filter 0.38s ease;
+  transition: opacity 0.3s ease, transform 0.3s cubic-bezier(0.2, 0.8, 0.3, 1), filter 0.3s ease;
 }
 
 .ladder-swap-leave-to {
@@ -364,9 +282,103 @@ onBeforeUnmount(stop)
   }
 }
 
-// Phones: no room for the field; the tier strip as icons only.
+// ── The giants ───────────────────────────────────────────────────────────────
+
+.colossi {
+  position: absolute;
+  inset: 0;
+
+  // Dark through the middle, where the text and the row stand, and fading into the page below.
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(ellipse 38% 55% at 50% 55%, rgba(5, 4, 4, 0.85), transparent 100%),
+      linear-gradient(180deg, rgba(5, 4, 4, 0.35), transparent 30%, transparent 55%, rgba(5, 4, 4, 0.95) 92%);
+  }
+}
+
+.colossi__giant {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  background: no-repeat;
+  background-size: cover;
+  // One mood for four paintings: dimmed, warmed towards the league's ember red.
+  filter: blur(1.2px) sepia(0.35) saturate(0.85) brightness(0.5) contrast(1.15);
+  // A soft silhouette, so neighbours run into each other.
+  mask-image: radial-gradient(ellipse 50% 62% at 50% 38%, #000 30%, transparent 78%);
+  transform-origin: 50% 100%;
+  animation: colossi-breathe 16s ease-in-out infinite alternate paused;
+
+  .colossi--live & {
+    animation-play-state: running;
+  }
+
+  &--far-left {
+    left: -6vw;
+    width: 40vw;
+  }
+
+  &--far-right {
+    right: -6vw;
+    width: 40vw;
+    animation-delay: -7s;
+  }
+
+  // Further back: smaller, dimmer, a little higher.
+  &--left,
+  &--right {
+    top: -6%;
+    width: 30vw;
+    height: 88%;
+    filter: blur(2px) sepia(0.4) saturate(0.7) brightness(0.38) contrast(1.1);
+    animation-duration: 20s;
+  }
+
+  &--left {
+    left: 16vw;
+    animation-delay: -4s;
+  }
+
+  &--right {
+    right: 16vw;
+    animation-delay: -11s;
+  }
+
+  &--far-left,
+  &--far-right {
+    z-index: 1;
+  }
+}
+
+// A glow rising from below when the next commander steps up, as if the giants stir.
+.colossi__flare {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background:
+    radial-gradient(ellipse 30% 45% at 18% 70%, rgba(#f4581c, 0.35), transparent 70%),
+    radial-gradient(ellipse 30% 45% at 82% 70%, rgba(#f4581c, 0.35), transparent 70%);
+  mix-blend-mode: screen;
+  opacity: 0;
+  animation: colossi-flare 2.4s ease-out;
+}
+
+@keyframes colossi-breathe {
+  from { transform: scale(1) translateY(0); }
+  to { transform: scale(1.05) translateY(-1.5%); }
+}
+
+@keyframes colossi-flare {
+  25% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+// Phones: no room for the giants; the tier strip as icons only.
 @media (max-width: #{$breakpoint-lg - 1px}) {
-  .ladder__crowd {
+  .colossi {
     display: none;
   }
 
@@ -388,13 +400,9 @@ onBeforeUnmount(stop)
   }
 }
 
-@keyframes ladder-float {
-  0%, 100% { transform: translateY(-7px) rotate(var(--rot)); }
-  50% { transform: translateY(7px) rotate(calc(var(--rot) * 0.6)); }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .ladder__rival {
+  .colossi__giant,
+  .colossi__flare {
     animation: none;
   }
 

@@ -2,8 +2,8 @@
   <div class="welcome">
     <p class="welcome__eyebrow">Limited Commander League 2027</p>
     <h1 class="welcome__title">
-      <span class="gilt-line">Ein Display.</span>
       <span class="gilt-line">Ein Jahr.</span>
+      <span class="gilt-line">Ein Display.</span>
       <!-- The longest line: on a phone it breaks in two rather than shrinking the others. -->
       <span class="welcome__long">
         <span class="welcome__fire">Unzählige</span> <span class="welcome__fire">Schlachten.</span>
@@ -92,7 +92,7 @@ const seasons = computed(() => settings.value.seasons)
     }
   }
 
-  // The burning words: molten bands flowing up through the letters, a flickering glow round them.
+  // The burning words: molten bands flowing up through the letters, a glow round them.
   &__fire {
     display: block;
     margin-right: -0.06em;
@@ -108,11 +108,7 @@ const seasons = computed(() => settings.value.seasons)
       drop-shadow(0 0 0.06em rgba(255, 170, 60, 0.7))
       drop-shadow(0 0 0.3em rgba(230, 50, 15, 0.55))
       drop-shadow(0 5px 7px rgba(0, 0, 0, 0.85));
-    animation: welcome-flow 1.4s linear infinite, welcome-flicker 2.3s steps(1, end) infinite;
-
-    & + & {
-      animation-delay: 0s, -1.1s;
-    }
+    animation: welcome-flow 1.4s linear infinite;
   }
 
   // Taller than the words: the sparks rise well above them.
@@ -178,29 +174,6 @@ const seasons = computed(() => settings.value.seasons)
   to { background-position: 0 0, 0 -1em; }
 }
 
-// Uneven, like a real flame: brighter, dimmer, a flare, settle.
-@keyframes welcome-flicker {
-  0% {
-    filter: drop-shadow(0 0 0.06em rgba(255, 170, 60, 0.7)) drop-shadow(0 0 0.3em rgba(230, 50, 15, 0.55)) drop-shadow(0 5px 7px rgba(0, 0, 0, 0.85));
-  }
-
-  23% {
-    filter: drop-shadow(0 0 0.08em rgba(255, 190, 80, 0.85)) drop-shadow(0 0 0.42em rgba(240, 70, 20, 0.7)) drop-shadow(0 5px 7px rgba(0, 0, 0, 0.85));
-  }
-
-  41% {
-    filter: drop-shadow(0 0 0.05em rgba(255, 150, 50, 0.6)) drop-shadow(0 0 0.24em rgba(210, 40, 12, 0.45)) drop-shadow(0 5px 7px rgba(0, 0, 0, 0.85));
-  }
-
-  67% {
-    filter: drop-shadow(0 0 0.1em rgba(255, 210, 110, 0.9)) drop-shadow(0 0 0.5em rgba(255, 80, 25, 0.75)) drop-shadow(0 5px 7px rgba(0, 0, 0, 0.85));
-  }
-
-  82% {
-    filter: drop-shadow(0 0 0.06em rgba(255, 165, 55, 0.7)) drop-shadow(0 0 0.32em rgba(225, 50, 15, 0.55)) drop-shadow(0 5px 7px rgba(0, 0, 0, 0.85));
-  }
-}
-
 @keyframes welcome-haze {
   from { opacity: 0.55; transform: scale(0.96, 0.9); }
   to { opacity: 1; transform: scale(1.04, 1.08); }
@@ -214,6 +187,32 @@ const seasons = computed(() => settings.value.seasons)
 // Nothing to swipe with a mouse.
 @media (hover: hover) and (pointer: fine) {
   .welcome__hint { display: none; }
+}
+
+// Desktop: the lead on two lines with room around it, the facts larger.
+@media (min-width: $breakpoint-lg) and (min-height: 600px) {
+  .welcome__lead {
+    max-width: 46rem;
+    margin-block: $spacing-3 $spacing-6;
+    text-wrap: balance;
+  }
+
+  .welcome__facts {
+    div {
+      padding: 0 $spacing-8;
+    }
+
+    dt {
+      font-size: 0.72rem;
+      letter-spacing: 0.22em;
+    }
+
+    dd {
+      margin-top: 4px;
+      font-size: 1.45rem;
+      font-family: $font-family-display;
+    }
+  }
 }
 
 @media (min-width: $breakpoint-md) {

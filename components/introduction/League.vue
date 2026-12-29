@@ -24,7 +24,7 @@
       </div>
 
       <!-- Made-up players, real cards: what a league year looks like in the app. -->
-      <div ref="windowBox" class="league__window" @mouseenter="takeOver">
+      <div ref="windowBox" class="league__window" :class="{ 'is-manual': manual }" @mouseenter="takeOver">
         <Transition name="league-view" mode="out-in">
           <!-- The players as the players page deals them out, with the dashboard's podium fire. -->
           <section v-if="shown === 'table'" id="league-view-table" key="table" class="league__view league__table" role="tabpanel" aria-labelledby="league-tab-table">
@@ -62,7 +62,8 @@
           </section>
 
           <!-- The game list as /gameList draws it (components/games/game.vue). -->
-          <section v-else-if="shown === 'games'" id="league-view-games" key="games" class="league__view league__games" role="tabpanel" aria-labelledby="league-tab-games">
+          <section v-else-if="shown === 'games'" id="league-view-games" key="games" class="league__view league__view--reel" role="tabpanel" aria-labelledby="league-tab-games">
+            <div ref="reel" class="league__reel league__games">
             <article v-for="(game, g) in GAMES" :key="game.id" class="gcard" :class="{ 'gcard--lit': g === 0 }">
               <div class="gcard__backdrop" aria-hidden="true">
                 <img :src="DEMO_COMMANDERS[game.seats[0]!.commander].art" alt="" class="gcard__backdrop-art" />
@@ -112,9 +113,11 @@
                 </div>
               </div>
             </article>
+            </div>
           </section>
 
-          <section v-else id="league-view-commanders" key="commanders" class="league__view league__commanders" role="tabpanel" aria-labelledby="league-tab-commanders">
+          <section v-else id="league-view-commanders" key="commanders" class="league__view league__view--reel" role="tabpanel" aria-labelledby="league-tab-commanders">
+            <div ref="reel" class="league__reel league__commanders">
             <header class="league__player">
               <span class="board__face board__face--large" style="--tone: #8a3ffc">M</span>
               <span><small>Commander von</small><strong>Mira</strong></span>
@@ -127,6 +130,7 @@
               :tier="getCommanderTierFromMMR(row.mmr)"
               brief
             />
+            </div>
           </section>
         </Transition>
 
@@ -217,27 +221,114 @@ const GAMES: Array<{ id: string, date: string, week: number, length?: string, se
       { player: 'Mira', rating: 1898, rank: -1, commander: 'ellivere', mmr: 2041.68, games: 38, first: 14, last: 6, average: 0.668 },
     ],
   },
+  {
+    id: 'G0210',
+    date: '11.06.2027',
+    week: 24,
+    length: '2 h 05 min',
+    seats: [
+      { player: 'Jonas', rating: 1880, rank: 1, commander: 'atraxa', mmr: 1951.3, games: 12, first: 5, last: 2, average: 0.633 },
+      { player: 'Fynn', rating: 1694, commander: 'lightPaws', mmr: 1788.9, games: 16, first: 4, last: 4, average: 0.531 },
+      { player: 'Mira', rating: 1905, commander: 'niv', mmr: 2251.07, games: 23, first: 10, last: 2, average: 0.828 },
+      { player: 'Lea', rating: 1729, rank: -1, commander: 'sheoldred', mmr: 1662.48, games: 9, first: 2, last: 3, average: 0.444 },
+    ],
+  },
+  {
+    id: 'G0209',
+    date: '09.06.2027',
+    week: 23,
+    length: '1 h 18 min',
+    seats: [
+      { player: 'Selin', rating: 1826, rank: 2, commander: 'maralen', mmr: 2431.6, games: 31, first: 17, last: 2, average: 0.901 },
+      { player: 'Kaito', rating: 1764, commander: 'valgavoth', mmr: 1874.15, games: 11, first: 3, last: 2, average: 0.588 },
+      { player: 'Jonas', rating: 1869, commander: 'gishath', mmr: 2096.81, games: 21, first: 8, last: 4, average: 0.647 },
+      { player: 'Fynn', rating: 1690, rank: -1, commander: 'eleshNorn', mmr: 1598.2, games: 7, first: 1, last: 3, average: 0.367 },
+    ],
+  },
+  {
+    id: 'G0208',
+    date: '07.06.2027',
+    week: 23,
+    length: '1 h 51 min',
+    seats: [
+      { player: 'Lea', rating: 1741, rank: 1, commander: 'ghalta', mmr: 1820.4, games: 14, first: 4, last: 4, average: 0.512 },
+      { player: 'Mira', rating: 1893, commander: 'ellivere', mmr: 2030.11, games: 37, first: 13, last: 6, average: 0.66 },
+      { player: 'Kaito', rating: 1759, rank: -1, commander: 'kellan', mmr: 1880.66, games: 16, first: 5, last: 3, average: 0.61 },
+    ],
+  },
 ]
 
-// Mira's two best commanders: one in Legend, one in Diamond, both counting for her rating.
+// Mira's commanders, best first: the top four count for her rating, the rest are still climbing.
 const ROWS = [
   { commander: DEMO_COMMANDERS.niv, mmr: 2268, peak: 2304, curve: demoCurve(1500, 2268, 24, 7), tribute: true },
   { commander: DEMO_COMMANDERS.ellivere, mmr: 2041, peak: 2077, curve: demoCurve(1500, 2041, 20, 3), tribute: true },
+  { commander: DEMO_COMMANDERS.atraxa, mmr: 1932, peak: 1958, curve: demoCurve(1500, 1932, 14, 11), tribute: true },
+  { commander: DEMO_COMMANDERS.lightPaws, mmr: 1806, peak: 1840, curve: demoCurve(1500, 1806, 12, 5), tribute: true },
+  { commander: DEMO_COMMANDERS.sheoldred, mmr: 1671, peak: 1702, curve: demoCurve(1500, 1671, 8, 9) },
+  { commander: DEMO_COMMANDERS.valgavoth, mmr: 1544, peak: 1580, curve: demoCurve(1500, 1544, 5, 2) },
 ]
 
 const shown = ref<View>('table')
 const cycling = ref(true)
 // Each view's turn while they cycle: the game list longer, for its hover cards.
-const DURATION: Record<View, number> = { table: 6000, games: 9000, commanders: 7000 }
+// The lists then roll down to their older entries before the next view comes.
+const DURATION: Record<View, number> = { table: 6000, games: 15000, commanders: 10000 }
 const ORDER = Object.keys(VIEWS) as View[]
 let timer: ReturnType<typeof setTimeout> | undefined
 let calm = false
 
 function pick(view: View) {
   shown.value = view
-  // Chosen by hand: it stays there.
+  // Chosen by hand: it stays there, and its list scrolls by hand.
   cycling.value = false
   clearTimeout(timer)
+  release()
+}
+
+// ── The long lists roll down on their own, until the visitor takes over ──────
+
+const reel = ref<HTMLElement>()
+const manual = ref(false)
+let glide: Animation | undefined
+let glideStart: ReturnType<typeof setTimeout> | undefined
+
+function stopGlide() {
+  clearTimeout(glideStart)
+  glide?.cancel()
+  glide = undefined
+}
+
+// Leaves the list where the roll had brought it, now as a scroll the visitor can move.
+function release() {
+  const el = reel.value
+  const view = el?.parentElement
+  if (glide && el && view) {
+    const y = -new DOMMatrixReadOnly(getComputedStyle(el).transform).m42
+    glide.cancel()
+    view.scrollTop = y
+  }
+  stopGlide()
+  manual.value = true
+}
+
+function rollDown(view: View) {
+  stopGlide()
+  if (view === 'table' || manual.value || calm || !props.active || !cycling.value) return
+  // The game list first shows its hover cards at the top; phones have none.
+  const phone = window.matchMedia('(max-width: 1023px)').matches
+  const wait = view === 'games' && !phone ? 7600 : 1600
+  // Measured once the view has come in.
+  glideStart = setTimeout(() => {
+    const el = reel.value
+    const box = el?.parentElement
+    if (!el || !box) return
+    const travel = box.scrollHeight - box.clientHeight
+    if (travel <= 0) return
+    glide = el.animate(
+      [{ transform: 'translateY(0)' }, { transform: `translateY(${-travel}px)` }],
+      { duration: Math.max(1500, DURATION[view] - wait - 1400), easing: 'ease-in-out', fill: 'forwards' },
+    )
+  }, wait)
 }
 
 function cycle() {
@@ -289,6 +380,7 @@ function takeOver() {
   tookOver = true
   stopDemo()
   peekOff()
+  release()
 }
 
 function point(seat: string) {
@@ -315,6 +407,7 @@ function playDemo() {
 watch(shown, (view) => {
   if (view === 'games') playDemo()
   else { stopDemo(); peekOff() }
+  rollDown(view)
 })
 
 onMounted(() => {
@@ -323,11 +416,13 @@ onMounted(() => {
     cycle()
     if (active && shown.value === 'games') playDemo()
     if (!active) { stopDemo(); peekOff() }
+    rollDown(shown.value)
   }, { immediate: true })
 })
 onBeforeUnmount(() => {
   clearTimeout(timer)
   stopDemo()
+  stopGlide()
 })
 </script>
 
@@ -653,6 +748,25 @@ onBeforeUnmount(() => {
 @keyframes pcard-sheen {
   0% { transform: translateX(-120%); }
   35%, 100% { transform: translateX(120%); }
+}
+
+// ── The scrolling lists: games and commanders ────────────────────────────────
+
+.league__view--reel {
+  // Fading out at the foot: there is more below.
+  mask-image: linear-gradient(180deg, #000 calc(100% - 2.5rem), transparent);
+
+  .is-manual & {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: rgba($color-accent, 0.4) transparent;
+  }
+}
+
+.league__reel {
+  padding-bottom: $spacing-6;
+  will-change: transform;
 }
 
 // ── Games: the cards of /gameList ────────────────────────────────────────────
@@ -1208,7 +1322,7 @@ onBeforeUnmount(() => {
   transform: translateX(-1.5rem);
 }
 
-// Phones: fewer columns, one game, one commander.
+// Phones: fewer columns, slimmer game rows.
 @media (max-width: #{$breakpoint-lg - 1px}) {
   .league__window {
     height: 42dvh;
@@ -1299,8 +1413,7 @@ onBeforeUnmount(() => {
     grid-column: span 3;
   }
 
-  // One game, its rows reduced to place, player and commander; no hover card.
-  .gcard:nth-child(n + 2),
+  // Game rows reduced to place, player and commander; no hover card.
   .gcard__rating,
   .gcard__rank,
   .gcard__mmr,
@@ -1328,10 +1441,6 @@ onBeforeUnmount(() => {
     gap: $spacing-2;
     padding: 6px 4px;
   }
-
-  .league__commanders :deep(.row:nth-of-type(n + 2)) {
-    display: none;
-  }
 }
 
 @media (max-width: #{$breakpoint-lg - 1px}) and (max-height: 700px) {
@@ -1340,13 +1449,6 @@ onBeforeUnmount(() => {
   }
 
   .pcard:nth-child(n + 5) {
-    display: none;
-  }
-}
-
-// Short desktop screens: the newest game only, whole.
-@media (min-width: $breakpoint-lg) and (max-height: 820px) {
-  .gcard:nth-child(n + 2) {
     display: none;
   }
 }
