@@ -3498,9 +3498,10 @@ kbd {
 
 // ── Hand: a fan of cards with the controls beneath it ───────────────────────
 
-// Three columns. Top row: your name and life on the left, the fan in the middle, Pass turn
-// on the right; each keeps its place however many cards you hold. Beneath it the hand
-// controls under the fan and the scry zone on the right.
+// Three columns. Your name and life fill the left one down to the foot of the screen, beside
+// the hand controls rather than above them, so they never stand up over the battlefield. The
+// fan in the middle with the hand controls beneath it, Pass turn and the scry zone on the right;
+// each keeps its place however many cards you hold.
 // The hand controls never wrap: the middle column is never narrower than they are, and the
 // side columns give way instead.
 .hand-dock {
@@ -3510,7 +3511,7 @@ kbd {
   z-index: 8;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(max-content, 2fr) minmax(0, 1fr);
-  grid-template-areas: 'self fan pass' '. bar look';
+  grid-template-areas: 'self fan pass' 'self bar look';
   align-items: center;
   column-gap: $spacing-4;
   // The hand reaches a little into your battlefield. Only the cards and controls catch the
@@ -3521,25 +3522,24 @@ kbd {
 
   > :not(.hand-fan) { pointer-events: auto; }
 
-  // Narrower screens: the scry zone moves under Pass turn and the hand controls take the
-  // whole width beneath the fan.
+  // Narrower screens: the scry zone moves under Pass turn, and the hand controls run beneath
+  // fan and scry zone both. Your life keeps the left column to itself, only as wide as it is.
   @media (max-width: 1699px) {
+    grid-template-columns: auto minmax(0, 1fr) auto;
     grid-template-rows: 1fr auto auto;
-    // Your life stays in Pass turn's row, so the two stay level.
-    grid-template-areas: 'self fan pass' '. fan look' 'bar bar bar';
+    grid-template-areas: 'self fan pass' 'self fan look' 'self bar bar';
   }
 }
 
 // ── Your life, left of the hand ─────────────────────────────────────────────
 
-// Two blocks side by side in the fan's row: who you are, then a large life tile.
+// Two blocks side by side in the bottom-left corner: who you are, then a large life tile.
 .self-panel {
   grid-area: self;
   justify-self: start;
-  // Level with Pass turn: both sit on the bottom of the hand row. Name and life are
-  // centred on each other, whatever their heights.
+  // Down at the foot, level with the hand controls. Name and life are centred on each other,
+  // whatever their heights.
   align-self: end;
-  margin-bottom: 6px;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -4017,6 +4017,34 @@ kbd {
   .commander-table .hand-bar__mill input { width: 2.8rem; }
 
   .self-panel__head { width: 7rem; }
+}
+
+// Landscape tablets: no room for name and life side by side next to the hand controls, so
+// the name goes on top, in one line, and the panel is only as wide as the life tile.
+@media (max-width: 1151px) {
+  .self-panel {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .self-panel__head {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 8px;
+    width: auto;
+    max-width: 11rem;
+    text-align: left;
+  }
+
+  .self-panel__who {
+    h2 { justify-content: flex-start; }
+
+    p {
+      -webkit-line-clamp: 1;
+      line-clamp: 1;
+    }
+  }
 }
 
 // ── Opening hand ────────────────────────────────────────────────────────────

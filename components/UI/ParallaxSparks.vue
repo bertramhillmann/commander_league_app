@@ -52,10 +52,10 @@ const COLORS: [number, number, number][] = [
 ]
 
 const LAYERS: Layer[] = [
-  { parallax: 0.12, areaPerSpark: 7000, size: [0.5, 1.3], alpha: [0.18, 0.4], rise: [4, 10], colors: [3, 4, 4] },
-  { parallax: 0.32, areaPerSpark: 17000, size: [1.1, 2.2], alpha: [0.3, 0.6], rise: [10, 20], colors: [2, 3, 4] },
-  { parallax: 0.6, areaPerSpark: 48000, size: [2.2, 4], alpha: [0.45, 0.8], rise: [18, 34], colors: [0, 1, 2, 3] },
-  { parallax: 1.45, areaPerSpark: 190000, size: [9, 22], alpha: [0.05, 0.13], rise: [26, 46], colors: [1, 2, 3], front: true, bokeh: true },
+  { parallax: 0.12, areaPerSpark: 24000, size: [0.5, 1.3], alpha: [0.18, 0.4], rise: [4, 10], colors: [3, 4, 4] },
+  { parallax: 0.32, areaPerSpark: 55000, size: [1.1, 2.2], alpha: [0.3, 0.6], rise: [10, 20], colors: [2, 3, 4] },
+  { parallax: 0.6, areaPerSpark: 140000, size: [2.2, 4], alpha: [0.45, 0.8], rise: [18, 34], colors: [0, 1, 2, 3] },
+  { parallax: 1.45, areaPerSpark: 500000, size: [9, 22], alpha: [0.05, 0.13], rise: [26, 46], colors: [1, 2, 3], front: true, bokeh: true },
 ]
 
 // Sparks wrap round a band this much taller than the screen, so none pop in at the edge.
@@ -74,8 +74,6 @@ let height = 0
 let rafId = 0
 let lastTime = 0
 let elapsed = 0
-let lastScroll = 0
-let scrollVelocity = 0
 let reducedMotion = false
 
 const between = ([min, max]: [number, number]) => min + Math.random() * (max - min)
@@ -138,7 +136,7 @@ function resize() {
   // Keep the sparks already on screen; add or drop some to match the new area.
   const kept: Spark[] = []
   for (const layer of LAYERS) {
-    const target = Math.max(layer.front ? 4 : 12, Math.round((width * height) / layer.areaPerSpark))
+    const target = Math.max(layer.front ? 2 : 6, Math.round((width * height) / layer.areaPerSpark))
     const own = sparks.filter(spark => spark.layer === layer).slice(0, target)
     if (oldWidth && oldWidth !== width) for (const spark of own) spark.x *= width / oldWidth
     while (own.length < target) own.push(makeSpark(layer))
@@ -167,16 +165,8 @@ function draw() {
     const twinkle = 0.7 + 0.3 * Math.sin(elapsed * spark.twinkleFreq + spark.phase)
 
     const size = spark.size * (layer.bokeh ? 4 : 6)
-    // A fast scroll smears the near sparks into short streaks along it.
-    const smear = Math.min(size * 3, Math.abs(scrollVelocity * layer.parallax) * 0.02 * spark.size)
-    ctx.globalAlpha = spark.alpha * twinkle * (smear ? size / (size + smear * 0.6) : 1)
-    ctx.drawImage(
-      (layer.bokeh ? bokehSprites : sprites)[spark.color]!,
-      x - size / 2,
-      y - (size + smear) / 2,
-      size,
-      size + smear,
-    )
+    ctx.globalAlpha = spark.alpha * twinkle
+    ctx.drawImage((layer.bokeh ? bokehSprites : sprites)[spark.color]!, x - size / 2, y - size / 2, size, size)
   }
 
   for (const ctx of [backCtx, frontCtx]) {
@@ -191,14 +181,6 @@ function frame(now: number) {
   lastTime = now
   elapsed += dt
 
-  const scroll = window.scrollY
-  if (dt) {
-    // Smoothed px/s, so the smear eases in and out instead of flickering.
-    const velocity = (scroll - lastScroll) / dt
-    scrollVelocity += (velocity - scrollVelocity) * Math.min(1, dt * 12)
-  }
-  lastScroll = scroll
-
   for (const spark of sparks) spark.y -= spark.rise * dt
   draw()
   rafId = requestAnimationFrame(frame)
@@ -208,7 +190,6 @@ onMounted(() => {
   reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   sprites = COLORS.map(color => makeSprite(color, false))
   bokehSprites = COLORS.map(color => makeSprite(color, true))
-  lastScroll = window.scrollY
   resize()
   window.addEventListener('resize', resize)
   if (!reducedMotion) rafId = requestAnimationFrame(frame)

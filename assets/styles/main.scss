@@ -58,14 +58,48 @@ body::before {
 }
 
 // Pages that set `bodyAttrs: { class: 'backdrop-plain' }` (the dashboard): no
-// grunge photo, the introduction's near-black plate with a dark red glow at the
-// top and bottom instead.
+// grunge photo, a red-black plate glowing blood red at the top and bottom instead.
 body.backdrop-plain::before {
   background:
-    radial-gradient(70% 45% at 50% 0%, rgba($color-primary-dark, 0.28), transparent 70%),
-    radial-gradient(80% 40% at 50% 100%, rgba($color-primary-dark, 0.25), transparent 70%),
-    #050404;
+    radial-gradient(75% 50% at 50% 0%, rgba($color-primary, 0.32), transparent 70%),
+    radial-gradient(85% 45% at 50% 100%, rgba($color-primary, 0.26), transparent 70%),
+    radial-gradient(120% 90% at 50% 50%, rgba($color-primary-dark, 0.35), transparent 80%),
+    #0b0404;
   background-blend-mode: normal;
+}
+
+// Only the vignette: the grey film grain washed the red out.
+body.backdrop-plain::after {
+  background: radial-gradient(ellipse at center, transparent 45%, rgba(0, 0, 0, 0.7) 100%);
+  opacity: 0.6;
+}
+
+// Pages that set `bodyAttrs: { class: 'backdrop-tavern' }` (the shop): a dark
+// walnut table of staggered planks under a candle hung above the page, so the
+// shop feels like a merchant's counter in an inn. The grain is SVG noise
+// stretched along the planks and wavered by a second noise; each plank has its
+// own seed, and the planks are tiled in userSpace so the warp does not leave a
+// seam where the 1200px tile repeats.
+body.backdrop-tavern::before {
+  background:
+    // candlelight from above, a faint ember glow off the hearth below
+    radial-gradient(60% 42% at 50% -6%, rgba($color-accent, 0.16), transparent 70%),
+    radial-gradient(45% 30% at 50% 4%, rgba(255, 190, 110, 0.07), transparent 70%),
+    radial-gradient(80% 40% at 50% 108%, rgba($color-primary, 0.14), transparent 70%),
+    // the table falls into shadow towards the edges
+    radial-gradient(ellipse 75% 85% at 50% 45%, rgba(0, 0, 0, 0.38) 0%, rgba(0, 0, 0, 0.55) 55%, rgba(2, 1, 1, 0.92) 100%),
+    // plank gaps, with a worn gilt edge catching the light
+    repeating-linear-gradient(180deg, rgba($color-accent, 0.045) 0 1px, transparent 1px 176px, rgba(0, 0, 0, 0.75) 176px 180px),
+    // planks of slightly different stain
+    repeating-linear-gradient(180deg, transparent 0 180px, rgba(0, 0, 0, 0.18) 180px 360px, rgba(80, 30, 10, 0.1) 360px 540px),
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='1200' height='540'><filter id='p0' filterUnits='userSpaceOnUse' primitiveUnits='userSpaceOnUse' x='-120' y='-60' width='1440' height='300'><feTurbulence x='0' y='0' width='1200' height='180' type='fractalNoise' baseFrequency='0.0018 0.07' numOctaves='5' seed='11' stitchTiles='stitch'/><feTile result='g'/><feTurbulence x='0' y='0' width='1200' height='180' type='fractalNoise' baseFrequency='0.006 0.02' numOctaves='2' seed='31' stitchTiles='stitch'/><feTile result='w'/><feDisplacementMap in='g' in2='w' scale='26' xChannelSelector='R' yChannelSelector='G'/><feColorMatrix x='0' y='0' width='1200' height='180' values='0 0 0 0 0.460  0 0 0 0 0.280  0 0 0 0 0.140  1.6 0 0 0 -0.62'/></filter><rect y='0' width='1200' height='180' filter='url(%23p0)'/><rect x='380' y='0' width='3' height='180' fill='rgba(0,0,0,0.7)'/><rect x='383' y='0' width='1' height='180' fill='rgba(227,173,92,0.06)'/><filter id='p1' filterUnits='userSpaceOnUse' primitiveUnits='userSpaceOnUse' x='-120' y='120' width='1440' height='300'><feTurbulence x='0' y='180' width='1200' height='180' type='fractalNoise' baseFrequency='0.0018 0.07' numOctaves='5' seed='5' stitchTiles='stitch'/><feTile result='g'/><feTurbulence x='0' y='180' width='1200' height='180' type='fractalNoise' baseFrequency='0.006 0.02' numOctaves='2' seed='25' stitchTiles='stitch'/><feTile result='w'/><feDisplacementMap in='g' in2='w' scale='26' xChannelSelector='R' yChannelSelector='G'/><feColorMatrix x='0' y='180' width='1200' height='180' values='0 0 0 0 0.391  0 0 0 0 0.238  0 0 0 0 0.119  1.6 0 0 0 -0.62'/></filter><rect y='180' width='1200' height='180' filter='url(%23p1)'/><rect x='930' y='180' width='3' height='180' fill='rgba(0,0,0,0.7)'/><rect x='933' y='180' width='1' height='180' fill='rgba(227,173,92,0.06)'/><filter id='p2' filterUnits='userSpaceOnUse' primitiveUnits='userSpaceOnUse' x='-120' y='300' width='1440' height='300'><feTurbulence x='0' y='360' width='1200' height='180' type='fractalNoise' baseFrequency='0.0018 0.07' numOctaves='5' seed='23' stitchTiles='stitch'/><feTile result='g'/><feTurbulence x='0' y='360' width='1200' height='180' type='fractalNoise' baseFrequency='0.006 0.02' numOctaves='2' seed='43' stitchTiles='stitch'/><feTile result='w'/><feDisplacementMap in='g' in2='w' scale='26' xChannelSelector='R' yChannelSelector='G'/><feColorMatrix x='0' y='360' width='1200' height='180' values='0 0 0 0 0.506  0 0 0 0 0.308  0 0 0 0 0.154  1.6 0 0 0 -0.62'/></filter><rect y='360' width='1200' height='180' filter='url(%23p2)'/><rect x='140' y='360' width='3' height='180' fill='rgba(0,0,0,0.7)'/><rect x='143' y='360' width='1' height='180' fill='rgba(227,173,92,0.06)'/><filter id='f' x='0' y='0' width='100%' height='100%'><feTurbulence type='fractalNoise' baseFrequency='0.004 0.45' numOctaves='2' seed='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.02  0 0 0 0 0.01  0 0 0 0 0  2.6 0 0 0 -1.0'/></filter><rect width='100%' height='100%' filter='url(%23f)'/></svg>") center top / 1200px 540px repeat;
+  background-color: #1b100a;
+  background-blend-mode: normal;
+}
+
+// Lighter grain, so the wood keeps its warmth.
+body.backdrop-tavern::after {
+  opacity: 0.18;
 }
 
 // Film grain + heavy vignette.

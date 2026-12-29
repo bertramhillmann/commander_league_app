@@ -95,11 +95,30 @@ function choose(set: StarterSetView) {
 .backdrop {
   position: absolute;
   inset: 0;
+  // Faded out entirely before any edge: an oval from the centre, and a soft fade at top and
+  // bottom, so the picture runs into the page without a cut under the menu or above the footer.
+  mask-image:
+    radial-gradient(ellipse 68% 64% at 50% 50%, #000 30%, rgba(0, 0, 0, 0.55) 62%, transparent 100%),
+    linear-gradient(180deg, transparent, #000 22%, #000 78%, transparent);
+  mask-composite: intersect;
+
+  // The page's own clotted red laid over the picture by colour: it keeps its light and shade
+  // but takes on the page's hue, a trace of the set's colours still showing through.
+  &::before {
+    content: '';
+    position: absolute;
+    z-index: 1;
+    inset: 0;
+    background: $color-primary-dark;
+    mix-blend-mode: color;
+    opacity: 0.7;
+  }
 
   // Dark at the edges and under the text, so the picture is only a mood.
   &::after {
     content: '';
     position: absolute;
+    z-index: 2;
     inset: 0;
     background:
       radial-gradient(ellipse 75% 70% at 50% 50%, rgba(5, 4, 4, 0.05), rgba(5, 4, 4, 0.85) 100%),

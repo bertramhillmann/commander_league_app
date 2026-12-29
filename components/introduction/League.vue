@@ -24,7 +24,7 @@
       </div>
 
       <!-- Made-up players, real cards: what a league year looks like in the app. -->
-      <div ref="windowBox" class="league__window" :class="{ 'is-manual': manual }" @mouseenter="takeOver">
+      <div ref="windowBox" class="league__window" @mouseenter="takeOver" @mouseleave="handBack">
         <Transition name="league-view" mode="out-in">
           <!-- The players as the players page deals them out, with the dashboard's podium fire. -->
           <section v-if="shown === 'table'" id="league-view-table" key="table" class="league__view league__table" role="tabpanel" aria-labelledby="league-tab-table">
@@ -278,19 +278,24 @@ let timer: ReturnType<typeof setTimeout> | undefined
 let calm = false
 
 function pick(view: View) {
-  shown.value = view
-  // Chosen by hand: it stays there, and its list scrolls by hand.
+  // Chosen by hand: it stays there, its list rolling down and back up.
   cycling.value = false
   clearTimeout(timer)
-  release()
+  if (shown.value === view) rollDown(view)
+  shown.value = view
 }
 
-// ── The long lists roll down on their own, until the visitor takes over ──────
+// ── The long lists roll on their own: a show, not something to scroll ──────────
+// While the views take turns, a list rolls down once before the next comes. A view picked by
+// hand stays, so its list keeps rolling down and back up. The mouse over the window holds it
+// still, so the commander cards can be hovered.
 
 const reel = ref<HTMLElement>()
-const manual = ref(false)
 let glide: Animation | undefined
 let glideStart: ReturnType<typeof setTimeout> | undefined
+let hovering = false
+/** How fast a picked list rolls, in px per second. */
+const ROLL_SPEED = 32
 
 function stopGlide() {
   clearTimeout(glideStart)
@@ -298,25 +303,12 @@ function stopGlide() {
   glide = undefined
 }
 
-// Leaves the list where the roll had brought it, now as a scroll the visitor can move.
-function release() {
-  const el = reel.value
-  const view = el?.parentElement
-  if (glide && el && view) {
-    const y = -new DOMMatrixReadOnly(getComputedStyle(el).transform).m42
-    glide.cancel()
-    view.scrollTop = y
-  }
-  stopGlide()
-  manual.value = true
-}
-
 function rollDown(view: View) {
   stopGlide()
-  if (view === 'table' || manual.value || calm || !props.active || !cycling.value) return
+  if (view === 'table' || calm || !props.active) return
   // The game list first shows its hover cards at the top; phones have none.
   const phone = window.matchMedia('(max-width: 1023px)').matches
-  const wait = view === 'games' && !phone ? 7600 : 1600
+  const wait = view === 'games' && !phone && cycling.value ? 7600 : 1600
   // Measured once the view has come in.
   glideStart = setTimeout(() => {
     const el = reel.value
@@ -324,10 +316,24 @@ function rollDown(view: View) {
     if (!el || !box) return
     const travel = box.scrollHeight - box.clientHeight
     if (travel <= 0) return
-    glide = el.animate(
-      [{ transform: 'translateY(0)' }, { transform: `translateY(${-travel}px)` }],
-      { duration: Math.max(1500, DURATION[view] - wait - 1400), easing: 'ease-in-out', fill: 'forwards' },
-    )
+    if (cycling.value) {
+      glide = el.animate(
+        [{ transform: 'translateY(0)' }, { transform: `translateY(${-travel}px)` }],
+        { duration: Math.max(1500, DURATION[view] - wait - 1400), easing: 'ease-in-out', fill: 'forwards' },
+      )
+    } else {
+      // Down, a pause at the foot, back up, a pause at the top, and again.
+      glide = el.animate(
+        [
+          { transform: 'translateY(0)', offset: 0 },
+          { transform: 'translateY(0)', offset: 0.1, easing: 'ease-in-out' },
+          { transform: `translateY(${-travel}px)`, offset: 0.9 },
+          { transform: `translateY(${-travel}px)`, offset: 1 },
+        ],
+        { duration: Math.max(6000, (travel / ROLL_SPEED) * 1000 / 0.8), iterations: Infinity, direction: 'alternate' },
+      )
+    }
+    if (hovering) glide.pause()
   }, wait)
 }
 
@@ -378,9 +384,16 @@ function stopDemo() {
 
 function takeOver() {
   tookOver = true
+  hovering = true
   stopDemo()
   peekOff()
-  release()
+  glide?.pause()
+}
+
+function handBack() {
+  hovering = false
+  peekOff()
+  glide?.play()
 }
 
 function point(seat: string) {
@@ -755,13 +768,6 @@ onBeforeUnmount(() => {
 .league__view--reel {
   // Fading out at the foot: there is more below.
   mask-image: linear-gradient(180deg, #000 calc(100% - 2.5rem), transparent);
-
-  .is-manual & {
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-width: thin;
-    scrollbar-color: rgba($color-accent, 0.4) transparent;
-  }
 }
 
 .league__reel {

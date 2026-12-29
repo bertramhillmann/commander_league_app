@@ -161,10 +161,37 @@ defineProps<{ entries: TimelineEntry[] }>()
     }
   }
 
+  // Lifted off the backdrop: a dark halo keeps the text legible over the sparks,
+  // and the deep shadow under the draft plates sets them hovering above it.
+  &__date {
+    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.9);
+  }
+
   &__body {
     min-width: 0;
     padding-left: $spacing-3;
+    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.9);
     transition: opacity $transition-base;
+
+    :deep(.draft-plate) {
+      box-shadow:
+        0 30px 60px -20px rgba(0, 0, 0, 0.95),
+        0 0 70px -10px rgba($color-primary, 0.35),
+        inset 0 0 0 3px rgba(10, 9, 8, 0.9),
+        inset 0 0 0 4px rgba($color-accent, 0.12);
+    }
+  }
+
+  // Free-floating: each entry's content scrolls a little faster than the page (it
+  // comes in lower and leaves higher than the spine), so it reads as hovering
+  // in front of the timeline and the sparks. Level with its date mid-screen.
+  @supports (animation-timeline: view()) {
+    @media (prefers-reduced-motion: no-preference) {
+      &__body {
+        animation: timeline-float linear both;
+        animation-timeline: view();
+      }
+    }
   }
 
   &__title {
@@ -221,6 +248,11 @@ defineProps<{ entries: TimelineEntry[] }>()
       background: linear-gradient(90deg, rgba($color-primary-light, 0.8), transparent);
     }
   }
+}
+
+@keyframes timeline-float {
+  from { transform: translateY(28px); }
+  to { transform: translateY(-28px); }
 }
 
 @media (max-width: $breakpoint-sm) {

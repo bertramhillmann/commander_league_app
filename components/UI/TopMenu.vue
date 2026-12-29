@@ -885,14 +885,14 @@ async function signOut() {
 }
 
 // L-Point balance beside the player's portrait: left of it on desktop, right of it on mobile.
+// In the purple of the L-Point icon (assets/img/icons/l_points.svg).
+$lp-light: #c0a2fb;
+
 .top-menu__balance {
   display: inline-flex;
   align-items: center;
   align-self: center;
-  padding: 4px 10px 4px 7px;
-  border: 1px solid rgba($color-accent, 0.25);
-  background: rgba($color-accent, 0.05);
-  color: $color-accent;
+  color: $lp-light;
   font-family: $font-family-ui;
   font-size: 0.82rem;
   font-weight: $font-weight-bold;
@@ -900,12 +900,10 @@ async function signOut() {
   line-height: 1;
   white-space: nowrap;
   text-decoration: none;
-  transition: border-color $transition-fast, background $transition-fast, color $transition-fast;
+  transition: color $transition-fast, opacity $transition-fast;
 
   &:hover {
-    border-color: rgba($color-accent, 0.5);
-    background: rgba($color-accent, 0.1);
-    color: $color-accent-light;
+    color: color-mix(in srgb, $lp-light 70%, #fff);
   }
 
   &:focus-visible {

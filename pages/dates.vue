@@ -1,5 +1,6 @@
 <template>
   <div class="page page--dates">
+    <UIParallaxSparks />
     <UIOrnateHeading
       tag="h1"
       eyebrow="Season 2027"
@@ -35,6 +36,9 @@ const { settings } = useLeagueSettings()
 const { isAdmin } = useAuth()
 const now = useLeagueClock()
 
+// The plain red-black backdrop of the dashboard instead of the grunge photo.
+useHead({ bodyAttrs: { class: 'backdrop-plain' } })
+
 const timeline = computed(() => buildLeagueTimeline(settings.value, now.value))
 const undated = computed(() => settings.value.dates.drafts
   .map((draft, index) => ({ draft, number: index + 1 }))
@@ -53,11 +57,9 @@ const undated = computed(() => settings.value.dates.drafts
   margin: 0 auto $spacing-12;
 }
 
+// No panel: the entries float free over the sparks (see DatesTimeline).
 .dates-timeline {
   padding: 50px 0;
-  background: rgba(0, 0, 0, 0.35);
-  -webkit-backdrop-filter: blur(3px);
-  backdrop-filter: blur(3px);
 }
 
 .dates-undated__title {

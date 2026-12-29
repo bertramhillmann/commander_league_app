@@ -843,6 +843,9 @@ import { cardNameKey, type CardpoolResponse } from '~/utils/cardpool'
 
 const { displayName } = usePlayerNames()
 
+// A candlelit wooden table instead of the grunge photo: a merchant's counter.
+useHead({ bodyAttrs: { class: 'backdrop-tavern' } })
+
 type PurchaseFormState = {
   playerName: string
   date: string

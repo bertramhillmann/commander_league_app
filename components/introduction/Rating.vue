@@ -56,17 +56,30 @@
       </div>
     </div>
 
-    <!-- The five values as columns of light in their colours, each as wide as it weighs;
-         the one on show burns brightest. -->
+    <!-- The league table, blurred: one row, gold like yours on /players, climbs it place by place. -->
     <template #backdrop>
-      <div class="aurora" :class="{ 'aurora--live': active }">
-        <span
-          v-for="(entry, position) in factors"
-          :key="entry.key"
-          class="aurora__beam"
-          :class="{ 'is-on': entry.key === chosen }"
-          :style="{ '--tone': entry.color, flexGrow: entry.weight, '--delay': `${position * -2.3}s` }"
-        />
+      <div class="standings" :class="{ 'standings--live': active }" aria-hidden="true">
+        <div class="standings__table">
+          <div class="standings__head">
+            <span>#</span><span>Spieler</span><span /><span>Rating</span>
+          </div>
+          <div class="standings__rows" :style="{ '--rows': board.length }">
+            <div
+              v-for="row in board"
+              :key="row.id"
+              class="standings__row"
+              :class="{ 'is-climber': row.id === CLIMBER, 'is-away': row.id === CLIMBER && away }"
+              :style="{ '--pos': order.indexOf(row.id) }"
+            >
+              <span class="standings__rank">{{ order.indexOf(row.id) + 1 }}</span>
+              <span class="standings__player"><i />{{ row.name }}</span>
+              <span class="standings__bar" :style="{ width: `${barOf(row.id)}%` }">
+                <i v-for="entry in factors" :key="entry.key" :style="{ flexGrow: entry.weight, background: entry.color }" />
+              </span>
+              <span class="standings__rating">{{ ratingOf(row.id) }}</span>
+            </div>
+          </div>
+        </div>
       </div>
     </template>
   </IntroductionChapter>
@@ -126,6 +139,70 @@ onMounted(() => {
   }, { immediate: true })
 })
 onBeforeUnmount(() => clearInterval(tour))
+
+// ── The table behind ─────────────────────────────────────────────────────────
+// Made up: eleven players and you. You start last and overtake one at a time up to first,
+// stay there a moment, then slip away and start again from the bottom.
+const CLIMBER = 'you'
+const RIVALS = [
+  { id: 'a', name: 'Mareike', rating: 91 }, { id: 'b', name: 'Jonas', rating: 87 }, { id: 'c', name: 'Svenja', rating: 84 },
+  { id: 'd', name: 'Kalle', rating: 80 }, { id: 'e', name: 'Ole', rating: 77 }, { id: 'f', name: 'Henrike', rating: 73 },
+  { id: 'g', name: 'Timo', rating: 70 }, { id: 'h', name: 'Paula', rating: 66 }, { id: 'i', name: 'Bastian', rating: 61 },
+  { id: 'k', name: 'Lennart', rating: 57 }, { id: 'l', name: 'Finja', rating: 52 },
+]
+const board = [...RIVALS, { id: CLIMBER, name: 'Du', rating: 0 }]
+const RIVAL_RATING = new Map(RIVALS.map(row => [row.id, row.rating]))
+const LOWEST = 46
+const order = ref<string[]>([...RIVALS.map(row => row.id), CLIMBER])
+/** Gone for the moment between reaching the top and starting at the bottom again. */
+const away = ref(false)
+
+// Yours lies between the players around you, so it keeps rising as you pass them.
+function ratingOf(id: string) {
+  if (id !== CLIMBER) return RIVAL_RATING.get(id)!
+  const at = order.value.indexOf(CLIMBER)
+  const above = RIVAL_RATING.get(order.value[at - 1] ?? '') ?? 97
+  const below = RIVAL_RATING.get(order.value[at + 1] ?? '') ?? LOWEST
+  return Math.round((above + below) / 2)
+}
+const barOf = (id: string) => 30 + (ratingOf(id) - 40) / 60 * 70
+
+const STEP = 2600
+const AT_TOP = 4200
+let climbTimer: ReturnType<typeof setTimeout> | undefined
+function climbStep() {
+  const next = [...order.value]
+  const at = next.indexOf(CLIMBER)
+  if (at > 0) {
+    [next[at - 1], next[at]] = [next[at]!, next[at - 1]!]
+    order.value = next
+    climbTimer = setTimeout(climbStep, at === 1 ? AT_TOP : STEP)
+    return
+  }
+  // At the top: fade out, go back to the bottom unseen, fade in and climb again.
+  away.value = true
+  climbTimer = setTimeout(() => {
+    order.value = [...RIVALS.map(row => row.id), CLIMBER]
+    climbTimer = setTimeout(() => {
+      away.value = false
+      climbTimer = setTimeout(climbStep, STEP)
+    }, 1400)
+  }, 900)
+}
+onMounted(() => {
+  // Without motion: halfway up, standing still.
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const rest = RIVALS.map(row => row.id)
+    rest.splice(4, 0, CLIMBER)
+    order.value = rest
+    return
+  }
+  watch(() => props.active, (active) => {
+    clearTimeout(climbTimer)
+    if (active) climbTimer = setTimeout(climbStep, STEP)
+  }, { immediate: true })
+})
+onBeforeUnmount(() => clearTimeout(climbTimer))
 
 const expected = ref(3)
 const reached = ref(1)
@@ -301,67 +378,126 @@ const diff = computed(() => expected.value - reached.value)
   }
 }
 
-// ── The beams behind ─────────────────────────────────────────────────────────
+// ── The table behind ─────────────────────────────────────────────────────────
 
-.aurora {
+// Faint and out of focus, leaning back a little, fading out before every edge.
+.standings {
   position: absolute;
-  inset: 0 -5%;
-  display: flex;
-  gap: 2vw;
-  // Rising from the bottom, gone before the top.
-  mask-image: linear-gradient(0deg, #000 10%, rgba(0, 0, 0, 0.5) 50%, transparent 85%);
+  inset: 0;
+  overflow: hidden;
+  perspective: 1600px;
+  mask-image: radial-gradient(ellipse 58% 52% at 50% 50%, #000 35%, transparent 90%);
 }
 
-.aurora__beam {
+.standings__table {
+  --row-h: clamp(2.6rem, 6.2dvh, 3.5rem);
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: min(68rem, 94vw);
+  translate: -50% -50%;
+  transform: rotateX(14deg);
+  filter: blur(2.4px);
+  opacity: 0.3;
+}
+
+.standings__head,
+.standings__row {
+  display: grid;
+  grid-template-columns: 3.5rem minmax(0, 1.4fr) minmax(0, 2fr) 5rem;
+  align-items: center;
+  column-gap: $spacing-4;
+  padding: 0 $spacing-4;
+}
+
+.standings__head {
+  padding-block: $spacing-2;
+  background: rgba(3, 3, 3, 0.7);
+  color: $color-text-muted;
+  @include ui-label(0.66rem);
+
+  span:first-child { text-align: center; }
+  span:last-child { text-align: right; }
+}
+
+.standings__rows {
   position: relative;
-  flex-basis: 0;
-  // The light ones still get a visible sliver.
-  min-width: 7vw;
-  background: linear-gradient(0deg, color-mix(in srgb, var(--tone) 75%, transparent), transparent 85%);
-  filter: blur(18px);
-  opacity: 0.32;
-  transform-origin: 50% 100%;
-  transition: opacity 0.8s ease;
-  animation: aurora-sway 9s ease-in-out var(--delay) infinite alternate paused;
+  height: calc(var(--rows) * var(--row-h));
+}
 
-  .aurora--live & {
-    animation-play-state: running;
+.standings__row {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--row-h);
+  border-bottom: 1px solid rgba($border-color, 0.7);
+  background: rgba(8, 7, 6, 0.85);
+  color: $color-text;
+  transform: translateY(calc(var(--pos) * var(--row-h)));
+  transition: transform 1.3s cubic-bezier(0.6, 0, 0.2, 1), opacity 0.8s ease;
+
+  // Yours, as /players marks it: a gold wash and a gold edge, here with a glow, above the others it passes.
+  &.is-climber {
+    z-index: 1;
+    background: linear-gradient(90deg, color-mix(in srgb, $color-accent 30%, #0a0908), color-mix(in srgb, $color-accent 8%, #0a0908));
+    box-shadow: inset 3px 0 0 $color-accent, 0 0 2.5rem -0.5rem rgba($color-accent, 0.7);
+
+    .standings__rank,
+    .standings__rating { color: $color-accent-light; }
   }
 
-  &.is-on {
-    opacity: 0.85;
-  }
-
-  // A brighter band climbing each column.
-  &::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(0deg, transparent 0 40%, color-mix(in srgb, var(--tone) 60%, #fff) 50%, transparent 60% 100%);
-    background-size: 100% 220%;
-    opacity: 0.5;
-    animation: aurora-climb 7s linear var(--delay) infinite paused;
-  }
-
-  .aurora--live &::after {
-    animation-play-state: running;
+  &.is-away {
+    opacity: 0;
   }
 }
 
-@keyframes aurora-climb {
-  from { background-position: 0 0; }
-  to { background-position: 0 -220%; }
+.standings__rank {
+  font-family: $font-family-display;
+  font-size: 1.05rem;
+  font-weight: $font-weight-semibold;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  color: $color-text-muted;
 }
 
-@keyframes aurora-sway {
-  0% { transform: scaleY(0.75) skewX(-4deg); }
-  50% { transform: scaleY(1) skewX(3deg); }
-  100% { transform: scaleY(0.85) skewX(-2deg); }
+.standings__player {
+  display: flex;
+  align-items: center;
+  gap: $spacing-3;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+
+  // The portrait, a diamond as on /players.
+  i {
+    flex: none;
+    width: calc(var(--row-h) * 0.5);
+    aspect-ratio: 1;
+    border: 1px solid rgba($color-accent, 0.4);
+    background: rgba($color-accent, 0.1);
+    transform: rotate(45deg) scale(0.8);
+  }
+}
+
+// The rating's five parts in their colours, as long as the rating is high.
+.standings__bar {
+  display: flex;
+  gap: 2px;
+  height: 6px;
+  transition: width 1.3s cubic-bezier(0.6, 0, 0.2, 1);
+
+  i { flex-basis: 0; }
+}
+
+.standings__rating {
+  font-variant-numeric: tabular-nums;
+  font-weight: $font-weight-semibold;
+  text-align: right;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .aurora__beam, .aurora__beam::after {
-    animation: none;
+  .standings__row,
+  .standings__bar {
+    transition: none;
   }
 }
 </style>

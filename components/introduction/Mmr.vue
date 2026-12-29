@@ -235,6 +235,8 @@ watch([strength, placement], () => pulse.value++)
   // Behind the calculator on wide screens, behind everything on phones.
   --x: 50%;
   --size: min(120vw, 80dvh);
+  // A mood behind the calculator, not a figure of its own: faint, and fading out towards its rim.
+  mask-image: radial-gradient(circle calc(var(--size) * 0.62) at var(--x) 50%, #000 45%, transparent 100%);
 }
 
 .arena__ring {
@@ -249,7 +251,7 @@ watch([strength, placement], () => pulse.value++)
   stroke: var(--mmr);
   stroke-width: 1;
   vector-effect: non-scaling-stroke;
-  opacity: 0.22;
+  opacity: 0.1;
   animation: arena-turn 90s linear infinite paused;
 
   .arena--live & {
@@ -257,13 +259,13 @@ watch([strength, placement], () => pulse.value++)
   }
 
   &--inner {
-    opacity: 0.3;
+    opacity: 0.13;
     animation-duration: 140s;
     animation-direction: reverse;
   }
 
   &--seats {
-    opacity: 1;
+    opacity: 0.6;
     animation: none;
   }
 }
@@ -283,18 +285,18 @@ watch([strength, placement], () => pulse.value++)
 
 .arena__seat {
   fill: rgba(5, 4, 4, 0.9);
-  stroke: rgba($color-mmr, 0.35);
+  stroke: rgba($color-mmr, 0.22);
   stroke-width: 1.5;
   transition: fill 0.4s ease, stroke 0.4s ease, filter 0.4s ease;
 
   &.is-you {
-    fill: $color-alert;
-    stroke: #fff;
-    filter: drop-shadow(0 0 10px $color-alert);
+    fill: rgba($color-alert, 0.55);
+    stroke: rgba(#fff, 0.45);
+    filter: drop-shadow(0 0 6px rgba($color-alert, 0.6));
 
     &.is-up {
-      fill: $color-mmr;
-      filter: drop-shadow(0 0 12px $color-mmr);
+      fill: rgba($color-mmr, 0.55);
+      filter: drop-shadow(0 0 6px rgba($color-mmr, 0.6));
     }
   }
 }
@@ -306,10 +308,10 @@ watch([strength, placement], () => pulse.value++)
   left: var(--x);
   width: calc(var(--size) * 0.5);
   aspect-ratio: 1;
-  border: 2px solid currentColor;
+  border: 1px solid currentColor;
   border-radius: 50%;
   color: $color-mmr;
-  box-shadow: 0 0 2.5rem currentColor, inset 0 0 2.5rem currentColor;
+  box-shadow: 0 0 1.5rem currentColor, inset 0 0 1.5rem currentColor;
   opacity: 0;
   translate: -50% -50%;
   pointer-events: none;
@@ -326,7 +328,7 @@ watch([strength, placement], () => pulse.value++)
 
 @keyframes arena-pulse {
   from {
-    opacity: 0.55;
+    opacity: 0.28;
     transform: scale(0.3);
   }
 
