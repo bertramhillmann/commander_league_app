@@ -125,9 +125,9 @@
             role="button"
             :tabindex="isShopItemActionDisabled(item) ? -1 : 0"
             :aria-disabled="isShopItemActionDisabled(item)"
-            @click="openShopItem(item)"
-            @keydown.enter="openShopItem(item)"
-            @keydown.space.prevent="openShopItem(item)"
+            @click="openShopItem(item, $event)"
+            @keydown.enter="openShopItem(item, $event)"
+            @keydown.space.prevent="openShopItem(item, $event)"
           >
             <span class="shop-item__corner shop-item__corner--tl" aria-hidden="true" />
             <span class="shop-item__corner shop-item__corner--tr" aria-hidden="true" />
@@ -169,7 +169,7 @@
                 type="button"
                 class="shop-item__buy"
                 :disabled="isShopItemActionDisabled(item) || savingPurchase"
-                @click.stop="openShopItem(item)"
+                @click.stop="openShopItem(item, $event)"
               >
                 {{ getShopItemButtonLabel(item) }}
               </button>
@@ -285,10 +285,25 @@
                 <option v-for="set in purchaseSetOptions" :key="set.code" :value="set.code">{{ set.label }}</option>
               </select>
             </label>
+            <button
+              v-if="isAdmin"
+              type="button"
+              class="shop-admin-toggle"
+              :class="{ 'shop-admin-toggle--open': importToolsOpen }"
+              :aria-expanded="importToolsOpen"
+              aria-controls="shop-import-tools"
+              aria-label="Admin tools"
+              title="Admin tools"
+              @click="importToolsOpen = !importToolsOpen"
+            >
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+                <path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z" />
+              </svg>
+            </button>
           </div>
         </header>
 
-        <div v-if="isAdmin" class="shop-import">
+        <div v-if="isAdmin" v-show="importToolsOpen" id="shop-import-tools" class="shop-import">
           <div class="shop-import__copy">
             <p class="shop-import__eyebrow">Admin</p>
             <h3 class="shop-import__title">Bulk import purchases</h3>
@@ -512,6 +527,16 @@
     </div>
 
     <Teleport to="body">
+      <!-- ─── Buying a Looster: the pack is torn open before the dialog ─── -->
+      <Transition name="pack-opening">
+        <ShopPackOpening
+          v-if="packOpening"
+          :origin="packOrigin"
+          @done="onPackOpened"
+          @cancel="packOpening = false"
+        />
+      </Transition>
+
       <!-- ─── Purchase dialog: registering or editing a Looster ─── -->
       <Transition name="shop-dialog">
         <div v-if="showModal" class="shop-dialog" @mousedown.self="closePurchaseModal">
@@ -877,12 +902,15 @@ await Promise.all([initLeagueState(), initSettings()])
 const { data: allPlayers } = await useFetch<string[]>('/api/players')
 
 const showModal = ref(false)
+/** The pack-opening animation that plays before the purchase dialog, and where its pack starts. */
+const packOpening = ref(false)
+const packOrigin = ref<DOMRect | null>(null)
 
 // Yes/no questions (unlocking an upgrade, deleting a purchase) use the app's standard modal.
 const { askConfirm, question: confirmQuestion } = useConfirmDialog()
 const purchasePanel = ref<HTMLElement | null>(null)
 
-useScrollLock(() => showModal.value)
+useScrollLock(() => showModal.value || packOpening.value)
 // ?view=history opens the purchase history (a return's notification links there).
 const viewMode = ref<'shop' | 'history'>(useRoute().query.view === 'history' ? 'history' : 'shop')
 const purchases = ref<LoosterPurchaseRecord[]>([])
@@ -907,6 +935,8 @@ const deletingPurchaseId = ref('')
 const successMessage = ref('')
 const errorMessage = ref('')
 const editingPurchaseId = ref('')
+/** The bulk import panel stays behind the gear button, as the admin tools on /gameList do. */
+const importToolsOpen = ref(false)
 const importFile = ref<File | null>(null)
 const importFileName = ref('')
 const importFileInput = ref<HTMLInputElement | null>(null)
@@ -1455,16 +1485,33 @@ function isShopItemActionDisabled(item: ShopItem) {
     || (cannotAfford && !adminCanAssignLooster)
 }
 
-function openShopItem(item: ShopItem) {
-  if (isShopItemActionDisabled(item)) return
+function openShopItem(item: ShopItem, event?: Event) {
+  if (isShopItemActionDisabled(item) || packOpening.value) return
   selectedShopItemId.value = item.id
 
   if (item.purchaseType === 'looster') {
-    openPurchaseModal()
+    playPackOpening(event)
     return
   }
 
   void buyShopItem(item)
+}
+
+/** The pack flies from the item's artwork; PackOpening opens the dialog when it is done (or skipped). */
+function playPackOpening(event?: Event) {
+  const item = (event?.currentTarget as HTMLElement | null)?.closest('.shop-item')
+  const art = item?.querySelector('.booster-fan__card--center') ?? item?.querySelector('.shop-item__art')
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    openPurchaseModal()
+    return
+  }
+  packOrigin.value = art?.getBoundingClientRect() ?? null
+  packOpening.value = true
+}
+
+function onPackOpened() {
+  packOpening.value = false
+  openPurchaseModal()
 }
 
 function closePurchaseModal() {
@@ -3102,6 +3149,35 @@ $faulty-color: #e0605a;
   }
 }
 
+// Gear button that opens the admin bulk import (same as on /gameList).
+.shop-admin-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: $color-text-muted;
+  cursor: pointer;
+  transition: color $transition-fast, border-color $transition-fast;
+
+  &:hover,
+  &:focus-visible {
+    outline: none;
+    color: $color-accent-light;
+    border-color: rgba($color-accent, 0.6);
+  }
+
+  &--open {
+    color: $color-accent;
+    border-color: rgba($color-accent, 0.4);
+  }
+}
+
 .shop-import {
   display: flex;
   flex-wrap: wrap;
@@ -3225,7 +3301,7 @@ $faulty-color: #e0605a;
   justify-content: flex-end;
   gap: $spacing-1 $spacing-4;
   list-style: none;
-  margin: 0 0 (-$spacing-1);
+  margin: 0 0 $spacing-3;
   padding: 0;
 
   &__item {
@@ -4019,6 +4095,15 @@ select.shop-field__input {
   .shop-dialog__panel {
     transform: translateY(12px) scale(0.985);
   }
+}
+
+// The opened pack fades while the dialog comes in over it (PackOpening fades itself in).
+.pack-opening-leave-active {
+  transition: opacity 260ms ease;
+}
+
+.pack-opening-leave-to {
+  opacity: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -73,7 +73,8 @@ async function notifyTrade(change: {
   // The confirmation that completes a trade is announced by the completion itself.
   if (lastEvent.kind === 'confirmed' && (trade.status !== 'open' || (trade.requesterConfirmed && trade.ownerConfirmed))) return
 
-  const created = change.operationType === 'insert'
+  // Also the first news of a trade opened empty (api/trades/empty): created and offered only ever start a trade.
+  const created = change.operationType === 'insert' || lastEvent.kind === 'created' || lastEvent.kind === 'offered'
   const sourceEventId = 'trade:' + createHash('sha256').update(JSON.stringify(change._id)).digest('hex')
   const recipients = [
     { key: normalizeDeckIdentityKey(trade.requesterKey || trade.requester), counterpart: trade.owner },

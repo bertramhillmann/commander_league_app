@@ -6,7 +6,10 @@ import type { TradeCard, TradeOutcome, TradeStatus } from '~/utils/cardpool'
 export type TradeEventKind =
   | 'created'
   | 'card-added'
-  /** Own cards put into the trade for the other player (see api/trades/offer). */
+  /**
+   * Own cards put into the trade for the other player (see api/trades/offer), or own
+   * L-Points as the first thing in a trade opened empty (see api/trades/empty).
+   */
   | 'offered'
   | 'card-offered'
   | 'card-removed'
@@ -74,6 +77,11 @@ export interface ITrade {
    */
   requesterExchanged?: boolean
   ownerExchanged?: boolean
+  /**
+   * Opened empty (api/trades/empty), without a lastEvent: until something happens in it, only
+   * its requester sees it, and the other player gets no missive. Cancelled then, it is deleted.
+   */
+  silent?: boolean
   /** Seeded test data (scripts/seedDemoTrades.mjs); removable in one go. */
   demo?: boolean
   createdAt?: Date
@@ -129,6 +137,7 @@ const TradeSchema = new Schema<ITrade>(
     paper: { type: Boolean },
     requesterExchanged: { type: Boolean },
     ownerExchanged: { type: Boolean },
+    silent: { type: Boolean },
     demo: { type: Boolean },
   },
   { collection: 'trades', timestamps: true },

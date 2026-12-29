@@ -304,9 +304,10 @@ onBeforeUnmount(() => clearTimeout(disarmTimer))
   min-width: 20px;
   height: 20px;
   padding: 0 4px;
+  border: 1px solid rgba($color-primary-light, 0.5);
   border-radius: $border-radius-full;
-  background: $color-accent;
-  color: $color-text-inverse;
+  background: linear-gradient(180deg, #7a0b0b, #4a0606);
+  color: $color-accent;
   font-family: $font-family-ui;
   font-size: 0.66rem;
   font-weight: $font-weight-bold;
@@ -446,16 +447,9 @@ onBeforeUnmount(() => clearTimeout(disarmTimer))
     outline: none;
   }
 
+  // The main action: the app's blood-red plate with gilt lettering.
   &--primary {
-    border-color: $color-accent;
-    background: $color-accent;
-    color: $color-text-inverse;
-
-    &:hover:not(:disabled),
-    &:focus-visible {
-      background: $color-accent-light;
-      color: $color-text-inverse;
-    }
+    @include button-major(0.72rem, 0.16em);
   }
 
   &:disabled {

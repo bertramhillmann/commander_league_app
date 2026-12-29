@@ -1,7 +1,7 @@
 import { connectToDatabase } from '../../../utils/mongoose'
 import { Trade } from '../../../models/Trade'
 import { assertOwnLoosterPoints } from '../../../utils/loosterBalance'
-import { describePoints, formatTrade, loadTradeForParticipant, pointsField, requireOpenTrade, tradeEvent } from '../../../utils/trades'
+import { describePoints, formatTrade, isUnannounced, loadTradeForParticipant, pointsField, requireOpenTrade, tradeEvent } from '../../../utils/trades'
 import { roundLoosterPoints } from '~/utils/loosterPoints'
 
 // Sets the L-Points the signed-in player gives in a trade ({ points }; 0 takes them out).
@@ -34,8 +34,9 @@ export default defineEventHandler(async (event) => {
         [field]: points,
         requesterConfirmed: false,
         ownerConfirmed: false,
+        // The first thing in a trade opened empty: the other player hears of it as a new offer.
         lastEvent: points > 0
-          ? tradeEvent('points-offered', me, describePoints(points))
+          ? tradeEvent(isUnannounced(trade) ? 'offered' : 'points-offered', me, describePoints(points))
           : tradeEvent('points-removed', me, describePoints(before)),
       },
       $inc: { revision: 1 },

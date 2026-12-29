@@ -1,12 +1,28 @@
 import { connectToDatabase } from '../../../utils/mongoose'
 import { Trade } from '../../../models/Trade'
-import { formatTrade, loadTradeForParticipant, requireOpenTrade, tradeEvent } from '../../../utils/trades'
+import { formatTrade, isUnannounced, loadTradeForParticipant, requireOpenTrade, tradeEvent } from '../../../utils/trades'
 
-// Either player can call a trade off. No cards move.
+// Either player can call a trade off. No cards move. One opened empty in which nothing
+// happened yet goes away without a word: the other player never heard of it.
+// { untouched: true } only does the latter (the trade dialog closing on such a trade):
+// a trade with something in it by now stays open.
 export default defineEventHandler(async (event) => {
+  const body = await readBody<{ untouched?: unknown }>(event).catch(() => null)
   await connectToDatabase()
   const { trade, me } = await loadTradeForParticipant(event)
   requireOpenTrade(trade)
+
+  if (isUnannounced(trade)) {
+    const removed = await Trade.deleteOne({ _id: trade._id, status: 'open', silent: true, lastEvent: null })
+    if (removed.deletedCount) {
+      const closedAt = new Date()
+      return { trade: formatTrade({ ...trade, status: 'closed', outcome: 'cancelled', closedBy: me.name, closedAt, updatedAt: closedAt }) }
+    }
+  }
+  if (body?.untouched === true) {
+    const current = await Trade.findById(trade._id).lean()
+    return { trade: formatTrade(current ?? trade) }
+  }
 
   const updated = await Trade.findOneAndUpdate(
     { _id: trade._id, status: 'open' },

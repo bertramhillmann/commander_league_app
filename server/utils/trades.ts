@@ -22,6 +22,24 @@ type StoredTrade = Partial<ITrade> & {
 
 const isoDate = (value?: Date) => (value ? new Date(value).toISOString() : undefined)
 
+/** A trade opened empty in which nothing happened yet: its other player has not heard of it (see api/trades/empty). */
+export function isUnannounced(trade: Pick<ITrade, 'silent' | 'lastEvent'>) {
+  return Boolean(trade.silent && !trade.lastEvent)
+}
+
+/**
+ * Query part for the trades a player sees: all of their own, but one opened empty by the
+ * other player only once something happened in it.
+ */
+export function visibleTradesFilter(playerKey: string) {
+  return {
+    $or: [
+      { requesterKey: playerKey },
+      { ownerKey: playerKey, $or: [{ silent: { $ne: true } }, { lastEvent: { $ne: null } }] },
+    ],
+  }
+}
+
 function formatTradeCards(cards: TradeCard[] | undefined) {
   return (cards ?? []).map(({ name, printing }) => ({ name, ...(printing ? { printing } : {}) }))
 }
@@ -52,6 +70,7 @@ export function formatTrade(trade: StoredTrade): TradeRecord {
     ...(trade.paper ? { paper: true } : {}),
     ...(typeof trade.requesterExchanged === 'boolean' ? { requesterExchanged: trade.requesterExchanged } : {}),
     ...(typeof trade.ownerExchanged === 'boolean' ? { ownerExchanged: trade.ownerExchanged } : {}),
+    ...(isUnannounced(trade) ? { unannounced: true } : {}),
     ...(trade.demo ? { demo: true } : {}),
     createdAt: isoDate(trade.createdAt),
     updatedAt: isoDate(trade.updatedAt),

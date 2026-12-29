@@ -1286,6 +1286,11 @@ export interface TradeRecord {
    */
   requesterExchanged?: boolean
   ownerExchanged?: boolean
+  /**
+   * Opened empty, and nothing happened in it yet: only its requester sees it, the other
+   * player has not heard of it. Closed again like this, it is deleted.
+   */
+  unannounced?: boolean
   /** Seeded test data. */
   demo?: boolean
   createdAt?: string

@@ -1991,7 +1991,8 @@ function findTradeWithPlayer(trades: TradeRecord[]) {
 }
 
 watch(lastChanged, (changed) => {
-  if (changed && findTradeWithPlayer([changed])) {
+  // Also the trade the bar shows when it closes (e.g. an empty one discarded).
+  if (changed && (findTradeWithPlayer([changed]) || changed.id === tradeWithPlayer.value?.id)) {
     tradeWithPlayer.value = changed.status === 'open' ? changed : null
     requestedKeys.value = collectRequested([changed])
   }

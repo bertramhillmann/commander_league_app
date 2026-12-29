@@ -373,6 +373,22 @@ async function loadBalance() {
   if (response) myBalance.value = response.balance
 }
 
+/**
+ * A trade opened empty that is closed again with nothing put in goes away: the other player
+ * never heard of it. Not while off picking cards for it, nor with a change still on its way.
+ */
+function discardIfUntouched() {
+  const current = trade.value
+  if (!current?.unannounced || current.status !== 'open' || busy.value) return
+  if (pickingFor.value?.tradeId === current.id) return
+  void $fetch<{ trade: TradeRecord }>(`/api/trades/${encodeURIComponent(current.id)}/cancel`, { method: 'POST', body: { untouched: true } })
+    .then((response) => {
+      lastChanged.value = response.trade
+      void refreshOpenCount()
+    })
+    .catch(() => {})
+}
+
 function show(id: string | null) {
   trade.value = null
   pointsDraft.value = ''
@@ -392,7 +408,10 @@ function show(id: string | null) {
     void dismiss(item.id).catch(() => {})
   }
 }
-watch(openTradeId, show)
+watch(openTradeId, (id) => {
+  discardIfUntouched()
+  show(id)
+})
 // Opened before this component had loaded (it comes in a chunk of its own).
 onMounted(() => openTradeId.value && show(openTradeId.value))
 
@@ -479,6 +498,7 @@ const statusText = computed(() => {
   }
   if (myConfirmed.value) return `You confirmed. Waiting for ${themShown.value}.`
   if (theirConfirmed.value) return `${themShown.value} confirmed. Your turn.`
+  if (tradeEmpty.value && current.unannounced) return `Nothing in this trade yet. ${themShown.value} hears of it once you add something.`
   if (tradeEmpty.value) return 'Nothing in this trade yet.'
   return 'Pick cards, add L-Points, talk it through, then confirm.'
 })

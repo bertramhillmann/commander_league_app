@@ -1,7 +1,7 @@
 import { connectToDatabase } from '../utils/mongoose'
 import { Trade } from '../models/Trade'
 import { getPlayerSession } from '../utils/playerAuth'
-import { formatTrade } from '../utils/trades'
+import { formatTrade, visibleTradesFilter } from '../utils/trades'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 
 // A player's trades, both ways. ?status=open|closed|all (default open), or
@@ -22,12 +22,13 @@ export default defineEventHandler(async (event) => {
   const statusFilter = !isSelf
     ? { status: 'closed' }
     : status === 'all' ? {} : { status: status === 'closed' || status === 'unexchanged' ? 'closed' : 'open' }
+  // A trade opened empty shows up for the other player once something happened in it.
   const sides = isSelf && status === 'unexchanged'
-    ? [{ requesterKey: requestedKey, requesterExchanged: false }, { ownerKey: requestedKey, ownerExchanged: false }]
-    : [{ requesterKey: requestedKey }, { ownerKey: requestedKey }]
+    ? { $or: [{ requesterKey: requestedKey, requesterExchanged: false }, { ownerKey: requestedKey, ownerExchanged: false }] }
+    : visibleTradesFilter(requestedKey)
 
   await connectToDatabase()
-  const trades = await Trade.find({ $or: sides, ...statusFilter })
+  const trades = await Trade.find({ ...sides, ...statusFilter })
     .sort({ updatedAt: -1 })
     .lean()
 

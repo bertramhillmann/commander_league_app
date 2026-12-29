@@ -30,12 +30,8 @@
     </div>
 
     <header class="card-scanner__bar">
-      <h2
-        id="card-scanner-title"
-        class="card-scanner__title"
-        :class="{ 'card-scanner__title--beside-modes': !rescanTarget }"
-        @click="countDebugTap"
-      >
+      <!-- Named for screen readers only: the bar's room goes to the mode switch. -->
+      <h2 id="card-scanner-title" class="card-scanner__title">
         {{ rescanTarget ? 'Rescan card' : own ? 'Trade' : 'Scan cards' }}
       </h2>
       <div v-if="!rescanTarget" class="card-scanner__modes" role="radiogroup" aria-label="Scanning mode">
@@ -82,7 +78,7 @@
     </div>
 
     <footer class="card-scanner__panel">
-      <p class="card-scanner__status" role="status" :class="{ 'card-scanner__status--error': Boolean(problem) }">{{ statusText }}</p>
+      <p class="card-scanner__status" role="status" :class="{ 'card-scanner__status--error': Boolean(problem) }" @click="countDebugTap">{{ statusText }}</p>
       <p v-if="debug && activeMode === 'single'" class="card-scanner__debug">
         motion {{ scanState.motion.toFixed(1) }} · “{{ scanState.text ?? '' }}” → {{ scanState.match ?? '–' }}
         <template v-if="scanState.cost !== undefined"> ({{ scanState.cost.toFixed(2) }})</template>
@@ -263,7 +259,7 @@ const sweepState = shallowRef<SweepState>({ phase: 'searching', motion: 0, boxes
 const DEBUG_KEY = 'scanner:debug'
 const debug = ref(import.meta.client && localStorage.getItem(DEBUG_KEY) === '1')
 
-// Five quick taps on the title switch the debug lines on or off (no console needed on a phone).
+// Five quick taps on the status line switch the debug lines on or off (no console needed on a phone).
 let debugTaps = 0
 let debugTapTimer: ReturnType<typeof setTimeout> | undefined
 function countDebugTap() {
@@ -920,10 +916,10 @@ onBeforeUnmount(() => {
   }
 
   &--hit {
-    border-color: #4ade80;
+    border-color: $color-secondary;
     box-shadow:
       0 0 0 100vmax rgba(0, 0, 0, 0.55),
-      0 0 40px rgba(74, 222, 128, 0.6);
+      0 0 40px rgba($color-secondary, 0.55);
   }
 }
 
@@ -940,49 +936,51 @@ onBeforeUnmount(() => {
   right: 0;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: $spacing-3;
   padding: max($spacing-3, env(safe-area-inset-top)) $spacing-4 $spacing-3;
-  background: linear-gradient(180deg, rgba(0, 0, 0, 0.75), transparent);
+  background: linear-gradient(180deg, rgba(6, 5, 5, 0.85), rgba(6, 5, 5, 0.4) 70%, transparent);
 }
 
+// Named for screen readers only.
 .card-scanner__title {
-  @include ui-label(0.8rem);
-  letter-spacing: 0.25em;
-  color: $color-accent;
-
-  user-select: none;
-
-  // Narrow phones: smaller, so the mode switch fits beside it (it stays tappable for debug).
-  @media (max-width: 420px) {
-    &--beside-modes {
-      font-size: 0.62rem;
-      letter-spacing: 0.08em;
-    }
-  }
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
+// The mode switch: dark plate on a gilt hairline; the chosen mode a blood-red plate with gilt lettering.
 .card-scanner__modes {
   display: inline-flex;
-  margin: 0 auto 0 $spacing-4;
-  border: 1px solid rgba($color-accent, 0.45);
-  background: rgba(0, 0, 0, 0.55);
-
-  @media (max-width: 420px) {
-    margin-left: 0;
-  }
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid rgba($color-accent, 0.35);
+  background: rgba(6, 5, 5, 0.78);
+  box-shadow: $shadow-md;
 }
 
 .card-scanner__mode {
-  padding: 7px 12px;
-  border: 0;
+  padding: 8px 14px;
+  border: 1px solid transparent;
   background: transparent;
   color: $color-text-muted;
   cursor: pointer;
-  @include ui-label(0.62rem);
+  @include ui-label(0.64rem);
+  letter-spacing: 0.16em;
+  transition: color $transition-fast, background $transition-fast, border-color $transition-fast;
 
-  &--active {
-    background: $color-accent;
-    color: $color-text-inverse;
+  &:hover {
+    color: $color-accent-light;
+  }
+
+  &--active,
+  &--active:hover {
+    border-color: rgba($color-primary-light, 0.45);
+    background: linear-gradient(180deg, #7a0b0b, #4a0606);
+    color: $color-accent;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   }
 
   &:focus-visible {
@@ -1036,11 +1034,11 @@ onBeforeUnmount(() => {
   }
 
   &--seen {
-    --outline: #fbbf24;
+    --outline: #{$color-accent-light};
   }
 
   &--counted {
-    --outline: #4ade80;
+    --outline: #{$color-secondary};
   }
 }
 
@@ -1048,36 +1046,40 @@ onBeforeUnmount(() => {
   display: flex;
   gap: $spacing-2;
   flex-shrink: 0;
+  margin-left: auto;
 }
 
 .card-scanner__round {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
-  border: 1px solid rgba($color-accent, 0.4);
+  width: 38px;
+  height: 38px;
+  border: 1px solid rgba($color-accent, 0.35);
   border-radius: $border-radius-full;
-  background: rgba(0, 0, 0, 0.5);
-  color: $color-text;
-  font-size: 1rem;
+  background: rgba(6, 5, 5, 0.78);
+  color: $color-accent;
+  font-size: 0.95rem;
   cursor: pointer;
+  box-shadow: $shadow-md;
+  transition: color $transition-fast, border-color $transition-fast, filter $transition-fast;
 
   &:hover,
   &:focus-visible {
     border-color: $color-accent;
-    color: $color-accent;
+    color: $color-accent-light;
     outline: none;
   }
 
-  // The light is on.
+  // The light is on: a blood-red plate, like the chosen mode.
   &--on {
-    border-color: $color-accent;
-    background: $color-accent;
-    color: $color-text-inverse;
+    border-color: rgba($color-primary-light, 0.6);
+    background: linear-gradient(180deg, #7a0b0b, #4a0606);
+    color: $color-accent;
 
     &:hover,
     &:focus-visible {
-      color: $color-text-inverse;
+      color: $color-accent-light;
+      filter: brightness(1.2);
     }
   }
 }
@@ -1117,12 +1119,13 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: $spacing-2;
   padding: $spacing-6 $spacing-4 max($spacing-4, env(safe-area-inset-bottom));
-  background: linear-gradient(0deg, rgba(0, 0, 0, 0.9) 60%, transparent);
+  background: linear-gradient(0deg, rgba(6, 5, 5, 0.92) 60%, transparent);
 }
 
 .card-scanner__status {
   font-size: $font-size-sm;
   text-align: center;
+  user-select: none; // Five quick taps switch the debug lines.
 
   &--error {
     color: $color-danger;
@@ -1178,10 +1181,10 @@ onBeforeUnmount(() => {
   }
 
   &--complete {
-    border-color: #4ade80;
+    border-color: $color-secondary;
 
     strong {
-      color: #4ade80;
+      color: $color-secondary;
     }
   }
 
@@ -1206,7 +1209,7 @@ onBeforeUnmount(() => {
   transition: border-color 0.2s ease;
 
   &--new {
-    border-color: #4ade80;
+    border-color: $color-secondary;
   }
 
   img {
@@ -1294,9 +1297,9 @@ onBeforeUnmount(() => {
 .card-scanner__pending-button {
   max-width: 100%;
   padding: 9px 14px;
-  border: 1px solid #fbbf24;
-  background: rgba(251, 191, 36, 0.16);
-  color: #fbbf24;
+  border: 1px solid rgba($color-accent, 0.7);
+  background: rgba($color-accent, 0.12);
+  color: $color-accent-light;
   font-family: $font-family-ui;
   font-size: $font-size-sm;
   font-weight: $font-weight-semibold;
@@ -1307,7 +1310,7 @@ onBeforeUnmount(() => {
 
   &:hover,
   &:focus-visible {
-    background: rgba(251, 191, 36, 0.3);
+    background: rgba($color-accent, 0.24);
     outline: none;
   }
 
@@ -1338,26 +1341,14 @@ onBeforeUnmount(() => {
   }
 }
 
+// The main action: the app's blood-red plate with gilt lettering.
 .card-scanner__done {
   flex-shrink: 0;
-  padding: 12px 18px;
-  border: 1px solid $color-accent;
-  background: $color-accent;
-  color: $color-text-inverse;
-  font-family: $font-family-ui;
-  font-size: $font-size-sm;
-  font-weight: $font-weight-semibold;
-  cursor: pointer;
+  padding: 12px 20px;
+  @include button-major(0.72rem, 0.16em);
 
-  &:hover:not(:disabled),
   &:focus-visible {
-    background: $color-accent-light;
     outline: none;
-  }
-
-  &:disabled {
-    cursor: default;
-    opacity: 0.5;
   }
 }
 </style>

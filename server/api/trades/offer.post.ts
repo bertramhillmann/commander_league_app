@@ -4,7 +4,7 @@ import { Trade } from '../../models/Trade'
 import { getPlayerSession } from '../../utils/playerAuth'
 import { buildPlayerLookup, ensurePlayerExists } from '../../utils/playerData'
 import { loadCardpoolWithDecks } from '../../utils/decklists'
-import { describeCards, formatTrade, tradeEvent } from '../../utils/trades'
+import { describeCards, formatTrade, isUnannounced, tradeEvent } from '../../utils/trades'
 import { cardNameKey, isTradableCard, untradableReason } from '~/utils/cardpool'
 
 const MAX_CARDS_PER_OFFER = 100
@@ -80,6 +80,8 @@ export default defineEventHandler(async (event) => {
   }
 
   // My cards go to them: offeredCards if I opened the trade, requestedCards if they did.
+  // Into a trade opened empty that they never heard of, it is news to them as a new offer.
+  const kind = isUnannounced(existing) ? 'offered' : 'card-offered'
   const field = existing.requesterKey === me.nameKey ? 'offeredCards' : 'requestedCards'
   const present = new Set((existing[field] ?? []).map((card: { name: string }) => cardNameKey(card.name)))
   const fresh = cards.filter((card) => !present.has(cardNameKey(card.name)))
@@ -94,7 +96,7 @@ export default defineEventHandler(async (event) => {
       $set: {
         requesterConfirmed: false,
         ownerConfirmed: false,
-        lastEvent: tradeEvent('card-offered', actor, describeCards(fresh.map((card) => card.name))),
+        lastEvent: tradeEvent(kind, actor, describeCards(fresh.map((card) => card.name))),
       },
       $inc: { revision: 1 },
     },

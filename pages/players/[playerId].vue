@@ -1,5 +1,5 @@
 <template>
-  <div class="page page--player">
+  <div class="page page--player" @contextmenu="onPageContextMenu">
     <template v-if="player">
       <!-- ── Hero (full viewport width) ──────────────────────── -->
       <header class="player-hero">
@@ -773,6 +773,17 @@
   </Teleport>
 
 <GamesGameModal :game-id="openGameModalId" @close="closeGameModal" />
+
+  <PlayersCardpoolContextMenu
+    :open="tradeMenu.open"
+    :title="`Trade with ${shownPlayerName}`"
+    :items="tradeMenuItems"
+    :x="tradeMenu.x"
+    :y="tradeMenu.y"
+    @select="onTradeMenuSelect"
+    @close="tradeMenu.open = false"
+  />
+  <p v-if="pageToast" class="player-toast" role="status">{{ pageToast }}</p>
 </template>
 
 <script setup lang="ts">
@@ -794,7 +805,7 @@ import { formatPlayerName } from '~/utils/playerNames'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { formatAveragePoints } from '~/utils/averagePoints'
 import { buildLeagueSeasonRanges, exceptedCommanderKeys, getResolvedLeagueSettings, ratingExceptionsFor } from '~/utils/leagueSettings'
-import type { CardpoolResponse, CardPrinting } from '~/utils/cardpool'
+import type { CardMenuItem, CardpoolResponse, CardPrinting, TradeRecord } from '~/utils/cardpool'
 import { deckSlotCapacity } from '~/utils/shopOptions'
 import { winRatePercent } from '~/utils/winRate'
 import type { LoosterCardPrinting, LoosterPurchaseRecord } from '~/utils/loosterPurchases'
@@ -852,6 +863,71 @@ const isOwnProfile = computed(() =>
 const canEditCommanderSlots = computed(() => isOwnProfile.value || isAdmin.value)
 
 const player = computed(() => players.value[playerId.value] ?? null)
+
+// ── Right-click: a trade with this player, with nothing in it yet ────────────
+// E.g. to give them L-Points alone. Wherever right-click does nothing else on the page.
+
+const { openTrade } = useTradeDialog()
+const { openTrades, refreshOpenCount } = useOpenTrades()
+const tradeMenu = reactive({ open: false, x: 0, y: 0 })
+const openingTrade = ref(false)
+
+/** The open trade you already share with this player: two players have one at a time. */
+const openTradeWithPlayer = computed(() => {
+  const key = normalizeDeckIdentityKey(displayPlayerName.value)
+  return openTrades.value.find((trade) => trade.status === 'open'
+    && [trade.requester, trade.owner].some((name) => normalizeDeckIdentityKey(name) === key)) ?? null
+})
+
+const tradeMenuItems = computed<CardMenuItem[]>(() => [
+  openTradeWithPlayer.value
+    ? { key: 'trade', label: 'Open your trade', icon: '⇄', hint: `You already have an open trade with ${shownPlayerName.value}` }
+    : { key: 'trade', label: 'Open empty trade', icon: '⇄', hint: `${shownPlayerName.value} hears of it once you add something`, disabled: openingTrade.value },
+])
+
+/** Right-click keeps its meaning where the page has a menu of its own, on links, in fields and on selected text. */
+function rightClickTaken(event: MouseEvent) {
+  if (event.defaultPrevented) return true
+  const target = event.target instanceof Element ? event.target : null
+  if (target?.closest('a[href], input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return true
+  const selection = window.getSelection()
+  return Boolean(target && selection && !selection.isCollapsed && selection.containsNode(target, true))
+}
+
+function onPageContextMenu(event: MouseEvent) {
+  if (!user.value || isOwnProfile.value || !player.value || rightClickTaken(event)) return
+  event.preventDefault()
+  tradeMenu.x = event.clientX
+  tradeMenu.y = event.clientY
+  tradeMenu.open = true
+}
+
+async function onTradeMenuSelect() {
+  if (openTradeWithPlayer.value) {
+    openTrade(openTradeWithPlayer.value.id)
+    return
+  }
+  if (openingTrade.value) return
+  openingTrade.value = true
+  try {
+    const response = await $fetch<{ trade: TradeRecord }>('/api/trades/empty', { method: 'POST', body: { with: displayPlayerName.value } })
+    openTrade(response.trade.id)
+    void refreshOpenCount()
+  } catch (error: any) {
+    showPageToast(error?.data?.statusMessage ?? 'The trade could not be opened. Please try again.')
+  } finally {
+    openingTrade.value = false
+  }
+}
+
+const pageToast = ref('')
+let pageToastTimer: ReturnType<typeof setTimeout> | undefined
+function showPageToast(message: string) {
+  pageToast.value = message
+  clearTimeout(pageToastTimer)
+  pageToastTimer = setTimeout(() => (pageToast.value = ''), 4000)
+}
+onBeforeUnmount(() => clearTimeout(pageToastTimer))
 
 function commanderAnchorId(commanderName: string) {
   return 'commander-' + normalizeDeckIdentityKey(commanderName)
@@ -2326,6 +2402,22 @@ function getEdgeTooltipText(cmd: CommanderRow) {
 </script>
 
 <style lang="scss" scoped>
+// Like the cardpool's short confirmations, e.g. when an empty trade could not be opened.
+.player-toast {
+  position: fixed;
+  left: 50%;
+  bottom: $spacing-6;
+  z-index: 10002;
+  max-width: min(520px, calc(100vw - 2rem));
+  padding: 10px 16px;
+  border: 1px solid rgba($color-accent, 0.35);
+  background: #0e0c0a;
+  box-shadow: 0 14px 30px -12px rgba(0, 0, 0, 0.95);
+  color: $color-text;
+  font-size: $font-size-sm;
+  transform: translateX(-50%);
+}
+
 .player {
 
   // The tab bar above provides the spacing.
