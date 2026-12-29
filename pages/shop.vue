@@ -1,5 +1,6 @@
 <template>
   <div class="page page--shop">
+    <ShopTavernTable />
     <UIOrnateHeading
       tag="h1"
       eyebrow="League storefront"
@@ -843,7 +844,7 @@ import { cardNameKey, type CardpoolResponse } from '~/utils/cardpool'
 
 const { displayName } = usePlayerNames()
 
-// A candlelit wooden table instead of the grunge photo: a merchant's counter.
+// The blurred back room of an inn instead of the grunge photo; ShopTavernTable adds the table.
 useHead({ bodyAttrs: { class: 'backdrop-tavern' } })
 
 type PurchaseFormState = {

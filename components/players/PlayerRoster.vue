@@ -3,14 +3,13 @@
     <!-- ── Everyone as cards, or a podium for the top three ── -->
     <PlayersPlayerCarousel v-if="carousel && ranked.length" :entries="ranked" />
     <section v-else-if="podium.length" class="podium" aria-label="Top three players">
-      <UIPodiumEmbers v-if="embers" />
       <!-- Phones: the row that is swiped. Wider: no box of its own, the cards sit in the podium grid. -->
       <div ref="track" class="podium__track" @scroll.passive="focusCards">
         <NuxtLink
           v-for="entry in podium"
           :key="entry.player.name"
           class="podium__card"
-          :class="`podium__card--rank-${entry.player.rank}`"
+          :class="[`podium__card--rank-${entry.player.rank}`, { 'podium__card--lit': embers && entry.player.rank === 1 }]"
           :to="playerRoute(entry.player.name)"
         >
           <div class="podium__portrait">
@@ -22,6 +21,11 @@
             />
             <span v-else class="podium__portrait-fallback">{{ initials(displayName(entry.player.name)) }}</span>
           </div>
+          <!-- The leader's card burns, like "Play a game": embers rise through it, a flame runs round its edge. -->
+          <template v-if="embers && entry.player.rank === 1">
+            <span class="podium__fire" aria-hidden="true"><UIPlayEmbers :speed="3" :max="32" /></span>
+            <span class="podium__flame" aria-hidden="true" />
+          </template>
           <span class="podium__seal">{{ entry.player.rank }}</span>
           <div class="podium__body">
             <span class="podium__name">{{ displayName(entry.player.name) }}</span>
@@ -180,7 +184,7 @@ import { formatPlayerName } from '~/utils/playerNames'
 
 const { displayName } = usePlayerNames()
 
-// embers: red glow and sparks radiating from behind the podium (dashboard only).
+// embers: the leader's card burns (dashboard only).
 // carousel: a card for every player instead of the podium (/players only).
 defineProps<{ embers?: boolean, carousel?: boolean }>()
 
@@ -462,7 +466,7 @@ function onCommanderMove(event: MouseEvent) {
 <style lang="scss" scoped>
 // ── Podium ────────────────────────────────────────────────────────────────────
 
-// The ember layer reaches well past the podium; clip it sideways so it never
+// The leader's glow reaches past the podium; clip it sideways so it never
 // adds a horizontal scrollbar (clip, unlike hidden, keeps overflow-y visible).
 .player-roster--embers {
   overflow-x: clip;
@@ -530,6 +534,49 @@ function onCommanderMove(event: MouseEvent) {
       --metal: #e9a774;
       --metal-dark: #6b3c1d;
     }
+
+    // The leader smoulders: a red glow throbbing unevenly round the card, like a forge.
+    &--lit {
+      animation: podium-smoulder 2.4s ease-in-out infinite;
+    }
+  }
+
+  // Embers rising from the coals at the foot of the card, through the portrait;
+  // the name and figures stay on top.
+  &__fire {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+
+    :deep(.play-embers__heat) {
+      top: 45%;
+      opacity: 0.7;
+      mix-blend-mode: screen;
+    }
+  }
+
+  // A tongue of fire running round the edge: smouldering tail, hot orange head.
+  &__flame {
+    position: absolute;
+    inset: -1px;
+    z-index: 2;
+    padding: 2px;
+    background: conic-gradient(
+      from var(--podium-flame-angle),
+      transparent 0deg,
+      transparent 160deg,
+      rgba($color-primary-dark, 0.6) 230deg,
+      rgba($color-primary, 0.9) 290deg,
+      $color-primary-light 330deg,
+      #f48034 352deg,
+      transparent 360deg
+    );
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+    animation: podium-flame 3.2s linear infinite;
+    pointer-events: none;
   }
 
   &__portrait {
@@ -957,8 +1004,41 @@ function onCommanderMove(event: MouseEvent) {
   }
 }
 
+@property --podium-flame-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes podium-flame {
+  to { --podium-flame-angle: 360deg; }
+}
+
+// The card's own drop shadow stays under the glow.
+@keyframes podium-smoulder {
+  0%, 100% {
+    box-shadow: 0 20px 40px -18px rgba(0, 0, 0, 0.95), inset 0 0 8px rgba($color-primary-light, 0.2), 0 0 14px rgba($color-primary, 0.4);
+  }
+  30% {
+    box-shadow: 0 20px 40px -18px rgba(0, 0, 0, 0.95), inset 0 0 14px rgba($color-primary-light, 0.35), 0 0 30px rgba($color-primary-light, 0.55);
+  }
+  45% {
+    box-shadow: 0 20px 40px -18px rgba(0, 0, 0, 0.95), inset 0 0 10px rgba($color-primary-light, 0.25), 0 0 18px rgba($color-primary, 0.45);
+  }
+  70% {
+    box-shadow: 0 20px 40px -18px rgba(0, 0, 0, 0.95), inset 0 0 16px rgba(#f48034, 0.3), 0 0 36px rgba($color-primary-light, 0.6);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .podium__card--lit,
+  .podium__flame {
+    animation: none;
+  }
+}
+
 @media (max-width: $breakpoint-md) {
-  // The podium spans the screen here and clips the embers itself.
+  // The podium spans the screen here and clips the leader's glow itself.
   .player-roster--embers {
     overflow-x: visible;
   }

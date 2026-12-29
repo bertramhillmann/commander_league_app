@@ -401,6 +401,22 @@ const diff = computed(() => expected.value - reached.value)
   opacity: 0.3;
 }
 
+// Wide screens: off to the title's side and turned towards the panel, its far edge on the
+// left and its near edge rising on the right, the fade following it.
+@media (min-width: $breakpoint-lg) {
+  .standings {
+    perspective-origin: 62% 50%;
+    mask-image: radial-gradient(ellipse 50% 56% at 62% 50%, #000 40%, transparent 92%);
+  }
+
+  .standings__table {
+    left: 62%;
+    // Narrower, so the near edge with the ratings stays on screen.
+    width: min(64rem, 70vw);
+    transform: rotateY(-26deg) rotateX(6deg);
+  }
+}
+
 .standings__head,
 .standings__row {
   display: grid;

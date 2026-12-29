@@ -74,32 +74,39 @@ body.backdrop-plain::after {
   opacity: 0.6;
 }
 
-// Pages that set `bodyAttrs: { class: 'backdrop-tavern' }` (the shop): a dark
-// walnut table of staggered planks under a candle hung above the page, so the
-// shop feels like a merchant's counter in an inn. The grain is SVG noise
-// stretched along the planks and wavered by a second noise; each plank has its
-// own seed, and the planks are tiled in userSpace so the warp does not leave a
-// seam where the 1200px tile repeats.
+// Pages that set `bodyAttrs: { class: 'backdrop-tavern' }` (the shop): the far,
+// out-of-focus back room of an inn: candle and ember lights blurred to bokeh in a
+// red-black haze, with two dark beams. The table in front is ShopTavernTable.
 body.backdrop-tavern::before {
   background:
-    // candlelight from above, a faint ember glow off the hearth below
-    radial-gradient(60% 42% at 50% -6%, rgba($color-accent, 0.16), transparent 70%),
-    radial-gradient(45% 30% at 50% 4%, rgba(255, 190, 110, 0.07), transparent 70%),
-    radial-gradient(80% 40% at 50% 108%, rgba($color-primary, 0.14), transparent 70%),
-    // the table falls into shadow towards the edges
-    radial-gradient(ellipse 75% 85% at 50% 45%, rgba(0, 0, 0, 0.38) 0%, rgba(0, 0, 0, 0.55) 55%, rgba(2, 1, 1, 0.92) 100%),
-    // plank gaps, with a worn gilt edge catching the light
-    repeating-linear-gradient(180deg, rgba($color-accent, 0.045) 0 1px, transparent 1px 176px, rgba(0, 0, 0, 0.75) 176px 180px),
-    // planks of slightly different stain
-    repeating-linear-gradient(180deg, transparent 0 180px, rgba(0, 0, 0, 0.18) 180px 360px, rgba(80, 30, 10, 0.1) 360px 540px),
-    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='1200' height='540'><filter id='p0' filterUnits='userSpaceOnUse' primitiveUnits='userSpaceOnUse' x='-120' y='-60' width='1440' height='300'><feTurbulence x='0' y='0' width='1200' height='180' type='fractalNoise' baseFrequency='0.0018 0.07' numOctaves='5' seed='11' stitchTiles='stitch'/><feTile result='g'/><feTurbulence x='0' y='0' width='1200' height='180' type='fractalNoise' baseFrequency='0.006 0.02' numOctaves='2' seed='31' stitchTiles='stitch'/><feTile result='w'/><feDisplacementMap in='g' in2='w' scale='26' xChannelSelector='R' yChannelSelector='G'/><feColorMatrix x='0' y='0' width='1200' height='180' values='0 0 0 0 0.460  0 0 0 0 0.280  0 0 0 0 0.140  1.6 0 0 0 -0.62'/></filter><rect y='0' width='1200' height='180' filter='url(%23p0)'/><rect x='380' y='0' width='3' height='180' fill='rgba(0,0,0,0.7)'/><rect x='383' y='0' width='1' height='180' fill='rgba(227,173,92,0.06)'/><filter id='p1' filterUnits='userSpaceOnUse' primitiveUnits='userSpaceOnUse' x='-120' y='120' width='1440' height='300'><feTurbulence x='0' y='180' width='1200' height='180' type='fractalNoise' baseFrequency='0.0018 0.07' numOctaves='5' seed='5' stitchTiles='stitch'/><feTile result='g'/><feTurbulence x='0' y='180' width='1200' height='180' type='fractalNoise' baseFrequency='0.006 0.02' numOctaves='2' seed='25' stitchTiles='stitch'/><feTile result='w'/><feDisplacementMap in='g' in2='w' scale='26' xChannelSelector='R' yChannelSelector='G'/><feColorMatrix x='0' y='180' width='1200' height='180' values='0 0 0 0 0.391  0 0 0 0 0.238  0 0 0 0 0.119  1.6 0 0 0 -0.62'/></filter><rect y='180' width='1200' height='180' filter='url(%23p1)'/><rect x='930' y='180' width='3' height='180' fill='rgba(0,0,0,0.7)'/><rect x='933' y='180' width='1' height='180' fill='rgba(227,173,92,0.06)'/><filter id='p2' filterUnits='userSpaceOnUse' primitiveUnits='userSpaceOnUse' x='-120' y='300' width='1440' height='300'><feTurbulence x='0' y='360' width='1200' height='180' type='fractalNoise' baseFrequency='0.0018 0.07' numOctaves='5' seed='23' stitchTiles='stitch'/><feTile result='g'/><feTurbulence x='0' y='360' width='1200' height='180' type='fractalNoise' baseFrequency='0.006 0.02' numOctaves='2' seed='43' stitchTiles='stitch'/><feTile result='w'/><feDisplacementMap in='g' in2='w' scale='26' xChannelSelector='R' yChannelSelector='G'/><feColorMatrix x='0' y='360' width='1200' height='180' values='0 0 0 0 0.506  0 0 0 0 0.308  0 0 0 0 0.154  1.6 0 0 0 -0.62'/></filter><rect y='360' width='1200' height='180' filter='url(%23p2)'/><rect x='140' y='360' width='3' height='180' fill='rgba(0,0,0,0.7)'/><rect x='143' y='360' width='1' height='180' fill='rgba(227,173,92,0.06)'/><filter id='f' x='0' y='0' width='100%' height='100%'><feTurbulence type='fractalNoise' baseFrequency='0.004 0.45' numOctaves='2' seed='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.02  0 0 0 0 0.01  0 0 0 0 0  2.6 0 0 0 -1.0'/></filter><rect width='100%' height='100%' filter='url(%23f)'/></svg>") center top / 1200px 540px repeat;
-  background-color: #1b100a;
+    // candles and embers, out of focus
+    radial-gradient(circle 34px at 14% 22%, rgba(255, 168, 92, 0.3) 0%, rgba(255, 168, 92, 0.24) 55%, rgba(255, 168, 92, 0) 100%),
+    radial-gradient(circle 18px at 23% 31%, rgba(255, 168, 92, 0.38) 0%, rgba(255, 168, 92, 0.30) 55%, rgba(255, 168, 92, 0) 100%),
+    radial-gradient(circle 26px at 36% 17%, rgba(196, 42, 30, 0.32) 0%, rgba(196, 42, 30, 0.26) 55%, rgba(196, 42, 30, 0) 100%),
+    radial-gradient(circle 14px at 47% 27%, rgba(255, 168, 92, 0.42) 0%, rgba(255, 168, 92, 0.34) 55%, rgba(255, 168, 92, 0) 100%),
+    radial-gradient(circle 22px at 55% 21%, rgba(255, 168, 92, 0.3) 0%, rgba(255, 168, 92, 0.24) 55%, rgba(255, 168, 92, 0) 100%),
+    radial-gradient(circle 40px at 63% 13%, rgba(196, 42, 30, 0.22) 0%, rgba(196, 42, 30, 0.18) 55%, rgba(196, 42, 30, 0) 100%),
+    radial-gradient(circle 16px at 71% 29%, rgba(255, 168, 92, 0.36) 0%, rgba(255, 168, 92, 0.29) 55%, rgba(255, 168, 92, 0) 100%),
+    radial-gradient(circle 28px at 81% 19%, rgba(255, 168, 92, 0.26) 0%, rgba(255, 168, 92, 0.21) 55%, rgba(255, 168, 92, 0) 100%),
+    radial-gradient(circle 20px at 89% 33%, rgba(196, 42, 30, 0.34) 0%, rgba(196, 42, 30, 0.27) 55%, rgba(196, 42, 30, 0) 100%),
+    radial-gradient(circle 24px at 7% 38%, rgba(196, 42, 30, 0.24) 0%, rgba(196, 42, 30, 0.19) 55%, rgba(196, 42, 30, 0) 100%),
+    radial-gradient(circle 12px at 30% 42%, rgba(255, 168, 92, 0.3) 0%, rgba(255, 168, 92, 0.24) 55%, rgba(255, 168, 92, 0) 100%),
+    radial-gradient(circle 14px at 76% 44%, rgba(227, 173, 92, 0.26) 0%, rgba(227, 173, 92, 0.21) 55%, rgba(227, 173, 92, 0) 100%),
+    radial-gradient(circle 18px at 42% 8%, rgba(227, 173, 92, 0.18) 0%, rgba(227, 173, 92, 0.14) 55%, rgba(227, 173, 92, 0) 100%),
+    radial-gradient(circle 30px at 95% 12%, rgba(255, 168, 92, 0.18) 0%, rgba(255, 168, 92, 0.14) 55%, rgba(255, 168, 92, 0) 100%),
+    radial-gradient(circle 10px at 59% 40%, rgba(255, 168, 92, 0.32) 0%, rgba(255, 168, 92, 0.26) 55%, rgba(255, 168, 92, 0) 100%),
+    // a red haze around the lights, a touch of candle gold at its heart
+    radial-gradient(70% 38% at 50% 24%, rgba($color-primary, 0.22), transparent 72%),
+    radial-gradient(40% 22% at 50% 22%, rgba($color-accent, 0.06), transparent 70%),
+    // two beams, blurred
+    linear-gradient(90deg, transparent 17%, rgba(0, 0, 0, 0.55) 20%, transparent 23%, transparent 76%, rgba(0, 0, 0, 0.5) 79%, transparent 82%),
+    linear-gradient(180deg, #0d0505 0%, #080303 55%, #030202 100%);
   background-blend-mode: normal;
 }
 
-// Lighter grain, so the wood keeps its warmth.
+// Lighter grain over the soft lights.
 body.backdrop-tavern::after {
-  opacity: 0.18;
+  opacity: 0.25;
 }
 
 // Film grain + heavy vignette.
