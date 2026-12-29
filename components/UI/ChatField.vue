@@ -1,7 +1,8 @@
 <template>
-  <!-- The chat's text field. In a quick trade ("trade: …") its [brackets] offer the cards of the
-       player's own cardpool, and after "vs." those of the other player's.
-       In a quick game ("game: …") its @ offers the players who are online. -->
+  <!-- The chat's text field. An @ at its start offers the commands. In a quick trade ("@trade: …") its
+       [brackets] offer the cards of the player's own cardpool, and after "vs." those of the other
+       player's; "@deck: [" offers the player's decks and "@ticket: [" the types of ticket.
+       In a quick game ("@game: …") its @ offers the players who are online. -->
   <div class="chat-field">
     <div v-if="open || note" class="chat-field__menu">
       <p class="chat-field__side">{{ sideLabel }}</p>
@@ -18,6 +19,7 @@
           @mousemove="highlighted = index"
         >
           <IconsLPointIcon v-if="option.points" :size="13" />{{ option.label }}
+          <small v-if="option.hint" class="chat-field__hint">{{ option.hint }}</small>
         </li>
       </ul>
       <p v-else class="chat-field__note" role="status">{{ note }}</p>
@@ -45,11 +47,13 @@
 </template>
 
 <script setup lang="ts">
-import { isTradableCard, type CardpoolResponse } from '~/utils/cardpool'
+import { deckDisplayName, isTradableCard, type CardpoolResponse } from '~/utils/cardpool'
 import { MAX_CHAT_LENGTH } from '~/utils/chat'
+import { chatCommands, commandBracketToken, commandInsert, commandToken } from '~/utils/chatCommands'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { parseQuickGame, quickGameToken, startsQuickGame } from '~/utils/quickGame'
 import { isQuickTradePoints, quickTradeSuggestions, quickTradeToken, startsQuickTrade, type QuickTradeToken } from '~/utils/quickTrade'
+import { TICKET_CATEGORIES, TICKET_CATEGORY_LABELS } from '~/utils/tickets'
 
 const props = defineProps<{
   modelValue: string
@@ -62,12 +66,18 @@ const emit = defineEmits<{ 'update:modelValue': [value: string], submit: [] }>()
 
 const MAX_OPTIONS = 6
 
-const { user } = useAuth()
+const { user, isAdmin } = useAuth()
 const { cardpoolChange } = useRealtimeNotifications()
 
 const listId = `${useId()}-options`
 const field = ref<HTMLTextAreaElement | null>(null)
-defineExpose({ focus: () => field.value?.focus() })
+/** `caret`: where to put it, for a text just written into the field. */
+function focus(caret?: number) {
+  field.value?.focus()
+  if (caret !== undefined) field.value?.setSelectionRange(caret, caret)
+  readToken()
+}
+defineExpose({ focus })
 
 // ── The two cardpools, loaded once a quick trade is being written ────────────
 
@@ -110,16 +120,33 @@ watch(() => cardpoolChange.value.seq, () => {
 
 // ── Suggestions ──────────────────────────────────────────────────────────────
 
-type PlayerToken = { query: string, start: number, end: number, side: 'players' }
-type Option = { value: string, label: string, points?: boolean }
+type OtherToken = { query: string, start: number, end: number, side: 'players' | 'commands' | 'deck' | 'ticket' }
+type Option = { value: string, label: string, hint?: string, points?: boolean }
+
+/** The player's own decks, for "@deck: [": by the commander they are listed under, which tells them apart. */
+const decks = ref<Option[] | null>(null)
+let decksRequest = 0
+const sharing = computed(() => /^\s*@deck\s*:/i.test(props.modelValue))
+watch([user, sharing], async ([name, active], [previousName]) => {
+  if (name !== previousName) decks.value = null
+  if (!active || !name) return
+  const request = ++decksRequest
+  const response = await $fetch<CardpoolResponse>(`/api/players/${encodeURIComponent(name)}/cardpool`).catch(() => null)
+  if (!response || request !== decksRequest) return
+  decks.value = (response.decks ?? []).filter((deck) => deck.cards.length).map((deck) => ({
+    value: deck.commanderName,
+    label: deck.commanderName,
+    ...(deckDisplayName(deck) !== deck.commanderName ? { hint: deckDisplayName(deck) } : {}),
+  }))
+}, { immediate: true })
 
 const { taggable, onlinePlayers } = useQuickGame()
 const { ensureRoster } = useGameComments()
 // So that a player who is not online is told apart from a name nobody has.
 watch(() => startsQuickGame(props.modelValue), (gaming) => gaming && void ensureRoster(), { immediate: true })
 
-/** The open bracket, or the @, the caret stands in. */
-const token = ref<QuickTradeToken | PlayerToken | null>(null)
+/** The open bracket, the @ or the command the caret stands in. */
+const token = ref<QuickTradeToken | OtherToken | null>(null)
 const highlighted = ref(0)
 
 const options = computed<Option[]>(() => {
@@ -134,18 +161,38 @@ const options = computed<Option[]>(() => {
       .slice(0, MAX_OPTIONS)
       .map((player) => ({ value: player.displayName, label: player.displayName }))
   }
+  if (current.side === 'commands') {
+    return chatCommands(isAdmin.value)
+      .filter((command) => command.name.startsWith(current.query))
+      // The one written in full first: "@ticket" before "@tickets".
+      .sort((left, right) => Number(right.name === current.query) - Number(left.name === current.query))
+      .map((command) => ({ value: commandInsert(command), label: `@${command.name}`, hint: command.hint }))
+  }
+  if (current.side === 'deck' || current.side === 'ticket') {
+    const query = current.query.trim().toLowerCase()
+    const all: Option[] = current.side === 'deck' ? decks.value ?? [] : TICKET_CATEGORIES.map((value) => ({ value, label: value, hint: TICKET_CATEGORY_LABELS[value] }))
+    return all.filter((option) => `${option.label} ${option.hint ?? ''}`.toLowerCase().includes(query)).slice(0, MAX_OPTIONS)
+  }
   return quickTradeSuggestions(current.query, pools[current.side] ?? [], MAX_OPTIONS)
     .map((value) => (isQuickTradePoints(value) ? { value, label: `${value} L-Points`, points: true } : { value, label: value }))
 })
 const open = computed(() => options.value.length > 0)
 const sideLabel = computed(() => {
-  if (token.value?.side === 'players') return 'Online players'
+  switch (token.value?.side) {
+    case 'players': return 'Online players'
+    case 'commands': return 'Commands'
+    case 'deck': return 'Your decks'
+    case 'ticket': return 'Type of ticket'
+  }
   return token.value?.side === 'gets' ? `You get from ${props.otherName}` : 'You give'
 })
 const note = computed(() => {
   const current = token.value
   if (!current || open.value) return ''
   if (current.side === 'players') return current.query.trim() ? 'Nobody online by that name' : 'Nobody else is online and free'
+  if (current.side === 'commands') return ''
+  if (current.side === 'ticket') return 'No such type'
+  if (current.side === 'deck') return decks.value ? 'No such deck of yours' : 'Loading decks…'
   if (!current.query.trim()) return ''
   if (!pools[current.side]) return 'Loading cards…'
   return current.side === 'gives' ? 'Not in your cardpool' : `Not in ${props.otherName}'s cardpool`
@@ -155,8 +202,13 @@ function readToken() {
   const element = field.value
   let next: typeof token.value = null
   if (element && element.selectionStart === element.selectionEnd) {
-    const player = quickGameToken(element.value, element.selectionStart, taggable.value)
-    next = player ? { ...player, side: 'players' } : quickTradeToken(element.value, element.selectionStart)
+    const { value, selectionStart: caret } = element
+    const command = commandToken(value, caret)
+    const bracket = commandBracketToken(value, caret)
+    const player = quickGameToken(value, caret, taggable.value)
+    if (command) next = { ...command, side: 'commands' }
+    else if (bracket) next = { query: bracket.query, start: bracket.start, end: bracket.end, side: bracket.of }
+    else next = player ? { ...player, side: 'players' } : quickTradeToken(value, caret)
   }
   if (next?.query !== token.value?.query || next?.start !== token.value?.start) highlighted.value = 0
   token.value = next
@@ -178,9 +230,10 @@ function pick(option: Option) {
   if (!current || !element) return
   let rest = element.value.slice(current.end)
   // A bracket already closed by hand is not closed twice.
-  if (current.side !== 'players' && rest.startsWith(']')) rest = rest.slice(1)
-  const name = current.side === 'players' ? `@${option.value}` : `[${option.value}]`
-  const inserted = /^[\s.,;+&]/.test(rest) ? name : `${name} `
+  const inBrackets = current.side !== 'players' && current.side !== 'commands'
+  if (inBrackets && rest.startsWith(']')) rest = rest.slice(1)
+  const name = inBrackets ? `[${option.value}]` : current.side === 'players' ? `@${option.value}` : option.value
+  const inserted = current.side === 'commands' || /^[\s.,;+&]/.test(rest) ? name : `${name} `
   const value = element.value.slice(0, current.start) + inserted + rest
   if (value.length > MAX_CHAT_LENGTH) return
   emit('update:modelValue', value)
@@ -189,6 +242,9 @@ function pick(option: Option) {
   void nextTick(() => {
     element.focus()
     element.setSelectionRange(caret, caret)
+    readToken()
+    // On with the next thing it asks for, but the menu does not open for what was just picked.
+    if (token.value?.side === 'commands') token.value = null
   })
 }
 
@@ -201,6 +257,7 @@ function onKeydown(event: KeyboardEvent) {
       event.preventDefault()
       const step = event.key === 'ArrowDown' ? 1 : -1
       highlighted.value = (highlighted.value + step + options.value.length) % options.value.length
+      void nextTick(() => document.getElementById(`${listId}-${highlighted.value}`)?.scrollIntoView({ block: 'nearest' }))
       return
     }
     if (plainEnter || (event.key === 'Tab' && !event.shiftKey)) {
@@ -274,6 +331,10 @@ function onKeyup(event: KeyboardEvent) {
 }
 
 .chat-field__options {
+  max-height: 15rem;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba($color-accent, 0.3) transparent;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -289,6 +350,12 @@ function onKeyup(event: KeyboardEvent) {
     background: rgba($color-accent, 0.16);
     color: $color-accent-light;
   }
+}
+
+.chat-field__hint {
+  margin-left: 6px;
+  color: $color-text-muted;
+  font-size: $font-size-xs;
 }
 
 .chat-field__note {

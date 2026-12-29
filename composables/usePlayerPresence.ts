@@ -16,6 +16,7 @@ export const PRESENCE_LABELS: Record<PlayerPresence, string> = {
 export function usePlayerPresence() {
   const { active, playing, connected } = useReadyPod()
   const { onlinePlayers } = useRealtimeNotifications()
+  const { user } = useAuth()
 
   const states = computed(() => {
     const map = new Map<string, PlayerPresence>()
@@ -35,5 +36,11 @@ export function usePlayerPresence() {
     return ['online', 'away'].includes(presenceOf(name))
   }
 
-  return { presenceOf, isReachable }
+  /** No other player is online (away does not count). False until the lists arrived: you are on them, and looking at the app. */
+  function isAlone() {
+    const own = normalizeDeckIdentityKey(user.value ?? '')
+    return ['online', 'playing'].includes(presenceOf(own)) && ![...states.value].some(([key, presence]) => key !== own && presence !== 'away')
+  }
+
+  return { presenceOf, isReachable, isAlone }
 }

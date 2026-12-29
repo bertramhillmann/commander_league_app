@@ -106,6 +106,10 @@ watch(() => notifications.value.filter((item) => item.type === 'game.submitted' 
   void onPendingGameDecided(approved)
 })
 
+// Decided in the admin popup, over this page. It works the league out again itself.
+const { decisions } = useAdminPopup()
+watch(decisions, () => void onPendingGameDecided(false))
+
 const displayGames = computed(() => {
   // League games are already sorted for display.
   if (!isAdmin.value || (hiddenGames.value ?? []).length === 0) return games.value

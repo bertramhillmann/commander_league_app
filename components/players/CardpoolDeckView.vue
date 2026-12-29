@@ -18,6 +18,16 @@
       <button
         type="button"
         class="deck-view__button"
+        title="Mana curve, card types, colours and test hands"
+        :disabled="deck.cards.length === 0"
+        @click="statsOpen = true"
+      >
+        Deck stats
+      </button>
+
+      <button
+        type="button"
+        class="deck-view__button"
         title="Give this deck its own name, to tell it apart from other decks with the same commander"
         @click="emit('rename')"
       >
@@ -81,23 +91,35 @@
         <button type="submit" class="deck-view__button" :disabled="!newGroupName.trim()">Add group</button>
       </form>
 
-      <button type="button" class="deck-view__button" @click="setAllCollapsed(!allCollapsed)">
-        {{ allCollapsed ? 'Expand all' : 'Collapse all' }}
-      </button>
+      <!-- Not about the deck itself: how it is shown here, and what to do with its list. -->
+      <div class="deck-view__tools">
+        <button type="button" class="deck-view__tool" @click="setAllCollapsed(!allCollapsed)">
+          <svg viewBox="0 0 16 16" class="deck-view__tool-icon" aria-hidden="true">
+            <path :d="allCollapsed ? 'M4 6l4-4 4 4M4 10l4 4 4-4' : 'M4 2l4 4 4-4M4 14l4-4 4 4'" />
+          </svg>
+          {{ allCollapsed ? 'Expand all' : 'Collapse all' }}
+        </button>
 
-      <button
-        type="button"
-        class="deck-view__button"
-        :class="{ 'deck-view__button--active': addMode }"
-        :aria-pressed="addMode"
-        @click="addMode = !addMode"
-      >
-        {{ addMode ? 'Done adding' : 'Add cards' }}
-      </button>
+        <button
+          type="button"
+          class="deck-view__tool"
+          :class="{ 'deck-view__tool--active': addMode }"
+          :aria-pressed="addMode"
+          @click="addMode = !addMode"
+        >
+          <svg viewBox="0 0 16 16" class="deck-view__tool-icon" aria-hidden="true">
+            <path :d="addMode ? 'M3 8.5l3.5 3.5L13 4.5' : 'M8 3v10M3 8h10'" />
+          </svg>
+          {{ addMode ? 'Done adding' : 'Add cards' }}
+        </button>
 
-      <button type="button" class="deck-view__button" title="Download this deck as a comma separated list" @click="emit('export')">
-        Export CSV
-      </button>
+        <button type="button" class="deck-view__tool" title="Download this deck as a comma separated list" @click="emit('export')">
+          <svg viewBox="0 0 16 16" class="deck-view__tool-icon" aria-hidden="true">
+            <path d="M8 2v8M4.5 7L8 10.5 11.5 7M3 13.5h10" />
+          </svg>
+          Export CSV
+        </button>
+      </div>
 
       <span class="deck-view__status" :class="`deck-view__status--${saveState ?? 'idle'}`" aria-live="polite">
         {{ saveStateLabel }}
@@ -285,6 +307,8 @@
       @select="onCardMenuSelect"
       @close="closeCardMenu"
     />
+
+    <PlayersCardpoolDeckStats :open="statsOpen" :deck="deck" :entries="entries" @close="statsOpen = false" />
   </div>
 </template>
 
@@ -351,6 +375,7 @@ const emit = defineEmits<{
 }>()
 
 const addMode = ref(false)
+const statsOpen = ref(false)
 const newGroupName = ref('')
 const renamingGroup = ref<string | null>(null)
 const renameValue = ref('')
@@ -970,6 +995,51 @@ $faulty-color: #e0605a;
         color: $color-text-inverse;
       }
     }
+  }
+
+  // Quiet, borderless and with an icon, on one shared plate: not to be taken for the deck's own buttons.
+  &__tools {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 2px;
+    border-radius: $border-radius-full;
+    background: rgba(255, 255, 255, 0.06);
+  }
+
+  &__tool {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    border: 0;
+    border-radius: $border-radius-full;
+    background: transparent;
+    color: $color-text-muted;
+    font-family: $font-family-base;
+    font-size: $font-size-sm;
+    cursor: pointer;
+    transition: background $transition-fast, color $transition-fast;
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.08);
+      color: $color-text;
+    }
+
+    &--active {
+      background: rgba($color-accent, 0.16);
+      color: $color-accent-light;
+    }
+  }
+
+  &__tool-icon {
+    width: 13px;
+    height: 13px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
 
   &__status {

@@ -1127,6 +1127,10 @@ watch(witnessOptions, (options) => {
 const { pendingLoosters, refreshPendingLoosters } = usePendingLoosters()
 const decidingWitnessId = ref('')
 
+// Decided in the admin popup, over this page.
+const { decisions } = useAdminPopup()
+watch(decisions, () => void Promise.all([refreshPendingLoosters(), loadPurchases()]))
+
 /** The witness confirms while it waits for them; admins confirm any pending Looster but their own. */
 function canConfirmLooster(purchase: LoosterPurchaseRecord) {
   const witness = purchase.witness

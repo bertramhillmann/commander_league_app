@@ -8,7 +8,7 @@ import { settleReadyTrade } from './trades'
 import { cardNameKey, isTradableCard, untradableReason, type TradeCard } from '~/utils/cardpool'
 import type { QuickTradeStatus } from '~/utils/quickTrade'
 
-// Quick trades: offered in the chat ("trade: [card] vs. [card] [1000]") and completed as
+// Quick trades: offered in the chat ("@trade: [card] vs. [card] [1000]") and completed as
 // soon as the other player confirms. The terms never change, so the offer counts as its
 // writer's confirmation.
 

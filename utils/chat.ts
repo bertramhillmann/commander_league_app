@@ -1,5 +1,19 @@
 import type { QuickTradeOffer } from './quickTrade'
 
+/** A deck its owner lets the other player look at, once (server/utils/deckShares). */
+export interface SharedDeckOffer {
+  /** What the deck is called. */
+  label: string
+  /** The other player has looked at it. */
+  opened?: boolean
+}
+
+/** What one player reminds the other of: trades the other still has to do something in. */
+export interface TradeReminder {
+  tradeId: string
+  text: string
+}
+
 /**
  * Chat between two players. Messages only pass through the server (server/utils/chat):
  * they are kept in the browsers of the two players (composables/useChat), never in the database.
@@ -17,6 +31,9 @@ export interface ChatMessage {
   sentAt: string
   /** A quick trade offered with this message, whose id is then the offer's. */
   trade?: QuickTradeOffer
+  /** A deck shared with this message, whose id is then the share's. */
+  deck?: SharedDeckOffer
+  reminders?: TradeReminder[]
 }
 
 /** offline: the other player is not connected. busy: too many messages at once. */

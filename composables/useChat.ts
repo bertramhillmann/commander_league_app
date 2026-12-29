@@ -1,7 +1,9 @@
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { normalizeChatText, type ChatFailure, type ChatMessage } from '~/utils/chat'
 import type { QuickTradeStatus } from '~/utils/quickTrade'
-import type { TaskGroup } from '~/utils/tasks'
+import { adminTaskKey, type AdminTask } from '~/utils/adminTasks'
+import type { ChatNote } from '~/utils/chatNotes'
+import { FBLTHP, fblthpReply } from '~/utils/fblthp'
 
 /**
  * Chats with other players. The server only passes messages on (server/utils/chat): what was
@@ -10,15 +12,16 @@ import type { TaskGroup } from '~/utils/tasks'
 
 /**
  * state: only on your own messages, until they arrived. lost: there was no connection.
- * tasks: not a message but the answer to "@tasks", which only this browser has.
+ * note: not a message but the answer to a command, which only this browser has.
  */
-export type StoredChatMessage = ChatMessage & { state?: 'sending' | 'lost' | ChatFailure, tasks?: TaskGroup[] }
+export type StoredChatMessage = ChatMessage & { state?: 'sending' | 'lost' | ChatFailure, note?: ChatNote }
 /** Messages by the other player's key, oldest first. */
 type Conversations = Record<string, StoredChatMessage[]>
 type ChatTab = { key: string, name: string }
 
 const MAX_KEPT = 300
 const RECEIPT_MS = 10_000
+const FBLTHP_REPLY_MS = 700
 
 // One chat window for the app. Filled in the browser only.
 const chat = {
@@ -30,6 +33,8 @@ const chat = {
   unread: ref<Record<string, number>>({}),
   /** Goes up when the player opens a chat, to put the cursor into the text field. */
   focusRequests: ref(0),
+  /** The window as it was when it was closed, for Enter to open it again. */
+  closed: shallowRef<{ tabs: ChatTab[], active: string } | null>(null),
 }
 // The signed-in player's key. Players sharing a browser do not see each other's chats.
 let owner = ''
@@ -44,7 +49,10 @@ function read(): Conversations {
   if (!storageWorks) return { ...chat.conversations.value }
   try {
     const stored = JSON.parse(localStorage.getItem(messagesKey()) ?? '{}')
-    return stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {}
+    if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {}
+    // Without a text: a list of tasks as it was kept at first.
+    return Object.fromEntries(Object.entries(stored as Conversations)
+      .map(([key, messages]) => [key, Array.isArray(messages) ? messages.filter(message => message.text) : []]))
   } catch {
     return {}
   }
@@ -69,6 +77,26 @@ function update(key: string, change: (messages: StoredChatMessage[]) => StoredCh
 
 const setState = (key: string, id: string, state: StoredChatMessage['state']) =>
   update(key, messages => messages.map(message => (message.id === id && message.state ? { ...message, state } : message)))
+
+const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`
+
+/** Writes a message of Fblthp's (utils/fblthp) into his chat. A greeting takes the place of one nobody answered. */
+export function fblthpSays(text: string, greeting = false) {
+  const isGreeting = (message?: StoredChatMessage) => Boolean(message?.id.startsWith('greeting-'))
+  update(FBLTHP.key, list => [...(greeting && isGreeting(list.at(-1)) ? list.slice(0, -1) : list), {
+    id: `${greeting ? 'greeting-' : ''}${newId()}`, from: FBLTHP.key, to: owner, fromName: FBLTHP.name, text, sentAt: new Date().toISOString(),
+  }])
+}
+
+/** The player this browser keeps the newest messages with, if any. */
+function latestChat(): ChatTab | undefined {
+  const [latest] = Object.entries(chat.conversations.value)
+    .filter(([key, messages]) => key !== FBLTHP.key && messages.length)
+    .sort(([, left], [, right]) => Date.parse(right.at(-1)!.sentAt) - Date.parse(left.at(-1)!.sentAt))
+  if (!latest) return undefined
+  const [key, messages] = latest
+  return { key, name: messages.findLast(message => message.from === key)?.fromName ?? key }
+}
 
 function addTab(key: string, name: string) {
   if (!chat.tabs.value.some(tab => tab.key === key)) chat.tabs.value = [...chat.tabs.value, { key, name }]
@@ -114,8 +142,29 @@ export function receiveQuickTradeAnswer({ id, from, to, status, tradeId }: { id:
     : message)))
 }
 
+/** The other player had their look at a deck shared in the chat. */
+export function receiveDeckOpened({ id, from, to }: { id: string, from: string, to: string }) {
+  update(from === owner ? to : from, messages => messages.map(message => (message.id === id && message.deck
+    ? { ...message, deck: { ...message.deck, opened: true } }
+    : message)))
+}
+
+/** An admin finished this task in the admin popup: the notes that list it, in any chat, say so. */
+export function markAdminTaskDone(task: AdminTask) {
+  const lists = (note?: ChatNote) => note?.groups.some(group => group.entries.some(entry => entry.adminTask && adminTaskKey(entry.adminTask) === adminTaskKey(task)))
+  for (const [key, messages] of Object.entries(chat.conversations.value)) {
+    if (!messages.some(message => lists(message.note))) continue
+    update(key, list => list.map(message => (message.note && lists(message.note)
+      ? { ...message, note: { ...message.note, groups: message.note.groups.map(group => ({
+          ...group,
+          entries: group.entries.map(entry => (entry.adminTask && adminTaskKey(entry.adminTask) === adminTaskKey(task) ? { ...entry, done: 'Done' } : entry)),
+        })) } }
+      : message)))
+  }
+}
+
 function loadWindow() {
-  let stored: { tabs?: ChatTab[], active?: string, open?: boolean, unread?: Record<string, number> } = {}
+  let stored: { tabs?: ChatTab[], active?: string, open?: boolean, unread?: Record<string, number>, closed?: typeof chat.closed.value } = {}
   try {
     stored = JSON.parse(sessionStorage.getItem(windowKey()) ?? '{}') ?? {}
   } catch {
@@ -125,6 +174,7 @@ function loadWindow() {
   chat.active.value = chat.tabs.value.some(tab => tab.key === stored.active) ? stored.active! : chat.tabs.value[0]?.key ?? ''
   chat.open.value = Boolean(stored.open && chat.active.value)
   chat.unread.value = stored.unread ?? {}
+  chat.closed.value = stored.closed ?? null
 }
 
 /** Called once, by app.vue. */
@@ -142,6 +192,7 @@ export function startChat() {
       chat.active.value = ''
       chat.open.value = false
       chat.unread.value = {}
+      chat.closed.value = null
     }
     // Still on their way when the page was closed: nobody waits for their receipt any more.
     const stale = Date.now() - RECEIPT_MS
@@ -153,10 +204,10 @@ export function startChat() {
   }, { immediate: true })
 
   // The window survives a reload, in this browser tab only.
-  watch([chat.tabs, chat.active, chat.open, chat.unread], ([tabs, active, open, unread]) => {
+  watch([chat.tabs, chat.active, chat.open, chat.unread, chat.closed], ([tabs, active, open, unread, closed]) => {
     if (!owner) return
     try {
-      sessionStorage.setItem(windowKey(), JSON.stringify({ tabs, active, open, unread }))
+      sessionStorage.setItem(windowKey(), JSON.stringify({ tabs, active, open, unread, closed }))
     } catch {
       // It then starts closed after a reload.
     }
@@ -195,17 +246,49 @@ export function useChat() {
 
   /** Closes the window. Only chats with something unread are still there when it opens again. */
   function close() {
+    chat.closed.value = { tabs: tabs.value, active: active.value }
     open.value = false
     tabs.value = tabs.value.filter(tab => unread.value[tab.key])
     active.value = tabs.value[0]?.key ?? ''
+  }
+
+  /**
+   * Opens the window as it was when it was closed. If it was not closed this session, with the
+   * latest chat kept in this browser, or else with Fblthp, who says `greeting`. False if it is open.
+   */
+  function reopen(greeting: string) {
+    if (!owner || open.value) return false
+    const last = chat.closed.value
+    if (last) {
+      tabs.value = last.tabs
+      activate(last.active)
+    } else {
+      const { key, name } = latestChat() ?? FBLTHP
+      addTab(key, name)
+      activate(key)
+    }
+    if (active.value === FBLTHP.key) fblthpSays(greeting, true)
+    open.value = true
+    focusRequests.value++
+    return true
   }
 
   function send(value: string) {
     const text = normalizeChatText(value)
     const to = active.value
     if (!owner || !to || !text) return false
-    const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`
-    update(to, list => [...list, { id, from: owner, to, fromName: ownName, text, sentAt: new Date().toISOString(), state: 'sending' }])
+    const id = newId()
+    const message: StoredChatMessage = { id, from: owner, to, fromName: ownName, text, sentAt: new Date().toISOString() }
+    if (to === FBLTHP.key) {
+      const player = owner
+      update(to, list => [...list, message])
+      setTimeout(() => {
+        if (owner !== player) return
+        fblthpSays(fblthpReply(chat.conversations.value[to]?.findLast(entry => entry.from === to)?.text))
+      }, FBLTHP_REPLY_MS)
+      return true
+    }
+    update(to, list => [...list, { ...message, state: 'sending' }])
     if (sendRealtime({ version: 1, type: 'chat.send', id, to, text })) {
       setTimeout(() => {
         const message = chat.conversations.value[to]?.find(entry => entry.id === id)
@@ -217,21 +300,24 @@ export function useChat() {
     return true
   }
 
-  /** Lists what you still have to do in the active chat, for you alone. Returns the error, or ''. */
-  async function showTasks() {
+  /** For answers to commands: writes notes into the chat that is active now, for you alone. */
+  function noteWriter() {
     const to = active.value
     const player = owner
-    if (!player || !to) return ''
-    const response = await $fetch<{ groups: TaskGroup[] }>('/api/tasks').catch(() => null)
-    // Someone else signed in meanwhile: these are not their tasks.
-    if (owner !== player) return ''
-    if (!response) return 'Your tasks could not be loaded. Please try again.'
-    // It takes the place of an older list, which is out of date now.
-    update(to, list => [...list.filter(message => !message.tasks), {
-      id: `tasks-${Date.now().toString(36)}`, from: player, to, fromName: ownName, text: '', sentAt: new Date().toISOString(), tasks: response.groups,
-    }])
-    return ''
+    return (note: ChatNote) => {
+      // Someone else signed in meanwhile: it is not theirs.
+      if (!player || !to || owner !== player) return
+      // It takes the place of an older answer, which is out of date now.
+      update(to, list => [...list.filter(message => message.note?.command !== note.command), {
+        id: `note-${Date.now().toString(36)}-${note.command}`, from: player, to, fromName: ownName, text: note.title, sentAt: new Date().toISOString(), note,
+      }])
+    }
   }
 
-  return { tabs, active, activeTab, open, unread, messages, focusRequests, openChat, cycle, close, send, showTasks }
+  /** Changes a note of the active chat, e.g. once something in it was decided. */
+  function changeNote(id: string, change: (note: ChatNote) => ChatNote) {
+    update(active.value, list => list.map(message => (message.id === id && message.note ? { ...message, note: change(message.note) } : message)))
+  }
+
+  return { tabs, active, activeTab, open, unread, messages, focusRequests, openChat, cycle, close, reopen, send, noteWriter, changeNote }
 }

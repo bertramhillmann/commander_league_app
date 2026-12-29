@@ -210,6 +210,10 @@ onMounted(openLinkedTicket)
 // A link to a ticket followed while this page is open already (the task list in the chat).
 watch(() => route.query.ticket, openLinkedTicket)
 
+// Decided in the admin popup, over this page.
+const { decisions } = useAdminPopup()
+watch(decisions, () => void refreshNuxtData('tickets:all'))
+
 function onCreated(ticket: TicketRecord) {
   creating.value = false
   replaceTickets([ticket, ...tickets.value])

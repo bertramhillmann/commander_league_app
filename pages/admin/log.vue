@@ -251,6 +251,10 @@ watch(() => notifications.value.filter((item) => item.type === 'admin.log').leng
   if (count > (previous ?? 0)) void load(false)
 })
 
+// Decided in the admin popup, over this page.
+const { decisions } = useAdminPopup()
+watch(decisions, () => void load(false))
+
 // System notifications for new entries while the site is in the background (see useRealtimeNotifications).
 const alertState = ref<NotificationPermission | 'unsupported'>('unsupported')
 async function enableAlerts() {

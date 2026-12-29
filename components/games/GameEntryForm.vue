@@ -116,7 +116,6 @@
     <GamesGameCommentField v-model="comment" :players="namedPlayers" :cards="commanderNames" :disabled="submitting" />
 
     <p v-if="errorMsg" class="form-msg form-msg--error" role="alert">{{ errorMsg }}</p>
-    <p v-if="successMsg" class="form-msg form-msg--success" role="status">{{ successMsg }}</p>
 
     <div class="form-actions">
       <button type="button" class="btn btn--secondary" :disabled="players.length >= MAX_RECORDED_PLAYERS" @click="addPlayer">+ Add player</button>
@@ -137,14 +136,9 @@ import { formatPlayerName } from '~/utils/playerNames'
 import { leagueMoment, leagueTimeOf, leagueToday } from '~/utils/timeZone'
 
 /**
- * Enters a paper game: the admin page "Create Game" and the popup on the game list.
+ * Enters a paper game, in the popup on the game list.
  * An admin's game counts at once, anyone else's waits for approval.
  */
-const props = withDefaults(defineProps<{
-  /** Shown once a game is saved, for a page that keeps the form open. */
-  successMessage?: string
-}>(), { successMessage: '' })
-
 const emit = defineEmits<{ saved: [result: { pending: boolean }] }>()
 
 const { isAdmin } = useAuth()
@@ -292,7 +286,6 @@ async function checkCommander(player: PlayerRow) {
 
 const submitting = ref(false)
 const errorMsg = ref('')
-const successMsg = ref('')
 
 /** Something is filled in: closing the form would lose it. */
 const dirty = computed(() => Boolean(comment.value.trim()) || players.value.some((player) => player.name.trim() || player.commander.trim()))
@@ -309,7 +302,6 @@ async function submitGame() {
   if (submitting.value) return
   submitting.value = true
   errorMsg.value = ''
-  successMsg.value = ''
   const nameOfRow = new Map(players.value.map((player) => [player.id, formatPlayerName(internalNameOf(player.name))]))
 
   try {
@@ -330,7 +322,6 @@ async function submitGame() {
       },
     })
     reset()
-    successMsg.value = props.successMessage
     emit('saved', { pending: Boolean(result.pending) })
   } catch (error: any) {
     errorMsg.value = error?.data?.statusMessage ?? 'Failed to save the game.'
@@ -583,12 +574,6 @@ async function submitGame() {
   border-radius: $border-radius-md;
   font-size: $font-size-sm;
   font-weight: $font-weight-semibold;
-
-  &--success {
-    border-color: rgba($color-success, 0.3);
-    background: rgba($color-success, 0.12);
-    color: $color-success;
-  }
 
   &--error {
     border-color: rgba($color-danger, 0.3);

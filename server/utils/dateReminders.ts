@@ -14,7 +14,7 @@ const longDay = (day: string) => formatDay(day, { weekday: 'long', day: 'numeric
 const games = (count: number) => `${count} game${count === 1 ? '' : 's'}`
 
 /** Games per player (by key) dated in the season, whatever the pages show (demonstration mode). */
-async function countSeasonGames(season: LeagueSeasonRange) {
+export async function countSeasonGames(season: LeagueSeasonRange) {
   const played = await Game.find({ hidden: { $ne: true } }).select('date players.name').lean()
   const counts = new Map<string, number>()
   for (const game of filterGamesToScope(played, { kind: 'window', startMs: season.startMs, endMs: season.endMs })) {

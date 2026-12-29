@@ -182,6 +182,10 @@ watch(() => notifications.value.filter((item) => item.type === 'shop.return-requ
   if (count > (previous ?? 0)) void load()
 })
 
+// Decided in the admin popup, over this page.
+const { decisions } = useAdminPopup()
+watch(decisions, () => void load())
+
 // ── Deciding ────────────────────────────────────────────────────────────────
 
 const deciding = ref<{ entry: ShopReturnEntry, action: 'confirm' | 'deny' } | null>(null)

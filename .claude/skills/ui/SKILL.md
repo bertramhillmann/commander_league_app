@@ -5,12 +5,13 @@ description: UI conventions for this app's overlays. Use whenever building, rest
 
 # UI conventions: modals and popups
 
-Two overlay styles exist. The user's word picks the style, unless they say otherwise.
+Three overlay styles exist. The user's word picks the style, unless they say otherwise.
 
 | User says | Style | Reference |
 |---|---|---|
 | **modal** (also "confirm", "are you sure?", a yes/no question) | **Standard modal**: frameless, centred on the blurred page | [components/admin/AdminDialog.vue](../../../components/admin/AdminDialog.vue), e.g. "Delete game G0276?" in [components/games/game.vue](../../../components/games/game.vue) |
 | **popup** (a bigger window with content: forms, lists, cards) | **Framed popup**: the trade dialog's ornate frame | [components/trades/TradeDialog.vue](../../../components/trades/TradeDialog.vue); the shop's purchase dialog in [pages/shop.vue](../../../pages/shop.vue) copies it |
+| **admin popup** (admin work decided on the spot) | **Admin popup**: flat, dark red, no ornate frame | [components/admin/AdminPopup.vue](../../../components/admin/AdminPopup.vue): open it with `useAdminPopup().openAdminTask(task)`; a new kind of task is a panel in `components/admin/tasks` built from its `.admin-task__*` classes |
 
 If the user names a different reference ("like the cardpool dialog"), follow that instead.
 

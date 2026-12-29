@@ -1,7 +1,7 @@
 import { roundLoosterPoints } from './loosterPoints'
 
 /**
- * Quick trades, written in the chat: "trade: [Sol Ring], [Counterspell] vs. [Rhystic Study] [1000]".
+ * Quick trades, written in the chat: "@trade: [Sol Ring], [Counterspell] vs. [Rhystic Study] [1000]".
  * Left of "vs." is what the writer gives, right of it what the other player gives; a number in
  * brackets is L-Points. Once the other player confirms, the trade is completed (server/utils/quickTrades).
  */
@@ -26,7 +26,7 @@ export interface QuickTradeOffer {
   tradeId?: string
 }
 
-export const QUICK_TRADE_EXAMPLE = 'trade: [Your card], [Your card] vs. [Their card] [1000]'
+export const QUICK_TRADE_EXAMPLE = '@trade: [Your card], [Your card] vs. [Their card] [1000]'
 
 /** [1000] and [12.5] are L-Points, so are [1,000] and [1.000]. Null for anything else: a card's name. */
 function parsePoints(reference: string): number | null {
@@ -47,17 +47,14 @@ function parseSide(text: string): QuickTradeSide | null {
   return side.cards.length || side.points > 0 ? side : null
 }
 
-/** Meant as a quick trade, if maybe not a complete one: "trade:" with something in brackets. */
-export function isQuickTradeText(text: string) {
-  return /^\s*trade\s*:[^[]*\[/i.test(text)
-}
+/** Both sides of "vs": the one between the brackets, not one in a card's name. */
+const SIDES = /^((?:\[[^[\]]*\]|[^[\]])*?)\bvs\b\.?((?:\[[^[\]]*\]|[^[\]])*)$/i
 
 /** The two sides of a quick trade, or null when the text is not a complete one. */
 export function parseQuickTrade(text: string): { gives: QuickTradeSide, gets: QuickTradeSide } | null {
-  const body = /^\s*trade\s*:(.*)$/is.exec(text)?.[1]
+  const body = /^\s*@trade\s*:(.*)$/is.exec(text)?.[1]
   if (body === undefined) return null
-  // The "vs" between the brackets, not one in a card's name.
-  const separator = /^((?:\[[^[\]]*\]|[^[\]])*?)\bvs\b\.?((?:\[[^[\]]*\]|[^[\]])*)$/i.exec(body)
+  const separator = SIDES.exec(body)
   const gives = separator && parseSide(separator[1]!)
   const gets = separator && parseSide(separator[2]!)
   return gives && gets ? { gives, gets } : null
@@ -74,7 +71,19 @@ export interface QuickTradeToken {
 }
 
 /** Starts like a quick trade: its brackets are filled in from the two cardpools. */
-export const startsQuickTrade = (text: string) => /^\s*trade\s*:/i.test(text)
+export const startsQuickTrade = (text: string) => /^\s*@trade\s*:/i.test(text)
+
+/** Puts a card into the quick trade being written, or starts one. `caret`: where to go on writing. */
+export function withQuickTradeCard(text: string, card: string, side: QuickTradeToken['side']): { text: string, caret: number } {
+  const body = startsQuickTrade(text) ? text.replace(/^\s*@trade\s*:/i, '') : ''
+  const sides = SIDES.exec(body)
+  const tidy = (value: string) => value.trim().replace(/[,;+&\s]+$/, '')
+  const parts = { gives: tidy(sides?.[1] ?? body), gets: tidy(sides?.[2] ?? '') }
+  parts[side] = [parts[side], `[${card}]`].filter(Boolean).join(', ')
+  const start = `@trade: ${parts.gives}`
+  const whole = `${start} vs. ${parts.gets}`
+  return { text: whole, caret: parts.gives ? whole.length : start.length }
+}
 
 /** The open "[…" of a quick trade the caret stands in, or null. */
 export function quickTradeToken(text: string, caret: number): QuickTradeToken | null {

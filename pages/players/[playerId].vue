@@ -34,19 +34,16 @@
                 <template v-else>Rank {{ currentLeagueRank }} of {{ standings.length }} · Season 2027</template>
               </p>
               <h1 class="player-hero__name">{{ shownPlayerName }}</h1>
-              <div class="player-hero__tags">
+              <div v-if="playerIsDormant || playerStanding?.provisional" class="player-hero__tags">
                 <span v-if="playerIsDormant" class="player-hero__tag">Dormant</span>
                 <span v-if="playerStanding?.provisional" class="player-hero__tag player-hero__tag--warn">Provisional rating</span>
-                <NuxtLink
-                  v-if="signatureCommander"
-                  class="player-hero__tag"
-                  :to="`/commanders/${encodeURIComponent(signatureCommander.name)}`"
-                >
-                  <span class="player-hero__tag-label">Signature</span>
-                  {{ signatureCommander.name }}
-                  <span class="player-hero__tag-meta">{{ signatureCommander.plays }} games</span>
-                </NuxtLink>
               </div>
+              <PlayersLeagueGoals
+                v-if="leagueGoals"
+                :goals="leagueGoals"
+                :coverage="playerColorCoverage"
+                :compact="heroDetailsCollapsed"
+              />
             </div>
 
             <div class="player-hero__rating" :class="{ 'player-hero__rating--static': heroDetailsCollapsed }">
@@ -804,7 +801,8 @@ import { buildPlacementPrognosis } from '~/utils/placementPrognosis'
 import { formatPlayerName } from '~/utils/playerNames'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { formatAveragePoints } from '~/utils/averagePoints'
-import { buildLeagueSeasonRanges, exceptedCommanderKeys, getResolvedLeagueSettings, ratingExceptionsFor } from '~/utils/leagueSettings'
+import { buildLeagueGoals } from '~/utils/leagueGoals'
+import { buildLeagueSeasonRanges, exceptedCommanderKeys, getResolvedLeagueSettings, hasActiveSeasons, ratingExceptionsFor } from '~/utils/leagueSettings'
 import type { CardMenuItem, CardpoolResponse, CardPrinting, TradeRecord } from '~/utils/cardpool'
 import { deckSlotCapacity } from '~/utils/shopOptions'
 import { winRatePercent } from '~/utils/winRate'
@@ -1178,6 +1176,33 @@ const averageCommanderMmrInsight = computed(() => {
     averageCommanderMmr,
     entries,
   }
+})
+
+// What the league rules still ask of the player: shown in the page head.
+const leagueNow = useLeagueClock()
+const leagueGoals = computed(() => {
+  const insight = averageCommanderMmrInsight.value
+  if (playerIsDormant.value || !insight) return null
+  const settings = reactiveLeagueSettings.value
+  const minimumGames = settings.playerRating.minimumGamesForAverageCommanderMmr
+  const exceptions = ratingExceptionsFor(settings, playerId.value)
+  const exceptedCommanders = exceptedCommanderKeys(exceptions)
+  const records = gameRecords.value[playerId.value] ?? {}
+  return buildLeagueGoals({
+    now: leagueNow.value,
+    seasons: hasActiveSeasons(settings.seasons) ? leagueSeasons.value : [],
+    gameTimes: games.value.filter((game) => records[game.gameId]).map((game) => new Date(game.date).getTime()),
+    exceptedSeasons: exceptions.seasons,
+    commanders: Object.values(insight.entries).map((entry) => ({
+      name: entry.commander,
+      games: entry.plays,
+      counts: entry.plays >= minimumGames || exceptedCommanders.has(normalizeDeckIdentityKey(entry.commander)),
+      retired: isCommanderRetired(entry.commander),
+    })),
+    tributes: Math.max(1, settings.playerRating.topCommandersForAverageMmr - insight.slotReduction),
+    minimumGames,
+    coverage: playerColorCoverage.value,
+  })
 })
 
 const participationRate = computed(() => {
@@ -1668,7 +1693,7 @@ function commanderMmrTierLabel(tier: ReturnType<typeof getCommanderTierFromMMR>)
 const artUrls = ref(new Map<string, string>())
 const previewUrls = ref(new Map<string, string>())
 
-// Most-played commander: shown in the hero and used as its backdrop art.
+// Most-played commander: its art is the hero's backdrop.
 const signatureCommander = computed(() =>
   [...commanderRows.value].sort((left, right) => right.plays - left.plays || right.mmr - left.mmr)[0] ?? null,
 )
@@ -2677,16 +2702,6 @@ function getEdgeTooltipText(cmd: CommanderRow) {
       color: $color-warning;
     }
 
-  }
-
-  &__tag-label {
-    @include ui-label(0.62rem);
-    color: $color-text-muted;
-  }
-
-  &__tag-meta {
-    font-size: $font-size-xs;
-    color: $color-text-muted;
   }
 
   &__rating {

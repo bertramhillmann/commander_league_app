@@ -17,12 +17,21 @@
     </header>
 
     <div ref="list" class="chat__messages" role="log" tabindex="0" :aria-label="`Messages with ${shownName}`" @scroll.passive="onScroll">
-      <p v-if="!messages.length" class="chat__empty">No messages yet. They are kept in this browser only.<br><br>Offer a quick trade, your side first:<br>{{ QUICK_TRADE_EXAMPLE }}<br><br>Open a lobby with players who are online:<br>{{ QUICK_GAME_EXAMPLE }}<br><br>See what you still have to do, for you alone:<br>{{ TASKS_COMMAND }}</p>
+      <p v-if="!messages.length" class="chat__empty">No messages yet. They are kept in this browser only.<br><br>Type @ for the commands: offer a trade, open a game, see what you still have to do …<br><br><button type="button" class="chat__help" @click="run('@help')">@help</button></p>
       <template v-for="(message, index) in messages" :key="message.id">
         <p v-if="startsDay(index)" class="chat__day">{{ dayOf(message) }}</p>
-        <UIChatTasks v-if="message.tasks" class="chat__tasks" :groups="message.tasks" :listed-at="message.sentAt" />
-        <div v-else class="chat__message" :class="{ 'chat__message--own': message.from !== active, 'chat__message--trade': message.trade }">
+        <UIChatNote
+          v-if="message.note"
+          :id="noteElementId(message.note.command)"
+          :note="message.note"
+          :written-at="message.sentAt"
+          @insert="writeCommand"
+          @card="addCard"
+          @decided="(decision, done) => markDecided(message.id, decision, done)"
+        />
+        <div v-else class="chat__message" :class="{ 'chat__message--own': message.from !== active, 'chat__message--trade': message.trade || message.deck || message.reminders }">
           <UIChatTrade v-if="message.trade" :message="message" :own="message.from !== active" :other-name="shownName" />
+          <UIChatOffer v-else-if="message.deck || message.reminders" :message="message" :own="message.from !== active" :other-name="shownName" />
           <p v-else class="chat__text"><GamesGameCommentText :text="message.text" /></p>
           <p class="chat__meta">
             <span v-if="message.state && message.state !== 'sending'" class="chat__failed">{{ failureText(message.state) }}</span>
@@ -43,30 +52,31 @@
 
 <script setup lang="ts">
 import { vDraggablePanel } from '~/composables/useDraggablePanel'
+import { chatCommands, mistypedCommand, parseChatCommand } from '~/utils/chatCommands'
+import type { NoteDecision } from '~/utils/chatNotes'
 import { splitCardReferences } from '~/utils/cardpool'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
-import { isQuickGameText, QUICK_GAME_EXAMPLE } from '~/utils/quickGame'
-import { isQuickTradeText, parseQuickTrade, QUICK_TRADE_EXAMPLE } from '~/utils/quickTrade'
-import { isTasksText, TASKS_COMMAND } from '~/utils/tasks'
+import { FBLTHP, fblthpGreeting } from '~/utils/fblthp'
+import { withQuickTradeCard, startsQuickTrade } from '~/utils/quickTrade'
 import type { StoredChatMessage } from '~/composables/useChat'
 
 // The name its dragged position is remembered under: the play table keeps one of its own.
 withDefaults(defineProps<{ place?: string }>(), { place: 'chat' })
 
-const { tabs, active, activeTab, open, unread, messages, focusRequests, cycle, close, send, showTasks } = useChat()
+const { tabs, active, activeTab, open, unread, messages, focusRequests, cycle, close, reopen, send, changeNote } = useChat()
 const { displayName } = usePlayerNames()
-const { presenceOf } = usePlayerPresence()
+const { presenceOf, isAlone } = usePlayerPresence()
 const { standings } = useLeagueState()
 const { notifications } = useRealtimeNotifications()
 const missivesCollapsed = useState('missives:collapsed', () => false)
 
 const list = ref<HTMLElement | null>(null)
-const field = ref<{ focus: () => void } | null>(null)
+const field = ref<{ focus: (caret?: number) => void } | null>(null)
 
 // The league's spelling of the name, which portraits go by.
 const name = computed(() => standings.value.find(player => normalizeDeckIdentityKey(player.name) === active.value)?.name ?? activeTab.value?.name ?? '')
 const shownName = computed(() => displayName(name.value))
-const presence = computed(() => presenceOf(name.value))
+const presence = computed(() => (active.value === FBLTHP.key ? 'online' : presenceOf(name.value)))
 const position = computed(() => tabs.value.findIndex(tab => tab.key === active.value) + 1)
 const waiting = computed(() => Object.values(unread.value).reduce((sum, count) => sum + count, 0))
 
@@ -102,36 +112,61 @@ const draft = computed({
   set: (value: string) => { drafts.value[active.value] = value },
 })
 
-// "trade: [card] vs. [card] [1000]" offers a quick trade instead of sending a message.
-const { offerQuickTrade, refreshQuickTrades } = useQuickTrade()
-/** A command in the text field is on its way. */
+// ── Commands (utils/chatCommands): "@tasks", "@trade: [card] vs. [card]" … ──
+
+const { user, isAdmin } = useAuth()
+const { runChatCommand } = useChatCommands()
+const { refreshQuickTrades } = useQuickTrade()
+const { taggable } = useQuickGame()
+const { ensureRoster } = useGameComments()
+// So that "@Franz" is told apart from a command that does not exist.
+watch(() => draft.value.trimStart().startsWith('@'), at => at && void ensureRoster(), { immediate: true })
+
+/** A command is on its way. */
 const busy = ref(false)
+const SEND_LABELS: Partial<Record<string, string>> = { trade: 'Offer', game: 'Play', deck: 'Share', remind: 'Remind', ticket: 'File', announce: 'Announce' }
 const sendLabel = computed(() => {
-  if (isTasksText(draft.value)) return 'List'
-  if (isQuickTradeText(draft.value)) return 'Offer'
-  return isQuickGameText(draft.value) ? 'Play' : 'Send'
+  const command = parseChatCommand(draft.value)
+  return command ? SEND_LABELS[command.name] ?? 'Show' : 'Send'
 })
-/** Why the command in the text field (quick trade, quick game, tasks) did not go through. */
+/** Why the command in the text field did not go through. */
 const commandError = ref('')
 watch([draft, active], () => { commandError.value = '' })
 
-async function offerTrade() {
+const noteElementId = (command: string) => `chat-note-${command}`
+
+/** Runs `text` when it is a command, or looks like one; false for a message. */
+function run(text: string) {
+  const command = parseChatCommand(text)
+  if (!command) {
+    commandError.value = mistypedCommand(text, taggable.value, isAdmin.value)
+    return Boolean(commandError.value)
+  }
+  if (!chatCommands(isAdmin.value).some(({ name }) => name === command.name)) {
+    commandError.value = `@${command.name} is for admins`
+    return true
+  }
+  void runInChat(command, text)
+  return true
+}
+
+async function runInChat(command: NonNullable<ReturnType<typeof parseChatCommand>>, text: string) {
   const to = active.value
-  const text = draft.value
-  if (!parseQuickTrade(text)) {
-    commandError.value = `Write it like this: ${QUICK_TRADE_EXAMPLE}`
-    return
-  }
   busy.value = true
-  const { sent, error } = await offerQuickTrade(name.value, text)
+  const { done, error } = await runChatCommand(command, text, name.value)
   busy.value = false
-  if (sent) {
-    // Unless something else was typed, or another chat opened, meanwhile.
-    if (drafts.value[to] === text) drafts.value[to] = ''
-    if (active.value === to) following = true
-  } else if (active.value === to) {
-    commandError.value = error
-  }
+  // Unless something else was typed, or another chat opened, meanwhile.
+  if (done && drafts.value[to] === text) drafts.value[to] = ''
+  if (active.value !== to) return
+  commandError.value = error ?? ''
+  if (!done) return
+  await nextTick()
+  scrollToEnd()
+  // A long answer is read from its top.
+  const el = list.value
+  const note = document.getElementById(noteElementId(command.name))
+  if (el && note && el.contains(note)) el.scrollTop += note.getBoundingClientRect().top - el.getBoundingClientRect().top - 12
+  if (command.name !== 'game') field.value?.focus()
 }
 
 // An offer may have been answered while this browser was not connected.
@@ -139,38 +174,39 @@ watch([open, active], () => {
   if (open.value) void refreshQuickTrades(messages.value)
 }, { immediate: true })
 
-// "game: @Player, @Player" opens a lobby and invites them; nothing is sent to this chat.
-const { startQuickGame } = useQuickGame()
+/** Puts a text into the field from a note, unless that would lose what is being written. */
+function write(text: string, caret = text.length, over = !draft.value.trim()) {
+  if (!over) {
+    commandError.value = 'Send or clear what you are writing first'
+    return
+  }
+  draft.value = text
+  void nextTick(() => field.value?.focus(caret))
+}
+const writeCommand = (text: string) => write(text)
 
-function startGame() {
-  commandError.value = startQuickGame(draft.value)
-  if (!commandError.value) draft.value = ''
+/** From @wants and @need: into the quick trade being written, or a new one. */
+function addCard(card: string, side: 'gives' | 'gets') {
+  const trade = withQuickTradeCard(draft.value, card, side)
+  write(trade.text, trade.caret, !draft.value.trim() || startsQuickTrade(draft.value))
 }
 
-// "@tasks" lists what you still have to do; nothing is sent to the other player.
-async function listTasks() {
-  const to = active.value
-  const text = draft.value
-  busy.value = true
-  const error = await showTasks()
-  busy.value = false
-  if (!error && drafts.value[to] === text) drafts.value[to] = ''
-  if (active.value !== to) return
-  commandError.value = error
-  if (error) return
-  await nextTick()
-  // A long list is read from its top.
-  const el = list.value
-  const tasks = el?.querySelector('.chat__tasks')
-  if (el && tasks) el.scrollTop += tasks.getBoundingClientRect().top - el.getBoundingClientRect().top - 12
-  field.value?.focus()
+/** Several cards decided at once settle their single entries too. */
+function markDecided(id: string, decision: NoteDecision, done: string) {
+  const covers = (other: NoteDecision | undefined) => Boolean(other && (decision.kind === 'cards' && other.kind === 'cards'
+    ? other.cards.every(card => decision.cards.includes(card))
+    : other.kind === decision.kind && 'id' in other && 'id' in decision && other.id === decision.id))
+  changeNote(id, note => ({
+    ...note,
+    groups: note.groups.map(group => ({
+      ...group,
+      entries: group.entries.map(entry => (!entry.done && covers(entry.decide) ? { ...entry, done } : entry)),
+    })),
+  }))
 }
 
 function submit() {
-  if (busy.value) return
-  if (isTasksText(draft.value)) return void listTasks()
-  if (isQuickTradeText(draft.value)) return void offerTrade()
-  if (isQuickGameText(draft.value)) return startGame()
+  if (busy.value || run(draft.value)) return
   if (!send(draft.value)) return
   draft.value = ''
   following = true
@@ -197,6 +233,39 @@ watch([open, active], () => {
 watch(messages, () => following && scrollToEnd(), { flush: 'post' })
 watch(focusRequests, () => field.value?.focus(), { flush: 'post' })
 onMounted(scrollToEnd)
+
+// ── Enter opens the window, unless it does something else where it is pressed ──
+
+/** The control clicked last. It keeps the focus, but Enter is not meant to click it once more. */
+let clicked: Element | null = null
+
+function onPointerdown(event: PointerEvent) {
+  clicked = event.target instanceof Element ? event.target.closest('a, button, summary') : null
+}
+
+function usesEnter(target: EventTarget | null) {
+  if (document.querySelector('[aria-modal="true"]')) return true
+  if (!(target instanceof Element)) return false
+  if (target.closest('[role="dialog"], [role="alertdialog"], [role="menu"]')) return true
+  const control = target.closest('a, button, summary, input, textarea, select, audio, video, [contenteditable], [role="button"]')
+  return Boolean(control) && control !== clicked
+}
+
+function onWindowKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Enter' || event.defaultPrevented || event.repeat || event.isComposing) return
+  if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || usesEnter(event.target)) return
+  // Neither clicks the focused control nor starts a new line in the text field.
+  if (reopen(fblthpGreeting(displayName(user.value), isAlone()))) event.preventDefault()
+}
+
+onMounted(() => {
+  window.addEventListener('pointerdown', onPointerdown, true)
+  window.addEventListener('keydown', onWindowKeydown)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('pointerdown', onPointerdown, true)
+  window.removeEventListener('keydown', onWindowKeydown)
+})
 </script>
 
 <style lang="scss" scoped>
@@ -318,6 +387,11 @@ $online-color: #8fbf73;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: rgba($color-accent, 0.3) transparent;
+}
+
+.chat__help {
+  padding: 4px 12px;
+  @include button-minor(0.68rem);
 }
 
 .chat__empty {

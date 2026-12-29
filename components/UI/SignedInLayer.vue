@@ -4,10 +4,14 @@
   <UINotifications />
   <TradesTradeDialog />
   <ClientOnly>
+    <!-- Admins: an open admin task, e.g. from "@tasks" in a chat (useAdminPopup). -->
+    <LazyAdminPopup v-if="isAdmin" />
     <!-- Card scanner (user menu, dashboard, cardpool) and its "where do these cards come from?" question. -->
     <ScannerImportHost />
     <TradesPaperTradeHost />
     <CardsCardSourcePrompt />
+    <!-- A deck another player let you look at, from the chat. -->
+    <PlayersSharedDeckDialog />
     <!-- Desktop: every player and who is online, at the right edge. -->
     <UIPlayersWidget v-if="playersWidget" />
     <!-- Chats with other players. The play table shows its own, to keep it under its popups. -->
@@ -22,6 +26,7 @@
 defineProps<{ playersWidget: boolean, chat: boolean }>()
 
 const route = useRoute()
+const { isAdmin } = useAuth()
 const { locked: starterLocked } = useStarterStatus()
 const atTable = computed(() => route.path.startsWith('/play/table/'))
 </script>

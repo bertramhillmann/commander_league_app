@@ -6,7 +6,7 @@ import { toPublicSettings } from './leagueSettingsDocument'
 import { connectToDatabase } from './mongoose'
 import { flattenPlayerPurchases } from './purchases'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
-import { getResolvedLeagueSettings } from '~/utils/leagueSettings'
+import { getResolvedLeagueSettings, type ResolvedLeagueSettings } from '~/utils/leagueSettings'
 import { dayOf, formatDay, relativeDay } from '~/utils/leagueTimeline'
 import {
   formatEuro,
@@ -37,6 +37,12 @@ async function playerLedger(playerName: string): Promise<PrizePoolLedger> {
     contributedEuro: contributed.get(normalizeDeckIdentityKey(playerName)) ?? 0,
     purchases: player ? flattenPlayerPurchases(player.name, player.purchases ?? []) : [],
   }
+}
+
+/** A player's whole prize-pool balance in euro, whatever the season; below zero they owe it. */
+export async function findPrizePoolBalance(playerName: string, settings: ResolvedLeagueSettings) {
+  const { contributedEuro, purchases } = await playerLedger(playerName)
+  return prizePoolBalance(contributedEuro, purchases, settings.shop.loosterPrizePoolShare)
 }
 
 /** Prize-pool debt from before the season change that holds a player's Loosters back; null when there is none. */

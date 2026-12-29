@@ -142,6 +142,7 @@ export function startRealtimeNotifications() {
           }
           if (message.version === 1 && message.type === 'chat.failed' && !stopped) receiveChatFailure(message.data)
           if (message.version === 1 && message.type === 'chat.trade' && !stopped) receiveQuickTradeAnswer(message.data)
+          if (message.version === 1 && message.type === 'chat.deck-opened' && !stopped) receiveDeckOpened(message.data)
           if (message.version === 1 && message.type === 'players.online' && !stopped) {
             onlinePlayers.value = message.data.playerKeys
           }

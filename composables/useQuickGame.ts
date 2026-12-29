@@ -45,7 +45,11 @@ export function useQuickGame() {
     const { players, rest } = parseQuickGame(text, taggable.value)
     if (rest) return `Not a player who is online: “${rest}”. Write it like this: ${QUICK_GAME_EXAMPLE}`
     const invited = players.filter((name) => normalizeDeckIdentityKey(name) !== you.value && !inMyPod(name))
-    if (!invited.length) return players.length ? 'Tag at least one other player' : `Write it like this: ${QUICK_GAME_EXAMPLE}`
+    if (!invited.length) {
+      const already = players.filter((name) => normalizeDeckIdentityKey(name) !== you.value).map(displayName)
+      if (already.length) return `${already.join(', ')} ${already.length > 1 ? 'are' : 'is'} already in your pod`
+      return players.length ? 'Tag at least one other player' : `Write it like this: ${QUICK_GAME_EXAMPLE}`
+    }
     // All of them or none: a lobby without someone you asked for is not the one you wanted.
     const refused = invited.map(refusal).filter(Boolean)
     if (refused.length) return `${refused.join('. ')}.`

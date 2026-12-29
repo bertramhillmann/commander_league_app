@@ -45,5 +45,7 @@ export type RealtimeEvent =
   | { version: 1, type: 'chat.failed', data: { id: string, to: string, reason: ChatFailure } }
   /** A quick trade from the chat was answered or withdrawn, to both players. id is the message's. */
   | { version: 1, type: 'chat.trade', data: { id: string, from: string, to: string, status: QuickTradeStatus, tradeId?: string } }
+  /** A deck shared in the chat was looked at, to both players. id is the message's. */
+  | { version: 1, type: 'chat.deck-opened', data: { id: string, from: string, to: string } }
   /** A player set or cleared their display name. name stays the identifier. */
   | { version: 1, type: 'player.renamed', data: { name: string, displayName: string | null } }

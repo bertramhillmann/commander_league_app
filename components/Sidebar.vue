@@ -166,7 +166,7 @@
                   <p class="rating-sidebar__factor-description">{{ factor.current.description }}</p>
                 </div>
                 <div class="rating-sidebar__factor-stats">
-                  <span class="rating-sidebar__factor-pill">weight {{ Math.round(factor.current.weight * 100) }}%</span>
+                  <span class="rating-sidebar__factor-pill">weight {{ fmt(factor.current.weight * 100) }}%</span>
                   <span class="rating-sidebar__factor-pill rating-sidebar__factor-pill--accent">
                     +{{ fmt(factor.ratingContribution) }} rating
                   </span>

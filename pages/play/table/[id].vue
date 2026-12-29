@@ -2353,7 +2353,7 @@ onBeforeUnmount(() => {
             <p>Click a graveyard, exile or your library to list it in order</p>
             <p>Click or right-click a card for actions</p>
             <p>Right-click your hand (or <kbd>⋯</kbd> beside it) to discard at random or show it to a player</p>
-            <p>Right-click another player's name or portrait to chat with them</p>
+            <p>Right-click another player's name or portrait to chat with them · <kbd>Enter</kbd> opens the chat</p>
             <p>Drag cards between zones and seats · drag within your hand to reorder it</p>
             <p>Drag your library to move its top card · right-click it to shuffle, scry, surveil or search for a basic land</p>
             <p><kbd>Ctrl</kbd>+<kbd>C</kbd> copy the hovered card · <kbd>Ctrl</kbd>+<kbd>V</kbd> put a copy on your battlefield</p>
