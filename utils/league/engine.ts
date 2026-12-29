@@ -2,6 +2,7 @@ import { computeGamePoints } from '~/utils/placements'
 import { getMissedGameLoosterPoints, roundLoosterPoints } from '~/utils/loosterPoints'
 import { formatPlayerName } from '~/utils/playerNames'
 import { leagueDayOf } from '~/utils/timeZone'
+import { onlineGameLengthMs, type GameDocumentPlayStats } from '~/utils/gameTypes'
 import { commanderIdentityName, normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { countWinsAndDraws, isDrawnWin, placementShares } from '~/utils/winRate'
 import {
@@ -60,6 +61,9 @@ export interface ProcessedGame {
   week: number
   hidden?: boolean
   players: ProcessedGamePlayer[]
+  /** Games played on the online table: how long they lasted (see onlineGameLengthMs) and how many turns. */
+  lengthMs?: number | null
+  turns?: number | null
 }
 
 export interface PlayerGameRecord {
@@ -460,6 +464,7 @@ export interface RawLeagueGame {
   gameId: string
   date: string | Date
   players?: any[]
+  playStats?: GameDocumentPlayStats | null
   [key: string]: any
 }
 
@@ -714,6 +719,7 @@ export async function computeLeagueState(
       date: game.date,
       week: isoWeek(new Date(game.date)),
       players: computed,
+      ...(game.playStats ? { lengthMs: onlineGameLengthMs(game.playStats), turns: game.playStats.turns ?? null } : {}),
     }
     processedGames.push(processedGame)
     const rankAfterList = buildLeagueRankings(

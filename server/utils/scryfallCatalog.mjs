@@ -199,6 +199,35 @@ export async function setCardList(db, code) {
   }
 }
 
+// The sets a set belongs to, nearest first: Multiverse Legends (mul) is part of March of
+// the Machine (mom), a promo set can belong to a sheet that belongs to an expansion.
+// Read from Scryfall's parent_set_code, which the daily set sync keeps (null: no parent).
+// A set the sync has not seen with that field yet is asked of Scryfall once.
+const SET_LINEAGE_MAX = 4
+export async function setLineage(db, code) {
+  const sets = db.collection('scryfallsets')
+  const key = normalize(code)
+  let name = ''
+  const parents = []
+  let current = key
+  for (let depth = 0; current && depth <= SET_LINEAGE_MAX; depth++) {
+    let known = await sets.findOne({ _id: current }, { projection: { name: 1, parent_set_code: 1 } })
+    if (known?.parent_set_code === undefined) {
+      const set = await upstream(db, '/sets/' + encodeURIComponent(current), undefined, true).catch(() => null)
+      if (set?.code) {
+        const { name: setName, scryfall_uri, set_type, search_uri, icon_svg_uri, parent_set_code } = set
+        known = { name: setName, parent_set_code: parent_set_code ?? null }
+        await sets.updateOne({ _id: current }, { $set: { code: current, name: setName, scryfall_uri, set_type, search_uri, icon_svg_uri, parent_set_code: known.parent_set_code } }, { upsert: true })
+      }
+    }
+    if (depth === 0) name = known?.name ?? ''
+    else parents.push(current)
+    const parent = normalize(known?.parent_set_code)
+    current = parent && parent !== current && !parents.includes(parent) ? parent : ''
+  }
+  return { code: key, name, parents }
+}
+
 // Scryfall has no box art. A set's cover for the starting display carousel is the
 // art of its most played legendary mythic (else mythic, else rare) printed in the set.
 // Remembered on the set for a week; a failed lookup is tried again next time.
@@ -373,8 +402,8 @@ async function refreshBulk(db) {
   }
 
   const { data: sets } = await upstream(db, '/sets')
-  await db.collection('scryfallsets').bulkWrite(sets.map(({ code, name, scryfall_uri, set_type, search_uri, icon_svg_uri }) => ({
-    updateOne: { filter: { _id: code }, update: { $set: { code, name, scryfall_uri, set_type, search_uri, icon_svg_uri } }, upsert: true },
+  await db.collection('scryfallsets').bulkWrite(sets.map(({ code, name, scryfall_uri, set_type, search_uri, icon_svg_uri, parent_set_code }) => ({
+    updateOne: { filter: { _id: code }, update: { $set: { code, name, scryfall_uri, set_type, search_uri, icon_svg_uri, parent_set_code: parent_set_code ?? null } }, upsert: true },
   })), { ordered: false })
   const coverage = db.collection('scryfallprintings')
   const nextAt = new Date(Date.now() + DAY)

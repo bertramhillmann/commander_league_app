@@ -16,6 +16,11 @@ export interface IGamePlayerPlayStats {
   /** Cards drawn during the game, opening hands and mulligans not counted; null when tracking began mid-game. */
   cardsDrawn: number | null
   graveyardSize: number
+  /**
+   * Where the player sat in the turn order: 1 took the game's first turn, 2 the next and so on.
+   * Saved for checking whether going first wins more often. Games recorded before it have none.
+   */
+  turnOrder?: number | null
   commanders: IGameCommanderStats[]
 }
 
@@ -87,6 +92,7 @@ const PlayerPlayStatsSchema = new Schema<IGamePlayerPlayStats>(
   {
     cardsDrawn: { type: Number, default: null },
     graveyardSize: { type: Number, default: 0 },
+    turnOrder: { type: Number, default: null },
     commanders: { type: [CommanderStatsSchema], default: [] },
   },
   { _id: false }

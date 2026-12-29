@@ -49,6 +49,13 @@
         <div class="game-card__header-meta">
           <span class="game-card__date">{{ formattedDate }}</span>
           <span class="game-card__week">Week {{ game.week }}</span>
+          <span v-if="gameLength" class="game-card__length" :title="gameLengthTitle">
+            <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true">
+              <circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5" />
+              <path d="M8 4.5V8l2.4 1.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            {{ gameLength }}
+          </span>
           <span v-if="game.hidden" class="game-card__hidden-pill">Hidden</span>
           <span class="game-card__id">{{ game.gameId }}</span>
         </div>
@@ -276,7 +283,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import type { ProcessedGame, ProcessedGamePlayer } from '~/composables/useLeagueState'
-import type { EditableGamePlayer, GameDocument } from '~/utils/gameTypes'
+import { formatGameLength, type EditableGamePlayer, type GameDocument } from '~/utils/gameTypes'
 import { TIER_META, type Tier } from '~/utils/tiers'
 import { getCommanderTierFromMMR } from '~/composables/useCommanderMMR'
 import { formatPlayerName } from '~/utils/playerNames'
@@ -333,6 +340,13 @@ watch(
   },
   { immediate: true },
 )
+
+// Only games played on the online table know how long they took.
+const gameLength = computed(() => props.game.lengthMs != null ? formatGameLength(props.game.lengthMs) : '')
+const gameLengthTitle = computed(() => {
+  const turns = props.game.turns
+  return `Played on the online table: ${gameLength.value}${turns ? `, ${turns} turns` : ''}`
+})
 
 const formattedDate = computed(() =>
   new Date(props.game.date).toLocaleDateString('de-DE', {
@@ -834,6 +848,23 @@ function fmt(n: number): string {
   &__hidden-pill {
     border-color: rgba($color-danger, 0.5);
     color: #f18a8a;
+  }
+
+  // Quiet next to the week plate: the time a game played on the online table took.
+  &__length {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 0.78rem;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.04em;
+    color: $color-text-muted;
+    cursor: default;
+
+    svg {
+      flex-shrink: 0;
+      color: rgba($color-accent, 0.75);
+    }
   }
 
   &__id {

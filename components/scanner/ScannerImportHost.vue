@@ -6,6 +6,7 @@
       :deck-label="request.deck?.label"
       :context="request.context"
       :preferred-set="preferredSet"
+      :booster="booster"
       :save="saveCards"
       @close="closeCardImport"
     />
@@ -18,6 +19,7 @@ import { CARD_SOURCE_LABELS } from '~/utils/cardpool'
 import type { CardImportRequest } from '~/composables/useCardImport'
 import type { CardSourceChoice, CardSourceOptions } from '~/utils/cardSourceOptions'
 import type { ScannedCard, ScanSaveResult } from '~/utils/scanner/types'
+import type { StarterStatus } from '~/utils/starterSets'
 
 type InitialProgress = { boostersAdded: number, boosters: number, finalized: boolean, overshoot: number }
 
@@ -52,6 +54,8 @@ const contextOf = (current: CardImportRequest) => current.context ?? (current.de
 /** Where the cards being scanned come from, and the set that means, if any: the scanner expects that set's cards. */
 const chosenSource = ref<CardSourceChoice | null>(null)
 const preferredSet = ref<{ code: string, name: string } | null>(null)
+/** Scanning a booster of the starting display: its number and card count, for the scanner's counter. */
+const booster = ref<{ cards: number, number: number, of: number } | null>(null)
 
 // Opened without a source, the player says where the cards come from before scanning:
 // Done then adds them at once, and a Looster's or the starting set's set is known from
@@ -59,6 +63,7 @@ const preferredSet = ref<{ code: string, name: string } | null>(null)
 watch(request, async (current) => {
   chosenSource.value = null
   preferredSet.value = null
+  booster.value = null
   if (!current) return
   const chosen = current.source ?? await askCardSource({ context: contextOf(current), askSet: true, confirmLabel: 'Scan cards' })
   if (request.value !== current) return
@@ -67,9 +72,24 @@ watch(request, async (current) => {
     return
   }
   chosenSource.value = chosen
-  const set = await setOfSource(chosen)
-  if (request.value === current) preferredSet.value = set
+  const [set, display] = await Promise.all([setOfSource(chosen), boosterOfSource(chosen)])
+  if (request.value !== current) return
+  preferredSet.value = set
+  booster.value = display
 }, { immediate: true })
+
+/** The starting display's next booster, when the cards are its: every scan adds one booster. */
+async function boosterOfSource(choice: CardSourceChoice) {
+  if (choice.kind !== 'initial') return null
+  try {
+    const status = await $fetch<StarterStatus>('/api/starter/status')
+    const display = status.display
+    if (!display || status.finalized) return null
+    return { cards: display.cardsPerBooster, number: Math.min(display.boostersAdded + 1, display.boosters), of: display.boosters }
+  } catch {
+    return null
+  }
+}
 
 /** The set a source stands for: named in the choice, or the Looster's or the starting set's on the server. */
 async function setOfSource(choice: CardSourceChoice): Promise<{ code: string, name: string } | null> {

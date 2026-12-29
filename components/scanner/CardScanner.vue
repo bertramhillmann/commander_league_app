@@ -105,6 +105,27 @@
         </button>
       </div>
 
+      <!-- A booster of the starting display: how many of its cards are scanned; its basic land may be skipped. -->
+      <div v-if="booster && !rescanTarget" class="card-scanner__booster" :class="`card-scanner__booster--${boosterState}`">
+        <span role="status">
+          <small>Booster {{ booster.number }} of {{ booster.of }}</small>
+          <strong>{{ cards.length }} / {{ boosterTarget }} cards scanned</strong>
+          <small v-if="boosterState === 'complete'">Booster complete{{ skipLand ? ', land skipped' : '' }}</small>
+          <small v-else-if="boosterState === 'over'">More cards than a booster holds</small>
+          <small v-else-if="skipLand">Land skipped</small>
+        </span>
+        <button
+          v-if="skipLand || !basicLandScanned"
+          type="button"
+          class="card-scanner__chip-button"
+          :aria-pressed="skipLand"
+          :title="skipLand ? 'Count the land slot again' : 'Accept the booster without its basic land'"
+          @click="skipLand = !skipLand"
+        >
+          {{ skipLand ? 'Scan land' : 'Skip land' }}
+        </button>
+      </div>
+
       <div v-if="!rescanTarget" class="card-scanner__tray">
         <div v-if="lastCard" class="card-scanner__last" :class="{ 'card-scanner__last--new': hitFlash, 'card-scanner__last--banned': banned[lastCard.uid] }">
           <span class="card-scanner__last-art">
@@ -196,6 +217,8 @@ const props = defineProps<{
   destination?: string
   /** Scanning cards out of the player's own cardpool, to hand them over: only its cards are expected and passed on. */
   own?: OwnCards | null
+  /** Scanning one booster of the starting display: its card count and which booster it is. */
+  booster?: { cards: number, number: number, of: number } | null
   /** Adds (or hands over) the confirmed cards; throws with a message to show when it fails, null when the player went back. */
   save: (cards: ScannedCard[]) => Promise<ScanSaveResult | null>
 }>()
@@ -705,6 +728,20 @@ function onHit(hit: ScanHit): PrintingSearch {
   return search
 }
 
+// ── Booster counter ──────────────────────────────────────────────────────────
+
+/**
+ * Players need not scan the booster's basic land (it is free and left out anyway):
+ * skipping it makes the booster complete with one card less. Every scanned card
+ * counts, banned and basic ones included: they are all in the booster.
+ */
+const skipLand = ref(false)
+const boosterTarget = computed(() => Math.max(0, (props.booster?.cards ?? 0) - (skipLand.value ? 1 : 0)))
+const basicLandScanned = computed(() => cards.value.some((card) => isFreeBasicLand(card.name)))
+const boosterState = computed(() => cards.value.length === boosterTarget.value
+  ? 'complete'
+  : cards.value.length > boosterTarget.value ? 'over' : 'open')
+
 function undoLast() {
   cards.value.pop()
 }
@@ -1106,6 +1143,55 @@ onBeforeUnmount(() => {
   gap: $spacing-3;
   width: min(36rem, 100%);
   margin: 0 auto;
+}
+
+// Booster of the starting display: "x / y cards scanned", green once complete, red past it.
+.card-scanner__booster {
+  display: flex;
+  align-items: center;
+  gap: $spacing-3;
+  width: min(36rem, 100%);
+  margin: 0 auto;
+  padding: 6px 10px;
+  border: 1px solid rgba($color-accent, 0.45);
+  background: rgba(3, 3, 3, 0.8);
+  transition: border-color 0.2s ease;
+
+  > span {
+    flex: 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: $spacing-2;
+    min-width: 0;
+  }
+
+  strong {
+    font-family: $font-family-ui;
+    font-size: $font-size-sm;
+    font-variant-numeric: tabular-nums;
+  }
+
+  small {
+    color: $color-text-muted;
+    font-size: $font-size-xs;
+  }
+
+  &--complete {
+    border-color: #4ade80;
+
+    strong {
+      color: #4ade80;
+    }
+  }
+
+  &--over {
+    border-color: rgba($color-danger, 0.6);
+
+    strong {
+      color: $color-danger;
+    }
+  }
 }
 
 .card-scanner__last {

@@ -2,7 +2,7 @@
 import { leagueDayOf } from '~/utils/timeZone'
 import { computeGamePoints } from '~/utils/placements'
 import type { NuxtApp } from '#app'
-import type { GameDocument } from '~/utils/gameTypes'
+import { onlineGameLengthMs, type GameDocument } from '~/utils/gameTypes'
 import { compareGamesForDisplay, type ProcessedGame, type ProcessedGamePlayer } from '~/composables/useLeagueState'
 import { formatPlayerName } from '~/utils/playerNames'
 
@@ -299,6 +299,7 @@ function toProcessedGame(game: GameDocument): ProcessedGame {
     week: isoWeek(new Date(game.date)),
     hidden: Boolean(game.hidden),
     players: computedPlayers,
+    ...(game.playStats ? { lengthMs: onlineGameLengthMs(game.playStats), turns: game.playStats.turns ?? null } : {}),
   }
 }
 

@@ -298,6 +298,8 @@ export type CommanderGameStats = {
 export type PlayerGameStats = {
   cardsDrawn: number | null
   graveyardSize: number
+  // 1 for the player who took the first turn, then on around the table; null if unknown.
+  turnOrder: number | null
   commanders: CommanderGameStats[]
 }
 
@@ -308,8 +310,13 @@ export function finalPlayStats(table: PlayTable, now = Date.now()) {
   const partial = !stats || Boolean(stats.partial)
   const endedAt = Math.max(table.startedAt, stats?.endedAt ?? stats?.lastActionAt ?? now)
   const cards = commanderCards(table)
-  const players = new Map<string, PlayerGameStats>(table.players.map(seat => [seat.key, {
+  // The first player as it stands at the end: a roll for the starting player or a seat shuffle
+  // moves startIndex with them, and a restart picks a new one.
+  const count = table.players.length
+  const start = Number.isInteger(table.startIndex) && table.startIndex >= 0 && table.startIndex < count ? table.startIndex : null
+  const players = new Map<string, PlayerGameStats>(table.players.map((seat, index) => [seat.key, {
     cardsDrawn: partial ? null : stats!.drawn[seat.key] ?? 0,
+    turnOrder: start === null ? null : ((index - start + count) % count) + 1,
     graveyardSize: [...table.cards.values()].filter(card => card.owner === seat.key && card.zone === 'graveyard').length,
     commanders: seat.commanders.map((commander) => {
       const card = cards.find(entry => entry.owner === seat.key && entry.name === commander.name)

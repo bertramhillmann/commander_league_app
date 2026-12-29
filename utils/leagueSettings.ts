@@ -400,6 +400,16 @@ export function normalizeBannedSets(raw: unknown): string[] {
     .filter((code) => /^[a-z0-9]{2,6}$/.test(code)))].slice(0, 100)
 }
 
+/** A banned set with the sets it belongs to on Scryfall (GET /api/banned-sets). */
+export interface BannedSetLineage {
+  /** The banned set's code, lower case, as the admins typed it. */
+  code: string
+  /** Its name on Scryfall ('' when Scryfall does not know the code). */
+  name: string
+  /** The sets it belongs to, nearest first: Multiverse Legends (mul) → ['mom']. */
+  parents: string[]
+}
+
 /** Whether a printing's set is one of the banned sets. */
 export function isBannedSet(set: string | null | undefined, bannedSets: readonly string[]) {
   const code = (set ?? '').trim().toLowerCase()
