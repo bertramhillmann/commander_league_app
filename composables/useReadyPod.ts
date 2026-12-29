@@ -103,7 +103,7 @@ function openForHost() {
 
 export function startPlayLobby() {
   // Server messages name players by internal name.
-  const { withKnownDisplayNames } = usePlayerNames()
+  const { displayName, withKnownDisplayNames } = usePlayerNames()
   const { user } = useAuth()
   const { connected, send } = usePlaySocket({
     heartbeat: reportPresence,
@@ -127,12 +127,19 @@ export function startPlayLobby() {
         lobby.pod.value = event.pod
         lobby.pods.value = event.pods ?? []
         if (event.pod?.id === lobby.joining.value) lobby.joining.value = ''
-        if (newInvitation(before, event.pod, normalizeDeckIdentityKey(user.value ?? ''))) playPingSound()
+        const you = normalizeDeckIdentityKey(user.value ?? '')
+        if (event.pod && newInvitation(before, event.pod, you)) {
+          playPingSound()
+          const { id, host, members } = event.pod
+          const inviter = members.find(member => member.key === you)?.invitedBy ?? host
+          const name = members.find(member => member.key === inviter)?.name
+          alertTab(`pod:${id}`, name ? `Game invite from ${displayName(name)}` : 'Game invite')
+        }
         lobby.active.value = event.active
         lobby.playing.value = event.playing
         lobby.table.value = event.recent ?? ''
         lobby.tables.value = event.tables ?? []
-        if (firstAcceptance(before, event.pod, normalizeDeckIdentityKey(user.value ?? ''))) openForHost()
+        if (firstAcceptance(before, event.pod, you)) openForHost()
       } else if (event.type === 'launched') {
         lobby.table.value = event.table
         lobby.locallyReady.value = false

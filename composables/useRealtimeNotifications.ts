@@ -1,3 +1,4 @@
+import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import type { AppNotification, RealtimeEvent } from '~/utils/realtime'
 
 let sendToServer: (payload: object) => boolean = () => false
@@ -51,7 +52,7 @@ function showSystemNotification(item: AppNotification, text: (value: string) => 
 export function startRealtimeNotifications() {
   const { user } = useAuth()
   const { notifications, tradeRevision, loosterRevision, cardpoolChange, onlinePlayers } = useRealtimeNotifications()
-  const { setDisplayName, withDisplayNames } = usePlayerNames()
+  const { displayName, setDisplayName, withDisplayNames } = usePlayerNames()
 
   // Pings need sound already allowed in this tab: any click or key press here allows it.
   for (const type of ['pointerdown', 'keydown'] as const) {
@@ -68,13 +69,21 @@ export function startRealtimeNotifications() {
     let reconnect: ReturnType<typeof setTimeout> | undefined
     let attempts = 0
     let alive = false
+    // The first sync brings what was unread already; anything after it is news.
+    let synced = false
 
-    function receive(items: AppNotification[]) {
+    function receive(items: AppNotification[], isNews: boolean) {
       if (stopped) return
       const known = new Set(notifications.value.map(item => item.id))
       const incoming = items.filter(item => !known.has(item.id))
       if (incoming.some(item => item.type.startsWith('trade.'))) tradeRevision.value++
       if (incoming.some(item => item.type.startsWith('looster.'))) loosterRevision.value++
+      if (isNews) {
+        // Admin log entries are for admins at work; they stay quiet.
+        for (const item of incoming.filter(item => item.type !== 'admin.log').reverse()) {
+          alertTab(item.id, withDisplayNames(item.title, item.players))
+        }
+      }
       if (incoming.length) {
         notifications.value = [...incoming, ...notifications.value]
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
@@ -90,7 +99,8 @@ export function startRealtimeNotifications() {
       if (notifications.value.some(item => isReminder(item) && !unread.has(item.id))) {
         notifications.value = notifications.value.filter(item => !isReminder(item) || unread.has(item.id))
       }
-      receive(items)
+      receive(items, synced)
+      synced = true
     }
 
     function connect() {
@@ -110,7 +120,7 @@ export function startRealtimeNotifications() {
           alive = true
           if (message.version === 1 && message.type === 'notification.created') {
             const known = notifications.value.some(item => item.id === message.data.id)
-            receive([message.data])
+            receive([message.data], true)
             if (!known && !stopped) {
               showSystemNotification(message.data, value => withDisplayNames(value, message.data.players))
               // Admin log entries are for admins at work; they stay quiet.
@@ -123,7 +133,13 @@ export function startRealtimeNotifications() {
           if (message.version === 1 && message.type === 'cardpool.changed' && !stopped) {
             cardpoolChange.value = { playerKey: message.data.playerKey, seq: cardpoolChange.value.seq + 1 }
           }
-          if (message.version === 1 && message.type === 'chat.message' && !stopped) receiveChatMessage(message.data)
+          if (message.version === 1 && message.type === 'chat.message' && !stopped) {
+            receiveChatMessage(message.data)
+            // Not your own message, sent from another tab or device.
+            if (message.data.from !== normalizeDeckIdentityKey(username)) {
+              alertTab(message.data.id, `Message from ${displayName(message.data.fromName)}`)
+            }
+          }
           if (message.version === 1 && message.type === 'chat.failed' && !stopped) receiveChatFailure(message.data)
           if (message.version === 1 && message.type === 'players.online' && !stopped) {
             onlinePlayers.value = message.data.playerKeys

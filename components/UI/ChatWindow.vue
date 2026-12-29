@@ -18,14 +18,17 @@
 
     <div ref="list" class="chat__messages" role="log" tabindex="0" :aria-label="`Messages with ${shownName}`" @scroll.passive="onScroll">
       <p v-if="!messages.length" class="chat__empty">No messages yet. They are kept in this browser only.</p>
-      <div v-for="message in messages" :key="message.id" class="chat__message" :class="{ 'chat__message--own': message.from !== active }">
-        <p class="chat__text"><GamesGameCommentText :text="message.text" /></p>
-        <p class="chat__meta">
-          <span v-if="message.state && message.state !== 'sending'" class="chat__failed">{{ failureText(message.state) }}</span>
-          <span v-else-if="message.state">Sending…</span>
-          <time :datetime="message.sentAt">{{ timeFormat.format(new Date(message.sentAt)) }}</time>
-        </p>
-      </div>
+      <template v-for="(message, index) in messages" :key="message.id">
+        <p v-if="startsDay(index)" class="chat__day">{{ dayOf(message) }}</p>
+        <div class="chat__message" :class="{ 'chat__message--own': message.from !== active }">
+          <p class="chat__text"><GamesGameCommentText :text="message.text" /></p>
+          <p class="chat__meta">
+            <span v-if="message.state && message.state !== 'sending'" class="chat__failed">{{ failureText(message.state) }}</span>
+            <span v-else-if="message.state">Sending…</span>
+            <time :datetime="message.sentAt">{{ timeFormat.format(new Date(message.sentAt)) }}</time>
+          </p>
+        </div>
+      </template>
     </div>
 
     <form class="chat__form" @submit.prevent="submit">
@@ -71,7 +74,15 @@ const presence = computed(() => presenceOf(name.value))
 const position = computed(() => tabs.value.findIndex(tab => tab.key === active.value) + 1)
 const waiting = computed(() => Object.values(unread.value).reduce((sum, count) => sum + count, 0))
 
-const timeFormat = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+const timeFormat = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' })
+const dayFormat = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+const dayOf = (message: StoredChatMessage) => dayFormat.format(new Date(message.sentAt))
+
+/** The first message, or the first one of a new day: its date is shown above it. */
+function startsDay(index: number) {
+  const previous = messages.value[index - 1]
+  return !previous || dayOf(previous) !== dayOf(messages.value[index]!)
+}
 
 function failureText(state: NonNullable<StoredChatMessage['state']>) {
   if (state === 'offline') return `Not delivered: ${shownName.value} is offline`
@@ -255,6 +266,25 @@ $online-color: #8fbf73;
   color: $color-text-muted;
   font-size: $font-size-sm;
   text-align: center;
+}
+
+// The date, between two lines across the whole chat.
+.chat__day {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: $spacing-2;
+  color: $color-text-muted;
+  font-size: 0.68rem;
+  white-space: nowrap;
+
+  &::before,
+  &::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: $border-color;
+  }
 }
 
 .chat__message {
