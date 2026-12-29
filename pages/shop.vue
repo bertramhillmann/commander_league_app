@@ -2355,7 +2355,6 @@ $faulty-color: #e0605a;
   align-self: center;
   display: flex;
   gap: 1px;
-  border: 1px solid rgba($color-accent, 0.22);
   background: rgba($color-accent, 0.14);
   box-shadow: $shadow-md;
 
@@ -2530,6 +2529,11 @@ $faulty-color: #e0605a;
 }
 
 // ── Sections ──────────────────────────────────────────────────────────────────
+
+// Room between the shop's sections (on top of .shop's gap).
+.shop-section + .shop-section {
+  margin-top: $spacing-8;
+}
 
 .shop-section__head {
   display: flex;
@@ -2868,7 +2872,6 @@ $faulty-color: #e0605a;
 // Each season in a panel of its own, headed by its number and whether it is on sale.
 .shop-season {
   padding: $spacing-4 $spacing-6 $spacing-6;
-  border: 1px solid rgba($color-accent, 0.22);
   background: rgba(0, 0, 0, 0.22);
 
   & + & {
@@ -2904,8 +2907,6 @@ $faulty-color: #e0605a;
 
   // Later seasons: quieter, so the cards on sale stand out.
   &--upcoming {
-    border-style: dashed;
-    border-color: $border-color-strong;
     background: rgba(0, 0, 0, 0.12);
   }
 
