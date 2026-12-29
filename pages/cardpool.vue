@@ -660,6 +660,8 @@ $sticky-top: calc(#{$menu-bottom} + #{$spacing-3});
     position: sticky;
     top: $sticky-top;
     z-index: 6;
+    // Folded, the filters leave only a button at the right: the cards beside it stay clickable.
+    pointer-events: none;
   }
 
   &__note {
@@ -1017,8 +1019,8 @@ $sticky-top: calc(#{$menu-bottom} + #{$spacing-3});
     max-height: none;
   }
 
-  // The full filter bar is too tall to stay pinned on a phone.
-  .pool__toolbar {
+  // The full filter bar is too tall to stay pinned on a phone; folded down to its button it is not.
+  .pool__toolbar:not(:has(.filters--collapsed)) {
     position: static;
   }
 

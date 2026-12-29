@@ -3384,6 +3384,12 @@ $cardpool-half-max: 1040px;
     display: flex;
     flex-direction: column;
     gap: $spacing-2;
+    // Folded, the filters leave only a button at the right: the cards beside it stay clickable.
+    pointer-events: none;
+
+    > :not(.filters) {
+      pointer-events: auto;
+    }
   }
 
   &__list--pickable :deep(.card-list__row) {
@@ -4788,8 +4794,9 @@ $aside-drawer-speed: 280ms;
     --cardpool-gutter: #{$spacing-3};
   }
 
-  // Phones: the filters would cover most of the screen; they scroll with the page.
-  .cardpool__toolbar {
+  // Phones: the open filters would cover most of the screen, so they scroll with the page.
+  // Folded down to their button they stay pinned.
+  .cardpool__toolbar:not(:has(.filters--collapsed)) {
     position: static;
   }
 }

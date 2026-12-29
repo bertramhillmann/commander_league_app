@@ -13,6 +13,21 @@
         <button v-if="isAdmin && simulationMode" type="button" class="dashboard__simulation-button" @click="resetSimulation">Reset</button>
         <span v-if="newGameCheckMessage" class="dashboard__new-game-status">{{ newGameCheckMessage }}</span>
         -->
+        <div v-if="showsRatings" class="dashboard__view-toggle" role="group" aria-label="Show as table or chart">
+          <div class="dashboard__view-toggle-options">
+            <button
+              v-for="option in ratingViewOptions"
+              :key="option.key"
+              type="button"
+              class="dashboard__view-toggle-option"
+              :class="{ 'dashboard__view-toggle-option--active': ratingView === option.key }"
+              :aria-pressed="ratingView === option.key"
+              @click="ratingView = option.key"
+            >
+              {{ option.label }}
+            </button>
+          </div>
+        </div>
         <div class="dashboard__view-toggle" role="group" aria-label="Switch table">
           <div class="dashboard__view-toggle-options">
             <button
@@ -48,7 +63,18 @@
       with fewer than {{ SEASON_MINIMUM_GAMES }} games scores 0 (unless an admin made an exception), and for
       every colour a player's commanders miss, one of their lowest counted commanders counts 0 MMR.
     </p>
-    <UITableScroll v-if="activeTable === 'standings' || atLeagueEnd" :label="activeTableLabel ?? 'Standings'">
+    <ChartsRatingBars
+      v-if="showsRatings && ratingView === 'chart'"
+      :label="activeTableLabel ?? 'Standings'"
+      :rows="rankedRows"
+      :rating="settings.playerRating"
+      :self-name="loggedInPlayerName"
+      @select="onRatingBarSelect"
+      @enter="onRatingEnter"
+      @move="onMouseMove"
+      @leave="onRatingLeave"
+    />
+    <UITableScroll v-else-if="showsRatings" :label="activeTableLabel ?? 'Standings'">
     <table class="standings">
       <thead>
         <tr>
@@ -892,6 +918,13 @@ const activeTable = ref<DashboardTable>(tableOptions.find((option) => option.key
 const activeTableLabel = computed(() => tableOptions.find((option) => option.key === activeTable.value)?.label)
 /** The "At League's End" table: the standings as if the league ended right now. */
 const atLeagueEnd = computed(() => activeTable.value === 'leagueEnd')
+/** The tables that rank players by their rating can also be shown as stacked bars. */
+const showsRatings = computed(() => activeTable.value === 'standings' || atLeagueEnd.value)
+const ratingViewOptions = [
+  { key: 'table', label: 'Table' },
+  { key: 'chart', label: 'Chart' },
+] as const
+const ratingView = ref<'table' | 'chart'>('table')
 const colorCoverage = usePlayerColorCoverage()
 const penalizedPlayers = computed(() => colorPenaltyPlayers(colorCoverage.value))
 const checkingNewGames = ref(false)
@@ -1518,6 +1551,9 @@ const table = computed(() => {
     return (a.rank - b.rank) * direction
   })
 })
+
+/** The bar chart always goes by rank, whatever column the table is sorted by. */
+const rankedRows = computed(() => [...table.value].sort((a, b) => a.rank - b.rank))
 
 
 const featuredPlayers = computed<FeaturedPlayerCandidate[]>(() => {
@@ -2361,7 +2397,7 @@ const ratingSidebarPlayer = ref('')
 const ratingSidebarComparePlayer = ref('')
 const detailSidebarMode = ref<'rating' | 'compare'>('rating')
 
-function calcRatingPosition(e: MouseEvent) {
+function calcRatingPosition(e: Pick<MouseEvent, 'clientX' | 'clientY'>) {
   let x = e.clientX + OFFSET_X
   let y = e.clientY + OFFSET_Y
   if (x + 420 > window.innerWidth) x = e.clientX - 420 - OFFSET_X
@@ -2369,7 +2405,7 @@ function calcRatingPosition(e: MouseEvent) {
   return { x: x + window.scrollX, y: y + window.scrollY }
 }
 
-function onRatingEnter(row: { name: string, provisional?: boolean, gamesPlayed: number, ratingBreakdown?: any }, e: MouseEvent) {
+function onRatingEnter(row: { name: string, provisional?: boolean, gamesPlayed: number, ratingBreakdown?: any }, e: Pick<MouseEvent, 'clientX' | 'clientY'>) {
   ratingHover.playerName = row.name
   ratingHover.provisional = Boolean(row.provisional)
   ratingHover.breakdown = row.ratingBreakdown ?? null
@@ -2381,6 +2417,11 @@ function onRatingEnter(row: { name: string, provisional?: boolean, gamesPlayed: 
 
 function onRatingLeave() {
   ratingHover.visible = false
+}
+
+function onRatingBarSelect(row: { name: string }) {
+  onRatingLeave()
+  openRatingSidebar(row.name)
 }
 
 function seasonGamesPlayed(
@@ -3643,7 +3684,7 @@ $table-row-height: 52px;
   margin-bottom: $spacing-4;
 }
 
-.dashboard__simulation-actions { display: inline-flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: $spacing-3; }
+.dashboard__simulation-actions { display: inline-flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: $spacing-3 $spacing-6; }
 .dashboard__simulation-button {
   padding: 6px $spacing-3;
   border: 1px solid $border-color-strong;
@@ -3963,9 +4004,19 @@ $table-row-height: 52px;
     }
   }
 
-  // Sized so all three fit one row down to 360px phones.
+  .dashboard__simulation-actions {
+    justify-content: flex-start;
+  }
+
+  // The four tables do not fit one row on a phone: they wrap instead of running off the page.
   .dashboard__view-toggle-options {
+    flex-wrap: wrap;
     gap: $spacing-1;
+
+    // The joining bar only reads well on a single row.
+    &::after {
+      display: none;
+    }
   }
 
   .dashboard__view-toggle-option {
@@ -4261,7 +4312,6 @@ $table-row-height: 52px;
 
 // Frosted-glass tooltip, same treatment as the commander hover card.
 .mult-tooltip {
-  position: relative;
   overflow: hidden;
   background: linear-gradient(180deg, rgba(14, 12, 10, 0.62), rgba(5, 4, 4, 0.78));
   backdrop-filter: blur(14px) saturate(1.2);

@@ -159,9 +159,8 @@
         <slot name="actions" />
       </div>
 
-      <!-- Only once the bar takes three lines or more: fold the whole bar away. -->
+      <!-- Fold the whole bar away. -->
       <button
-        v-if="stacked"
         ref="toggleButton"
         type="button"
         class="filters__toggle"
@@ -407,7 +406,7 @@ const activeCount = computed(() =>
     + (props.cardType === 'all' ? 0 : 1),
 )
 
-// ── Layout: a stacked bar (three lines or more) tidies up and can fold away ───
+// ── Layout: a crowded bar tidies up, and the bar can fold away ───────────────
 
 /** The search field's flex-basis in the stylesheet: below that it gives up its line. */
 const SEARCH_MIN_REM = 18
@@ -427,12 +426,8 @@ const groupsEl = ref<HTMLElement | null>(null)
 
 /** Search, order and actions no longer fit one line: the search takes the first line on its own. */
 const rowWraps = ref(false)
-/** The filter groups run onto a second line. */
-const groupsWrap = ref(false)
-const stacked = computed(() => rowWraps.value || groupsWrap.value)
-/** What the player picked; only applies while the bar is stacked. */
-const collapsed = ref(false)
-const isCollapsed = computed(() => stacked.value && collapsed.value)
+/** Folded down to the "Filters" button, on any screen size; the choice is remembered. */
+const isCollapsed = ref(false)
 
 /** The groups move closer together: that alone keeps them (and the hit count) on one line. */
 const tightGroups = ref(false)
@@ -501,7 +496,6 @@ function measureLayout() {
   const fitsLoose = needWith(narrow ? GROUP_PAD_NARROW_REM : GROUP_PAD_LOOSE_REM) <= available + 0.5
   const fitsTight = needWith(GROUP_PAD_TIGHT_REM) <= available + 0.5
   tightGroups.value = !fitsLoose && fitsTight
-  groupsWrap.value = !fitsTight
 }
 
 let layoutFrame = 0
@@ -511,14 +505,26 @@ function scheduleLayout() {
 }
 
 function toggleCollapsed() {
-  collapsed.value = !collapsed.value
-  try { localStorage.setItem(COLLAPSED_STORAGE_KEY, collapsed.value ? '1' : '0') } catch { /* only the remembered choice is lost */ }
-  // The pressed button is gone: keep the focus on its counterpart.
-  nextTick(() => (collapsed.value ? openButton.value : toggleButton.value)?.focus())
+  isCollapsed.value = !isCollapsed.value
+  try { localStorage.setItem(COLLAPSED_STORAGE_KEY, isCollapsed.value ? '1' : '0') } catch { /* only the remembered choice is lost */ }
+  nextTick(() => {
+    // The pressed button is gone: keep the focus on its counterpart.
+    const counterpart = isCollapsed.value ? openButton.value : toggleButton.value
+    counterpart?.focus({ preventScroll: true })
+    if (!isCollapsed.value) revealBar()
+  })
+}
+
+/** On phones only the folded button is pinned: opened further down the page, the bar is back at the top, out of sight. */
+function revealBar() {
+  const root = rootEl.value
+  if (!root) return
+  const pinnedAt = Number.parseFloat(getComputedStyle(root).scrollMarginTop) || 0
+  if (root.getBoundingClientRect().top < pinnedAt - 1) root.scrollIntoView({ block: 'start' })
 }
 
 onMounted(() => {
-  try { collapsed.value = localStorage.getItem(COLLAPSED_STORAGE_KEY) === '1' } catch { /* see above */ }
+  try { isCollapsed.value = localStorage.getItem(COLLAPSED_STORAGE_KEY) === '1' } catch { /* see above */ }
   measureLayout()
   if (typeof ResizeObserver === 'undefined') return
   layoutObserver = new ResizeObserver(scheduleLayout)
@@ -663,6 +669,10 @@ $slot-color: #c79bff;
     inset 0 0 0 4px rgba($gilt, 0.1),
     0 12px 28px -18px rgba(0, 0, 0, 0.9);
   isolation: isolate;
+  // The pinned toolbar around it lets clicks through.
+  pointer-events: auto;
+  // Clear of the sticky top menu when scrolled to (see revealBar).
+  scroll-margin-top: calc(var(--cardpool-sticky-top, 66px) + #{$spacing-3});
   transition: padding $transition-fast, gap $transition-fast;
 
   &--disabled {

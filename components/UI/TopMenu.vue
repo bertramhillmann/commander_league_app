@@ -518,9 +518,37 @@ onBeforeUnmount(() => {
   desktopQuery?.removeEventListener('change', closeOnDesktop)
 })
 
-// The menu is sticky and wraps on narrower screens: its measured height goes to
-// --top-menu-height on <html>, so sticky page parts can sit below it.
+// ── Desktop: one line, whatever the width ───────────────────────────────────
+// How much fits depends on the content too (name, badges, balance, admin gear), so it is
+// measured: the menu gives things up one step at a time until nothing wraps. What each
+// step drops is in the styles, under `data-compact`.
+
 const menuEl = ref<HTMLElement | null>(null)
+const MAX_COMPACT = 5
+
+/** Whether the brand, links and player's corner are on more than one line. */
+function isWrapped(menu: HTMLElement) {
+  const boxes = [...menu.children]
+    .map((child) => child.getBoundingClientRect())
+    .filter((box) => box.width > 0)
+  return Math.max(...boxes.map((box) => box.top)) >= Math.min(...boxes.map((box) => box.bottom))
+}
+
+/** Set directly on the element, not through a ref: every step is measured before the next paint. */
+function fitMenu() {
+  const menu = menuEl.value
+  if (!menu) return
+  let step = 0
+  menu.dataset.compact = '0'
+  if (!desktopQuery?.matches) return
+  while (step < MAX_COMPACT && isWrapped(menu)) menu.dataset.compact = String(++step)
+}
+
+// A hidden count or balance changes no size when it changes, so it is watched here.
+watch([openableLoosters, lPointBalance], fitMenu, { flush: 'post' })
+
+// The menu is sticky: its measured height goes to --top-menu-height on <html>,
+// so sticky page parts can sit below it.
 let menuObserver: ResizeObserver | null = null
 
 function publishMenuHeight() {
@@ -528,11 +556,18 @@ function publishMenuHeight() {
   document.documentElement.style.setProperty('--top-menu-height', `${Math.ceil(menuEl.value.getBoundingClientRect().height)}px`)
 }
 
-onMounted(() => {
+function updateMenuSize() {
+  fitMenu()
   publishMenuHeight()
+}
+
+onMounted(() => {
+  updateMenuSize()
   if (typeof ResizeObserver === 'undefined' || !menuEl.value) return
-  menuObserver = new ResizeObserver(publishMenuHeight)
+  menuObserver = new ResizeObserver(updateMenuSize)
+  // The menu for the window's width, its parts for their content (badges, name, fonts).
   menuObserver.observe(menuEl.value)
+  for (const part of menuEl.value.querySelectorAll('.top-menu__links, .top-menu__auth')) menuObserver.observe(part)
 })
 onBeforeUnmount(() => {
   menuObserver?.disconnect()
@@ -908,7 +943,7 @@ $lp-light: #c0a2fb;
   color: $lp-light;
   font-family: $font-family-ui;
   font-size: 0.82rem;
-  font-weight: $font-weight-bold;
+  font-weight: $font-weight-normal;
   font-variant-numeric: tabular-nums;
   line-height: 1;
   white-space: nowrap;
@@ -934,7 +969,7 @@ $lp-light: #c0a2fb;
   color: $color-accent;
   font-family: $font-family-ui;
   font-size: 0.82rem;
-  font-weight: $font-weight-bold;
+  font-weight: $font-weight-normal;
   font-variant-numeric: tabular-nums;
   line-height: 1;
   white-space: nowrap;
@@ -1004,15 +1039,40 @@ $lp-light: #c0a2fb;
   display: none; // only shown on mobile via media query below
 }
 
-// ── Narrow desktop: brand collapses to the mark ───────────────────────────────
+// ── Narrow desktop: gives things up step by step, before it would wrap (fitMenu) ──
 
-@media (max-width: 1180px) {
+// 1 · The season beside the logo, and some air between the links.
+.top-menu:where(:not([data-compact='0'])) {
   .top-menu__brand-season {
     display: none;
   }
 
   .top-menu__link {
     padding: 0 10px;
+  }
+}
+
+// 2 · The Loosters the player could open.
+.top-menu:is([data-compact='2'], [data-compact='3'], [data-compact='4'], [data-compact='5']) .top-menu__loosters {
+  display: none;
+}
+
+// 3 · The L-Point balance (the mobile bar keeps its own).
+.top-menu:is([data-compact='3'], [data-compact='4'], [data-compact='5']) .top-menu__auth .top-menu__balance {
+  display: none;
+}
+
+// 4 · The logo.
+.top-menu:is([data-compact='4'], [data-compact='5']) .top-menu__brand {
+  display: none;
+}
+
+// 5 · Only with a long name and every badge showing: the last air between the links.
+.top-menu:where([data-compact='5']) {
+  gap: $spacing-2;
+
+  .top-menu__link {
+    padding: 0 5px;
   }
 }
 

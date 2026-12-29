@@ -181,10 +181,10 @@
                   v-if="!myConfirmed"
                   type="button"
                   class="trade-dialog__button trade-dialog__button--primary"
-                  :disabled="busy || tradeEmpty"
-                  @click="setConfirmed(true)"
+                  :disabled="busy || (tradeEmpty && !pointsPending)"
+                  @click="confirmTrade"
                 >
-                  {{ theirConfirmed ? 'Confirm & complete trade' : 'Confirm trade' }}
+                  {{ confirmLabel }}
                 </button>
                 <button v-else type="button" class="trade-dialog__button" :disabled="busy" @click="setConfirmed(false)">
                   Withdraw confirmation
@@ -610,6 +610,28 @@ async function offerPoints() {
   await act(() => $fetch(tradeUrl('/points'), { method: 'POST', body: { points: pointsWanted.value } }))
   // Refused, or spent elsewhere meanwhile: show what is left.
   if (actionError.value) void loadBalance()
+}
+
+/** L-Points typed into the field but not added yet: confirming puts them in first. */
+const pointsPending = computed(() => pointsWanted.value > 0 && canOfferPoints.value)
+const confirmLabel = computed(() => {
+  if (pointsPending.value) return `Give ${formatLoosterPoints(pointsWanted.value)} L-Points & confirm`
+  return theirConfirmed.value ? 'Confirm & complete trade' : 'Confirm trade'
+})
+
+async function confirmTrade() {
+  if (busy.value) return
+  if (pointsPending.value) {
+    const seen = trade.value!.revision
+    await offerPoints()
+    if (actionError.value || !trade.value) return
+    // More than these L-Points changed: the other player was at it too. Look before confirming.
+    if (trade.value.revision !== seen + 1) {
+      actionError.value = 'This trade changed. Have another look, then confirm.'
+      return
+    }
+  }
+  await setConfirmed(true)
 }
 
 function removePoints(side: 'requested' | 'offered') {
