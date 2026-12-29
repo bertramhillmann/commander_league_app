@@ -1,5 +1,5 @@
 <template>
-  <!-- One comment: [cards] show their picture on hover or tap, @players stand out. -->
+  <!-- One comment or chat message: [cards] show their picture on hover or tap, @players stand out. -->
   <span class="comment-text">
     <template v-for="(part, index) in parts" :key="index">
       <span
@@ -26,22 +26,34 @@
 </template>
 
 <script setup lang="ts">
+import { fetchCardByName, getCardImageUrl } from '~/services/scryfallService'
+import { splitCardReferences } from '~/utils/cardpool'
+import type { GameCommentPart } from '~/utils/gameComments'
+
 const props = defineProps<{
   text: string
-  /** Internal names of the game's players. */
-  players: string[]
+  /** Internal names of the game's players. Without them (chat) an @ is plain text. */
+  players?: string[]
 }>()
 
 const { splitComment } = useGameComments()
 const { getCachedCommanderImage, getCommanderImage } = useImageCache()
 
-const parts = computed(() => splitComment(props.text, props.players))
+const parts = computed<GameCommentPart[]>(() => (props.players ? splitComment(props.text, props.players) : splitCardReferences(props.text)))
 
 const PREVIEW_WIDTH = 240
 const PREVIEW_HEIGHT = 335
 const MARGIN = 8
 
 const preview = ref<{ card: string, x: number, y: number, image: string, missing: boolean } | null>(null)
+
+/** Any card there is: one the catalog does not have yet is fetched from Scryfall, which takes a few seconds. */
+async function loadImage(name: string) {
+  const known = await getCommanderImage(name, 'normal').catch(() => null)
+  if (known) return known
+  const card = await fetchCardByName(name).catch(() => null)
+  return card ? getCardImageUrl(card, 'normal') : null
+}
 
 /** Beside the card's name: above it when there is room, else below, always inside the window. */
 async function showCard(card: string, event: Event) {
@@ -52,7 +64,7 @@ async function showCard(card: string, event: Event) {
   const y = above >= MARGIN ? above : Math.max(MARGIN, Math.min(rect.bottom + MARGIN, window.innerHeight - PREVIEW_HEIGHT - MARGIN))
   preview.value = { card, x, y, image: getCachedCommanderImage(card, 'normal') ?? '', missing: false }
   if (preview.value.image) return
-  const image = await getCommanderImage(card, 'normal').catch(() => null)
+  const image = await loadImage(card)
   // The pointer may have moved on to another card meanwhile.
   if (preview.value?.card === card) preview.value = { ...preview.value, image: image ?? '', missing: !image }
 }

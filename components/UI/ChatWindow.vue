@@ -19,7 +19,7 @@
     <div ref="list" class="chat__messages" role="log" tabindex="0" :aria-label="`Messages with ${shownName}`" @scroll.passive="onScroll">
       <p v-if="!messages.length" class="chat__empty">No messages yet. They are kept in this browser only.</p>
       <div v-for="message in messages" :key="message.id" class="chat__message" :class="{ 'chat__message--own': message.from !== active }">
-        <p class="chat__text">{{ message.text }}</p>
+        <p class="chat__text"><GamesGameCommentText :text="message.text" /></p>
         <p class="chat__meta">
           <span v-if="message.state && message.state !== 'sending'" class="chat__failed">{{ failureText(message.state) }}</span>
           <span v-else-if="message.state">Sending…</span>
@@ -46,6 +46,7 @@
 
 <script setup lang="ts">
 import { vDraggablePanel } from '~/composables/useDraggablePanel'
+import { splitCardReferences } from '~/utils/cardpool'
 import { MAX_CHAT_LENGTH } from '~/utils/chat'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import type { StoredChatMessage } from '~/composables/useChat'
@@ -77,6 +78,13 @@ function failureText(state: NonNullable<StoredChatMessage['state']>) {
   if (state === 'busy') return 'Not delivered: too many messages at once'
   return 'Not delivered: no connection'
 }
+
+// [Cards] in the messages: looked up right away, so the picture is there once someone points at one.
+const { preloadCommanderImages } = useImageCache()
+watch(messages, (list) => {
+  const cards = list.flatMap(message => splitCardReferences(message.text).flatMap(part => part.card ?? []))
+  if (cards.length) void preloadCommanderImages(cards, ['normal'])
+}, { immediate: true })
 
 // Every chat keeps its own unsent text.
 const drafts = ref<Record<string, string>>({})
@@ -319,7 +327,7 @@ $online-color: #8fbf73;
 
 .chat__send {
   padding: 0 $spacing-3;
-  @include button-minor(0.66rem);
+  @include button-major(0.66rem, 0.12em);
 }
 
 // No players widget here; phones zoom into smaller text fields.

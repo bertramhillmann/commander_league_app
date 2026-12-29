@@ -2,7 +2,7 @@ import { computeGamePoints } from '~/utils/placements'
 import { getMissedGameLoosterPoints, roundLoosterPoints } from '~/utils/loosterPoints'
 import { formatPlayerName } from '~/utils/playerNames'
 import { leagueDayOf } from '~/utils/timeZone'
-import { onlineGameLengthMs, type GameDocumentPlayStats } from '~/utils/gameTypes'
+import { isPaperGame, onlineGameLengthMs, type GameDocumentPlayStats } from '~/utils/gameTypes'
 import { commanderIdentityName, normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { countWinsAndDraws, isDrawnWin, placementShares } from '~/utils/winRate'
 import {
@@ -62,6 +62,8 @@ export interface ProcessedGame {
   week: number
   hidden?: boolean
   players: ProcessedGamePlayer[]
+  /** Played on paper and entered by hand (see isPaperGame). */
+  paper?: boolean
   /** Games played on the online table: how long they lasted (see onlineGameLengthMs) and how many turns. */
   lengthMs?: number | null
   turns?: number | null
@@ -465,6 +467,7 @@ export function getPlayerCommanderPerformanceEdgeMetrics(
 
 export interface RawLeagueGame {
   gameId: string
+  sourceTableId?: string | null
   date: string | Date
   players?: any[]
   playStats?: GameDocumentPlayStats | null
@@ -723,6 +726,7 @@ export async function computeLeagueState(
       date: game.date,
       week: isoWeek(new Date(game.date)),
       players: computed,
+      paper: isPaperGame(game),
       ...(game.playStats ? { lengthMs: onlineGameLengthMs(game.playStats), turns: game.playStats.turns ?? null } : {}),
       ...(game.comments?.length ? { comments: game.comments } : {}),
     }

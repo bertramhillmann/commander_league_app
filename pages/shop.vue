@@ -559,7 +559,6 @@
             <!-- The frame stays put (its corner brackets with it); only the content scrolls. -->
             <div class="shop-dialog__scroll">
               <header class="shop-dialog__head">
-                <p class="shop-dialog__eyebrow">{{ editingPurchaseId ? 'Edit purchase' : 'Register purchase' }}</p>
                 <div class="shop-dialog__sigil" aria-hidden="true">
                   <div class="booster-fan booster-fan--small">
                     <span class="booster-fan__card booster-fan__card--left" />
@@ -3627,12 +3626,6 @@ $faulty-color: #e0605a;
   gap: $spacing-2;
   margin-bottom: $spacing-6;
   text-align: center;
-}
-
-.shop-dialog__eyebrow {
-  @include ui-label;
-  letter-spacing: 0.2em;
-  color: $color-accent;
 }
 
 .shop-dialog__sigil {

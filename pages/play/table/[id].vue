@@ -2516,14 +2516,15 @@ onBeforeUnmount(() => {
         <!-- Your name, life and commander damage, left of the fan. -->
         <section v-if="self" class="self-panel" aria-label="Your life" @click.stop>
           <header class="self-panel__head">
-            <PlayersPlayerPortrait :name="self.name" :size="44" alt="" :tone="yourTurn ? 'gold' : 'default'" :muted="self.conceded" />
+            <div class="self-panel__crest" :class="{ 'self-panel__crest--turn': yourTurn && !self.conceded }">
+              <PlayersPlayerPortrait class="self-panel__portrait" :name="self.name" :size="88" alt="" :tone="yourTurn ? 'gold' : 'default'" :muted="self.conceded" />
+              <!-- One tag across the portrait's foot: what matters most right now. -->
+              <span v-if="self.conceded" class="self-panel__tag">Conceded</span>
+              <span v-else-if="yourTurn" class="self-panel__tag self-panel__tag--turn">On turn</span>
+              <span v-else class="self-panel__tag self-panel__tag--you">You</span>
+            </div>
             <div class="self-panel__who">
-              <h2>
-                {{ displayName(self.name) }}
-                <span class="self-panel__tag self-panel__tag--you">You</span>
-                <span v-if="self.conceded" class="self-panel__tag">Conceded</span>
-                <span v-else-if="yourTurn" class="self-panel__tag self-panel__tag--turn">On turn</span>
-              </h2>
+              <h2>{{ displayName(self.name) }}</h2>
               <p :title="selfCommanderLine">{{ selfCommanderLine }}</p>
             </div>
           </header>
@@ -3737,11 +3738,36 @@ kbd {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 10px;
   width: 9.5rem;
   min-width: 0;
   flex-shrink: 1;
   text-align: center;
+}
+
+// Your portrait, as tall as the dock allows, with its tag across the lower tip.
+.self-panel__crest {
+  position: relative;
+  flex: none;
+  display: grid;
+  justify-items: center;
+
+  // The portrait sets its size inline, so only !important reaches it.
+  .self-panel__portrait { --portrait-size: clamp(60px, 9vh, 96px) !important; }
+
+  .self-panel__tag {
+    position: absolute;
+    bottom: -8px;
+    font-size: 0.52rem;
+  }
+
+  // Your turn: a warm light behind the diamond.
+  &--turn::before {
+    content: '';
+    position: absolute;
+    inset: -14%;
+    background: radial-gradient(closest-side, rgba($color-accent, 0.5), transparent);
+  }
 }
 
 .self-panel__who {
@@ -3750,14 +3776,12 @@ kbd {
   overflow: hidden;
 
   h2 {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: center;
-    gap: 4px 6px;
     margin: 0;
+    overflow: hidden;
     color: $color-accent-light;
-    font-size: 0.95rem;
+    font-size: 1.1rem;
+    line-height: 1.15;
+    text-overflow: ellipsis;
     white-space: nowrap;
   }
 
@@ -3776,21 +3800,24 @@ kbd {
 }
 
 .self-panel__tag {
-  padding: 1px 6px;
-  border: 1px solid rgba($color-text-muted, 0.4);
+  padding: 1px 8px;
+  border: 1px solid rgba($color-text-muted, 0.6);
+  background: #14110e;
   color: $color-text-muted;
-  @include ui-label(0.55rem);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.85);
+  @include ui-label(0.6rem);
+  white-space: nowrap;
 
   &--you {
-    border-color: rgba($color-primary-light, 0.6);
-    background: rgba($color-primary, 0.35);
+    border-color: rgba($color-primary-light, 0.7);
+    background: $color-primary-dark;
     color: $color-text;
   }
 
   &--turn {
-    border-color: rgba($color-accent, 0.7);
-    background: rgba($color-accent, 0.12);
-    color: $color-accent-light;
+    border-color: $color-accent-light;
+    background: linear-gradient(180deg, $color-accent-light, $color-accent);
+    color: $color-text-inverse;
   }
 }
 
@@ -4204,6 +4231,14 @@ kbd {
   .self-panel__head { width: 7rem; }
 }
 
+// Low screens: one commander line (the rest is in its tooltip), clear of the battlefield.
+@media (max-height: 800px) {
+  .self-panel__who p {
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+  }
+}
+
 // Landscape tablets: no room for name and life side by side next to the hand controls, so
 // the name goes on top, in one line, and the panel is only as wide as the life tile.
 @media (max-width: 1151px) {
@@ -4218,17 +4253,22 @@ kbd {
     justify-content: flex-start;
     gap: 8px;
     width: auto;
-    max-width: 11rem;
+    max-width: 11.4rem;
     text-align: left;
   }
 
-  .self-panel__who {
-    h2 { justify-content: flex-start; }
+  // The tag is wider than this small portrait: room for it on both sides.
+  .self-panel__crest {
+    margin-inline: 10px 6px;
 
-    p {
-      -webkit-line-clamp: 1;
-      line-clamp: 1;
-    }
+    .self-panel__portrait { --portrait-size: 48px !important; }
+
+    .self-panel__tag { bottom: -3px; }
+  }
+
+  .self-panel__who p {
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
   }
 }
 

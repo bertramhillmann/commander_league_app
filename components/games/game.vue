@@ -56,6 +56,12 @@
             </svg>
             {{ gameLength }}
           </span>
+          <span v-if="game.paper" class="game-card__paper" role="img" aria-label="Paper game" title="Played on paper">
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+              <path d="M5 11.6 3.6 12 1.5 4.3l5.8-1.6.4 1.3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+              <rect x="7" y="4.5" width="6.5" height="9" rx="0.8" fill="none" stroke="currentColor" stroke-width="1.3" />
+            </svg>
+          </span>
           <GamesGameComments v-if="game.comments?.length" :comments="game.comments" :players="game.players.map((player) => player.name)" />
           <span v-if="game.hidden" class="game-card__hidden-pill">Hidden</span>
           <span class="game-card__id">{{ game.gameId }}</span>
@@ -866,6 +872,14 @@ function fmt(n: number): string {
       flex-shrink: 0;
       color: rgba($color-accent, 0.75);
     }
+  }
+
+  // Two cards: the game was played on paper and entered by hand.
+  &__paper {
+    display: inline-flex;
+    align-items: center;
+    color: rgba($color-accent, 0.75);
+    cursor: default;
   }
 
   &__id {

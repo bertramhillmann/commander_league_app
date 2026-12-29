@@ -54,7 +54,8 @@
       <span v-if="entry.setCode && !$slots.actions" class="card-tile__set">{{ entry.setCode.toUpperCase() }}</span>
 
       <span v-if="deckCards !== undefined" class="card-tile__deck-cards" :title="title">
-        <strong>{{ deckCards }}</strong> {{ deckCards === 1 ? 'card' : 'cards' }}
+        <strong>{{ deckCards }}</strong>
+        <span>{{ deckCards === 1 ? 'card' : 'cards' }}</span>
       </span>
 
       <span v-if="dots.length" class="card-tile__dots">
@@ -382,25 +383,39 @@ $card-radius: unquote("4.5% / 3.2%");
   }
 }
 
-// How many cards a commander's deck can choose from: above the deck dots and the set code.
+// How many cards a commander's deck can choose from: a gilt band across the whole card,
+// where the other marks are small dark chips. Above the deck dots and the set code.
 .card-tile__deck-cards {
+  // The text is sized by the card's width, as the cards can be made smaller and bigger.
+  container-type: inline-size;
   position: absolute;
   bottom: 30px;
-  left: 6px;
-  max-width: calc(100% - 12px);
-  padding: 2px 8px;
-  border: 1px solid rgba($color-accent, 0.6);
-  background: rgba(3, 3, 3, 0.9);
-  color: $color-accent-light;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0.3em;
+  padding: 3px 0;
+  border: solid rgba(3, 3, 3, 0.9);
+  border-width: 2px 0;
+  background: linear-gradient(90deg, $color-accent, $color-accent-light 50%, $color-accent);
+  box-shadow: 0 0 16px rgba(0, 0, 0, 0.85);
+  color: $color-text-inverse;
   font-family: $font-family-ui;
-  font-size: 0.7rem;
-  font-weight: $font-weight-semibold;
-  letter-spacing: 0.04em;
+  line-height: 1.1;
   white-space: nowrap;
 
   strong {
-    font-size: 0.95rem;
+    font-size: clamp(1.05rem, 17cqw, 2.4rem);
     font-weight: $font-weight-bold;
+  }
+
+  span {
+    font-size: clamp(0.7rem, 9cqw, 1.2rem);
+    font-weight: $font-weight-bold;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
   }
 }
 

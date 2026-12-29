@@ -37,11 +37,18 @@ export interface GameDocumentPlayStats {
 
 export interface GameDocument {
   gameId: string
+  /** The online table the game was played on; games entered by hand have none. */
+  sourceTableId?: string | null
   date: string | Date
   hidden?: boolean
   players: GameDocumentPlayer[]
   playStats?: GameDocumentPlayStats | null
   comments?: GameComment[]
+}
+
+/** Whether a game was played on paper and entered by hand, rather than played on the online table. */
+export function isPaperGame(game: Pick<GameDocument, 'sourceTableId' | 'playStats'>): boolean {
+  return !game.sourceTableId && !game.playStats
 }
 
 /**

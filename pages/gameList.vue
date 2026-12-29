@@ -2,7 +2,7 @@
 import { leagueDayOf } from '~/utils/timeZone'
 import { computeGamePoints } from '~/utils/placements'
 import type { NuxtApp } from '#app'
-import { onlineGameLengthMs, type GameDocument, type PendingGameEntry } from '~/utils/gameTypes'
+import { isPaperGame, onlineGameLengthMs, type GameDocument, type PendingGameEntry } from '~/utils/gameTypes'
 import { compareGamesForDisplay, type ProcessedGame, type ProcessedGamePlayer } from '~/composables/useLeagueState'
 import { formatPlayerName } from '~/utils/playerNames'
 import type { AppNotification } from '~/utils/realtime'
@@ -341,6 +341,7 @@ function toProcessedGame(game: GameDocument): ProcessedGame {
     week: isoWeek(new Date(game.date)),
     hidden: Boolean(game.hidden),
     players: computedPlayers,
+    paper: isPaperGame(game),
     ...(game.playStats ? { lengthMs: onlineGameLengthMs(game.playStats), turns: game.playStats.turns ?? null } : {}),
     ...(game.comments?.length ? { comments: game.comments } : {}),
   }
@@ -728,9 +729,10 @@ function sampleGames<T>(items: T[], count: number) {
     }
   }
 
+  // The one action here that every player has: the red plate, not a quiet tool button.
   &__add {
-    border-color: rgba($color-accent, 0.45);
-    color: $color-accent;
+    @include button-major(0.7rem, 0.14em);
+    padding: 8px $spacing-4;
   }
 
   &__pending {
