@@ -39,12 +39,17 @@ async function playerLedger(playerName: string): Promise<PrizePoolLedger> {
   }
 }
 
-/** Refuses a Looster to a player who still owes the prize pool for purchases from before the season change. */
-export async function assertNoLoosterDebt(playerName: string, settingsDoc: unknown, own: boolean, now = Date.now()) {
-  if (!settingsDoc) return
+/** Prize-pool debt from before the season change that holds a player's Loosters back; null when there is none. */
+export async function findLoosterDebt(playerName: string, settingsDoc: unknown, now = Date.now()) {
+  if (!settingsDoc) return null
   const settings = getResolvedLeagueSettings(toPublicSettings(settingsDoc as Parameters<typeof toPublicSettings>[0]))
   const { contributedEuro, purchases } = await playerLedger(playerName)
-  const block = loosterDebtBlock(settings, now, contributedEuro, purchases)
+  return loosterDebtBlock(settings, now, contributedEuro, purchases)
+}
+
+/** Refuses a Looster to a player who still owes the prize pool for purchases from before the season change. */
+export async function assertNoLoosterDebt(playerName: string, settingsDoc: unknown, own: boolean, now = Date.now()) {
+  const block = await findLoosterDebt(playerName, settingsDoc, now)
   if (block) {
     throw createError({ statusCode: 400, statusMessage: loosterDebtMessage(block, own) })
   }

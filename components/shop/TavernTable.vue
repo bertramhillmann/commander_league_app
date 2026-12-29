@@ -29,15 +29,17 @@ $far-half: min(640px, 50%);
   position: fixed;
   left: 0;
   right: 0;
-  bottom: 0;
+  // The near edge sinks below the screen, so the table runs on under the page.
+  bottom: -10%;
   height: 64vh;
   height: 64lvh;
   // Below the page, above the room on body::before; body::after's grain and
   // vignette still paint over it.
   z-index: -1;
   pointer-events: none;
-  // Softens the clipped sides of the table; the wood inside is blurred less.
-  filter: blur(1px);
+  // Out of focus and half in the dark, behind the wares.
+  opacity: 0.65;
+  filter: blur(5px);
   will-change: transform; // one GPU layer: the blur is painted once, not per scroll
 }
 

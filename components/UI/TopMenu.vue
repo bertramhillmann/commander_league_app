@@ -67,6 +67,16 @@
 
     <!-- Desktop auth -->
     <div class="top-menu__auth">
+      <!-- Loosters the player could open now; only while there are any, and only on desktop. -->
+      <NuxtLink
+        v-if="user && openableLoosters > 0"
+        to="/shop"
+        class="top-menu__loosters"
+        :aria-label="loostersLabel"
+        :title="loostersLabel"
+      >
+        <IconsLoosterIcon :size="22" animated />{{ openableLoosters }}
+      </NuxtLink>
       <NuxtLink
         v-if="user && lPointBalance !== null"
         to="/shop"
@@ -324,8 +334,11 @@ const witnessLabel = computed(() =>
 if (import.meta.client) watchPendingLoosters()
 
 // The player's L-Point balance, beside their portrait; a click opens the shop.
-const { lPointBalance } = useLPointBalance()
+// Beside it, on desktop, the Loosters they could open now.
+const { lPointBalance, openableLoosters } = useLPointBalance()
 const balanceLabel = computed(() => `Your balance: ${formatLoosterPoints(lPointBalance.value)} L-Points`)
+const loostersLabel = computed(() =>
+  `You can open ${openableLoosters.value} Looster${openableLoosters.value === 1 ? '' : 's'}`)
 if (import.meta.client) watchLPointBalance()
 
 function isActive(item: NavItem) {
@@ -904,6 +917,33 @@ $lp-light: #c0a2fb;
 
   &:hover {
     color: color-mix(in srgb, $lp-light 70%, #fff);
+  }
+
+  &:focus-visible {
+    outline: 1px solid $color-accent;
+    outline-offset: 2px;
+  }
+}
+
+// Loosters the player could open, left of the balance: the packs' gold, softly glowing.
+.top-menu__loosters {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  gap: 5px;
+  color: $color-accent;
+  font-family: $font-family-ui;
+  font-size: 0.82rem;
+  font-weight: $font-weight-bold;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+  text-decoration: none;
+  text-shadow: 0 0 8px rgba($color-accent, 0.35);
+  transition: color $transition-fast;
+
+  &:hover {
+    color: $color-accent-light;
   }
 
   &:focus-visible {
