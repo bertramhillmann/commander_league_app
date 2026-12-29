@@ -10,7 +10,7 @@
       class="idea"
       :class="{ 'idea--still': still }"
       role="img"
-      aria-label="Ein Net-Deck für 1.000 Euro voller bekannter Staples wird aussortiert. Stattdessen wächst ein kleiner Kartenpool Karte für Karte, am Ende durch einen Tausch."
+      aria-label="Ein Net-Deck voller bekannter Staples wird immer teurer: keinen Bock mehr. Es wird aussortiert. Stattdessen wächst ein kleiner Kartenpool Karte für Karte, am Ende durch einen Tausch."
     >
       <div class="idea__heading" :class="{ 'is-shown': step > 0 && !ours }" aria-hidden="true">
         <span>Anderswo</span>
@@ -21,7 +21,7 @@
         <strong>Dein Kartenpool</strong>
       </div>
 
-      <!-- Act one: the staples, their price, the stamp. -->
+      <!-- Act one: the staples, their price running up, the verdict word by word. -->
       <div
         v-for="(staple, index) in DEMO_STAPLES"
         :key="staple.name"
@@ -32,8 +32,10 @@
       >
         <img :src="staple.card" alt="" draggable="false" />
       </div>
-      <p class="idea__price" :class="{ 'is-shown': step > 0 && !ours, 'is-refused': step > 1 }" aria-hidden="true">{{ germanNumber(price, 0) }} €</p>
-      <p class="idea__stamp" :class="{ 'is-shown': step === 2 }" aria-hidden="true">Nicht bei uns</p>
+      <p class="idea__price" :class="{ 'is-shown': step > 0 && !ours }" aria-hidden="true">{{ germanNumber(price, 0) }} €</p>
+      <p class="idea__verdict" :class="{ 'is-shown': step === 2 }" aria-hidden="true">
+        <span v-for="(word, index) in ['Keinen.', 'Bock.', 'Mehr.']" :key="word" :style="{ '--turn': index }">{{ word }}</span>
+      </p>
 
       <!-- Act two: a page of a card binder. The last pocket of the first row is traded. -->
       <div class="idea__binder" :class="{ 'is-shown': ours, 'is-trading': step >= TRADE }" aria-hidden="true">
@@ -76,16 +78,18 @@ import { DEMO_BOOSTER, DEMO_COMMANDERS, DEMO_PLAYERS, DEMO_STAPLES } from '~/uti
 const props = defineProps<{ active?: boolean, starter?: unknown }>()
 defineEmits<{ next: [], starter: [value: unknown] }>()
 
-const DECK_PRICE = 1000
+/** What the net deck costs, in euros: from the first card to the change of act. */
+const PRICE_FROM = 500
+const PRICE_TO = 4000
 
-/** How long each step stays, in ms: empty, staples, stamp, binder, two new cards, offer, traded. */
-const STEPS = [450, 2500, 1500, 1700, 1500, 1500, 1500, 3400]
+/** How long each step stays, in ms: empty, staples, verdict, binder, two new cards, offer, traded. */
+const STEPS = [450, 2500, 2300, 1700, 1500, 1500, 1500, 3400]
 /** The steps the second act begins and its trade is offered at. */
 const START = 3
 const TRADE = 6
 
 const step = ref(0)
-const price = ref(0)
+const price = ref(PRICE_FROM)
 /** Reduced motion: the last picture, standing still. */
 const still = ref(false)
 const ours = computed(() => step.value >= START)
@@ -105,11 +109,13 @@ const news = computed(() => ['Klein anfangen', '+1 aus dem Draft', '+1 aus dem L
 let timer: ReturnType<typeof setTimeout> | undefined
 let frame = 0
 
+/** At an even pace, without a stop until the second act begins. */
 function countPrice() {
+  const length = STEPS[1]! + STEPS[2]!
   const began = performance.now()
   const tick = (now: number) => {
-    const t = Math.min(1, Math.max(0, now - began) / 1500)
-    price.value = Math.round(DECK_PRICE * (1 - (1 - t) ** 3))
+    const t = Math.min(1, Math.max(0, now - began) / length)
+    price.value = Math.round(PRICE_FROM + (PRICE_TO - PRICE_FROM) * t)
     if (t < 1) frame = requestAnimationFrame(tick)
   }
   frame = requestAnimationFrame(tick)
@@ -122,7 +128,7 @@ function stop() {
 
 function play(at: number) {
   step.value = at
-  if (at === 0) price.value = 0
+  if (at === 0) price.value = PRICE_FROM
   if (at === 1) countPrice()
   timer = setTimeout(() => play((at + 1) % STEPS.length), STEPS[at])
 }
@@ -153,12 +159,6 @@ onBeforeUnmount(stop)
   width: min(100%, calc(58dvh * 1.15));
   aspect-ratio: 1.15;
   margin: 0 auto;
-  overflow: hidden;
-  border: 1px solid rgba($color-accent, 0.25);
-  background:
-    radial-gradient(60% 55% at 50% 45%, rgba($color-primary-dark, 0.45), transparent 75%),
-    rgba(5, 4, 4, 0.85);
-  box-shadow: 0 1.5rem 3.5rem -1rem #000;
   container-type: inline-size;
   user-select: none;
 
@@ -206,8 +206,8 @@ onBeforeUnmount(stop)
   aspect-ratio: 63 / 88;
   margin-left: -13.5cqi;
   opacity: 0;
-  transform: translate(calc(var(--x) * 6cqi), -34cqi) rotate(0deg);
-  // Back above the stage unseen, for the next round.
+  transform: translate(calc(var(--x) * 6cqi), -16cqi) rotate(0deg);
+  // Back to the top unseen, for the next round.
   transition: opacity 0.2s ease;
 
   img {
@@ -231,12 +231,12 @@ onBeforeUnmount(stop)
     filter: grayscale(1) brightness(0.5);
   }
 
-  // Swept off the table.
+  // Swept off the table: gone before they leave the stage, which has no frame to hide them.
   &.is-gone {
     opacity: 0;
-    transform: translate(calc(var(--x) * 21cqi), 62cqi) rotate(calc(var(--tilt) * 4));
+    transform: translate(calc(var(--x) * 15.5cqi), 24cqi) rotate(calc(var(--tilt) * 1.5));
     transition:
-      opacity 0.5s ease calc(0.15s + var(--turn) * 0.05s),
+      opacity 0.45s ease calc(0.1s + var(--turn) * 0.05s),
       transform 0.65s cubic-bezier(0.5, 0, 0.8, 0.4) calc(var(--turn) * 0.05s);
   }
 }
@@ -254,42 +254,42 @@ onBeforeUnmount(stop)
   text-align: center;
   text-shadow: 0 0.6cqi 2cqi #000;
   opacity: 0;
-  transition: opacity 0.3s ease, color 0.3s ease;
+  transition: opacity 0.3s ease;
 
   &.is-shown {
     opacity: 1;
   }
-
-  &.is-refused {
-    color: $color-text-muted;
-    text-decoration: line-through;
-    text-decoration-color: $color-primary-light;
-    text-decoration-thickness: 0.8cqi;
-  }
 }
 
-.idea__stamp {
-  top: 33cqi;
-  left: 50%;
+// Across the cards, one word after the other.
+.idea__verdict {
+  top: 17cqi;
+  right: 0;
+  left: 0;
   z-index: 2;
-  padding: 0.18em 0.5em;
-  border: 0.8cqi solid $color-primary-light;
-  background: rgba(5, 4, 4, 0.72);
-  color: $color-primary-light;
+  display: grid;
+  justify-items: center;
+  color: $color-text;
   font-family: $font-family-display;
-  font-size: 8.4cqi;
+  font-size: 15cqi;
   font-weight: $font-weight-bold;
-  letter-spacing: 0.06em;
-  line-height: 1.1;
+  letter-spacing: 0.02em;
+  line-height: 0.98;
+  text-shadow: 0 0.4cqi 0.8cqi #000, 0 0 4cqi #000;
   text-transform: uppercase;
-  white-space: nowrap;
   opacity: 0;
-  transform: translateX(-50%) rotate(-9deg);
   transition: opacity 0.25s ease;
 
   &.is-shown {
     opacity: 1;
-    animation: idea-stamp 0.32s cubic-bezier(0.3, 0, 0.6, 1);
+
+    span {
+      animation: idea-word 0.28s cubic-bezier(0.3, 0, 0.6, 1) calc(0.1s + var(--turn) * 0.5s) backwards;
+    }
+  }
+
+  span:last-child {
+    color: $color-primary-light;
   }
 }
 
@@ -436,14 +436,14 @@ onBeforeUnmount(stop)
   transform: translate(-50%, -1.5cqi);
 }
 
-@keyframes idea-stamp {
+@keyframes idea-word {
   from {
     opacity: 0;
-    transform: translateX(-50%) rotate(-3deg) scale(2.4);
+    transform: scale(1.9);
   }
   75% {
     opacity: 1;
-    transform: translateX(-50%) rotate(-10deg) scale(0.94);
+    transform: scale(0.96);
   }
 }
 
