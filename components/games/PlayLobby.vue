@@ -8,7 +8,7 @@ const { displayName } = usePlayerNames()
 // incoming invitations and drives the waiting tab.
 startPlayLobby()
 const {
-  you, pod, pods, active, connected, canLaunch, locallyReady, error, notice, waitingTarget, invitation, isHost, joining,
+  you, pod, pods, active, connected, canLaunch, locallyReady, error, notice, waitingTarget, invitation, isHost, joining, opening,
   canInvite, canWithdraw, accept, decline, pick, toggleReady, act, invite, uninvite,
 } = useReadyPod()
 const { isDormant, standings } = useLeagueState()
@@ -74,7 +74,7 @@ onBeforeUnmount(() => clearTimeout(noticeTimer))
     v-if="waitingTarget" :target="waitingTarget" :pod="pod" :active="active" :you="you" :is-host="isHost"
     :connected="connected" :can-launch="canLaunch" :locally-ready="locallyReady" :error="error"
     :commanders="commanders" :art="art" :decks-loading="decksLoading"
-    :joining="Boolean(joining)" :invitable="invitable" :withdrawable="withdrawable"
+    :joining="Boolean(joining)" :opening="opening" :invitable="invitable" :withdrawable="withdrawable"
     @launch="act('launch')" @toggle-ready="toggleReady" @pick="pick" @leave="act('leave')"
     @invite="name => invite([name], '')" @uninvite="uninvite"
   />

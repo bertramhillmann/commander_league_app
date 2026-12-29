@@ -13,6 +13,8 @@ const lobby = {
   pods: ref<LobbyPod[]>([]),
   // The pod you asked to join, until the server lets you in or refuses.
   joining: ref(''),
+  // You asked for a pod of your own and its window is open already, until the server has the pod.
+  opening: ref(false),
   table: ref(''),
   // Running games: yours to rejoin, the rest to watch.
   tables: ref<LiveTable[]>([]),
@@ -26,6 +28,7 @@ const lobby = {
 let sendToLobby: (payload: object) => boolean = () => false
 let waiting: Window | null = null
 let waitingFor: string | undefined
+let openingTimer: ReturnType<typeof setTimeout> | undefined
 
 function closeWaiting() {
   waiting?.close()
@@ -127,6 +130,7 @@ export function startPlayLobby() {
         lobby.pod.value = event.pod
         lobby.pods.value = event.pods ?? []
         if (event.pod?.id === lobby.joining.value) lobby.joining.value = ''
+        if (event.pod) lobby.opening.value = false
         const you = normalizeDeckIdentityKey(user.value ?? '')
         if (event.pod && newInvitation(before, event.pod, you)) {
           playPingSound()
@@ -209,6 +213,26 @@ export function useReadyPod() {
     for (const name of names) sendToLobby({ type: 'invite', name, commander })
   }
 
+  /**
+   * Opens the lobby window and invites these players at once: into your pod, or a new one.
+   * Straight from a click or key press, like every openWaiting.
+   */
+  function openLobbyWith(names: string[]) {
+    lobby.opening.value = !pod.value
+    openWaiting()
+    invite(names, '')
+    if (!waiting) notice.value = 'The invitations are out, but your browser blocked the lobby window. Open it on the Play page.'
+    reportPresence()
+    // Every invitation was refused (or the connection is gone): there is no pod to wait for.
+    clearTimeout(openingTimer)
+    openingTimer = setTimeout(() => {
+      if (!lobby.opening.value) return
+      lobby.opening.value = false
+      closeWaiting()
+      notice.value = error.value || 'The lobby could not be opened. Please try again.'
+    }, 5000)
+  }
+
   function uninvite(name: string) {
     if (!pod.value) return
     clearMessages()
@@ -288,6 +312,6 @@ export function useReadyPod() {
 
   return {
     ...lobby, you, self, isHost, invitation, canLaunch, canInvite, canWithdraw,
-    invite, uninvite, accept, join, decline, pick, openLobby, toggleReady, act, openWaiting, deleteTable,
+    invite, openLobbyWith, uninvite, accept, join, decline, pick, openLobby, toggleReady, act, openWaiting, deleteTable,
   }
 }

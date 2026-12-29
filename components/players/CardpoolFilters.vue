@@ -402,7 +402,6 @@ const rarityOptions: Array<{ key: CardpoolRarity, label: string }> = [
   { key: 'uncommon', label: 'Uncommon' },
   { key: 'rare', label: 'Rare' },
   { key: 'mythic', label: 'Mythic' },
-  { key: 'special', label: 'Special' },
 ]
 
 const activeCount = computed(() =>
@@ -1513,7 +1512,6 @@ $slot-color: #c79bff;
   &__gem--uncommon { --gem-light: #e8f0f4; --gem: #a5b4bc; --gem-dark: #5d6b72; }
   &__gem--rare { --gem-light: #fbe7a6; --gem: #d4aa4f; --gem-dark: #7f5f1e; }
   &__gem--mythic { --gem-light: #ffc08a; --gem: #e8602c; --gem-dark: #8c2a10; }
-  &__gem--special { --gem-light: #e1c8ff; --gem: #9b6bd6; --gem-dark: #4f2c7d; }
 }
 
 // Once a group narrows the list, its unchosen symbols recede.

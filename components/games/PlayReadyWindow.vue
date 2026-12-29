@@ -19,6 +19,8 @@ const props = defineProps<{
   decksLoading: boolean
   // Asked to join a pod, still waiting for the server to let you in.
   joining: boolean
+  // Your own pod is being opened; there is none yet.
+  opening: boolean
   // Players you can invite, online or away: not in this pod or any other. Empty when you cannot invite.
   invitable: Array<PlayPresence & { away: boolean }>
   // Members whose invitation, or place, you can take back.
@@ -78,7 +80,7 @@ const main = computed(() => {
 })
 const status = computed(() => {
   if (!props.connected) return 'Reconnecting to Play…'
-  if (!props.pod) return props.joining ? 'Joining the pod…' : 'This invitation has ended.'
+  if (!props.pod) return props.opening ? 'Opening your lobby…' : props.joining ? 'Joining the pod…' : 'This invitation has ended.'
   if (props.pod.starting) return 'Importing cardpool decks and opening the table…'
   if (props.canLaunch) return 'Everyone is ready. Click Start Game to open the table for the whole pod.'
   if (seats.value.some(seat => seat.state === 'invited')) return 'Waiting for invited players to accept.'

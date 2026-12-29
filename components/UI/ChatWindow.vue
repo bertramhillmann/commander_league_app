@@ -17,7 +17,7 @@
     </header>
 
     <div ref="list" class="chat__messages" role="log" tabindex="0" :aria-label="`Messages with ${shownName}`" @scroll.passive="onScroll">
-      <p v-if="!messages.length" class="chat__empty">No messages yet. They are kept in this browser only.<br><br>Offer a quick trade, your side first:<br>{{ QUICK_TRADE_EXAMPLE }}</p>
+      <p v-if="!messages.length" class="chat__empty">No messages yet. They are kept in this browser only.<br><br>Offer a quick trade, your side first:<br>{{ QUICK_TRADE_EXAMPLE }}<br><br>Open a lobby with players who are online:<br>{{ QUICK_GAME_EXAMPLE }}</p>
       <template v-for="(message, index) in messages" :key="message.id">
         <p v-if="startsDay(index)" class="chat__day">{{ dayOf(message) }}</p>
         <div class="chat__message" :class="{ 'chat__message--own': message.from !== active, 'chat__message--trade': message.trade }">
@@ -32,10 +32,10 @@
       </template>
     </div>
 
-    <p v-if="tradeError" class="chat__error" role="alert">{{ tradeError }}</p>
+    <p v-if="commandError" class="chat__error" role="alert">{{ commandError }}</p>
     <form class="chat__form" @submit.prevent="submit">
       <UIChatField ref="field" v-model="draft" :other="name" :other-name="shownName" @submit="submit" />
-      <button type="submit" class="chat__send" :disabled="!draft.trim() || offering">{{ isQuickTradeText(draft) ? 'Offer' : 'Send' }}</button>
+      <button type="submit" class="chat__send" :disabled="!draft.trim() || offering">{{ isQuickTradeText(draft) ? 'Offer' : isQuickGameText(draft) ? 'Play' : 'Send' }}</button>
     </form>
   </aside>
 </template>
@@ -44,6 +44,7 @@
 import { vDraggablePanel } from '~/composables/useDraggablePanel'
 import { splitCardReferences } from '~/utils/cardpool'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
+import { isQuickGameText, QUICK_GAME_EXAMPLE } from '~/utils/quickGame'
 import { isQuickTradeText, parseQuickTrade, QUICK_TRADE_EXAMPLE } from '~/utils/quickTrade'
 import type { StoredChatMessage } from '~/composables/useChat'
 
@@ -102,14 +103,15 @@ const draft = computed({
 // "trade: [card] vs. [card] [1000]" offers a quick trade instead of sending a message.
 const { offerQuickTrade, refreshQuickTrades } = useQuickTrade()
 const offering = ref(false)
-const tradeError = ref('')
-watch([draft, active], () => { tradeError.value = '' })
+/** Why the quick trade or quick game in the text field did not go through. */
+const commandError = ref('')
+watch([draft, active], () => { commandError.value = '' })
 
 async function offerTrade() {
   const to = active.value
   const text = draft.value
   if (!parseQuickTrade(text)) {
-    tradeError.value = `Write it like this: ${QUICK_TRADE_EXAMPLE}`
+    commandError.value = `Write it like this: ${QUICK_TRADE_EXAMPLE}`
     return
   }
   offering.value = true
@@ -120,7 +122,7 @@ async function offerTrade() {
     if (drafts.value[to] === text) drafts.value[to] = ''
     if (active.value === to) following = true
   } else if (active.value === to) {
-    tradeError.value = error
+    commandError.value = error
   }
 }
 
@@ -129,9 +131,18 @@ watch([open, active], () => {
   if (open.value) void refreshQuickTrades(messages.value)
 }, { immediate: true })
 
+// "game: @Player, @Player" opens a lobby and invites them; nothing is sent to this chat.
+const { startQuickGame } = useQuickGame()
+
+function startGame() {
+  commandError.value = startQuickGame(draft.value)
+  if (!commandError.value) draft.value = ''
+}
+
 function submit() {
   if (offering.value) return
   if (isQuickTradeText(draft.value)) return void offerTrade()
+  if (isQuickGameText(draft.value)) return startGame()
   if (!send(draft.value)) return
   draft.value = ''
   following = true

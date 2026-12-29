@@ -1,6 +1,7 @@
 <template>
   <!-- The chat's text field. In a quick trade ("trade: …") its [brackets] offer the cards of the
-       player's own cardpool, and after "vs." those of the other player's. -->
+       player's own cardpool, and after "vs." those of the other player's.
+       In a quick game ("game: …") its @ offers the players who are online. -->
   <div class="chat-field">
     <div v-if="open || note" class="chat-field__menu">
       <p class="chat-field__side">{{ sideLabel }}</p>
@@ -8,7 +9,7 @@
         <li
           v-for="(option, index) in options"
           :id="`${listId}-${index}`"
-          :key="option"
+          :key="option.value"
           role="option"
           class="chat-field__option"
           :class="{ 'chat-field__option--active': index === highlighted }"
@@ -16,8 +17,7 @@
           @mousedown.prevent="pick(option)"
           @mousemove="highlighted = index"
         >
-          <template v-if="isQuickTradePoints(option)"><IconsLPointIcon :size="13" />{{ option }} L-Points</template>
-          <template v-else>{{ option }}</template>
+          <IconsLPointIcon v-if="option.points" :size="13" />{{ option.label }}
         </li>
       </ul>
       <p v-else class="chat-field__note" role="status">{{ note }}</p>
@@ -48,6 +48,7 @@
 import { isTradableCard, type CardpoolResponse } from '~/utils/cardpool'
 import { MAX_CHAT_LENGTH } from '~/utils/chat'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
+import { parseQuickGame, quickGameToken, startsQuickGame } from '~/utils/quickGame'
 import { isQuickTradePoints, quickTradeSuggestions, quickTradeToken, startsQuickTrade, type QuickTradeToken } from '~/utils/quickTrade'
 
 const props = defineProps<{
@@ -109,25 +110,54 @@ watch(() => cardpoolChange.value.seq, () => {
 
 // ── Suggestions ──────────────────────────────────────────────────────────────
 
-/** The open bracket the caret stands in. */
-const token = ref<QuickTradeToken | null>(null)
+type PlayerToken = { query: string, start: number, end: number, side: 'players' }
+type Option = { value: string, label: string, points?: boolean }
+
+const { taggable, onlinePlayers } = useQuickGame()
+const { ensureRoster } = useGameComments()
+// So that a player who is not online is told apart from a name nobody has.
+watch(() => startsQuickGame(props.modelValue), (gaming) => gaming && void ensureRoster(), { immediate: true })
+
+/** The open bracket, or the @, the caret stands in. */
+const token = ref<QuickTradeToken | PlayerToken | null>(null)
 const highlighted = ref(0)
 
-const options = computed(() => (token.value ? quickTradeSuggestions(token.value.query, pools[token.value.side] ?? [], MAX_OPTIONS) : []))
+const options = computed<Option[]>(() => {
+  const current = token.value
+  if (!current) return []
+  if (current.side === 'players') {
+    const query = current.query.trim().toLowerCase()
+    // Once each: not who is tagged already.
+    const tagged = new Set(parseQuickGame(props.modelValue, taggable.value).players)
+    return onlinePlayers.value
+      .filter((player) => !tagged.has(player.name) && [player.displayName, player.name].some((name) => name.toLowerCase().startsWith(query)))
+      .slice(0, MAX_OPTIONS)
+      .map((player) => ({ value: player.displayName, label: player.displayName }))
+  }
+  return quickTradeSuggestions(current.query, pools[current.side] ?? [], MAX_OPTIONS)
+    .map((value) => (isQuickTradePoints(value) ? { value, label: `${value} L-Points`, points: true } : { value, label: value }))
+})
 const open = computed(() => options.value.length > 0)
-const sideLabel = computed(() => (token.value?.side === 'gets' ? `You get from ${props.otherName}` : 'You give'))
+const sideLabel = computed(() => {
+  if (token.value?.side === 'players') return 'Online players'
+  return token.value?.side === 'gets' ? `You get from ${props.otherName}` : 'You give'
+})
 const note = computed(() => {
   const current = token.value
-  if (!current?.query.trim() || open.value) return ''
+  if (!current || open.value) return ''
+  if (current.side === 'players') return current.query.trim() ? 'Nobody online by that name' : 'Nobody else is online and free'
+  if (!current.query.trim()) return ''
   if (!pools[current.side]) return 'Loading cards…'
   return current.side === 'gives' ? 'Not in your cardpool' : `Not in ${props.otherName}'s cardpool`
 })
 
 function readToken() {
   const element = field.value
-  const next = element && element.selectionStart === element.selectionEnd
-    ? quickTradeToken(element.value, element.selectionStart)
-    : null
+  let next: typeof token.value = null
+  if (element && element.selectionStart === element.selectionEnd) {
+    const player = quickGameToken(element.value, element.selectionStart, taggable.value)
+    next = player ? { ...player, side: 'players' } : quickTradeToken(element.value, element.selectionStart)
+  }
   if (next?.query !== token.value?.query || next?.start !== token.value?.start) highlighted.value = 0
   token.value = next
 }
@@ -142,14 +172,15 @@ function onInput(event: Event) {
   readToken()
 }
 
-function pick(option: string) {
+function pick(option: Option) {
   const current = token.value
   const element = field.value
   if (!current || !element) return
   let rest = element.value.slice(current.end)
   // A bracket already closed by hand is not closed twice.
-  if (rest.startsWith(']')) rest = rest.slice(1)
-  const inserted = /^[\s.,;+&]/.test(rest) ? `[${option}]` : `[${option}] `
+  if (current.side !== 'players' && rest.startsWith(']')) rest = rest.slice(1)
+  const name = current.side === 'players' ? `@${option.value}` : `[${option.value}]`
+  const inserted = /^[\s.,;+&]/.test(rest) ? name : `${name} `
   const value = element.value.slice(0, current.start) + inserted + rest
   if (value.length > MAX_CHAT_LENGTH) return
   emit('update:modelValue', value)
