@@ -13,20 +13,18 @@
         <button v-if="isAdmin && simulationMode" type="button" class="dashboard__simulation-button" @click="resetSimulation">Reset</button>
         <span v-if="newGameCheckMessage" class="dashboard__new-game-status">{{ newGameCheckMessage }}</span>
         -->
-        <div v-if="showsRatings" class="dashboard__view-toggle" role="group" aria-label="Show as table or chart">
-          <div class="dashboard__view-toggle-options">
-            <button
-              v-for="option in ratingViewOptions"
-              :key="option.key"
-              type="button"
-              class="dashboard__view-toggle-option"
-              :class="{ 'dashboard__view-toggle-option--active': ratingView === option.key }"
-              :aria-pressed="ratingView === option.key"
-              @click="ratingView = option.key"
-            >
-              {{ option.label }}
-            </button>
-          </div>
+        <div v-if="showsRatings" class="dashboard__display-toggle" role="group" aria-label="Show as table or chart">
+          <button
+            v-for="option in ratingViewOptions"
+            :key="option.key"
+            type="button"
+            class="dashboard__display-option"
+            :class="{ 'dashboard__display-option--active': ratingView === option.key }"
+            :aria-pressed="ratingView === option.key"
+            @click="ratingView = option.key"
+          >
+            {{ option.label }}
+          </button>
         </div>
         <div class="dashboard__view-toggle" role="group" aria-label="Switch table">
           <div class="dashboard__view-toggle-options">
@@ -3016,6 +3014,43 @@ $table-row-height: 52px;
 
   &--active {
     @include sort-toggle-active;
+  }
+}
+
+// Table or chart: smaller and red, like the scanner's mode switch, so it does not
+// read as one more of the tables beside it.
+.dashboard__display-toggle {
+  display: inline-flex;
+  gap: 2px;
+  padding: 1px;
+  border: 1px solid rgba($color-accent, 0.35);
+  background: rgba(6, 5, 5, 0.78);
+}
+
+.dashboard__display-option {
+  padding: 3px 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: $color-text-muted;
+  @include ui-label(0.6rem);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color $transition-fast, background $transition-fast, border-color $transition-fast;
+
+  &:hover {
+    color: $color-accent-light;
+  }
+
+  &--active,
+  &--active:hover {
+    border-color: rgba($color-primary-light, 0.45);
+    background: linear-gradient(180deg, #7a0b0b, #4a0606);
+    color: $color-accent;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  }
+
+  &:focus-visible {
+    outline-offset: -3px;
   }
 }
 

@@ -69,7 +69,7 @@
 <script setup lang="ts">
 import IntroductionWelcome from '~/components/introduction/Welcome.vue'
 import {
-  LazyIntroductionDeck, LazyIntroductionDisplay, LazyIntroductionJoin, LazyIntroductionLeague, LazyIntroductionLooster,
+  LazyIntroductionDeck, LazyIntroductionDisplay, LazyIntroductionIdea, LazyIntroductionJoin, LazyIntroductionLeague, LazyIntroductionLooster,
   LazyIntroductionLoserPoints, LazyIntroductionMmr, LazyIntroductionMmrLadder, LazyIntroductionPod, LazyIntroductionRating,
   LazyIntroductionScan, LazyIntroductionSeasons, LazyIntroductionSets, LazyIntroductionTable, LazyIntroductionTrade,
 } from '#components'
@@ -99,6 +99,7 @@ await initSettings()
 
 const chapters = [
   { id: 'start', label: 'Willkommen', component: IntroductionWelcome },
+  { id: 'idee', label: 'Die Idee', component: LazyIntroductionIdea },
   { id: 'display', label: 'Dein Display', component: LazyIntroductionDisplay },
   { id: 'scannen', label: 'Karten scannen', component: LazyIntroductionScan },
   { id: 'deck', label: 'Dein Deck', component: LazyIntroductionDeck },
@@ -121,7 +122,7 @@ const track = ref<HTMLElement | null>(null)
 const sections: HTMLElement[] = []
 const sparks = ref<{ burst: (direction: number) => void } | null>(null)
 const index = ref(0)
-/** The display picked in chapter two; the last chapter comes back to it. */
+/** The display picked in the display chapter; the last chapter comes back to it. */
 const starter = ref<StarterSetView | null>(null)
 
 // The fire is a canvas redrawn every frame: only where a chapter leaves room for it.

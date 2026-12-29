@@ -43,6 +43,15 @@ export const DEMO_BOOSTER: DemoCard[] = [
   card('Season of the Burrow', '33bf9c60-4e58-48a4-8e53-abef7ab3b671', '1783910856'),
 ]
 
+/** What every bought Commander deck runs: thrown out in the chapter on the league's idea. */
+export const DEMO_STAPLES: DemoCard[] = [
+  card('Arcane Signet', '0539b83c-4459-41b5-a001-d15a1c9ddf23', '1783915606'),
+  card('Fierce Guardianship', 'f7f3dd95-bd14-4e0f-a388-444f9cf1b0dc', '1783915698'),
+  card('Sol Ring', '46ca0b66-a000-4483-b916-f5b89e710244', '1783915591'),
+  card('The One Ring', 'd5806e68-1054-458e-866d-1f2470f682b2', '1790212038'),
+  card('Teferi’s Protection', '77f130c7-0138-4a1a-9f67-62d2c302dc48', '1783935950'),
+]
+
 export interface DemoPlayer {
   name: string
   /** The portrait's colour, in place of a photo. */

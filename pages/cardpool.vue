@@ -13,7 +13,7 @@
         <header class="pool__header">
           <div>
             <p class="pool__eyebrow">Every player's collection</p>
-            <h1 id="pool-title" class="pool__title">Cardpool</h1>
+            <h1 id="pool-title" class="pool__title">All Cards In The League</h1>
           </div>
           <dl class="pool__summary">
             <div v-for="item in summaryItems" :key="item.label" class="pool__summary-item">
