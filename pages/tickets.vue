@@ -203,9 +203,12 @@ function closeTicket() {
   }
 }
 
-onMounted(() => {
+function openLinkedTicket() {
   if (typeof route.query.ticket === 'string' && route.query.ticket) openedId.value = route.query.ticket
-})
+}
+onMounted(openLinkedTicket)
+// A link to a ticket followed while this page is open already (the task list in the chat).
+watch(() => route.query.ticket, openLinkedTicket)
 
 function onCreated(ticket: TicketRecord) {
   creating.value = false

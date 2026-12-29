@@ -1,14 +1,18 @@
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { normalizeChatText, type ChatFailure, type ChatMessage } from '~/utils/chat'
 import type { QuickTradeStatus } from '~/utils/quickTrade'
+import type { TaskGroup } from '~/utils/tasks'
 
 /**
  * Chats with other players. The server only passes messages on (server/utils/chat): what was
  * written is kept in localStorage alone and is gone once that is cleared.
  */
 
-/** state: only on your own messages, until they arrived. lost: there was no connection. */
-export type StoredChatMessage = ChatMessage & { state?: 'sending' | 'lost' | ChatFailure }
+/**
+ * state: only on your own messages, until they arrived. lost: there was no connection.
+ * tasks: not a message but the answer to "@tasks", which only this browser has.
+ */
+export type StoredChatMessage = ChatMessage & { state?: 'sending' | 'lost' | ChatFailure, tasks?: TaskGroup[] }
 /** Messages by the other player's key, oldest first. */
 type Conversations = Record<string, StoredChatMessage[]>
 type ChatTab = { key: string, name: string }
@@ -213,5 +217,21 @@ export function useChat() {
     return true
   }
 
-  return { tabs, active, activeTab, open, unread, messages, focusRequests, openChat, cycle, close, send }
+  /** Lists what you still have to do in the active chat, for you alone. Returns the error, or ''. */
+  async function showTasks() {
+    const to = active.value
+    const player = owner
+    if (!player || !to) return ''
+    const response = await $fetch<{ groups: TaskGroup[] }>('/api/tasks').catch(() => null)
+    // Someone else signed in meanwhile: these are not their tasks.
+    if (owner !== player) return ''
+    if (!response) return 'Your tasks could not be loaded. Please try again.'
+    // It takes the place of an older list, which is out of date now.
+    update(to, list => [...list.filter(message => !message.tasks), {
+      id: `tasks-${Date.now().toString(36)}`, from: player, to, fromName: ownName, text: '', sentAt: new Date().toISOString(), tasks: response.groups,
+    }])
+    return ''
+  }
+
+  return { tabs, active, activeTab, open, unread, messages, focusRequests, openChat, cycle, close, send, showTasks }
 }

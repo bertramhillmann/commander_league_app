@@ -17,10 +17,11 @@
     </header>
 
     <div ref="list" class="chat__messages" role="log" tabindex="0" :aria-label="`Messages with ${shownName}`" @scroll.passive="onScroll">
-      <p v-if="!messages.length" class="chat__empty">No messages yet. They are kept in this browser only.<br><br>Offer a quick trade, your side first:<br>{{ QUICK_TRADE_EXAMPLE }}<br><br>Open a lobby with players who are online:<br>{{ QUICK_GAME_EXAMPLE }}</p>
+      <p v-if="!messages.length" class="chat__empty">No messages yet. They are kept in this browser only.<br><br>Offer a quick trade, your side first:<br>{{ QUICK_TRADE_EXAMPLE }}<br><br>Open a lobby with players who are online:<br>{{ QUICK_GAME_EXAMPLE }}<br><br>See what you still have to do, for you alone:<br>{{ TASKS_COMMAND }}</p>
       <template v-for="(message, index) in messages" :key="message.id">
         <p v-if="startsDay(index)" class="chat__day">{{ dayOf(message) }}</p>
-        <div class="chat__message" :class="{ 'chat__message--own': message.from !== active, 'chat__message--trade': message.trade }">
+        <UIChatTasks v-if="message.tasks" class="chat__tasks" :groups="message.tasks" :listed-at="message.sentAt" />
+        <div v-else class="chat__message" :class="{ 'chat__message--own': message.from !== active, 'chat__message--trade': message.trade }">
           <UIChatTrade v-if="message.trade" :message="message" :own="message.from !== active" :other-name="shownName" />
           <p v-else class="chat__text"><GamesGameCommentText :text="message.text" /></p>
           <p class="chat__meta">
@@ -35,7 +36,7 @@
     <p v-if="commandError" class="chat__error" role="alert">{{ commandError }}</p>
     <form class="chat__form" @submit.prevent="submit">
       <UIChatField ref="field" v-model="draft" :other="name" :other-name="shownName" @submit="submit" />
-      <button type="submit" class="chat__send" :disabled="!draft.trim() || offering">{{ isQuickTradeText(draft) ? 'Offer' : isQuickGameText(draft) ? 'Play' : 'Send' }}</button>
+      <button type="submit" class="chat__send" :disabled="!draft.trim() || busy">{{ sendLabel }}</button>
     </form>
   </aside>
 </template>
@@ -46,12 +47,13 @@ import { splitCardReferences } from '~/utils/cardpool'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { isQuickGameText, QUICK_GAME_EXAMPLE } from '~/utils/quickGame'
 import { isQuickTradeText, parseQuickTrade, QUICK_TRADE_EXAMPLE } from '~/utils/quickTrade'
+import { isTasksText, TASKS_COMMAND } from '~/utils/tasks'
 import type { StoredChatMessage } from '~/composables/useChat'
 
 // The name its dragged position is remembered under: the play table keeps one of its own.
 withDefaults(defineProps<{ place?: string }>(), { place: 'chat' })
 
-const { tabs, active, activeTab, open, unread, messages, focusRequests, cycle, close, send } = useChat()
+const { tabs, active, activeTab, open, unread, messages, focusRequests, cycle, close, send, showTasks } = useChat()
 const { displayName } = usePlayerNames()
 const { presenceOf } = usePlayerPresence()
 const { standings } = useLeagueState()
@@ -102,8 +104,14 @@ const draft = computed({
 
 // "trade: [card] vs. [card] [1000]" offers a quick trade instead of sending a message.
 const { offerQuickTrade, refreshQuickTrades } = useQuickTrade()
-const offering = ref(false)
-/** Why the quick trade or quick game in the text field did not go through. */
+/** A command in the text field is on its way. */
+const busy = ref(false)
+const sendLabel = computed(() => {
+  if (isTasksText(draft.value)) return 'List'
+  if (isQuickTradeText(draft.value)) return 'Offer'
+  return isQuickGameText(draft.value) ? 'Play' : 'Send'
+})
+/** Why the command in the text field (quick trade, quick game, tasks) did not go through. */
 const commandError = ref('')
 watch([draft, active], () => { commandError.value = '' })
 
@@ -114,9 +122,9 @@ async function offerTrade() {
     commandError.value = `Write it like this: ${QUICK_TRADE_EXAMPLE}`
     return
   }
-  offering.value = true
+  busy.value = true
   const { sent, error } = await offerQuickTrade(name.value, text)
-  offering.value = false
+  busy.value = false
   if (sent) {
     // Unless something else was typed, or another chat opened, meanwhile.
     if (drafts.value[to] === text) drafts.value[to] = ''
@@ -139,8 +147,28 @@ function startGame() {
   if (!commandError.value) draft.value = ''
 }
 
+// "@tasks" lists what you still have to do; nothing is sent to the other player.
+async function listTasks() {
+  const to = active.value
+  const text = draft.value
+  busy.value = true
+  const error = await showTasks()
+  busy.value = false
+  if (!error && drafts.value[to] === text) drafts.value[to] = ''
+  if (active.value !== to) return
+  commandError.value = error
+  if (error) return
+  await nextTick()
+  // A long list is read from its top.
+  const el = list.value
+  const tasks = el?.querySelector('.chat__tasks')
+  if (el && tasks) el.scrollTop += tasks.getBoundingClientRect().top - el.getBoundingClientRect().top - 12
+  field.value?.focus()
+}
+
 function submit() {
-  if (offering.value) return
+  if (busy.value) return
+  if (isTasksText(draft.value)) return void listTasks()
   if (isQuickTradeText(draft.value)) return void offerTrade()
   if (isQuickGameText(draft.value)) return startGame()
   if (!send(draft.value)) return
