@@ -363,7 +363,7 @@
         :identity="buildIdentity"
         :search-pool="buildSearchPool"
         :slot-marks="slotUse?.marks"
-        :blocked="isSlotBlocked"
+        :blocked="isBuildBlocked"
         :save-state="buildingDeck ? saveState[buildingDeck.commanderNameKey] : undefined"
         :deleting="Boolean(buildingDeck) && deletingKey === buildingDeck?.commanderNameKey"
         @add="addToBuildingDeck($event, '')"
@@ -490,7 +490,7 @@
                     @click="editExistingDeck(deck.commanderNameKey)"
                   >
                     <span class="commander-dialog__deck-name">{{ deckDisplayName(deck) }}</span>
-                    <span class="commander-dialog__deck-meta">{{ deckValidations.get(deck.commanderNameKey)?.mainCount ?? 0 }} / {{ COMMANDER_DECK_SIZE }} cards</span>
+                    <span class="commander-dialog__deck-meta">{{ deckValidations.get(deck.commanderNameKey)?.mainCount ?? 0 }} / {{ deckValidations.get(deck.commanderNameKey)?.mainSize ?? COMMANDER_DECK_SIZE }} cards</span>
                     <span class="commander-dialog__deck-action">Edit →</span>
                   </button>
                 </li>
@@ -892,6 +892,7 @@ import {
   type CardMenuItem,
   type CardPrinting,
   type CardTileDecor,
+  withBannedMark,
   withComboMark,
   withGameChangerMark,
   type TradeRecord,
@@ -1051,6 +1052,7 @@ function toEntry(card: CardpoolResponse['cards'][number]): CardpoolEntry {
     unlimited: card.unlimited,
     irregular: card.irregular,
     gameChanger: card.gameChanger,
+    banned: card.banned,
     comboPartners: card.comboPartners,
     // Looked up and not found (only known once the card data has loaded).
     missing: scryfallCards.value.has(key) && scryfall === null,
@@ -1356,9 +1358,15 @@ function isSlotBlocked(card: CardpoolEntry) {
   return needed > 0 && slotUse.value.used + needed > deckSlots.value
 }
 
-/** What a card has to do with the deck's slots, on top of its usual decoration. */
+/** A card that cannot go into the deck being built: banned, or no slot left for it. */
+function isBuildBlocked(card: CardpoolEntry) {
+  return Boolean(card.banned) || isSlotBlocked(card)
+}
+
+/** What a card has to do with the deck's slots, on top of its usual decoration. A banned card is greyed out. */
 function decorateDeckCard(card: CardpoolEntry): CardTileDecor {
   const base = decorateBaseCard(card)
+  if (card.banned) return withBannedMark(card, base, true)
   const slotMark = slotUse.value?.marks.get(card.id)
   if (slotMark) return { ...base, title: `${base.title}\n${slotMark.title}`, slotMark }
   const partners = comboPartnersInDeck(card)
@@ -1369,9 +1377,15 @@ function decorateDeckCard(card: CardpoolEntry): CardTileDecor {
     : { ...base, title: `${base.title}\n${reasons.join('\n')}: takes a slot` }
 }
 
-/** Saves a changed deck, unless the change needs a slot the deck does not have. */
+/** Saves a changed deck, unless the change adds a banned card or needs a slot the deck does not have. */
 function changeDeck(next: CardpoolDeck) {
   const current = decks.value.find((deck) => deck.commanderNameKey === next.commanderNameKey)
+  const held = new Set((current?.cards ?? []).map((card) => cardNameKey(card.name)))
+  const banned = next.cards.find((card) => !held.has(cardNameKey(card.name)) && entriesByKey.value.get(cardNameKey(card.name))?.banned)
+  if (banned) {
+    showToast(`${banned.name} is banned in Commander: it cannot go into a deck.`)
+    return false
+  }
   const before = current ? deckSlotUse(current, entriesByKey.value) : null
   const after = deckSlotUse({ ...next, cards: normalizeDeckCombos(next.cards) }, entriesByKey.value)
   // A deck that is over the limit already (an import) can still be changed, just not further over it.
@@ -1443,7 +1457,7 @@ const summaryItems = computed(() => {
   if (selectedDeck.value) {
     const maybe = selectedDeck.value.cards.filter((card) => card.group === MAYBEBOARD_GROUP).length
     return [
-      { label: 'Cards', value: `${selectedValidation.value?.mainCount ?? 0} / ${COMMANDER_DECK_SIZE}` },
+      { label: 'Cards', value: `${selectedValidation.value?.mainCount ?? 0} / ${selectedValidation.value?.mainSize ?? COMMANDER_DECK_SIZE}` },
       { label: 'Maybeboard', value: maybe },
     ]
   }
@@ -1462,7 +1476,7 @@ function decorateCard(card: CardpoolEntry): CardTileDecor {
     const owner = isOwner.value ? 'your' : `${shownPlayerName.value}'s`
     return { highlight: null, label: '', title: `${card.name}\nNot in ${owner} cardpool`, dots: [], blocked: true }
   }
-  return withComboMark(card, withGameChangerMark(card, decorateBaseCard(card)))
+  return withBannedMark(card, withComboMark(card, withGameChangerMark(card, decorateBaseCard(card))))
 }
 
 /**
@@ -2267,6 +2281,11 @@ function toggleCommanderPick(key: string) {
   const state = building.value
   if (state?.step !== 'commander') return
   const picks = state.picks
+  const entry = entriesByKey.value.get(key)
+  if (entry?.banned && !picks.includes(key)) {
+    showToast(`${entry.name} is banned in Commander: it cannot lead a deck.`)
+    return
+  }
   if (picks.includes(key)) {
     // Dropping the first pick drops its partner too.
     state.picks = picks[0] === key ? [] : picks.filter((pick) => pick !== key)
@@ -2447,7 +2466,7 @@ function decorateCommanderChoice(card: CardpoolEntry): CardTileDecor {
   const picked = commanderPicks.value.some((entry) => entry.id === card.id)
   return picked
     ? { ...base, highlight: 'in-deck', label: 'Commander', accentColor: undefined }
-    : { ...base, highlight: null, label: '', accentColor: undefined }
+    : withBannedMark(card, { ...base, highlight: null, label: '', accentColor: undefined }, true)
 }
 
 /** Decks led by exactly these commanders, copies ("Atraxa (2)") included. */
@@ -2585,7 +2604,8 @@ const filterMatchCount = computed(() => {
 function decorateBuildCard(card: CardpoolEntry): CardTileDecor {
   const base = decorateDeckCard(card)
   const inDeck = buildingDeckCards.value.get(card.id)
-  if (!inDeck) return { ...base, highlight: null, label: base.blocked ? 'No slot left' : '', accentColor: undefined }
+  // A banned card says so on its own chip.
+  if (!inDeck) return { ...base, highlight: null, label: base.blocked && !card.banned ? 'No slot left' : '', accentColor: undefined }
   const maybe = inDeck.group === MAYBEBOARD_GROUP
   const copies = deckCardQuantity(inDeck)
   return {
@@ -2984,6 +3004,7 @@ async function runImport() {
       name?: string
       initial?: { boostersAdded: number, boosters: number, finalized: boolean, overshoot: number }
       eventSet?: { boostersAdded: number, boosters: number }
+      banned?: Array<{ name: string, set: string, quantity: number }>
     }>(
       `/api/players/${encodeURIComponent(props.playerName)}/cardpool/import`,
       { method: 'POST', body: { source, from } },
@@ -2999,7 +3020,11 @@ async function runImport() {
     const booster = initial
       ? ` Booster ${initial.boostersAdded} of ${initial.boosters}${initial.finalized ? ': your starting set is complete' : `, ${Math.max(0, initial.boosters - initial.boostersAdded)} left`}.${initial.overshoot ? ` ${initial.overshoot} past your display's card count wait for an admin.` : ''}`
       : ''
-    showToast(`${what}.${booster}${result.skippedMaybe ? ` ${result.skippedMaybe} Maybeboard or sideboard card${result.skippedMaybe === 1 ? ' was' : 's were'} skipped.` : ''}`)
+    // Cards printed in a banned set were recognised, but are illegal: the server added none of them.
+    const banned = result.banned?.length
+      ? ` Banned, not added: ${result.banned.map((card) => `${card.quantity > 1 ? `${card.quantity}× ` : ''}${card.name} (${card.set.toUpperCase()})`).join(', ')}.`
+      : ''
+    showToast(`${what}.${booster}${result.skippedMaybe ? ` ${result.skippedMaybe} Maybeboard or sideboard card${result.skippedMaybe === 1 ? ' was' : 's were'} skipped.` : ''}${banned}`)
     emit('refresh')
   } catch (error: any) {
     importDialog.error = error?.data?.statusMessage ?? error?.statusMessage ?? 'Could not import these cards.'

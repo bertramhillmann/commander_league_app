@@ -4,9 +4,9 @@
  * (as of December 2026). Codes are Scryfall's, lower case.
  *
  * With the shop setting `standardSetsOnly` on, Loosters, drafts and the
- * starting set must come from one of these sets. Announced sets without a
- * code yet (Nauctis, Kamigawa: Titanbreach, Zhalfir, …) have to be added here
- * once their code is known.
+ * starting set must come from one of these sets. The year's releases without
+ * a code yet are in UPCOMING_SETS: /rules/sets lists them, but they are not
+ * allowed until they move here with their code.
  */
 export interface StandardSet {
   code: string
@@ -158,7 +158,27 @@ export const EXPANSION_SETS: StandardSet[] = [
   { code: 'hob', name: 'The Hobbit', released: '2026-08-14' },
   { code: 'fra', name: 'Reality Fracture', released: '2026-10-02' },
   { code: 'trk', name: 'Star Trek', released: '2026-11-13' },
+  { code: 'nau', name: 'Nauctis: The Sunken Realm', released: '2027-02-05' },
   { code: 'mdd', name: 'Marvel: Darkhold Destiny', released: '2027-04-09' },
+]
+
+/** A release of the league year whose set code is not known yet. */
+export interface UpcomingSet {
+  name: string
+  /** YYYY-MM-DD; with `monthOnly` only the month is known (day 01). */
+  released: string
+  monthOnly?: boolean
+}
+
+/**
+ * The rest of 2027, as of December 2026: named but without a code, or not
+ * announced at all. Move a set to EXPANSION_SETS once Scryfall has its code.
+ */
+export const UPCOMING_SETS: UpcomingSet[] = [
+  { name: 'Kamigawa: Titanbreach', released: '2027-06-04' },
+  { name: 'Universes Beyond (unannounced)', released: '2027-08-01', monthOnly: true },
+  { name: 'Zhalfir', released: '2027-10-01' },
+  { name: 'Universes Beyond (unannounced)', released: '2027-11-01', monthOnly: true },
 ]
 
 /** Newest first, for pickers. */

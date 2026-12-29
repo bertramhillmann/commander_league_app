@@ -13,11 +13,12 @@
         v-for="(card, index) in cards"
         :key="card.uid"
         class="scan-review__card"
-        :class="{ 'scan-review__card--failed': card.status === 'failed' }"
+        :class="{ 'scan-review__card--failed': card.status === 'failed', 'scan-review__card--banned': banned?.[card.uid] }"
       >
         <div class="scan-review__art">
           <img :src="card.imageUrl || card.thumbnail" :alt="card.name" draggable="false" />
           <span class="scan-review__index">{{ index + 1 }}</span>
+          <span v-if="banned?.[card.uid]" class="scan-review__banned" aria-hidden="true">Banned</span>
         </div>
 
         <div class="scan-review__body">
@@ -77,6 +78,8 @@ const props = defineProps<{
   cards: ScannedCard[]
   /** By uid: why a card is left out, e.g. a basic land, which every cardpool holds already. */
   excluded: Record<string, string>
+  /** By uid: cards from a banned set (with its code). Recognised, shown in grey, never added. */
+  banned?: Record<string, string>
   /** The cards are handed to another player instead of added. */
   trade?: boolean
   eyebrow: string
@@ -110,6 +113,9 @@ const emit = defineEmits<{
 }>()
 
 const excludedCount = computed(() => props.cards.filter((card) => props.excluded[card.uid]).length)
+const bannedCount = computed(() => props.cards.filter((card) => props.banned?.[card.uid]).length)
+/** Left out for another reason than a banned set: basic lands. */
+const landCount = computed(() => excludedCount.value - bannedCount.value)
 const newCount = computed(() => props.cards.length - excludedCount.value)
 const resolving = computed(() => props.cards.some((card) => card.status === 'resolving'))
 
@@ -127,20 +133,25 @@ const summary = computed(() => {
   const parts = [
     newCount.value
       ? `${newCount.value} card${newCount.value === 1 ? '' : 's'} will be added to ${props.destination ?? 'your cardpool'}.`
-      : 'Basic lands are in every cardpool already.',
+      : bannedCount.value && !landCount.value ? 'Nothing can be added.' : 'Basic lands are in every cardpool already.',
   ]
-  if (excludedCount.value && newCount.value) parts.push(`${excludedCount.value} basic land${excludedCount.value === 1 ? ' is' : 's are'} free already.`)
+  if (landCount.value && newCount.value) parts.push(`${landCount.value} basic land${landCount.value === 1 ? ' is' : 's are'} free already.`)
+  if (bannedCount.value) {
+    parts.push(`${bannedCount.value} card${bannedCount.value === 1 ? ' is' : 's are'} from a banned set: recognised, but illegal in the league, so ${bannedCount.value === 1 ? 'it is' : 'they are'} not added.`)
+  }
   parts.push('A card is wrong? Rescan just that one.')
   return parts.join(' ')
 })
 
 const canConfirm = computed(() =>
-  !props.saving && !resolving.value && props.cards.length > 0 && (newCount.value > 0 || Boolean(props.deckLabel)))
+  !props.saving && !resolving.value && props.cards.length > 0
+  && (newCount.value > 0 || (Boolean(props.deckLabel) && bannedCount.value < props.cards.length)))
 
 const confirmLabel = computed(() => {
   if (props.saving) return props.trade ? 'Handing over…' : 'Adding…'
   if (resolving.value) return 'Looking up cards…'
   if (props.trade) return newCount.value ? `Choose who gets ${newCount.value === 1 ? 'it' : `the ${newCount.value} cards`}` : 'Nothing to hand over'
+  if (!newCount.value && bannedCount.value && !landCount.value) return 'Only banned cards scanned'
   if (props.deckLabel) return `Add to cardpool and ${props.deckLabel}`
   if (!newCount.value) return 'Only basic lands scanned'
   return `Add ${newCount.value} card${newCount.value === 1 ? '' : 's'} to ${props.destination ?? 'cardpool'}`
@@ -256,6 +267,32 @@ onBeforeUnmount(() => clearTimeout(disarmTimer))
     border-radius: 4.5% / 3.2%;
     box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.9);
   }
+}
+
+// A card from a banned set: recognised, so it is shown, but in grey and stamped.
+.scan-review__card--banned .scan-review__art img {
+  filter: grayscale(1) brightness(0.7);
+}
+
+.scan-review__card--banned .scan-review__name {
+  color: $color-text-muted;
+}
+
+.scan-review__banned {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  padding: 2px 6px;
+  border: 2px solid $color-danger;
+  background: rgba(0, 0, 0, 0.72);
+  color: $color-danger;
+  font-family: $font-family-ui;
+  font-size: 0.72rem;
+  font-weight: $font-weight-bold;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  transform: translate(-50%, -50%) rotate(-18deg);
+  pointer-events: none;
 }
 
 .scan-review__index {

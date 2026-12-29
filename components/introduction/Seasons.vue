@@ -53,6 +53,12 @@ function released(release: ShopRelease) {
   return release.date ? release.date >= range.startDate && release.date <= range.endDate : release.season === range.index + 1
 }
 
+const COUNT_WORDS = ['null', 'ein', 'zwei', 'drei', 'vier', 'fünf', 'sechs', 'sieben', 'acht', 'neun', 'zehn', 'elf', 'zwölf']
+/** "sechs" Extra-Booster: the event's booster count, set by the admins. */
+function boosterCountWord(count: number) {
+  return COUNT_WORDS[count] ?? String(count)
+}
+
 // What the season brings: when power cards open up (rules 4.2) and the league's events.
 const happenings = computed(() => {
   const range = season.value
@@ -65,7 +71,7 @@ const happenings = computed(() => {
   if (released(shop.commanderSlot3Release)) lines.push(`Dritter Slot für Game Changer im Shop: ${germanNumber(shop.commanderSlot3Cost)} L‑Punkte.`)
   for (const event of dates.drafts) {
     if (event.setName && event.date >= range.startDate && event.date <= range.endDate) {
-      lines.push(`Ab ${germanDay(event.date)}: sechs Extra-Booster aus ${event.setName.replace('Universes Beyond (unannounced)', 'einem Universes-Beyond-Set')}.`)
+      lines.push(`Ab ${germanDay(event.date)}: ${boosterCountWord(event.boosters)} Extra-Booster aus ${event.setName.replace('Universes Beyond (unannounced)', 'einem Universes-Beyond-Set')}.`)
     }
   }
   if (range.index === ranges.value.length - 1) lines.push(`Preisverleihung am ${germanDay(range.endDate)}.`)

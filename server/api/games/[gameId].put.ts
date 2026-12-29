@@ -3,10 +3,12 @@ import { Game, type IGamePlayer } from '../../models/Game'
 import { loadDecklistsByPlayer } from '../../utils/decklists'
 import { fetchArchidektDeck } from '../../utils/archidekt'
 import { getPlayerSession, isAdminUser } from '../../utils/playerAuth'
+import { checkFirstGameDeadline, firstGameDeadlineMessage } from '../../utils/firstGameDeadline'
 import { formatPlayerName } from '~/utils/playerNames'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { leagueYearForDate } from '~/utils/leagueSettings'
-import { isWallTime, leagueTimeOf, parseGameStart } from '~/utils/timeZone'
+import { isWallTime, leagueDayEnd, leagueTimeOf, parseGameStart } from '~/utils/timeZone'
+import { MAX_RECORDED_PLAYERS, MIN_RECORDED_PLAYERS } from '~/utils/play'
 
 type GameUpdatePlayerInput = {
   name: string
@@ -63,8 +65,11 @@ export default defineEventHandler(async (event) => {
   }
 
   if (body.players !== undefined) {
-    if (!Array.isArray(body.players) || body.players.length < 2) {
+    if (!Array.isArray(body.players)) {
       throw createError({ statusCode: 400, statusMessage: 'Invalid game data' })
+    }
+    if (body.players.length < MIN_RECORDED_PLAYERS || body.players.length > MAX_RECORDED_PLAYERS) {
+      throw createError({ statusCode: 400, statusMessage: `A game needs ${MIN_RECORDED_PLAYERS} to ${MAX_RECORDED_PLAYERS} players.` })
     }
 
     await connectToDatabase()
@@ -90,10 +95,30 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: 'No changes provided' })
   }
 
+  // "First Game Until": a game moved past that day, or given new players after it, can only
+  // have players who joined by then. Players a game already had after that day keep their place.
+  if (update.date !== undefined || update.players !== undefined) {
+    const before = await Game.findOne({ gameId }).select('date players.name')
+      .lean<{ date?: Date | string, players?: Array<{ name: string }> }>()
+    if (before) {
+      const startedAt = update.date instanceof Date ? update.date : new Date(before.date as Date | string)
+      const names = update.players !== undefined
+        ? (update.players as Array<{ name: string }>).map((player) => player.name)
+        : (before.players ?? []).map((player) => player.name)
+      const check = await checkFirstGameDeadline(names, startedAt.getTime(), { excludeGameId: gameId })
+      const beforeMs = new Date(before.date as Date | string).getTime()
+      const kept = check.until && beforeMs > leagueDayEnd(check.until)
+        ? new Set((before.players ?? []).map((player) => player.name))
+        : new Set<string>()
+      const message = firstGameDeadlineMessage({ ...check, locked: check.locked.filter((name) => !kept.has(name)) })
+      if (message) throw createError({ statusCode: 400, statusMessage: message })
+    }
+  }
+
   const updated = await Game.findOneAndUpdate(
     { gameId },
     { $set: update },
-    { new: true },
+    { new: true, runValidators: true },
   ).lean()
 
   if (!updated) {

@@ -95,7 +95,7 @@ async function saveCards(cards: ScannedCard[]): Promise<ScanSaveResult> {
   const source = chosenSource.value ?? await askCardSource({ count: cards.length, context: contextOf(current) })
   if (!source) throw new Error('Choose where the cards come from to add them.')
 
-  const result = await $fetch<{ cards: number, added: number, initial?: InitialProgress, eventSet?: { boostersAdded: number, boosters: number } }>(
+  const result = await $fetch<{ cards: number, added: number, initial?: InitialProgress, eventSet?: { boostersAdded: number, boosters: number }, banned?: Array<{ name: string, set: string }> }>(
     `/api/players/${encodeURIComponent(user.value)}/cardpool/scan`,
     {
       method: 'POST',
@@ -115,9 +115,10 @@ async function saveCards(cards: ScannedCard[]): Promise<ScanSaveResult> {
     : source.kind === 'draft'
       ? `${copies} added as Event-Set${result.eventSet ? ` (booster ${result.eventSet.boostersAdded} of ${result.eventSet.boosters})` : ''}. They stay pending until an admin confirms them.`
       : `${copies} added to your cardpool (${CARD_SOURCE_LABELS[source.kind]})${current.deck ? ` and ${current.deck.label}` : ''}.`
-  showToast(result.initial
+  const banned = result.banned?.length ? ` Banned, not added: ${result.banned.map((card) => `${card.name} (${card.set.toUpperCase()})`).join(', ')}.` : ''
+  showToast((result.initial
     ? initialToast(result.added, result.initial)
-    : source.kind === 'initial' && source.finalize ? `${where} Your starting set is finalized.` : where)
+    : source.kind === 'initial' && source.finalize ? `${where} Your starting set is finalized.` : where) + banned)
   return result
 }
 </script>

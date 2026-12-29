@@ -4,6 +4,7 @@ import { lookupCards, queueMissingCards, requestCards } from './scryfallCatalog.
 import type { ScryfallCardIdentifier } from '~/services/scryfallService'
 import { cardNameKey, type ComboPartner } from '../../utils/cardpool'
 import gameChangerList from '../data/gameChangers.json'
+import bannedCardList from '../data/bannedCards.json'
 import comboList from '../data/combos.json'
 import comboOverrides from '../data/comboOverrides.json'
 
@@ -24,6 +25,16 @@ const seasonGameChangers: ReadonlySet<string> = new Set(seasonCards.flatMap(card
 /** Names of the season's game changers, as card keys (every face name, normalized). */
 export async function gameChangers(): Promise<Set<string>> {
   return new Set(seasonGameChangers)
+}
+
+// The league's Commander ban list for the season, frozen the same way
+// (scripts/fetchBannedCards.mjs): bans and unbans during the season do not count.
+const seasonBannedCards: ReadonlySet<string> = new Set((bannedCardList.cards as { name: string, faces?: string[] }[])
+  .flatMap(card => [card.name, ...card.name.split(' // '), ...(card.faces ?? [])].map(normalizeName)))
+
+/** Whether a card (by its full name or one face's) is on the season's ban list: it cannot go into a deck. */
+export function isBannedCard(name: string): boolean {
+  return seasonBannedCards.has(normalizeName(name))
 }
 
 // The league's 2-card combos for the season (scripts/fetchCombos.mjs), plus and minus

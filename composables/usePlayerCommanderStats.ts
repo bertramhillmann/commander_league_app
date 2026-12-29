@@ -1,6 +1,7 @@
 import { compareGamesChronological } from '~/composables/useLeagueState'
 import { calculateAverageCommanderMMRScore, calculateCommanderSlotReduction } from '~/composables/usePlayerRating'
 import { getCommanderTierFromMMR, type CommanderMMRTier } from '~/composables/useCommanderMMR'
+import { ratingExceptionsFor } from '~/utils/leagueSettings'
 
 export type TopCommander = { commander: string, mmr: number, tier: CommanderMMRTier }
 export type AverageCommanderMmr = { value: number, estimated: boolean }
@@ -45,6 +46,8 @@ export function usePlayerCommanderStats() {
       rating.missingCommanderMmr,
       rating.usePeakCommanderMmrForAverage,
       calculateCommanderSlotReduction(records, chronologicalGames.value, settings.value),
+      0,
+      ratingExceptionsFor(settings.value, playerName).commanders,
     )
     return { value: result.averageCommanderMMR, estimated: result.fallbackSlots > 0 }
   }

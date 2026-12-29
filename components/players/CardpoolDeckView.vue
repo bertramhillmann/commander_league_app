@@ -111,7 +111,7 @@
     >
       <span class="deck-view__rules-badge">{{ validation.valid ? 'Legal' : 'Faulty' }}</span>
       <span class="deck-view__rules-summary">
-        <strong>{{ validation.mainCount }}</strong> / {{ COMMANDER_DECK_SIZE }} cards
+        <strong>{{ validation.mainCount }}</strong> / {{ validation.mainSize }} cards
         <span class="deck-view__rules-sep" aria-hidden="true">·</span>
         Commander: <strong>{{ validation.commanders.join(', ') || 'none' }}</strong>
       </span>
@@ -207,7 +207,7 @@
           :label="item.fault ?? ''"
           :dots="decorate(item.entry).dots"
           :title="item.fault ? `${decorate(item.entry).title}\n${item.fault}` : decorate(item.entry).title"
-          :slot-mark="group.name === MAYBEBOARD_GROUP ? undefined : decorate(item.entry).slotMark"
+          :slot-mark="group.name === MAYBEBOARD_GROUP && !item.entry.banned ? undefined : decorate(item.entry).slotMark"
           :show-quantity="item.basic"
           class="deck-view__card"
           :class="{ 'deck-view__card--dragging': dragKey === item.key }"
@@ -252,7 +252,7 @@
         </h3>
         <label v-if="commanderIdentity" class="deck-view__check">
           <input v-model="onlyCommanderColors" type="checkbox" />
-          Only {{ validation.commanders[0] }}'s colours
+          Only {{ validation.commanders.join(COMMANDER_NAME_JOINER) }}'s colours
         </label>
       </header>
       <p v-if="addableCards.length === 0" class="deck-view__drop-hint">Every matching card is already in this deck.</p>
@@ -262,10 +262,16 @@
             type="button"
             class="deck-view__card-add"
             :disabled="decorate(entry).blocked"
-            :title="decorate(entry).blocked ? 'No game changer / combo slot left' : undefined"
+            :title="entry.banned ? 'Banned in Commander' : decorate(entry).blocked ? 'No game changer / combo slot left' : undefined"
             @click="addCard(entry.id, '')"
           >+ Deck</button>
-          <button type="button" class="deck-view__card-add deck-view__card-add--maybe" @click="addCard(entry.id, MAYBEBOARD_GROUP)">+ Maybe</button>
+          <button
+            type="button"
+            class="deck-view__card-add deck-view__card-add--maybe"
+            :disabled="entry.banned"
+            :title="entry.banned ? 'Banned in Commander' : undefined"
+            @click="addCard(entry.id, MAYBEBOARD_GROUP)"
+          >+ Maybe</button>
         </template>
       </PlayersCardpoolGrid>
     </section>
@@ -286,7 +292,6 @@
 import {
   canPairCommanders,
   cardNameKey,
-  COMMANDER_DECK_SIZE,
   COMMANDER_NAME_JOINER,
   DECK_COLOR_PALETTE,
   deckCardQuantity,
@@ -433,10 +438,12 @@ function sortGroupCards(cards: DeckViewCard[]) {
   }
 }
 
-// The commander's colour identity, once its card data is known.
+// The commanders' colour identity together (partners, a commander and its Background),
+// once the card data of all of them is known.
 const commanderIdentity = computed(() => {
-  const commander = props.validation.commanders[0]
-  return commander ? props.entries.get(cardNameKey(commander))?.colorIdentity : undefined
+  const identities = props.validation.commanders.map((name) => props.entries.get(cardNameKey(name))?.colorIdentity)
+  if (!identities.length || identities.some((colors) => !colors)) return undefined
+  return [...new Set(identities.flatMap((colors) => colors!))]
 })
 const onlyCommanderColors = ref(true)
 
@@ -617,6 +624,12 @@ function deckMenuItems(key: string): CardMenuItem[] {
   const group = deckCardGroup(key)
   // A card from "Add cards", not in the deck yet.
   if (group === null) {
+    if (props.entries.get(key)?.banned) {
+      return [
+        { key: 'add-maybe', label: 'Add to Maybeboard', icon: '◇', hint: 'Banned in Commander', disabled: true },
+        { key: 'add-deck', label: 'Add to deck', icon: '+', hint: 'Banned in Commander', disabled: true },
+      ]
+    }
     return [
       { key: 'add-maybe', label: 'Add to Maybeboard', icon: '◇' },
       blockedByKey(key)

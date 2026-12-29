@@ -5,6 +5,7 @@ import {
 import { normalizeLeagueEvents, type LeagueEvents } from '~/utils/leagueEvents'
 import { normalizeStarterSets, type StarterSet } from '~/utils/starterSets'
 import { leagueDayEnd, leagueDayStart, leagueYearOf } from '~/utils/timeZone'
+import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 
 export const DEFAULT_LOOSTER_COST = 2.4
 export const DEFAULT_COMMANDER_SLOT_2_COST = 5
@@ -30,8 +31,81 @@ export const DEFAULT_PLAYER_RATING_TOP_COMMANDERS_FOR_AVERAGE_MMR = 3
 export const DEFAULT_PLAYER_RATING_MIN_GAMES_FOR_AVERAGE_COMMANDER_MMR = 10
 export const DEFAULT_PLAYER_RATING_MISSING_COMMANDER_MMR = 0
 export const DEFAULT_STANDINGS_SEASON_COUNT = 4
+/**
+ * Last day (German time) on which a player new to the league can play their first counting game.
+ * After it, no game with a player who has none by then can be entered. Admins change it under
+ * Settings → Joining the League; an empty date there means no deadline.
+ */
+export const DEFAULT_FIRST_GAME_UNTIL = '2027-08-02'
 /** Games a player needs in a season; a finished season with fewer scores 0 for them. */
 export const SEASON_MINIMUM_GAMES = 10
+
+/**
+ * What an admin lets count for one player although the rules would not (admin page "Players",
+ * "Set exceptions"):
+ * - seasons: season numbers (1 = Season 1) that count with the player's average although they
+ *   played fewer than SEASON_MINIMUM_GAMES games in them (no games: the season is left out);
+ * - commanders: commanders that count as tributes (and for the colours) although they have
+ *   fewer games than the minimum games per commander;
+ * - colors: colours (W, U, B, R, G) the colour rule treats as covered.
+ */
+export interface PlayerRatingExceptions {
+  seasons: number[]
+  commanders: string[]
+  colors: string[]
+}
+
+export const MAX_EXCEPTION_COMMANDERS = 50
+const EXCEPTION_COLORS = ['W', 'U', 'B', 'R', 'G']
+const NO_RATING_EXCEPTIONS: PlayerRatingExceptions = Object.freeze({ seasons: [], commanders: [], colors: [] }) as PlayerRatingExceptions
+
+/** Exceptions as stored: unknown values dropped, every list sorted and without doubles. */
+export function normalizeRatingExceptions(raw: unknown): PlayerRatingExceptions {
+  const source = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const list = (value: unknown) => (Array.isArray(value) ? value : [])
+  const seasons = [...new Set(list(source.seasons).map(Number).filter((value) => Number.isInteger(value) && value >= 1 && value <= 52))]
+    .sort((left, right) => left - right)
+  const commanderByKey = new Map<string, string>()
+  for (const value of list(source.commanders)) {
+    const name = typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, 200) : ''
+    if (name && !commanderByKey.has(normalizeDeckIdentityKey(name))) commanderByKey.set(normalizeDeckIdentityKey(name), name)
+  }
+  const given = list(source.colors).map((color) => String(color).trim().toUpperCase())
+  const colors = EXCEPTION_COLORS.filter((color) => given.includes(color))
+  return {
+    seasons,
+    commanders: [...commanderByKey.values()].slice(0, MAX_EXCEPTION_COMMANDERS).sort((left, right) => left.localeCompare(right)),
+    colors,
+  }
+}
+
+export function hasRatingExceptions(exceptions: PlayerRatingExceptions) {
+  return exceptions.seasons.length > 0 || exceptions.commanders.length > 0 || exceptions.colors.length > 0
+}
+
+/** Every player's exceptions, by player name key; players without any are left out. */
+export function normalizeRatingExceptionsMap(raw: unknown): Record<string, PlayerRatingExceptions> {
+  if (!raw || typeof raw !== 'object') return {}
+  return Object.fromEntries(Object.entries(raw as Record<string, unknown>).flatMap(([key, value]) => {
+    const normalizedKey = normalizeDeckIdentityKey(key)
+    const exceptions = normalizeRatingExceptions(value)
+    return normalizedKey && hasRatingExceptions(exceptions) ? [[normalizedKey, exceptions]] : []
+  }))
+}
+
+/** One player's exceptions, from raw or resolved settings (none when the player has none). */
+export function ratingExceptionsFor(
+  settings: { ratingExceptions?: Record<string, Partial<PlayerRatingExceptions>> } | null | undefined,
+  playerName: string,
+): PlayerRatingExceptions {
+  const stored = settings?.ratingExceptions?.[normalizeDeckIdentityKey(playerName)]
+  return stored ? normalizeRatingExceptions(stored) : NO_RATING_EXCEPTIONS
+}
+
+/** Commanders (by deck identity key) an admin lets count as tributes. */
+export function exceptedCommanderKeys(exceptions: Pick<PlayerRatingExceptions, 'commanders'>) {
+  return new Set(exceptions.commanders.map((name) => normalizeDeckIdentityKey(name)))
+}
 
 export interface SeasonConfig {
   enabled: boolean
@@ -163,6 +237,14 @@ export interface LeagueSettingsDocument {
     enabled?: boolean
     year?: number | null
   }
+  /** Rating exceptions per player, by player name key (see PlayerRatingExceptions). */
+  ratingExceptions?: Record<string, Partial<PlayerRatingExceptions>>
+  /** Set codes (lower case) whose cards are illegal: never added to a cardpool. */
+  bannedSets?: string[]
+  /** Joining the league: `firstGameUntil` (YYYY-MM-DD, '' for none), see DEFAULT_FIRST_GAME_UNTIL. */
+  joining?: {
+    firstGameUntil?: string
+  }
 }
 
 export interface DemoConfig {
@@ -191,6 +273,12 @@ export interface ResolvedLeagueSettings {
   }
   dates: LeagueEvents
   demo: DemoConfig
+  ratingExceptions: Record<string, PlayerRatingExceptions>
+  bannedSets: string[]
+  joining: {
+    /** YYYY-MM-DD, or '' when new players may join at any time. */
+    firstGameUntil: string
+  }
 }
 
 let runtimeLeagueSettings: LeagueSettingsDocument | null = null
@@ -293,7 +381,29 @@ export function getResolvedLeagueSettings(settings?: LeagueSettingsDocument | nu
       enabled: source?.demo?.enabled === true,
       year: normalizeLeagueYear(source?.demo?.year),
     },
+    ratingExceptions: normalizeRatingExceptionsMap(source?.ratingExceptions),
+    bannedSets: normalizeBannedSets(source?.bannedSets),
+    joining: {
+      // Saved as '' when an admin removed the deadline: only a missing value means the default.
+      firstGameUntil: typeof source?.joining?.firstGameUntil === 'string'
+        ? normalizeDateInput(source.joining.firstGameUntil)
+        : DEFAULT_FIRST_GAME_UNTIL,
+    },
   }
+}
+
+/** Set codes as admins type them ("MUL, fca"): lower case, without doubles, in the order given. */
+export function normalizeBannedSets(raw: unknown): string[] {
+  const values = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(/[\s,;]+/) : []
+  return [...new Set(values
+    .map((value) => (typeof value === 'string' ? value.trim().toLowerCase() : ''))
+    .filter((code) => /^[a-z0-9]{2,6}$/.test(code)))].slice(0, 100)
+}
+
+/** Whether a printing's set is one of the banned sets. */
+export function isBannedSet(set: string | null | undefined, bannedSets: readonly string[]) {
+  const code = (set ?? '').trim().toLowerCase()
+  return Boolean(code) && bannedSets.includes(code)
 }
 
 export function normalizeShopRelease(value: Partial<ShopRelease> | null | undefined, fallback: ShopRelease): ShopRelease {
@@ -372,6 +482,8 @@ export function buildLeagueSeasonRanges(config?: Partial<SeasonConfig> | null): 
  * disqualified. Null when the season has not started, ended before the player's first game,
  * or is still running and has no game of theirs yet.
  * endsNow: the running season counts as over already (the "At League's End" view).
+ * excepted: an admin lets the season count with the player's average whatever the number of
+ * games (PlayerRatingExceptions); without any game it is left out.
  */
 export function playerSeasonScore(
   points: number[],
@@ -379,10 +491,11 @@ export function playerSeasonScore(
   now: number,
   firstGameMs: number | null | undefined,
   endsNow = false,
+  excepted = false,
 ): number | null {
   if (season.startMs > now) return null
   if (typeof firstGameMs !== 'number' || !Number.isFinite(firstGameMs) || season.endMs < firstGameMs) return null
-  if ((endsNow || season.endMs < now) && points.length < SEASON_MINIMUM_GAMES) return 0
+  if (!excepted && (endsNow || season.endMs < now) && points.length < SEASON_MINIMUM_GAMES) return 0
   return points.length > 0 ? points.reduce((sum, value) => sum + value, 0) / points.length : null
 }
 

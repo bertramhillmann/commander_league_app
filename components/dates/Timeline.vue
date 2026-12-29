@@ -6,6 +6,7 @@
       class="timeline__entry"
       :class="[`timeline__entry--${entry.kind}`, `timeline__entry--${entry.state}`]"
       :aria-current="entry.kind === 'today' ? 'date' : undefined"
+      :title="entry.kind === 'deadline' ? entry.hint : undefined"
     >
       <time class="timeline__date" :datetime="entry.date">
         <span class="timeline__day">{{ formatDay(entry.date, { day: 'numeric', month: 'short' }) }}</span>
@@ -30,6 +31,15 @@
         <DatesDraftPlate v-else-if="entry.kind === 'draft'" :draft="entry.draft" :number="entry.number">
           {{ formatDay(entry.date, { weekday: 'long', day: 'numeric', month: 'long' }) }} · {{ relativeDay(entry.days) }}
         </DatesDraftPlate>
+
+        <template v-else-if="entry.kind === 'deadline'">
+          <h3 class="timeline__title">{{ entry.title }}</h3>
+          <p class="timeline__note">
+            <span>{{ entry.state === 'past' ? 'New players had to play their first counting game by this day' : 'New players play their first counting game by this day' }}</span>
+            <span class="timeline__relative">{{ entry.state === 'today' ? 'today' : relativeDay(entry.days) }}</span>
+          </p>
+          <p v-if="entry.state !== 'past'" class="timeline__text timeline__text--hint">{{ entry.hint }}</p>
+        </template>
 
         <template v-else>
           <h3 class="timeline__title">{{ entry.event.title }}</h3>
@@ -138,6 +148,12 @@ defineProps<{ entries: TimelineEntry[] }>()
       box-shadow: 0 0 10px rgba($color-primary-light, 0.6);
     }
 
+    // The last day to join: a hollow ember diamond.
+    .timeline__entry--deadline & {
+      border-color: $color-primary-light;
+      box-shadow: 0 0 6px rgba($color-primary-light, 0.5);
+    }
+
     .timeline__entry--today & {
       border-color: #f48034;
       background: $color-primary-light;
@@ -166,6 +182,8 @@ defineProps<{ entries: TimelineEntry[] }>()
     }
 
     .timeline__entry--end & { color: $color-text-muted; }
+
+    .timeline__entry--deadline & { color: $color-primary-light; }
   }
 
   &__note {
@@ -184,6 +202,8 @@ defineProps<{ entries: TimelineEntry[] }>()
     color: $color-text;
     font-size: $font-size-sm;
     overflow-wrap: anywhere;
+
+    &--hint { color: $color-accent; }
   }
 
   &__today {

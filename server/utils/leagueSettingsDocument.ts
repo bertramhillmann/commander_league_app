@@ -1,6 +1,6 @@
 import type { LeagueSettingsDocument, PlayerRatingWeights } from '~/utils/leagueSettings'
 import { normalizeLeagueEvents } from '~/utils/leagueEvents'
-import { normalizeLeagueYear, PLAYER_RATING_WEIGHT_KEYS } from '~/utils/leagueSettings'
+import { normalizeBannedSets, normalizeDateInput, normalizeLeagueYear, normalizeRatingExceptionsMap, PLAYER_RATING_WEIGHT_KEYS } from '~/utils/leagueSettings'
 import { normalizeStarterSets } from '~/utils/starterSets'
 
 type StoredSettings = {
@@ -11,6 +11,9 @@ type StoredSettings = {
   starter?: any
   dates?: any
   demo?: any
+  ratingExceptions?: unknown
+  bannedSets?: unknown
+  joining?: any
 }
 
 /**
@@ -36,6 +39,11 @@ export function toPublicSettings(doc: StoredSettings): LeagueSettingsDocument {
     dates: doc.dates ? normalizeLeagueEvents(doc.dates) : undefined,
     demo: doc.demo
       ? { enabled: doc.demo.enabled === true, year: normalizeLeagueYear(doc.demo.year) }
+      : undefined,
+    ratingExceptions: doc.ratingExceptions ? normalizeRatingExceptionsMap(doc.ratingExceptions) : undefined,
+    bannedSets: doc.bannedSets ? normalizeBannedSets(doc.bannedSets) : undefined,
+    joining: typeof doc.joining?.firstGameUntil === 'string'
+      ? { firstGameUntil: normalizeDateInput(doc.joining.firstGameUntil) }
       : undefined,
   }
 }

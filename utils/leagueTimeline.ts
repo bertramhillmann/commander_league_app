@@ -13,7 +13,7 @@ import { leagueDayEnd, leagueDayOf, leagueDayStart } from '~/utils/timeZone'
 
 const DAY_MS = 86_400_000
 
-type CalendarSettings = Pick<ResolvedLeagueSettings, 'seasons' | 'dates'>
+type CalendarSettings = Pick<ResolvedLeagueSettings, 'seasons' | 'dates'> & Partial<Pick<ResolvedLeagueSettings, 'joining'>>
 
 /** A calendar day as a number for day arithmetic (UTC midnight): not the moment the day begins, see `dayStartMs`. */
 export const dayMs = (day: string) => Date.parse(`${day}T00:00:00Z`)
@@ -43,12 +43,34 @@ export function formatDayRange(start: string, end: string) {
   return `${formatDay(start, { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) })} – ${formatDay(end)}`
 }
 
+// ── Joining ──────────────────────────────────────────────────────────────────
+
+/**
+ * How long new players have to join (play their first counting game, see
+ * DEFAULT_FIRST_GAME_UNTIL): "212 days for new players to join" before the league begins,
+ * "40 days left for new players to join" while it runs. Days are counted with the first and
+ * the last one. Empty without a deadline.
+ */
+export function joinWindowText(settings: CalendarSettings, now: number) {
+  const until = settings.joining?.firstGameUntil
+  if (!until) return ''
+  const today = dayOf(now)
+  if (until < today) return `New players could join until ${formatDay(until)}`
+  const start = settings.seasons.leagueStartDate
+  if (start && today < start) {
+    const days = Math.max(0, daysBetween(start, until) + 1)
+    return `${days} day${days === 1 ? '' : 's'} for new players to join`
+  }
+  const left = daysBetween(today, until) + 1
+  return left === 1 ? 'Last day for new players to join' : `${left} days left for new players to join`
+}
+
 // ── Progress ─────────────────────────────────────────────────────────────────
 
-/** Something on a progress bar worth a mark: a season starting, a draft. `at` is 0–1. */
+/** Something on a progress bar worth a mark: a season starting, a draft, the last day to join. `at` is 0–1. */
 export interface ProgressMark {
   at: number
-  kind: 'season' | 'draft'
+  kind: 'season' | 'draft' | 'deadline'
   label: string
 }
 
@@ -108,6 +130,15 @@ export function buildLeagueProgress(settings: CalendarSettings, now: number): Le
         kind: 'draft' as const,
         label: `${draftTitle(draft)} · ${formatDay(draft.date)}`,
       }))
+    const until = settings.joining?.firstGameUntil
+    if (until && until >= span.startDate && until <= span.endDate) {
+      // At the end of the day: games on it still count.
+      marks.push({
+        at: (dayMs(until) + DAY_MS - start) / length,
+        kind: 'deadline',
+        label: `First game until ${formatDay(until)} · ${joinWindowText(settings, now)}`,
+      })
+    }
     if (span.key === 'league') {
       marks.push(...seasons
         .filter((entry) => entry.startDate > span.startDate)
@@ -140,9 +171,11 @@ export type TimelineEntry = TimelineEntryBase & (
   | { kind: 'start' | 'end', title: string, range?: { startDate: string, endDate: string } }
   | { kind: 'draft', draft: DraftEvent, number: number }
   | { kind: 'free', event: FreeDate }
+  /** The last day new players can play their first counting game; `hint`: how long they have. */
+  | { kind: 'deadline', title: string, hint: string }
 )
 
-const KIND_ORDER: Record<TimelineEntry['kind'], number> = { start: 0, today: 1, draft: 2, free: 3, end: 4 }
+const KIND_ORDER: Record<TimelineEntry['kind'], number> = { start: 0, today: 1, draft: 2, free: 3, deadline: 4, end: 5 }
 
 /** Every dated entry in order, with today between them. Undated drafts are left out. */
 export function buildLeagueTimeline(settings: CalendarSettings, now: number): TimelineEntry[] {
@@ -184,6 +217,10 @@ export function buildLeagueTimeline(settings: CalendarSettings, now: number): Ti
   settings.dates.freeDates.forEach((event, index) => {
     entries.push({ ...base(`free-${event.id || index}`, event.date, event.endDate || event.date), kind: 'free', event })
   })
+  const until = settings.joining?.firstGameUntil
+  if (until) {
+    entries.push({ ...base('first-game-until', until), kind: 'deadline', title: 'Last day for new players', hint: joinWindowText(settings, now) })
+  }
   if (entries.length) entries.push({ ...base('today', today), kind: 'today' })
 
   return entries.sort((left, right) => left.date.localeCompare(right.date) || KIND_ORDER[left.kind] - KIND_ORDER[right.kind])

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Peer } from 'crossws'
 import { normalizeDeckIdentityKey } from '../../utils/deckLinks'
-import { normalizeCursor, normalizePlaymat, normalizeSleeve, type LiveTable, type LobbyPod, type PlayEvent, type PlayPresence, type PodMember, type PodPick } from '../../utils/play'
+import { MAX_RECORDED_PLAYERS, MIN_RECORDED_PLAYERS, normalizeCursor, normalizePlaymat, normalizeSleeve, type LiveTable, type LobbyPod, type PlayEvent, type PlayPresence, type PodMember, type PodPick } from '../../utils/play'
 import { importPlayDecks } from '../utils/playDecks'
 import {
   applyTableAction, applyTablePrefs, createPlayTable, isPlayTableRunning, notePlayActivity, proposeFinish, settleFinishVote,
@@ -11,6 +11,7 @@ import { loadTablePrefs, saveManualLands, savePlaymat, saveSleeve, saveTapLeft, 
 import { authenticateRealtimeMessage, authorizeRealtime, clearRealtimeAuthTimer, hasRealtimeSession, isPlayerConnected, startRealtimeAuthTimer } from '../utils/realtime'
 import { isAdminUser } from '../utils/playerAuth'
 import { pushInvitation } from '../utils/push'
+import { checkFirstGameDeadline, firstGameDeadlineMessage } from '../utils/firstGameDeadline'
 import {
   CheckpointConflictError, PlayStateError, deletePlayCheckpoint, findRecordedPlayGame, insertPlayCheckpoint,
   listPlayCheckpoints, loadPlayCheckpoint, recordFinishedPlayTable, savedPlaySummary, savePlayCheckpoint, validatePlacements,
@@ -537,6 +538,14 @@ async function handlePod(state: PlayPeer, payload: Record<string, unknown>) {
     publishPresence()
     const picks = podPicks(pod)
     try {
+      // After "First Game Until", a table that will be recorded only seats players who joined by then.
+      if (picks.length >= MIN_RECORDED_PLAYERS && picks.length <= MAX_RECORDED_PLAYERS) {
+        const refusal = firstGameDeadlineMessage(await checkFirstGameDeadline(picks.map(pick => pick.name), Date.now()))
+        if (refusal) {
+          if (pods.get(key) === pod) notifyPod(pod, refusal)
+          return
+        }
+      }
       let table = pod.pendingTable
       if (!table) {
         table = createPlayTable(await importPlayDecks(picks))

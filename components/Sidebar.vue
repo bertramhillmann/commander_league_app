@@ -208,7 +208,7 @@ import { buildPlayerRatingDetail, formatPodDiff } from '~/composables/usePlayerR
 import { useLeagueSettings } from '~/composables/useLeagueSettings'
 import { formatAveragePoints, toDisplayPoints } from '~/utils/averagePoints'
 import { buildAveragePlayerRatingSeries } from '~/utils/playerRatingTimeline'
-import { buildLeagueSeasonRanges, hasActiveSeasons, playerSeasonScore } from '~/utils/leagueSettings'
+import { buildLeagueSeasonRanges, hasActiveSeasons, playerSeasonScore, ratingExceptionsFor } from '~/utils/leagueSettings'
 
 const { displayName } = usePlayerNames()
 
@@ -536,6 +536,7 @@ function buildSeasonScoreSeries(playerName: string, totalColor: string) {
   if (!hasActiveSeasons(settings.value.seasons)) return []
 
   const seasons = buildLeagueSeasonRanges(settings.value.seasons)
+  const exceptedSeasons = new Set(ratingExceptionsFor(settings.value, playerName).seasons)
   const recordsByGameId = gameRecords.value[playerName] ?? {}
   const scoresBySeason = seasons.map(() => [] as number[])
   const totalData: Array<number | null> = []
@@ -558,7 +559,7 @@ function buildSeasonScoreSeries(playerName: string, totalColor: string) {
           && gameMs >= seasons[index].startMs
           && gameMs <= seasons[index].endMs
         const score = Number.isFinite(gameMs)
-          ? playerSeasonScore(scores, seasons[index], gameMs, firstGameMs)
+          ? playerSeasonScore(scores, seasons[index], gameMs, firstGameMs, false, exceptedSeasons.has(index + 1))
           : null
         seasonData[index].push(isWithinSeason ? score : null)
         return score

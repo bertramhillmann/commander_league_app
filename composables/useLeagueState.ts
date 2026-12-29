@@ -187,7 +187,7 @@ export function useLeagueState() {
         games: [...games.value].sort(compareGamesChronological),
         gameRecords: gameRecords.value,
       }))
-      // The colour rule: players missing a colour, whose lowest counted commander counts 0.
+      // The colour rule: players missing colours, with one counted commander at 0 per missing colour.
       const colorCoverage = useColorCoverageOf(gameRecords, resolvedSettings)
       const penalizedPlayers = computed(() => colorPenaltyPlayers(colorCoverage.value))
       // Ratings are computed over everyone who played (opponents give each game its context);

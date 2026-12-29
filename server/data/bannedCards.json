@@ -1,0 +1,581 @@
+{
+  "season": 2027,
+  "asOf": "2026-12-14",
+  "source": "https://scryfall.com/search?q=banned%3Acommander",
+  "official": "https://magic.wizards.com/en/banned-restricted-list",
+  "fetchedAt": "2026-12-29T11:49:21.357Z",
+  "count": 81,
+  "cards": [
+    {
+      "name": "Adriana's Valor",
+      "oracleId": "512a9ab9-ddd4-4872-b4f4-dee56f9f5575",
+      "category": "conspiracy",
+      "scryfallUri": "https://scryfall.com/card/cn2/1/adrianas-valor",
+      "imageUrl": "https://cards.scryfall.io/normal/front/8/b/8bfd6889-90e2-49fe-bd30-7d850dc18db2.jpg?1783937372"
+    },
+    {
+      "name": "Advantageous Proclamation",
+      "oracleId": "86373537-7424-416a-8d89-cc38f6538458",
+      "category": "conspiracy",
+      "scryfallUri": "https://scryfall.com/card/cns/1/advantageous-proclamation",
+      "imageUrl": "https://cards.scryfall.io/normal/front/f/8/f8c37fe8-43b3-454e-a70b-5b0d0f396a33.jpg?1783939381"
+    },
+    {
+      "name": "Amulet of Quoz",
+      "oracleId": "a06f8476-0a23-413a-bc28-8dc2427fdc2a",
+      "category": "ante",
+      "scryfallUri": "https://scryfall.com/card/ice/308/amulet-of-quoz",
+      "imageUrl": "https://cards.scryfall.io/normal/front/7/6/764ec6a8-a878-446c-b7e4-6026c2a3e9a4.jpg?1783947462"
+    },
+    {
+      "name": "Ancestral Recall",
+      "oracleId": "550c74d4-1fcb-406a-b02a-639a760a4380",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/vma/1/ancestral-recall",
+      "imageUrl": "https://cards.scryfall.io/normal/front/2/3/2398892d-28e9-4009-81ec-0d544af79d2b.jpg?1783939333"
+    },
+    {
+      "name": "Assemble the Rank and Vile",
+      "oracleId": "8c912b1f-4584-4945-9931-f6850e5ebfa4",
+      "category": "conspiracy",
+      "scryfallUri": "https://scryfall.com/card/cn2/2/assemble-the-rank-and-vile",
+      "imageUrl": "https://cards.scryfall.io/normal/front/7/0/7023889e-924f-495f-b189-82592989d659.jpg?1783937372"
+    },
+    {
+      "name": "Backup Plan",
+      "oracleId": "6f14f61f-e533-4541-b861-4dbaf0d88833",
+      "category": "conspiracy",
+      "scryfallUri": "https://scryfall.com/card/cns/2/backup-plan",
+      "imageUrl": "https://cards.scryfall.io/normal/front/8/4/84c5a45a-adc2-41f9-893c-58a03bebbf0c.jpg?1783939382"
+    },
+    {
+      "name": "Balance",
+      "oracleId": "17fa98cd-ed8f-483f-9525-7e989a82ebb2",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/ema/2/balance",
+      "imageUrl": "https://cards.scryfall.io/normal/front/c/e/ce648aa3-098b-4af0-a433-fd290bc85904.jpg?1783937636"
+    },
+    {
+      "name": "Black Lotus",
+      "oracleId": "5089ec1a-f881-4d55-af14-5d996171203b",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/vma/4/black-lotus",
+      "imageUrl": "https://cards.scryfall.io/normal/front/b/d/bd8fa327-dd41-4737-8f19-2cf5eb1f7cdd.jpg?1783939332"
+    },
+    {
+      "name": "Brago's Favor",
+      "oracleId": "395b312b-8fe6-4c28-b91d-620b5fcb9e6d",
+      "category": "conspiracy",
+      "scryfallUri": "https://scryfall.com/card/cns/3/bragos-favor",
+      "imageUrl": "https://cards.scryfall.io/normal/front/9/b/9bb6ece9-2038-4dbc-83aa-01ab4d7980b4.jpg?1783939381"
+    },
+    {
+      "name": "Bronze Tablet",
+      "oracleId": "a1ab033f-9605-4ca2-a98b-c0b2e1599609",
+      "category": "ante",
+      "scryfallUri": "https://scryfall.com/card/4ed/303/bronze-tablet",
+      "imageUrl": "https://cards.scryfall.io/normal/front/c/a/cad56033-c1f9-4477-9dd6-ba7009c30593.jpg?1783947805"
+    },
+    {
+      "name": "Channel",
+      "oracleId": "d1b815d1-2848-40d4-a555-66822d1becbc",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/ima/157/channel",
+      "imageUrl": "https://cards.scryfall.io/normal/front/c/e/ce54c7c1-3401-4414-8da0-5846cb0ae1b4.jpg?1783935522"
+    },
+    {
+      "name": "Chaos Orb",
+      "oracleId": "edb455f4-8dc9-4b7c-b25c-cb51b7dfbb41",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/2ed/236/chaos-orb",
+      "imageUrl": "https://cards.scryfall.io/normal/front/7/a/7a601041-926f-40fd-8106-39099b87806f.jpg?1783948540"
+    },
+    {
+      "name": "Cleanse",
+      "oracleId": "a610c77c-fe31-4465-a1c1-392db4ce4ed1",
+      "category": "offensive",
+      "scryfallUri": "https://scryfall.com/card/me3/5/cleanse",
+      "imageUrl": "https://cards.scryfall.io/normal/front/a/f/af581e5a-abdb-4d76-8bda-32555aafc8ac.jpg?1783942245"
+    },
+    {
+      "name": "Contract from Below",
+      "oracleId": "9e0ed4b0-28b5-44be-ab83-f1e8eb07138d",
+      "category": "ante",
+      "scryfallUri": "https://scryfall.com/card/sum/97/contract-from-below",
+      "imageUrl": "https://cards.scryfall.io/normal/front/e/1/e1e33690-b851-404a-9cde-d00235be5aa5.jpg?1783948000"
+    },
+    {
+      "name": "Crusade",
+      "oracleId": "4692740f-be90-459f-8d90-c4ae71771595",
+      "category": "offensive",
+      "scryfallUri": "https://scryfall.com/card/ddf/27/crusade",
+      "imageUrl": "https://cards.scryfall.io/normal/front/b/9/b99452c0-5d1c-4a73-90b6-0ec3ac0af893.jpg?1783941765"
+    },
+    {
+      "name": "Darkpact",
+      "oracleId": "74f10b9a-a286-49b2-bfa1-a427ff041bd4",
+      "category": "ante",
+      "scryfallUri": "https://scryfall.com/card/sum/100/darkpact",
+      "imageUrl": "https://cards.scryfall.io/normal/front/f/9/f9ab1c5e-e36e-4a2a-9e6d-c993edc17c03.jpg?1783947998"
+    },
+    {
+      "name": "Demonic Attorney",
+      "oracleId": "65a9f643-063f-406a-8d5a-5ebbe0f04c3d",
+      "category": "ante",
+      "scryfallUri": "https://scryfall.com/card/sum/103/demonic-attorney",
+      "imageUrl": "https://cards.scryfall.io/normal/front/2/3/233b1104-91b3-4949-8356-baf6e80ab07e.jpg?1783947999"
+    },
+    {
+      "name": "Dockside Extortionist",
+      "oracleId": "697bcfe1-ecbf-42a1-bfc7-0766d48ca56b",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/2x2/107/dockside-extortionist",
+      "imageUrl": "https://cards.scryfall.io/normal/front/9/e/9e2e3efb-75cb-430f-b9f4-cb58f3aeb91b.jpg?1783921889"
+    },
+    {
+      "name": "Double Stroke",
+      "oracleId": "e25ab152-e166-44df-8f92-668bab0e9619",
+      "category": "conspiracy",
+      "scryfallUri": "https://scryfall.com/card/cns/4/double-stroke",
+      "imageUrl": "https://cards.scryfall.io/normal/front/b/0/b0ec6d79-8a22-49d5-ac00-7fd60b278a4d.jpg?1783939380"
+    },
+    {
+      "name": "Echoing Boon",
+      "oracleId": "22e89c6d-2304-4def-8a74-e53a6271e9b9",
+      "category": "conspiracy",
+      "scryfallUri": "https://scryfall.com/card/cn2/3/echoing-boon",
+      "imageUrl": "https://cards.scryfall.io/normal/front/1/6/165dd3b0-0878-448e-b922-019d0ba372d0.jpg?1783937371"
+    },
+    {
+      "name": "Emissary's Ploy",
+      "oracleId": "88e936c3-cab9-430f-baa1-930ff557cbf6",
+      "category": "conspiracy",
+      "scryfallUri": "https://scryfall.com/card/cn2/4/emissarys-ploy",
+      "imageUrl": "https://cards.scryfall.io/normal/front/c/e/ce5f3b5c-feb8-4304-852f-01c467d6517c.jpg?1783937371"
+    },
+    {
+      "name": "Emrakul, the Aeons Torn",
+      "oracleId": "900ca697-ad38-4b2b-bc74-2ff7eb6ea951",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/2x2/1/emrakul-the-aeons-torn",
+      "imageUrl": "https://cards.scryfall.io/normal/front/2/4/249db4d4-2542-47ee-a216-e13ffbc2319c.jpg?1783921940"
+    },
+    {
+      "name": "Erayo, Soratami Ascendant // Erayo's Essence",
+      "faces": [
+        "Erayo, Soratami Ascendant",
+        "Erayo's Essence"
+      ],
+      "oracleId": "d83bb32d-f409-421a-9d93-bd7ea3240b47",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/sok/35/erayo-soratami-ascendant-erayos-essence",
+      "imageUrl": "https://cards.scryfall.io/normal/front/0/b/0b61d772-2d8b-4acf-9dd2-b2e8b03538c8.jpg?1783944164"
+    },
+    {
+      "name": "Falling Star",
+      "oracleId": "f5ca7b13-8003-4361-b827-7095c89f2750",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/leg/145/falling-star",
+      "imageUrl": "https://cards.scryfall.io/normal/front/f/2/f2b9983e-20d4-4d12-9e2c-ec6d9a345787.jpg?1783948056"
+    },
+    {
+      "name": "Fastbond",
+      "oracleId": "e27193b7-1a47-4555-865d-b1fd4c6d597f",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/vma/209/fastbond",
+      "imageUrl": "https://cards.scryfall.io/normal/front/d/a/daf43523-558c-4701-9fa3-5d1ceb82a006.jpg?1783939257"
+    },
+    {
+      "name": "Flash",
+      "oracleId": "3e057471-e415-4105-9064-8236a0a5047d",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/a25/57/flash",
+      "imageUrl": "https://cards.scryfall.io/normal/front/d/3/d31459c2-9656-4e9a-bb72-71a910e8570b.jpg?1783935178"
+    },
+    {
+      "name": "Golos, Tireless Pilgrim",
+      "oracleId": "efe9c3e0-7315-408e-9903-9d25a681039b",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/m20/226/golos-tireless-pilgrim",
+      "imageUrl": "https://cards.scryfall.io/normal/front/1/f/1fa48620-4c3d-4f75-be1f-c12c4aa59f51.jpg?1783932945"
+    },
+    {
+      "name": "Hired Heist",
+      "oracleId": "b0d84455-dc35-45d3-901e-8d28363142f4",
+      "category": "conspiracy",
+      "scryfallUri": "https://scryfall.com/card/cn2/5/hired-heist",
+      "imageUrl": "https://cards.scryfall.io/normal/front/d/3/d3914468-d769-4fe3-ae18-0caee9eb1502.jpg?1783937370"
+    },
+    {
+      "name": "Hold the Perimeter",
+      "oracleId": "20f7f33d-0c49-49f7-80fa-aed86e33a528",
+      "category": "conspiracy",
+      "scryfallUri": "https://scryfall.com/card/cn2/6/hold-the-perimeter",
+      "imageUrl": "https://cards.scryfall.io/normal/front/0/0/00717f7c-0778-4a02-b6c0-b3c3f07e75a9.jpg?1783937368"
+    },
+    {
+      "name": "Hullbreacher",
+      "oracleId": "2f533667-e29b-4bec-897a-e7a9eee08314",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/cmr/74/hullbreacher",
+      "imageUrl": "https://cards.scryfall.io/normal/front/4/d/4df8aabc-7fcb-4b7b-980b-18f499e6c170.jpg?1783928862"
+    },
+    {
+      "name": "Hymn of the Wilds",
+      "oracleId": "dfa62414-48c6-4e5c-8609-1ce507b41505",
+      "category": "conspiracy",
+      "scryfallUri": "https://scryfall.com/card/cn2/7/hymn-of-the-wilds",
+      "imageUrl": "https://cards.scryfall.io/normal/front/e/7/e7902666-21f2-4590-9dca-e95858dbde70.jpg?1783937368"
+    },
+    {
+      "name": "Immediate Action",
+      "oracleId": "5a9c1c2d-d4d7-4df3-a853-f1b81c67b3e3",
+      "category": "conspiracy",
+      "scryfallUri": "https://scryfall.com/card/cns/5/immediate-action",
+      "imageUrl": "https://cards.scryfall.io/normal/front/1/6/167c6740-0625-4987-8fac-516aab564ca1.jpg?1783939380"
+    },
+    {
+      "name": "Imprison",
+      "oracleId": "632de66b-2314-4299-847c-16a84bf9121f",
+      "category": "offensive",
+      "scryfallUri": "https://scryfall.com/card/leg/107/imprison",
+      "imageUrl": "https://cards.scryfall.io/normal/front/1/2/12671381-beb7-41b8-9484-97f8aca5c981.jpg?1783948065"
+    },
+    {
+      "name": "Incendiary Dissent",
+      "oracleId": "70caaa64-9623-4d05-9843-18460fea963b",
+      "category": "conspiracy",
+      "scryfallUri": "https://scryfall.com/card/cn2/8/incendiary-dissent",
+      "imageUrl": "https://cards.scryfall.io/normal/front/c/f/cfbe340b-ca40-4604-bdc6-4b00e7444df4.jpg?1783937368"
+    },
+    {
+      "name": "Invoke Prejudice",
+      "oracleId": "854ad486-0c59-4c57-9a76-ab1dff0ff37c",
+      "category": "offensive",
+      "scryfallUri": "https://scryfall.com/card/leg/62/invoke-prejudice",
+      "imageUrl": "https://cards.scryfall.io/normal/front/9/0/903d9fde-d7da-4a0e-a337-b63023c6d74b.jpg?1783948074"
+    },
+    {
+      "name": "Iona, Shield of Emeria",
+      "oracleId": "5e816472-561d-43d1-ad28-80a829e2a91a",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/mm2/20/iona-shield-of-emeria",
+      "imageUrl": "https://cards.scryfall.io/normal/front/6/1/6197b59e-1652-496c-a038-e2eb88ecf017.jpg?1783938426"
+    },
+    {
+      "name": "Iterative Analysis",
+      "oracleId": "79172853-240c-4924-8b20-edf469946df4",
+      "category": "conspiracy",
+      "scryfallUri": "https://scryfall.com/card/cns/6/iterative-analysis",
+      "imageUrl": "https://cards.scryfall.io/normal/front/2/1/212a39fa-e1b3-4ae3-945f-6d8cda6372ae.jpg?1783939380"
+    },
+    {
+      "name": "Jeweled Bird",
+      "oracleId": "89f5b21c-18da-4071-bc42-9cdc433734bf",
+      "category": "ante",
+      "scryfallUri": "https://scryfall.com/card/chr/102/jeweled-bird",
+      "imageUrl": "https://cards.scryfall.io/normal/front/d/7/d78e61e5-9313-4c83-af38-98849aea4e42.jpg?1783947354"
+    },
+    {
+      "name": "Jeweled Lotus",
+      "oracleId": "23216e59-f147-4bb7-a698-12777c2f8584",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/cmm/396/jeweled-lotus",
+      "imageUrl": "https://cards.scryfall.io/normal/front/d/7/d7183700-6941-4a3d-a581-4f33bea795e9.jpg?1783915595"
+    },
+    {
+      "name": "Jihad",
+      "oracleId": "b18b9869-8490-4875-a5bb-484c3299f2c5",
+      "category": "offensive",
+      "scryfallUri": "https://scryfall.com/card/arn/5/jihad",
+      "imageUrl": "https://cards.scryfall.io/normal/front/b/6/b6c7705a-2987-4ef1-92b1-2c55d989ec6f.jpg?1783948394"
+    },
+    {
+      "name": "Karakas",
+      "oracleId": "59119143-c0fa-49dd-adf0-e2fd3029c48b",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/uma/244/karakas",
+      "imageUrl": "https://cards.scryfall.io/normal/front/e/5/e52214e1-404a-405a-b08e-20e13c087338.jpg?1783933757"
+    },
+    {
+      "name": "Leovold, Emissary of Trest",
+      "oracleId": "d5d91377-fd66-4dbe-a092-07f2ea379ca7",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/uma/202/leovold-emissary-of-trest",
+      "imageUrl": "https://cards.scryfall.io/normal/front/c/e/cedfc5b7-9242-4680-b284-debc8b5a9bc7.jpg?1783933776"
+    },
+    {
+      "name": "Library of Alexandria",
+      "oracleId": "2111588d-9af5-4a33-989e-b074d83f0463",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/vma/303/library-of-alexandria",
+      "imageUrl": "https://cards.scryfall.io/normal/front/e/5/e5145f31-a4ac-44ef-8f85-e4d95f2c9ff5.jpg?1789015990"
+    },
+    {
+      "name": "Limited Resources",
+      "oracleId": "5b287dcc-f853-4df1-8ddf-5b8b2adc2873",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/exo/10/limited-resources",
+      "imageUrl": "https://cards.scryfall.io/normal/front/2/0/20ae3609-a3cc-486c-94f6-b8f647adfb47.jpg?1783946531"
+    },
+    {
+      "name": "Mana Crypt",
+      "oracleId": "2c63e4e1-89d2-4bc6-a232-94e75c4b1c8a",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/2xm/270/mana-crypt",
+      "imageUrl": "https://cards.scryfall.io/normal/front/4/d/4d960186-4559-4af0-bd22-63baa15f8939.jpg?1783930103"
+    },
+    {
+      "name": "Mox Emerald",
+      "oracleId": "376ee366-e082-402f-b4db-6592fcfcacd2",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/vma/5/mox-emerald",
+      "imageUrl": "https://cards.scryfall.io/normal/front/a/c/aced2c55-7543-4076-bcdd-36c4d649b8ae.jpg?1783939332"
+    },
+    {
+      "name": "Mox Jet",
+      "oracleId": "0677f49e-f8bf-4349-af52-2ccde9287c2e",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/vma/6/mox-jet",
+      "imageUrl": "https://cards.scryfall.io/normal/front/5/f/5f6927e1-c580-483a-8e2a-6e2deb74800e.jpg?1783939331"
+    },
+    {
+      "name": "Mox Pearl",
+      "oracleId": "824597b8-c89a-47ec-8526-7efc6e24ef0e",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/vma/7/mox-pearl",
+      "imageUrl": "https://cards.scryfall.io/normal/front/e/d/ed0216a0-c5c9-4a99-b869-53e4d0256326.jpg?1783939331"
+    },
+    {
+      "name": "Mox Ruby",
+      "oracleId": "ed85fa82-e4fa-434b-92a8-36b6075708d1",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/vma/8/mox-ruby",
+      "imageUrl": "https://cards.scryfall.io/normal/front/4/5/45fd6e91-df76-497f-b642-33dc3d5f6a5a.jpg?1783939329"
+    },
+    {
+      "name": "Mox Sapphire",
+      "oracleId": "d5ed1233-df87-4b90-8918-13922ec95249",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/vma/9/mox-sapphire",
+      "imageUrl": "https://cards.scryfall.io/normal/front/e/a/ea1feac0-d3a7-45eb-9719-1cdaf51ea0b6.jpg?1783939328"
+    },
+    {
+      "name": "Muzzio's Preparations",
+      "oracleId": "0e505699-8388-4862-93e0-059cef91cdd4",
+      "category": "conspiracy",
+      "scryfallUri": "https://scryfall.com/card/cns/7/muzzios-preparations",
+      "imageUrl": "https://cards.scryfall.io/normal/front/5/7/57c57a16-328d-4c87-adf0-7af8f3515339.jpg?1783939380"
+    },
+    {
+      "name": "Nadu, Winged Wisdom",
+      "oracleId": "0ff11a61-6fe3-4c70-aba8-417023a5e54e",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/mh3/193/nadu-winged-wisdom",
+      "imageUrl": "https://cards.scryfall.io/normal/front/9/4/94b67489-5eb0-4406-9bf3-27e50dc632eb.jpg?1791803795"
+    },
+    {
+      "name": "Natural Unity",
+      "oracleId": "3deb19f6-c1a3-4bca-a6ae-df5d0b42a66e",
+      "category": "conspiracy",
+      "scryfallUri": "https://scryfall.com/card/cn2/9/natural-unity",
+      "imageUrl": "https://cards.scryfall.io/normal/front/5/e/5e633e76-ea92-46e5-a0c1-7930109c7712.jpg?1783937368"
+    },
+    {
+      "name": "Paradox Engine",
+      "oracleId": "d38937a6-ab1c-4de8-a278-d81a6ce0d921",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/aer/169/paradox-engine",
+      "imageUrl": "https://cards.scryfall.io/normal/front/f/d/fd8ccd81-9e11-47fa-8e16-064c52c24506.jpg?1783936723"
+    },
+    {
+      "name": "Power Play",
+      "oracleId": "15710c57-369a-442b-b7ea-175f3d9d164d",
+      "category": "conspiracy",
+      "scryfallUri": "https://scryfall.com/card/cns/8/power-play",
+      "imageUrl": "https://cards.scryfall.io/normal/front/b/b/bbfca319-edc4-45f2-b208-35c8112ec918.jpg?1783939380"
+    },
+    {
+      "name": "Pradesh Gypsies",
+      "oracleId": "37c49483-bef6-47c6-9354-ead8560d48da",
+      "category": "offensive",
+      "scryfallUri": "https://scryfall.com/card/6ed/244/pradesh-gypsies",
+      "imageUrl": "https://cards.scryfall.io/normal/front/a/4/a4c9b18c-4993-4ce1-b2bd-ab14c9f3aad7.jpg?1783946158"
+    },
+    {
+      "name": "Primeval Titan",
+      "oracleId": "ae83ef2c-960f-4c5b-97cc-52465c687c18",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/ima/183/primeval-titan",
+      "imageUrl": "https://cards.scryfall.io/normal/front/6/d/6d5537da-112e-4679-a113-b5d7ce32a66b.jpg?1783935516"
+    },
+    {
+      "name": "Prophet of Kruphix",
+      "oracleId": "372351fd-58f7-4cb8-8644-5fbc94ccb145",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/ths/199/prophet-of-kruphix",
+      "imageUrl": "https://cards.scryfall.io/normal/front/4/5/45de923f-fdab-460c-96f4-f62aefa9ad73.jpg?1783939727"
+    },
+    {
+      "name": "Rebirth",
+      "oracleId": "d17576b2-4a47-4848-8908-3152c8b4afe2",
+      "category": "ante",
+      "scryfallUri": "https://scryfall.com/card/4ed/267/rebirth",
+      "imageUrl": "https://cards.scryfall.io/normal/front/2/7/27c01d57-2bd4-433e-bea7-1acc70d14be3.jpg?1783947814"
+    },
+    {
+      "name": "Recurring Nightmare",
+      "oracleId": "a6708b11-1bcd-4208-a967-fe91f2e3313c",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/tpr/113/recurring-nightmare",
+      "imageUrl": "https://cards.scryfall.io/normal/front/b/5/b50e1800-a45c-43bd-8886-8a06145d9346.jpg?1783938478"
+    },
+    {
+      "name": "Rofellos, Llanowar Emissary",
+      "oracleId": "3015882b-4897-4d2c-8e33-6731c85a0d03",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/vma/229/rofellos-llanowar-emissary",
+      "imageUrl": "https://cards.scryfall.io/normal/front/6/d/6d63a085-101c-4749-a3a4-1d335c25b10e.jpg?1783939250"
+    },
+    {
+      "name": "Secrets of Paradise",
+      "oracleId": "f309fe9f-0732-4b81-a342-a394225cbbb1",
+      "category": "conspiracy",
+      "scryfallUri": "https://scryfall.com/card/cns/10/secrets-of-paradise",
+      "imageUrl": "https://cards.scryfall.io/normal/front/1/5/15ace01c-93de-49e6-b9f9-276a2303f42f.jpg?1783939379"
+    },
+    {
+      "name": "Secret Summoning",
+      "oracleId": "1342ee23-c3a0-4578-833a-e30a9fc9141c",
+      "category": "conspiracy",
+      "scryfallUri": "https://scryfall.com/card/cns/9/secret-summoning",
+      "imageUrl": "https://cards.scryfall.io/normal/front/7/8/7867db8a-5adc-4fe9-aabd-aa55935e3227.jpg?1783939379"
+    },
+    {
+      "name": "Sentinel Dispatch",
+      "oracleId": "7df49476-7b6c-4b5d-bede-463a7d2e0a58",
+      "category": "conspiracy",
+      "scryfallUri": "https://scryfall.com/card/cns/11/sentinel-dispatch",
+      "imageUrl": "https://cards.scryfall.io/normal/front/2/b/2b5f4072-47d6-46e2-affb-3affb908124e.jpg?1783939379"
+    },
+    {
+      "name": "Shahrazad",
+      "oracleId": "fc04f621-338b-4d4c-bf57-5e5a00d990f0",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/arn/10/shahrazad",
+      "imageUrl": "https://cards.scryfall.io/normal/front/0/0/0014def3-4063-4929-ac51-76aef1bb2a68.jpg?1783948393"
+    },
+    {
+      "name": "Sovereign's Realm",
+      "oracleId": "c100a597-8186-4b07-b34a-e1eca2146838",
+      "category": "conspiracy",
+      "scryfallUri": "https://scryfall.com/card/cn2/10/sovereigns-realm",
+      "imageUrl": "https://cards.scryfall.io/normal/front/a/b/abefb30c-780d-4496-8fc6-6e1b80686c15.jpg?1783937371"
+    },
+    {
+      "name": "Stone-Throwing Devils",
+      "oracleId": "124c8663-21f3-4cd8-a060-9d04be35c43f",
+      "category": "offensive",
+      "scryfallUri": "https://scryfall.com/card/arn/33/stone-throwing-devils",
+      "imageUrl": "https://cards.scryfall.io/normal/front/d/1/d1c387dd-1347-4443-91ce-b71f7ccdceba.jpg?1783948385"
+    },
+    {
+      "name": "Summoner's Bond",
+      "oracleId": "07b6326a-b73d-422b-bcb5-c508aa3fc558",
+      "category": "conspiracy",
+      "scryfallUri": "https://scryfall.com/card/cn2/11/summoners-bond",
+      "imageUrl": "https://cards.scryfall.io/normal/front/c/4/c4f16145-1ace-48a9-bd98-b0aea3e4bf62.jpg?1783937368"
+    },
+    {
+      "name": "Sundering Titan",
+      "oracleId": "d17d071d-dbee-4d65-8435-137f35cd89ca",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/2xm/292/sundering-titan",
+      "imageUrl": "https://cards.scryfall.io/normal/front/a/2/a2ebb5d3-72b1-411d-8c90-83dac5b37898.jpg?1783930094"
+    },
+    {
+      "name": "Tempest Efreet",
+      "oracleId": "272016e1-df1e-4376-9851-af8b1ecba2f4",
+      "category": "ante",
+      "scryfallUri": "https://scryfall.com/card/4ed/225/tempest-efreet",
+      "imageUrl": "https://cards.scryfall.io/normal/front/c/2/c2ea6dfe-64d6-451a-bd34-31546996e711.jpg?1783947822"
+    },
+    {
+      "name": "Time Vault",
+      "oracleId": "99d4d99d-cf56-45aa-aa39-a250695612f2",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/vma/287/time-vault",
+      "imageUrl": "https://cards.scryfall.io/normal/front/c/3/c367ffc1-8084-45a1-87d5-22183604d1cb.jpg?1783939231"
+    },
+    {
+      "name": "Time Walk",
+      "oracleId": "d0209d3f-3f7e-4fd5-bce5-10bce6f29c86",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/vma/2/time-walk",
+      "imageUrl": "https://cards.scryfall.io/normal/front/7/0/70901356-3266-4bd9-aacc-f06c27271de5.jpg?1783939332"
+    },
+    {
+      "name": "Timmerian Fiends",
+      "oracleId": "2d2fab27-8793-4212-a512-c4f0c8c55eeb",
+      "category": "ante",
+      "scryfallUri": "https://scryfall.com/card/hml/58/timmerian-fiends",
+      "imageUrl": "https://cards.scryfall.io/normal/front/9/0/90643766-c92f-4a25-bd02-227f3c91f391.jpg?1783947288"
+    },
+    {
+      "name": "Tinker",
+      "oracleId": "254878f0-be90-4653-a395-0c41258fceaf",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/ulg/45/tinker",
+      "imageUrl": "https://cards.scryfall.io/normal/front/7/d/7da23b15-dfb8-4267-9b33-d7a4c035c434.jpg?1783946244"
+    },
+    {
+      "name": "Tolarian Academy",
+      "oracleId": "dba4fd31-8931-42dd-bd86-45479c2abf74",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/vma/319/tolarian-academy",
+      "imageUrl": "https://cards.scryfall.io/normal/front/f/d/fd99bce1-ce39-464b-8e61-2631eb3ed6f6.jpg?1783939217"
+    },
+    {
+      "name": "Trade Secrets",
+      "oracleId": "50885640-cdf1-4c62-b3bc-f37db6ab38b5",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/cmd/64/trade-secrets",
+      "imageUrl": "https://cards.scryfall.io/normal/front/5/8/58dadc78-fe87-40ac-94cb-128716d89d74.jpg?1783941232"
+    },
+    {
+      "name": "Unexpected Potential",
+      "oracleId": "1acbbf61-edf7-4f67-968b-6832c2dd54d1",
+      "category": "conspiracy",
+      "scryfallUri": "https://scryfall.com/card/cns/12/unexpected-potential",
+      "imageUrl": "https://cards.scryfall.io/normal/front/8/7/8789ef9e-f68c-4ff0-8621-47678038131b.jpg?1783939379"
+    },
+    {
+      "name": "Upheaval",
+      "oracleId": "7cafc972-a6f5-4cac-a3d3-8a3ae36ffb1e",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/mh2/270/upheaval",
+      "imageUrl": "https://cards.scryfall.io/normal/front/b/e/befe74b1-c487-42bb-a1a1-4d13f3a86ff7.jpg?1783926787"
+    },
+    {
+      "name": "Weight Advantage",
+      "oracleId": "42bede0a-de6d-4de3-90ea-9d92b0fe8c64",
+      "category": "conspiracy",
+      "scryfallUri": "https://scryfall.com/card/cn2/12/weight-advantage",
+      "imageUrl": "https://cards.scryfall.io/normal/front/f/e/feef03a1-f19a-413b-ad86-0b357cf9c09c.jpg?1783937365"
+    },
+    {
+      "name": "Worldknit",
+      "oracleId": "652f6d90-b158-4f9b-a15e-3e677905331d",
+      "category": "conspiracy",
+      "scryfallUri": "https://scryfall.com/card/cns/13/worldknit",
+      "imageUrl": "https://cards.scryfall.io/normal/front/7/f/7f1fe849-b407-4252-b175-3f4afbbcea1b.jpg?1783939379"
+    },
+    {
+      "name": "Yawgmoth's Bargain",
+      "oracleId": "f7f76f39-a0de-4bda-86b6-0f291892fcec",
+      "category": "commander",
+      "scryfallUri": "https://scryfall.com/card/vma/147/yawgmoths-bargain",
+      "imageUrl": "https://cards.scryfall.io/normal/front/e/e/eef31b59-45bb-4208-8957-1564902c8507.jpg?1783939281"
+    }
+  ]
+}

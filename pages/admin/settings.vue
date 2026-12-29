@@ -114,6 +114,50 @@
       <section class="settings-card">
         <div class="settings-card__header">
           <div>
+            <h2 class="settings-card__title">Joining the League</h2>
+            <p class="settings-card__subtitle">
+              New players join by playing their first counting game. After this day, no game with a player who has none yet can be entered,
+              neither here nor at a Commander table. The day is marked on the league's timeline.
+            </p>
+          </div>
+        </div>
+
+        <label class="form-field settings-joining-field">
+          <span class="form-label">First Game Until</span>
+          <input v-model="form.joining.firstGameUntil" type="date" class="form-input" />
+          <span class="form-help">{{ joiningSummary }}</span>
+        </label>
+      </section>
+
+      <section class="settings-card">
+        <div class="settings-card__header">
+          <div>
+            <h2 class="settings-card__title">Banned Sets</h2>
+            <p class="settings-card__subtitle">Cards printed in these sets are illegal in the league: the scanner and the import recognise them, mark them as banned and never add them to a cardpool.</p>
+          </div>
+        </div>
+
+        <label class="form-field">
+          <span class="form-label">Set codes</span>
+          <input
+            v-model="form.bannedSets"
+            type="text"
+            class="form-input"
+            placeholder="e.g. MUL, FCA"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <span class="form-help">
+            Set codes as on Scryfall, separated by commas.
+            <template v-if="bannedSetCodes.length">Banned: {{ bannedSetCodes.map((code) => code.toUpperCase()).join(', ') }}.</template>
+            <template v-else>No set is banned.</template>
+          </span>
+        </label>
+      </section>
+
+      <section class="settings-card">
+        <div class="settings-card__header">
+          <div>
             <h2 class="settings-card__title">Demonstration</h2>
             <p class="settings-card__subtitle">Only games between the league start and end are counted or shown (see <NuxtLink to="/admin/dates">Dates</NuxtLink>), unless demonstration mode shows another year.</p>
           </div>
@@ -271,9 +315,12 @@
 
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
+import { daysBetween, formatDay } from '~/utils/leagueTimeline'
 import { DEFAULT_DISPLAY_BOOSTERS, MAX_DISPLAY_BOOSTERS, expectedStarterCards } from '~/utils/starterSets'
 import {
   getResolvedLeagueSettings,
+  normalizeBannedSets,
+  normalizeDateInput,
   PLAYER_RATING_WEIGHT_KEYS,
   type DemoConfig,
   type LeagueSettingsDocument,
@@ -316,6 +363,10 @@ type EditableSettingsState = {
     weights: Record<keyof PlayerRatingWeights, number>
   }
   demo: DemoConfig
+  /** As typed: set codes separated by commas. */
+  bannedSets: string
+  /** YYYY-MM-DD from the date input; '' for no deadline. */
+  joining: { firstGameUntil: string }
   starter: {
     leagueStart: boolean
     /** query: the set as typed, a name or a code; the server stores its code and name. */
@@ -324,6 +375,7 @@ type EditableSettingsState = {
 }
 
 const form = reactive<EditableSettingsState>(createEditableSettings(settings.value))
+const bannedSetCodes = computed(() => normalizeBannedSets(form.bannedSets))
 
 // League years that have games, for demonstration mode.
 const { data: leagueYears, error: leagueYearsFetchError } = await useFetch<Array<{ year: number; games: number }>>(
@@ -350,6 +402,14 @@ const gameScopeSummary = computed(() => {
   if (start) return `After saving, games from ${start} on are counted.`
   if (end) return `After saving, games up to ${end} are counted.`
   return 'No league window is set: every game is counted.'
+})
+
+const joiningSummary = computed(() => {
+  const until = normalizeDateInput(form.joining.firstGameUntil)
+  if (!until) return 'No deadline: new players can join at any time.'
+  const start = settings.value.seasons.leagueStartDate
+  const window = start && start <= until ? ` That gives new players ${daysBetween(start, until) + 1} days from the league start.` : ''
+  return `First counting game by ${formatDay(until, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}, German time.${window}`
 })
 
 const playerRatingWeightFields: Array<{
@@ -440,7 +500,8 @@ async function clearOverrides() {
     })
 
     applyLocalSettings(response.settings ?? null)
-    applyEditableSettings(form, getResolvedLeagueSettings(null))
+    // Defaults again, except what this page does not clear (banned sets).
+    applyEditableSettings(form, getResolvedLeagueSettings(response.settings ?? null))
     await refreshLeagueState()
     successMessage.value = 'Saved overrides cleared. Utils defaults are active again.'
   } catch (error: any) {
@@ -502,6 +563,8 @@ function createEditableSettings(source: ResolvedLeagueSettings): EditableSetting
       enabled: source.demo.enabled,
       year: source.demo.year,
     },
+    bannedSets: source.bannedSets.map((code) => code.toUpperCase()).join(', '),
+    joining: { firstGameUntil: source.joining.firstGameUntil },
     starter: {
       leagueStart: source.starter.leagueStart,
       sets: source.starter.sets.map((set) => ({
@@ -551,6 +614,8 @@ function toDocument(source: EditableSettingsState): LeagueSettingsDocument {
       enabled: source.demo.enabled,
       year: source.demo.year,
     },
+    bannedSets: normalizeBannedSets(source.bannedSets),
+    joining: { firstGameUntil: normalizeDateInput(source.joining.firstGameUntil) },
     starter: {
       leagueStart: source.starter.leagueStart,
       sets: source.starter.sets
@@ -595,6 +660,10 @@ function ordinal(value: number) {
 <style lang="scss" scoped src="~/assets/styles/admin-settings.scss" />
 
 <style lang="scss" scoped>
+.settings-joining-field {
+  max-width: 420px;
+}
+
 .settings-mode-field {
   margin-bottom: $spacing-4;
   max-width: 420px;

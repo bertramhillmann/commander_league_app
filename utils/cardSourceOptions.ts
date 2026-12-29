@@ -24,7 +24,7 @@ export interface EventSetOption {
   setName: string
   /** Boosters the player added as this event's Event-Set so far. */
   boostersAdded: number
-  /** Boosters an Event-Set may hold (EVENT_SET_BOOSTERS). */
+  /** Boosters this event's Event-Set holds (set per event by the admins; 6 by default). */
   boosters: number
 }
 

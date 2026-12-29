@@ -13,6 +13,14 @@
         </span>
       </label>
 
+      <fieldset class="form__language">
+        <legend class="pp-label">Language</legend>
+        <label v-for="(name, code) in PRIZE_POOL_LANGUAGES" :key="code" class="form__choice">
+          <input v-model="language" type="radio" name="pool-item-language" :value="code"> {{ name }}
+        </label>
+        <span class="pp-sub">German and English copies are separate products with their own market price.</span>
+      </fieldset>
+
       <div class="form__row">
         <label class="pp-field">
           <span class="pp-label">Date</span>
@@ -20,7 +28,8 @@
         </label>
         <label class="pp-field">
           <span class="pp-label">Price paid in euro</span>
-          <input v-model.number="price" type="number" class="pp-input" min="0.01" step="0.01" required>
+          <input v-model.number="price" type="number" class="pp-input" min="0.01" :max="MAX_PRICE_EURO" step="0.01" required>
+          <span v-if="tooExpensive" class="pp-sub pp-down">At most {{ formatCents(MAX_PRIZE_POOL_ITEM_CENTS) }} per item.</span>
         </label>
       </div>
 
@@ -48,7 +57,7 @@
       <p v-if="failure" class="pp-note pp-note--warning" role="alert">{{ failure }}</p>
       <div class="form__actions">
         <button type="button" class="pp-btn" @click="$emit('close')">Cancel</button>
-        <button type="submit" class="pp-btn pp-btn--major" :disabled="saving || (shares.length > 1 && openCents !== 0)">{{ saving ? 'Saving…' : 'Save item' }}</button>
+        <button type="submit" class="pp-btn pp-btn--major" :disabled="saving || tooExpensive || (shares.length > 1 && openCents !== 0)">{{ saving ? 'Saving…' : 'Save item' }}</button>
       </div>
     </form>
   </TicketsTicketFrame>
@@ -56,7 +65,7 @@
 
 <script setup lang="ts">
 import { apportion } from '~/utils/prizePoolCalc'
-import { itemContributions, type PrizePoolItemRecord } from '~/utils/prizePoolItems'
+import { itemContributions, MAX_PRIZE_POOL_ITEM_CENTS, PRIZE_POOL_LANGUAGES, type PrizePoolItemRecord, type PrizePoolLanguage } from '~/utils/prizePoolItems'
 import { describePrizePoolProduct, parsePrizePoolProduct } from '~/utils/prizePoolProducts'
 import { leagueToday } from '~/utils/timeZone'
 
@@ -71,12 +80,14 @@ const { findByCode } = useCatalogSets()
 const description = ref('')
 const date = ref('')
 const price = ref<number | ''>('')
+const language = ref<PrizePoolLanguage>('en')
+const MAX_PRICE_EURO = MAX_PRIZE_POOL_ITEM_CENTS / 100
 const shares = ref<Array<{ playerName: string, amountEuro: number | '' }>>([])
 const saving = ref(false)
 
 const playerOptions = computed(() => allStandings.value.map((entry) => entry.name).sort((a, b) => displayName(a).localeCompare(displayName(b))))
 const recognised = computed(() => {
-  const product = parsePrizePoolProduct(description.value)
+  const product = parsePrizePoolProduct(description.value, language.value)
   return describePrizePoolProduct(product, findByCode(product.set)?.name)
 })
 
@@ -87,6 +98,7 @@ watch(() => props.item, (item) => {
   description.value = known?.description ?? ''
   date.value = known?.date ?? leagueToday()
   price.value = known?.priceEuro ?? ''
+  language.value = known?.language ?? 'en'
   // A name that is no player's ("Unassigned") is left open, to be chosen.
   shares.value = known
     ? itemContributions(known).map((share) => ({ ...share, playerName: playerOptions.value.includes(share.playerName) ? share.playerName : '' }))
@@ -95,6 +107,8 @@ watch(() => props.item, (item) => {
 
 const cents = (euro: number | '') => Math.round(Number(euro) * 100)
 /** What the shares still lack to the price. */
+/** 200 € or more: no single item may cost that much. */
+const tooExpensive = computed(() => cents(price.value) > MAX_PRIZE_POOL_ITEM_CENTS)
 const openCents = computed(() => cents(price.value) - shares.value.reduce((sum, share) => sum + cents(share.amountEuro), 0))
 
 function addShare() {
@@ -119,6 +133,7 @@ async function submit() {
         description: description.value,
         date: date.value,
         priceEuro: price.value,
+        language: language.value,
         ...(shares.value.length > 1 ? { shares: shares.value } : { playerName: shares.value[0]!.playerName }),
       },
     })
@@ -168,6 +183,32 @@ async function submit() {
   legend {
     margin-bottom: 6px;
   }
+}
+
+.form__language {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $spacing-2 $spacing-4;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+
+  legend {
+    margin-bottom: 6px;
+  }
+
+  .pp-sub {
+    flex-basis: 100%;
+  }
+}
+
+.form__choice {
+  display: inline-flex;
+  align-items: center;
+  gap: $spacing-2;
+  cursor: pointer;
 }
 
 .form__share {

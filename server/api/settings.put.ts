@@ -41,11 +41,12 @@ export default defineEventHandler(async (event) => {
   }
 
   // The shop, the dates and Discord have admin pages of their own (admin/*.put.ts):
-  // nothing here touches them.
+  // nothing here touches them. Neither do rating exceptions (admin/players/[playerName]/exceptions.put.ts).
+  // Banned sets are saved with the rest, but "clear" keeps them.
   if (!nextSettings || isEmptySettings(nextSettings)) {
     const cleared = await Settings.findOneAndUpdate(
       { key: 'league' },
-      { $unset: { points: 1, playerRating: 1, starter: 1, demo: 1, achievements: 1, level: 1, playerRankingSystem: 1 } },
+      { $unset: { points: 1, playerRating: 1, starter: 1, demo: 1, joining: 1, achievements: 1, level: 1, playerRankingSystem: 1 } },
       { new: true, strict: false },
     ).lean()
     return { ok: true, settings: await withPlayerLoosterCost(cleared ? toPublicSettings(cleared) : null) }
@@ -61,6 +62,8 @@ export default defineEventHandler(async (event) => {
         playerRating: nextSettings.playerRating ?? undefined,
         starter: nextSettings.starter ?? undefined,
         demo: nextSettings.demo ?? undefined,
+        joining: nextSettings.joining ?? undefined,
+        ...(nextSettings.bannedSets ? { bannedSets: nextSettings.bannedSets } : {}),
       },
       $unset: { achievements: 1, level: 1, playerRankingSystem: 1 },
     },
@@ -75,9 +78,11 @@ export default defineEventHandler(async (event) => {
 
 function isEmptySettings(settings: LeagueSettingsDocument) {
   return Object.keys(settings.points ?? {}).length === 0
+    && !settings.bannedSets?.length
     && !hasDefinedValue(settings.playerRating)
     && !hasDefinedValue(settings.starter)
     && !settings.demo?.enabled
+    && settings.joining?.firstGameUntil === undefined
 }
 
 function hasDefinedValue(value: unknown): boolean {

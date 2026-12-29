@@ -1,6 +1,6 @@
 import mongoose, { Schema, Document, Model } from 'mongoose'
 import { leagueYearForDate } from '~/utils/leagueSettings'
-import { PLAY_ZONES, type PlayZone } from '~/utils/play'
+import { MAX_RECORDED_PLAYERS, MIN_RECORDED_PLAYERS, PLAY_ZONES, type PlayZone } from '~/utils/play'
 
 // Statistics recorded by the online table (/play/table); games entered by hand have none.
 export interface IGameCommanderStats {
@@ -140,7 +140,16 @@ const GameSchema = new Schema<IGame>(
     date: { type: Date, required: true, default: Date.now },
     league: { type: Number, index: true },
     hidden: { type: Boolean, required: true, default: false, index: true },
-    players: { type: [GamePlayerSchema], required: true },
+    // A league game has 3 to 5 players; no other game is ever saved.
+    players: {
+      type: [GamePlayerSchema],
+      required: true,
+      validate: {
+        validator: (players: unknown[]) => Array.isArray(players)
+          && players.length >= MIN_RECORDED_PLAYERS && players.length <= MAX_RECORDED_PLAYERS,
+        message: `A game needs ${MIN_RECORDED_PLAYERS} to ${MAX_RECORDED_PLAYERS} players.`,
+      },
+    },
     playStats: { type: GamePlayStatsSchema, default: undefined },
   },
   { timestamps: true }

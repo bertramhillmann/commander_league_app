@@ -55,7 +55,10 @@ export interface PrizePoolProductItem {
   id: string
   /** The product it is (utils/prizePoolProducts). */
   key: string
+  /** The description, with " (German)" after a German one. */
   label: string
+  /** Set for a German product only; older snapshots have none. */
+  language?: 'de'
   contributions: Array<{ player: string, cents: number }>
   costCents: number
   /** Null while nobody has set it: the cost stands in for it. */
@@ -105,6 +108,55 @@ export function apportion(raw: number[], total: number) {
   return cents
 }
 
+/**
+ * As apportion, but nobody gets less than their floor: the cents the floors
+ * take come from those furthest above what they are owed. Floors that do not
+ * fit in the total are ignored.
+ */
+export function apportionAtLeast(raw: number[], total: number, floors: number[]) {
+  if (sumOf(floors) > total) return apportion(raw, total)
+  const cents = raw.map((value, index) => Math.max(Math.floor(value), floors[index]!))
+  let left = total - sumOf(cents)
+  if (left >= 0) {
+    const order = raw.map((value, index) => ({ index, rest: value - cents[index]! })).sort((a, b) => b.rest - a.rest || a.index - b.index)
+    for (let step = 0; step < left; step++) cents[order[step % order.length]!.index]!++
+    return cents
+  }
+  while (left < 0) {
+    const order = raw.map((value, index) => ({ index, over: cents[index]! - value }))
+      .filter(({ index }) => cents[index]! > floors[index]!)
+      .sort((a, b) => b.over - a.over || b.index - a.index)
+    for (const { index } of order) {
+      if (left >= 0) break
+      cents[index]!--
+      left++
+    }
+  }
+  return cents
+}
+
+/**
+ * The levies in whole cents, adding up to the exact pool where the caps allow:
+ * nobody gives up more than their cap, so nobody but those who waive keeps
+ * less than the base share, not even by a cent of rounding.
+ */
+function roundLevies(exactLevies: number[], caps: number[]) {
+  const levies = exactLevies.map((levy, index) => Math.min(caps[index]!, Math.floor(levy + 1e-8)))
+  const reachable = sumOf(exactLevies.map((levy, index) => Math.min(caps[index]!, Math.ceil(levy - 1e-8))))
+  let left = Math.min(Math.round(sumOf(exactLevies)), reachable) - sumOf(levies)
+  const order = exactLevies.map((levy, index) => ({ index, rest: levy - levies[index]! })).sort((a, b) => b.rest - a.rest || a.index - b.index)
+  for (const { index } of order) {
+    if (left <= 0) break
+    if (levies[index]! >= caps[index]! || levies[index]! >= Math.ceil(exactLevies[index]! - 1e-8)) continue
+    levies[index]!++
+    left--
+  }
+  return levies
+}
+
+/** The most a player who keeps playing gives up: 1 − base share of what they paid, in whole cents rounded down. */
+const levyCap = (cents: number, rules: PrizePoolRules) => Math.floor(cents * (1 - rules.baseShare) + 1e-8)
+
 export function calcPrizePool(players: PrizePoolPlayer[], items: PrizePoolProductItem[], rules: PrizePoolRules): PrizePoolResult {
   const ranked = [...players].sort((a, b) => a.rank - b.rank)
   const costTotal = sumOf(items.map((item) => item.costCents))
@@ -128,7 +180,14 @@ export function calcPrizePool(players: PrizePoolPlayer[], items: PrizePoolProduc
       sport = null
     }
   }
-  const budgets = sport && apportion(marketClaims(ranked, sport, costTotal, marketTotal), marketTotal)
+  // At today's prices too, nobody who plays on drops below the base share of what their items are worth now.
+  const budgets = sport && apportionAtLeast(
+    marketClaims(ranked, sport, costTotal, marketTotal),
+    marketTotal,
+    ranked.map((player, index) => (canReceive(player) && costTotal > 0
+      ? Math.ceil(paid[index]! * rules.baseShare * marketTotal / costTotal - 1e-8)
+      : 0)),
+  )
   if (missingPrices) problems.push(`${missingPrices} ${missingPrices === 1 ? 'item has' : 'items have'} no market price yet.`)
 
   return {
@@ -214,12 +273,13 @@ function sportAllActive(players: PrizePoolPlayer[], paid: number[], rules: Prize
   let claims: number[]
   if (progressive) {
     // The levies are fixed in whole cents first: the bonus curve never changes the pool it shares out.
-    const pool = Math.round(sumOf(exactLevies))
-    levies = apportion(exactLevies, pool)
+    levies = roundLevies(exactLevies, paid.map((cents) => levyCap(cents, rules)))
+    const pool = sumOf(levies)
     const bonuses = apportion(shares.map((share) => share * pool), pool)
     claims = paid.map((cents, index) => cents - levies[index]! + bonuses[index]!)
   } else {
-    claims = apportion(exactClaims, sumOf(paid))
+    // Nobody's claim is rounded below the base share of what they paid.
+    claims = apportionAtLeast(exactClaims, sumOf(paid), paid.map((cents) => cents - levyCap(cents, rules)))
     levies = exactLevies.map((levy, index) => Math.max(Math.floor(levy + 1e-8), paid[index]! - claims[index]!))
   }
   const bonuses = claims.map((claim, index) => claim - paid[index]! + levies[index]!)
@@ -239,17 +299,7 @@ function sportWithWaivers(players: PrizePoolPlayer[], paid: number[], rules: Pri
 
   // Nobody but those who waive ever drops below the base share, not even by the rounding.
   const exactLevies = paid.map((cents, index) => cents * rates[index]!)
-  const caps = paid.map((cents, index) => players[index]!.status === 'waived' ? cents : Math.floor(cents * maxLevy + 1e-8))
-  const levies = exactLevies.map((levy, index) => Math.min(caps[index]!, Math.floor(levy + 1e-8)))
-  const reachable = sumOf(exactLevies.map((levy, index) => Math.min(caps[index]!, Math.ceil(levy - 1e-8))))
-  let left = Math.min(Math.round(sumOf(exactLevies)), reachable) - sumOf(levies)
-  const order = exactLevies.map((levy, index) => ({ index, rest: levy - levies[index]! })).sort((a, b) => b.rest - a.rest || a.index - b.index)
-  for (const { index } of order) {
-    if (left <= 0) break
-    if (levies[index]! >= caps[index]! || levies[index]! >= Math.ceil(exactLevies[index]! - 1e-8)) continue
-    levies[index]!++
-    left--
-  }
+  const levies = roundLevies(exactLevies, paid.map((cents, index) => players[index]!.status === 'waived' ? cents : levyCap(cents, rules)))
   const pool = sumOf(levies)
 
   // The bonus goes to active players in a bonus place, or else to the best active one.

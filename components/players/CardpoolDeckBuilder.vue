@@ -49,7 +49,7 @@
 
     <template v-else>
       <div class="builder__status" :class="validation?.valid ? 'builder__status--legal' : 'builder__status--faulty'">
-        <span class="builder__count"><strong>{{ validation?.mainCount ?? 0 }}</strong> / {{ COMMANDER_DECK_SIZE }}</span>
+        <span class="builder__count"><strong>{{ validation?.mainCount ?? 0 }}</strong> / {{ validation?.mainSize ?? COMMANDER_DECK_SIZE }}</span>
         <span v-if="identity" class="builder__identity" :title="`Colour identity: ${identity.join('') || 'colourless'}`">
           <img v-for="color in identitySymbols" :key="color" :src="manaSymbolUrl(color)" :alt="color" class="builder__symbol" />
         </span>
@@ -92,7 +92,7 @@
             @mouseenter="activeIndex = index"
           >
             <span class="builder__name">{{ entry.name }}</span>
-            <span v-if="blocked(entry)" class="builder__suggestion-note">No slot left</span>
+            <span v-if="blocked(entry)" class="builder__suggestion-note">{{ entry.banned ? 'Banned' : 'No slot left' }}</span>
             <span v-else-if="deckCards.has(entry.id)" class="builder__suggestion-note">+1</span>
             <span class="builder__cost">
               <img v-for="(symbol, symbolIndex) in manaCostSymbols(entry.manaCost)" :key="symbolIndex" :src="manaSymbolUrl(symbol)" :alt="symbol" class="builder__symbol" />

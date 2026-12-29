@@ -7,7 +7,7 @@ import { withPlayerLoosterCost } from '../../utils/loosterCost'
 import { connectToDatabase } from '../../utils/mongoose'
 import { noStore, requireAdminSession } from '../../utils/playerAuth'
 import { cardCatalogDatabase } from '../../utils/cardCatalog'
-import { MAX_DRAFT_EVENTS, MAX_FREE_DATES, normalizeDay, normalizeLeagueEvents, type LeagueEvents } from '~/utils/leagueEvents'
+import { MAX_DRAFT_EVENTS, MAX_EVENT_SET_BOOSTERS, MAX_FREE_DATES, normalizeDay, normalizeEventBoosters, normalizeLeagueEvents, type LeagueEvents } from '~/utils/leagueEvents'
 import { buildLeagueSeasonRanges, type SeasonConfig } from '~/utils/leagueSettings'
 
 const MAX_SEASONS = 12
@@ -100,6 +100,10 @@ async function parseEvents(value: Partial<LeagueEvents>): Promise<LeagueEvents> 
     const set = typeof draft?.set === 'string' ? draft.set.trim().toLowerCase() : ''
     if (set && !SET_CODE.test(set)) throw fail(`“${draft.set}” is no set code: use 2 to 6 letters or digits.`)
     const setName = typeof draft?.setName === 'string' ? draft.setName.trim() : ''
+    const boosters = (draft as { boosters?: unknown })?.boosters
+    if (boosters !== undefined && normalizeEventBoosters(boosters) !== Number(boosters)) {
+      throw fail(`An Event-Set has 1 to ${MAX_EVENT_SET_BOOSTERS} boosters.`)
+    }
     resolvedDrafts.push({ ...draft, id: draft?.id || randomUUID(), set, setName: setName || (set ? await catalogSetName(set) : '') })
   }
   for (const entry of freeDates) {

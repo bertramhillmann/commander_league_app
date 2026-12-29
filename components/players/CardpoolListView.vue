@@ -55,7 +55,8 @@
                 'card-list__row--missing': row.entry.missing,
                 'card-list__row--dragging': dragKey === row.entry.id,
                 'card-list__row--selected': row.decor?.selected,
-                'card-list__row--slot': row.decor?.slotMark,
+                'card-list__row--slot': row.decor?.slotMark && row.decor.slotMark.kind !== 'banned',
+                'card-list__row--banned': row.decor?.slotMark?.kind === 'banned',
                 'card-list__row--blocked': row.decor?.blocked,
               },
             ]"
@@ -73,7 +74,11 @@
             <span class="card-list__name">
               {{ row.entry.name }}
               <span v-if="row.decor?.label" class="card-list__flag">{{ row.decor.label }}</span>
-              <span v-if="row.decor?.slotMark" class="card-list__flag card-list__flag--slot">{{ row.decor.slotMark.label }}</span>
+              <span
+                v-if="row.decor?.slotMark"
+                class="card-list__flag"
+                :class="row.decor.slotMark.kind === 'banned' ? 'card-list__flag--banned' : 'card-list__flag--slot'"
+              >{{ row.decor.slotMark.label }}</span>
               <span v-if="row.decor?.trade" class="card-list__flag card-list__flag--trade">⇄ {{ row.decor.trade }}</span>
               <span v-if="row.decor?.wanted" class="card-list__flag card-list__flag--trade" title="On your wantlist">★ Wanted</span>
             </span>
@@ -614,7 +619,12 @@ $preview-width: 230px;
     }
   }
 
-  // Cannot go into the deck: no slot left.
+  // On the season's Commander ban list.
+  &--banned {
+    border-left-color: $faulty-color;
+  }
+
+  // Cannot go into the deck: banned, or no slot left.
   &--blocked {
     opacity: 0.4;
     filter: grayscale(1);
@@ -682,6 +692,11 @@ $preview-width: 230px;
   .card-list__row &--slot {
     border-color: rgba($slot-color, 0.6);
     color: $slot-color;
+  }
+
+  .card-list__row &--banned {
+    border-color: rgba($faulty-color, 0.6);
+    color: $faulty-color;
   }
 }
 

@@ -24,7 +24,7 @@ export default defineEventHandler(async (event) => {
 
   await connectToDatabase()
   const list = await loadImportList(source)
-  const { added, initial, eventSet } = await importCardsIntoCardpool(playerName, list.cards, from)
+  const { added, initial, eventSet, banned } = await importCardsIntoCardpool(playerName, list.cards, from)
 
   return {
     ok: true,
@@ -35,5 +35,7 @@ export default defineEventHandler(async (event) => {
     skippedMaybe: list.cards.filter((card) => card.board === 'maybe' || card.board === 'side').length,
     ...(initial ? { initial } : {}),
     ...(eventSet ? { eventSet } : {}),
+    // Copies printed in a banned set: recognised, but not added.
+    ...(banned ? { banned } : {}),
   }
 })

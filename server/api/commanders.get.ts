@@ -1,5 +1,6 @@
 import { connectToDatabase } from '../utils/mongoose'
 import { Game } from '../models/Game'
+import { commanderIdentityName } from '~/utils/deckLinks'
 
 export default defineEventHandler(async () => {
   await connectToDatabase()
@@ -8,7 +9,7 @@ export default defineEventHandler(async () => {
   const names = new Set<string>()
   for (const game of games) {
     for (const player of game.players) {
-      if (player.commander) names.add(player.commander)
+      if (player.commander) names.add(commanderIdentityName(player.commander))
     }
   }
 

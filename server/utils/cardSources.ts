@@ -10,6 +10,7 @@ import { chosenDisplay, loadStarterSettings } from './starterDisplay'
 import type { AdminLogVia } from '~/utils/adminLog'
 import { isLoosterPending } from '~/utils/loosterWitness'
 import { EVENT_SET_BOOSTERS, eventSetEventLabel, normalizeLeagueEvents, openEventSetEvents } from '~/utils/leagueEvents'
+import { isBannedSet, normalizeBannedSets } from '~/utils/leagueSettings'
 import {
   CARD_SOURCES,
   cardNameKey,
@@ -114,6 +115,37 @@ function scryfallUrl(printing: CardPrinting | undefined) {
  * Irregular cards go into the admin log (via: how they came in), and admins are told.
  */
 export async function addSourcedCards(playerName: string, cards: SourcedCard[], choice: SourceChoice, via?: AdminLogVia) {
+  // Cards printed in a banned set are illegal in the league: they never go into a cardpool.
+  const { allowed, banned } = splitBannedCards(cards, await loadBannedSets())
+  const result = await addAllowedCards(playerName, allowed, choice, via)
+  return { ...result, ...(banned.length ? { banned } : {}) }
+}
+
+/** The league's banned sets (admin page "Settings"), as lower-case set codes. */
+export async function loadBannedSets() {
+  const doc = await Settings.findOne({ key: 'league' }).select('bannedSets').lean()
+  return normalizeBannedSets(doc?.bannedSets)
+}
+
+/** A banned copy as the answer names it: the card and the set it is printed in. */
+export interface BannedCard {
+  name: string
+  set: string
+  quantity: number
+}
+
+/** Cards split by whether their printing is from a banned set. */
+export function splitBannedCards<T extends { name: string, quantity: number, printing?: { set?: string } }>(cards: T[], bannedSets: readonly string[]) {
+  const allowed: T[] = []
+  const banned: BannedCard[] = []
+  for (const card of cards) {
+    if (isBannedSet(card.printing?.set, bannedSets)) banned.push({ name: card.name, set: card.printing!.set!.toLowerCase(), quantity: card.quantity })
+    else allowed.push(card)
+  }
+  return { allowed, banned }
+}
+
+async function addAllowedCards(playerName: string, cards: SourcedCard[], choice: SourceChoice, via?: AdminLogVia) {
   const player = await ensurePlayerExists(playerName)
   const copies: SourcedCard[] = cards
     .map((card) => ({ ...card, name: formatCardName(card.name), quantity: Math.min(Math.max(1, Math.floor(card.quantity) || 1), MAX_COPIES_PER_CARD) }))
@@ -142,8 +174,8 @@ export async function addSourcedCards(playerName: string, cards: SourcedCard[], 
     throw createError({ statusCode: 400, statusMessage: 'That Looster waits for its witness to confirm it. Its cards can be added once it is confirmed.' })
   }
 
-  // Event-Set: boosters of a league draft or sealed event that has begun, at most
-  // EVENT_SET_BOOSTERS per event. Every addition is one booster.
+  // Event-Set: boosters of a league draft or sealed event that has begun, at most the
+  // event's boosters (6 unless the admins set another number). Every addition is one booster.
   const leagueEvent = choice.kind === 'draft' ? await findOpenEventSetEvent(choice.eventId) : null
 
   // The set is the one the source names: the Looster's, the starting set's, the event's (or
@@ -166,7 +198,7 @@ export async function addSourcedCards(playerName: string, cards: SourcedCard[], 
   }
 
   // Takes the booster before any card goes in, so two additions at once cannot both take the last one.
-  const eventSet = leagueEvent && copies.length ? await takeEventSetBooster(player._id, leagueEvent.id) : null
+  const eventSet = leagueEvent && copies.length ? await takeEventSetBooster(player._id, leagueEvent.id, leagueEvent.boosters) : null
 
   if (choice.kind === 'looster' && purchase) {
     if (copies.length) {
@@ -298,10 +330,11 @@ export function eventSetBoosters(player: { eventSets?: Array<{ eventId: string, 
 
 /**
  * Takes the next booster of an event's Event-Set for the player, atomically: the
- * count goes up only while it is below EVENT_SET_BOOSTERS. Throws when all are added.
+ * count goes up only while it is below the event's boosters (EVENT_SET_BOOSTERS
+ * unless the admins set another number). Throws when all are added.
  */
-async function takeEventSetBooster(playerId: unknown, eventId: string): Promise<EventSetProgress> {
-  const filter = { _id: playerId, eventSets: { $elemMatch: { eventId, boostersAdded: { $lt: EVENT_SET_BOOSTERS } } } }
+async function takeEventSetBooster(playerId: unknown, eventId: string, boosters = EVENT_SET_BOOSTERS): Promise<EventSetProgress> {
+  const filter = { _id: playerId, eventSets: { $elemMatch: { eventId, boostersAdded: { $lt: boosters } } } }
   let updated = await Player.findOneAndUpdate(filter, { $inc: { 'eventSets.$.boostersAdded': 1 } }, { new: true, projection: { eventSets: 1 } }).lean()
   if (!updated) {
     // The first booster of this event.
@@ -314,10 +347,10 @@ async function takeEventSetBooster(playerId: unknown, eventId: string): Promise<
   if (!updated) {
     throw createError({
       statusCode: 400,
-      statusMessage: `You added all ${EVENT_SET_BOOSTERS} boosters of this event's Event-Set already. Cards from anywhere else are irregular.`,
+      statusMessage: `You added all ${boosters} boosters of this event's Event-Set already. Cards from anywhere else are irregular.`,
     })
   }
-  return { eventId, boostersAdded: eventSetBoosters(updated).get(eventId) ?? 1, boosters: EVENT_SET_BOOSTERS }
+  return { eventId, boostersAdded: eventSetBoosters(updated).get(eventId) ?? 1, boosters }
 }
 
 async function giveBackEventSetBooster(playerId: unknown, eventId: string) {

@@ -12,7 +12,8 @@
           Login names never change. Reset a password to give a player a temporary one they must replace at their next sign-in;
           it is shown here once. The shared password from <code>playerLogins</code> keeps working alongside it.
           A dormant player is not part of the current league: their games and cards are kept, but they leave the standings,
-          tables and player lists until you reactivate them.
+          tables and player lists until you reactivate them. Exceptions let seasons with fewer than the minimum games,
+          commanders with fewer games (as tributes) and missing colours count for one player.
         </p>
       </header>
 
@@ -99,6 +100,15 @@
                   >
                     {{ player.dormant ? 'Reactivate' : 'Set dormant' }}
                   </button>
+                  <button
+                    type="button"
+                    class="btn btn--muted"
+                    :disabled="busy"
+                    :title="exceptionSummary(player.name) || 'Let seasons, commanders or colours count for this player'"
+                    @click="exceptionsPlayer = player.name"
+                  >
+                    Set exceptions<template v-if="exceptionSummary(player.name)"> ✓</template>
+                  </button>
                   <button type="button" class="btn btn--ghost" :disabled="busy" @click="confirm = { kind: 'reset', player: player.name }">
                     Reset password
                   </button>
@@ -140,6 +150,8 @@
       </template>
     </AdminDialog>
 
+    <AdminPlayerExceptionsDialog :player="exceptionsPlayer" @close="exceptionsPlayer = null" @saved="onExceptionsSaved" />
+
     <AdminDialog
       id="admin-players-temporary"
       :open="Boolean(issued)"
@@ -160,6 +172,9 @@
 </template>
 
 <script setup lang="ts">
+import { MAGIC_COLOR_NAMES, type MagicColor } from '~/utils/commanderColors'
+import { ratingExceptionsFor } from '~/utils/leagueSettings'
+
 type AdminPlayer = {
   name: string
   displayName: string
@@ -192,6 +207,26 @@ const copied = ref(false)
 const message = ref<{ tone: 'success' | 'error', text: string } | null>(null)
 const newName = ref('')
 const adding = ref(false)
+/** The player whose rating exceptions are open in the popup. */
+const exceptionsPlayer = ref<string | null>(null)
+const { settings: leagueSettings, init: initLeagueSettings } = useLeagueSettings()
+await initLeagueSettings()
+
+/** "Season 2 · 1 tribute · Blue", or '' without exceptions. */
+function exceptionSummary(name: string) {
+  const { seasons, commanders, colors } = ratingExceptionsFor(leagueSettings.value, name)
+  return [
+    seasons.length ? `Season ${seasons.join(', ')}` : '',
+    commanders.length ? `${commanders.length} tribute${commanders.length === 1 ? '' : 's'}` : '',
+    colors.map((color) => MAGIC_COLOR_NAMES[color as MagicColor]).join(', '),
+  ].filter(Boolean).join(' · ')
+}
+
+function onExceptionsSaved(name: string) {
+  exceptionsPlayer.value = null
+  const summary = exceptionSummary(name)
+  message.value = { tone: 'success', text: summary ? `Exceptions for ${name}: ${summary}.` : `${name} has no exceptions any more.` }
+}
 
 const confirmTitle = computed(() => {
   const action = confirm.value

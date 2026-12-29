@@ -26,7 +26,7 @@ import {
   type DeckSortKey,
 } from '~/utils/cardpool'
 import type { ArchidektNormalizedCard } from './archidekt'
-import { comboPartners, gameChangers } from './cardCatalog'
+import { comboPartners, gameChangers, isBannedCard } from './cardCatalog'
 import { normalizeStoredCards } from './cardpoolCards'
 
 export function decklistIdentity(player: { nameKey: string }, commanderName: string) {
@@ -161,7 +161,7 @@ export function sanitizeDeckName(value: unknown) {
  * irregular: copies still waiting for an admin's confirmation.
  * printings: every printing owned, when the copies are of several.
  */
-export type CardpoolCopies = { name: string, quantity: number, printing?: CardPrinting, printings?: CardPrinting[], unlimited?: boolean, irregular?: number, gameChanger?: boolean, comboPartners?: ComboPartner[] }
+export type CardpoolCopies = { name: string, quantity: number, printing?: CardPrinting, printings?: CardPrinting[], unlimited?: boolean, irregular?: number, gameChanger?: boolean, banned?: boolean, comboPartners?: ComboPartner[] }
 
 /**
  * Copies per card name, with the printing of the first copy (stored cards may
@@ -195,6 +195,7 @@ export function countCardpoolCopies(cards: unknown) {
  * Cleans deck cards sent by a client: only cards from the cardpool, each name
  * once, more than one copy only for basic lands, only groups the deck knows
  * (anything else falls back to automatic), and at most two cards per combo.
+ * Cards on the season's ban list never go in, not even on the Maybeboard.
  */
 export function sanitizeDeckCards(
   cards: unknown,
@@ -206,7 +207,7 @@ export function sanitizeDeckCards(
   for (const raw of Array.isArray(cards) ? cards : []) {
     const key = cardNameKey(String(raw?.name ?? ''))
     const poolCard = poolCopies.get(key)
-    if (!poolCard || seen.has(key)) continue
+    if (!poolCard || seen.has(key) || isBannedCard(poolCard.name)) continue
     seen.add(key)
     const group = String(raw?.group ?? '').trim()
     result.push({
@@ -221,14 +222,15 @@ export function sanitizeDeckCards(
 }
 
 /**
- * The card set as commander, if it is in the cardpool; '' otherwise. Two
- * commanders ("A & B") are kept when both are in the cardpool.
+ * The card set as commander, if it is in the cardpool and not banned; '' otherwise.
+ * Two commanders ("A & B") are kept when both are in the cardpool and neither is banned.
  */
 export function sanitizeDeckCommander(commander: unknown, poolCopies: Map<string, { name: string }>) {
   const raw = String(commander ?? '').trim()
   const whole = poolCopies.get(cardNameKey(raw))
-  if (whole) return whole.name
+  if (whole) return isBannedCard(whole.name) ? '' : whole.name
   const parts = splitCommanderNames(raw).map((name) => poolCopies.get(cardNameKey(name))?.name)
+    .map((name) => (name && !isBannedCard(name) ? name : undefined))
   return parts.length === 2 && parts.every(Boolean) ? parts.join(COMMANDER_NAME_JOINER) : ''
 }
 
@@ -273,6 +275,7 @@ export async function loadCardpoolWithDecks(playerNameKey: string) {
       return {
         ...card,
         ...(changers.has(key) ? { gameChanger: true } : {}),
+        ...(isBannedCard(card.name) ? { banned: true } : {}),
         ...(partners.has(key) ? { comboPartners: partners.get(key) } : {}),
       }
     }),
@@ -305,7 +308,11 @@ export async function loadPublicCardpools(playerNameKeys: string[]) {
     key,
     publicCardpoolCards(
       [...countCardpoolCopies(poolByKey.get(key)?.cards).values()]
-        .map((card) => (changers.has(cardNameKey(card.name)) ? { ...card, gameChanger: true } : card)),
+        .map((card) => ({
+          ...card,
+          ...(changers.has(cardNameKey(card.name)) ? { gameChanger: true } : {}),
+          ...(isBannedCard(card.name) ? { banned: true } : {}),
+        })),
       decksByKey.get(key) ?? [],
     ),
   ]))
@@ -329,8 +336,9 @@ export function publicCardpoolCards(copies: CardpoolCopies[], decks: CardpoolDec
       ...(card.unlimited ? { unlimited: true } : {}),
       ...(card.irregular ? { irregular: card.irregular } : {}),
       ...(card.printing ? { printing: card.printing } : {}),
-      // Public catalog data: everyone sees which cards are game changers.
+      // Public catalog data: everyone sees which cards are game changers or banned.
       ...(card.gameChanger ? { gameChanger: true } : {}),
+      ...(card.banned ? { banned: true } : {}),
       ...(card.comboPartners ? { comboPartners: card.comboPartners } : {}),
     }
   })

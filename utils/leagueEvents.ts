@@ -24,6 +24,8 @@ export interface DraftEvent {
   setName: string
   /** Id of the uploaded picture (server/models/EventArtwork); empty without one. */
   artwork: string
+  /** Boosters each player opens at the event: their Event-Set holds this many (default EVENT_SET_BOOSTERS). */
+  boosters: number
 }
 
 export interface FreeDate {
@@ -67,6 +69,7 @@ export function normalizeLeagueEvents(raw: unknown): LeagueEvents {
       set: /^[a-z0-9]{2,6}$/.test(set) ? set : '',
       setName: text(entry.setName, 100),
       artwork: typeof entry.artwork === 'string' && /^[a-f0-9]{24}$/i.test(entry.artwork) ? entry.artwork : '',
+      boosters: normalizeEventBoosters(entry.boosters),
     }
   }).filter((event) => event.date || event.set || event.setName || event.artwork)
 
@@ -97,8 +100,17 @@ export function draftKindLabel(kind: DraftEventKind) {
   return kind === 'sealed' ? 'Sealed event' : 'Draft'
 }
 
-/** Boosters a player may add as the Event-Set of one draft or sealed event. */
+/** Boosters a player may add as the Event-Set of a draft or sealed event, unless the admins set another number for it. */
 export const EVENT_SET_BOOSTERS = 6
+export const MAX_EVENT_SET_BOOSTERS = 12
+
+/** An event's booster count as stored: a whole number from 1 to MAX_EVENT_SET_BOOSTERS, else the default. */
+export function normalizeEventBoosters(value: unknown) {
+  const boosters = typeof value === 'string' && value.trim() ? Number(value) : value
+  return typeof boosters === 'number' && Number.isInteger(boosters) && boosters >= 1 && boosters <= MAX_EVENT_SET_BOOSTERS
+    ? boosters
+    : EVENT_SET_BOOSTERS
+}
 
 /**
  * The events a player can add an Event-Set for: those whose day has begun (German

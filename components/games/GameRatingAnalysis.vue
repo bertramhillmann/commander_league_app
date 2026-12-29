@@ -246,7 +246,7 @@ function factorValueExplanation(
             { label: 'Finished', detail: (values.lastPlacement ?? 0) % 1 !== 0 ? 'average of the places a tie shares' : undefined, value: num(values.lastPlacement ?? 0, (values.lastPlacement ?? 0) % 1 !== 0 ? 1 : 0) },
             { label: 'Pod diff', value: formatPodDiff(change), tone: toneOf(change), total: true },
           ],
-          notes: (values.lastExpectedPlacement ?? 0) % 1 !== 0 ? [`Commanders within ${COMMANDER_MMR_TIE_RANGE} MMR of each other count as equally strong; where that does not hold through the pod, the weaker one is half a place back.`] : undefined,
+          notes: (values.lastExpectedPlacement ?? 0) % 1 !== 0 ? [`Each commander within ${COMMANDER_MMR_TIE_RANGE} MMR either way adds half a place; each one more than ${COMMANDER_MMR_TIE_RANGE} MMR stronger adds a full place.`] : undefined,
         },
         { title: 'Pod diff', rows: valueRows },
       ],

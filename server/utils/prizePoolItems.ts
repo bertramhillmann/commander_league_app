@@ -4,7 +4,7 @@ import mongoose from 'mongoose'
 import { Player } from '../models/Player'
 import { connectToDatabase } from './mongoose'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
-import type { PrizePoolItemRecord, PrizePoolShare } from '~/utils/prizePoolItems'
+import { MAX_PRIZE_POOL_ITEM_CENTS, normalizePrizePoolLanguage, type PrizePoolItemRecord, type PrizePoolShare } from '~/utils/prizePoolItems'
 
 export function serializePrizePoolItem(item: any): PrizePoolItemRecord {
   const itemDate = item.date ?? item.createdAt
@@ -13,6 +13,7 @@ export function serializePrizePoolItem(item: any): PrizePoolItemRecord {
     playerName: String(item.playerName ?? ''),
     description: String(item.description ?? ''),
     priceEuro: Number(item.priceEuro ?? 0),
+    language: normalizePrizePoolLanguage(item.language),
     date: itemDate instanceof Date ? itemDate.toISOString().slice(0, 10) : String(itemDate ?? '').slice(0, 10),
     createdAt: item.createdAt instanceof Date ? item.createdAt.toISOString() : String(item.createdAt ?? ''),
     ...(item.shares?.length
@@ -33,12 +34,12 @@ const refuse = (statusMessage: string) => createError({ statusCode: 400, statusM
 const toCents = (value: unknown) => Math.round(Number(value) * 100)
 
 /**
- * The item an admin sent, checked: { playerName, description, priceEuro, date }, and for one
+ * The item an admin sent, checked: { playerName, description, priceEuro, language, date }, and for one
  * several players contributed together `shares` in place of playerName.
  */
 export async function readPrizePoolItem(event: H3Event) {
   const body = await readBody<{
-    playerName?: unknown, description?: unknown, priceEuro?: unknown, date?: unknown, shares?: unknown
+    playerName?: unknown, description?: unknown, priceEuro?: unknown, language?: unknown, date?: unknown, shares?: unknown
   }>(event).catch(() => null)
   const description = typeof body?.description === 'string' ? body.description.trim() : ''
   const priceCents = toCents(body?.priceEuro)
@@ -53,6 +54,8 @@ export async function readPrizePoolItem(event: H3Event) {
     || !date || Number.isNaN(date.getTime())) {
     throw refuse('Player, date, description, and a positive price are required.')
   }
+  if (priceCents > MAX_PRIZE_POOL_ITEM_CENTS) throw refuse('One item may cost at most 199.99 €.')
+  if (body?.language !== undefined && body.language !== 'en' && body.language !== 'de') throw refuse('The language is English or German.')
   const keys = shares.map((share) => normalizeDeckIdentityKey(share.playerName))
   if (new Set(keys).size !== keys.length) throw refuse('Name every player only once.')
   if (shares.some((share) => !Number.isSafeInteger(share.cents) || share.cents < 0)
@@ -70,6 +73,7 @@ export async function readPrizePoolItem(event: H3Event) {
     playerName: named[0]!.playerName,
     description,
     priceEuro: priceCents / 100,
+    language: normalizePrizePoolLanguage(body?.language),
     date,
     shares: named.length > 1 ? named : undefined,
   }

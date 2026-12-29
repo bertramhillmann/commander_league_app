@@ -1,7 +1,8 @@
 import { cardIdentifierKey, fetchCardsByIdentifiers } from '~/services/scryfallService'
 import type { Ref } from 'vue'
-import { getLeagueWindow, type ResolvedLeagueSettings } from '~/utils/leagueSettings'
+import { getLeagueWindow, ratingExceptionsFor, type ResolvedLeagueSettings } from '~/utils/leagueSettings'
 import { buildPlayerColorCoverage, commanderColorKey, type PlayerColorCoverage } from '~/utils/commanderColors'
+import { splitCommanderNames } from '~/utils/cardpool'
 
 // Commanders being looked up right now, so a second component does not ask again.
 const inFlight = new Set<string>()
@@ -19,11 +20,21 @@ export function useCommanderColorIdentities() {
 
     for (const [key] of wanted) inFlight.add(key)
     try {
-      const cards = await fetchCardsByIdentifiers(wanted.map(([, name]) => ({ name })))
+      // A pair ("A & B", a commander with a Background) is no card of its own: its identity is
+      // both cards' together. The whole name is tried first, so "A // B" double-faced cards still work.
+      const parts = new Map(wanted.map(([key, name]) => [key, splitCommanderNames(name)]))
+      const lookups = [...new Set(wanted.flatMap(([key, name]) => [name, ...(parts.get(key) ?? [])]))]
+      const cards = await fetchCardsByIdentifiers(lookups.map((name) => ({ name })))
+      const identityOf = (name: string) => cards.get(cardIdentifierKey({ name }))?.color_identity
       const found: Record<string, string[]> = {}
       for (const [key, name] of wanted) {
-        const card = cards.get(cardIdentifierKey({ name }))
-        if (card) found[key] = card.color_identity ?? []
+        const whole = cards.get(cardIdentifierKey({ name }))
+        if (whole) {
+          found[key] = whole.color_identity ?? []
+          continue
+        }
+        const identities = (parts.get(key) ?? []).map(identityOf)
+        if (identities.length > 1 && identities.every(Boolean)) found[key] = [...new Set(identities.flatMap((colors) => colors!))]
       }
       if (Object.keys(found).length) identities.value = { ...identities.value, ...found }
     } finally {
@@ -71,7 +82,7 @@ export function useColorCoverageOf(
     const minimumGames = settings.value.playerRating.minimumGamesForAverageCommanderMmr
     return new Map<string, PlayerColorCoverage>([...gamesByPlayer.value].map(([playerName, games]) => [
       playerName,
-      buildPlayerColorCoverage(games, identities.value, minimumGames, leagueEnded.value),
+      buildPlayerColorCoverage(games, identities.value, minimumGames, leagueEnded.value, ratingExceptionsFor(settings.value, playerName)),
     ]))
   })
 }

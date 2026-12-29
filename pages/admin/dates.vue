@@ -138,6 +138,11 @@
                 <span class="form-label">Set name</span>
                 <input v-model="draft.name" type="text" class="form-input" maxlength="100" placeholder="e.g. Bloomburrow" />
               </label>
+              <label class="form-field">
+                <span class="form-label">Boosters per player</span>
+                <input v-model.number="draft.boosters" type="number" class="form-input" min="1" :max="MAX_EVENT_SET_BOOSTERS" step="1" />
+                <span class="form-help">The Event-Set each player scans or imports: one booster at a time, this many in all.</span>
+              </label>
             </div>
             <button v-if="draft.date || draft.code || draft.name || draft.artwork" type="button" class="draft-slot__reset" @click="form.drafts[index] = emptyDraft()">
               Clear this event
@@ -181,8 +186,10 @@
 
 <script setup lang="ts">
 import {
+  EVENT_SET_BOOSTERS,
   eventArtworkUrl,
   MAX_DRAFT_EVENTS,
+  MAX_EVENT_SET_BOOSTERS,
   MAX_EVENT_NOTE_LENGTH,
   MAX_EVENT_TITLE_LENGTH,
   MAX_FREE_DATES,
@@ -216,12 +223,14 @@ type DraftRow = {
   code: string
   name: string
   artwork: string
+  /** Boosters each player opens at the event (their Event-Set). */
+  boosters: number
   uploading: boolean
   problem: string
 }
 
 let nextKey = 1
-const emptyDraft = (): DraftRow => ({ id: '', kind: 'draft', date: '', code: '', name: '', artwork: '', uploading: false, problem: '' })
+const emptyDraft = (): DraftRow => ({ id: '', kind: 'draft', date: '', code: '', name: '', artwork: '', boosters: EVENT_SET_BOOSTERS, uploading: false, problem: '' })
 
 function createForm({ seasons, dates }: ResolvedLeagueSettings) {
   const drafts = dates.drafts.map((draft): DraftRow => ({
@@ -232,6 +241,7 @@ function createForm({ seasons, dates }: ResolvedLeagueSettings) {
     code: draft.set.toUpperCase(),
     name: draft.setName,
     artwork: draft.artwork,
+    boosters: draft.boosters,
   }))
   while (drafts.length < MAX_DRAFT_EVENTS) drafts.push(emptyDraft())
   return {
@@ -346,11 +356,12 @@ async function save() {
         events: {
           drafts: form.drafts
             .filter((draft) => draft.date || draft.code.trim() || draft.name.trim() || draft.artwork)
-            .map(({ id, kind, date, code, name, artwork }) => ({
+            .map(({ id, kind, date, code, name, artwork, boosters }) => ({
               id,
               kind,
               date,
               artwork,
+              boosters,
               set: code.trim(),
               setName: name.trim(),
             })),

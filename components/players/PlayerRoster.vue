@@ -389,7 +389,7 @@ const columns = computed((): RosterColumn[] => [
   {
     label: 'Colours',
     class: 'roster__col--num',
-    title: 'Colours covered by commanders with enough games. All five are needed by the end of the league; a player missing one has their lowest counted commander count 0 MMR in the rating.',
+    title: 'Colours covered by commanders with enough games. All five are needed by the end of the league; for every colour a player misses, one of their lowest counted commanders counts 0 MMR in the rating.',
   },
   { label: 'Top Commander' },
 ])

@@ -65,6 +65,15 @@ export interface ISettings extends Document {
     enabled?: boolean
     year?: number | null
   }
+  /**
+   * Rating exceptions per player name key (utils/leagueSettings: PlayerRatingExceptions).
+   * Set from the admin page "Players"; the settings page never touches them.
+   */
+  ratingExceptions?: Record<string, { seasons?: number[], commanders?: string[], colors?: string[] }>
+  /** Set codes (lower case) whose cards never go into a cardpool. */
+  bannedSets?: string[]
+  /** Last day for a new player's first counting game (utils/leagueSettings: DEFAULT_FIRST_GAME_UNTIL). */
+  joining?: { firstGameUntil?: string }
   createdAt: Date
   updatedAt: Date
 }
@@ -81,6 +90,9 @@ const SettingsSchema = new Schema<ISettings>(
     dates: { type: Schema.Types.Mixed, default: undefined },
     discord: { type: Schema.Types.Mixed, default: undefined },
     demo: { type: Schema.Types.Mixed, default: undefined },
+    ratingExceptions: { type: Schema.Types.Mixed, default: undefined },
+    bannedSets: { type: [String], default: undefined },
+    joining: { type: Schema.Types.Mixed, default: undefined },
   },
   { timestamps: true },
 )

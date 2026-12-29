@@ -75,7 +75,7 @@
           <span v-if="deck.name" class="deck-list__commander">{{ deckCommanderName(deck) }}</span>
           <span class="deck-list__meta">
             <span class="deck-list__dot" aria-hidden="true" />
-            {{ validations.get(deck.commanderNameKey)?.mainCount ?? 0 }} / {{ COMMANDER_DECK_SIZE }}<template v-if="maybeCount(deck)"> · {{ maybeCount(deck) }} maybe</template>
+            {{ validations.get(deck.commanderNameKey)?.mainCount ?? 0 }} / {{ validations.get(deck.commanderNameKey)?.mainSize ?? COMMANDER_DECK_SIZE }}<template v-if="maybeCount(deck)"> · {{ maybeCount(deck) }} maybe</template>
             <span
               v-if="isFaulty(deck)"
               class="deck-list__faulty"

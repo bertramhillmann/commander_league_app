@@ -28,8 +28,8 @@
         <tbody>
           <tr v-for="item in shown" :key="item.id">
             <td class="is-name item">
-              {{ item.description }}
-              <span class="pp-sub">{{ describe(item.description) }}</span>
+              {{ item.description }}<span v-if="item.language === 'de'" class="lang">DE</span>
+              <span class="pp-sub">{{ describe(item) }}</span>
             </td>
             <td>
               <span v-for="share in itemContributions(item)" :key="share.playerName" class="contributor">
@@ -60,7 +60,7 @@
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { formatDay } from '~/utils/leagueTimeline'
 import { formatEuro } from '~/utils/prizePoolDebt'
-import { itemContributions, type PrizePoolItemRecord } from '~/utils/prizePoolItems'
+import { itemContributions, PRIZE_POOL_LANGUAGES, type PrizePoolItemRecord } from '~/utils/prizePoolItems'
 import { describePrizePoolProduct, parsePrizePoolProduct } from '~/utils/prizePoolProducts'
 
 const { items, productItems, participants, orphans, ceremony, tableLoaded, attempt } = usePrizePoolAdmin()
@@ -86,14 +86,14 @@ const shown = computed(() => {
   return items.value.filter((item) => {
     const shares = itemContributions(item)
     if (player.value && !shares.some((share) => normalizeDeckIdentityKey(share.playerName) === player.value)) return false
-    const text = [item.description, ...shares.flatMap((share) => [share.playerName, displayName(share.playerName)])].join(' ').toLowerCase()
+    const text = [item.description, PRIZE_POOL_LANGUAGES[item.language], ...shares.flatMap((share) => [share.playerName, displayName(share.playerName)])].join(' ').toLowerCase()
     return words.every((word) => text.includes(word))
   })
 })
 const shownTotal = computed(() => shown.value.reduce((sum, item) => sum + item.priceEuro, 0))
 
-function describe(description: string) {
-  const product = parsePrizePoolProduct(description)
+function describe(item: PrizePoolItemRecord) {
+  const product = parsePrizePoolProduct(item.description, item.language)
   return describePrizePoolProduct(product, findByCode(product.set)?.name)
 }
 
@@ -114,6 +114,16 @@ async function remove(item: PrizePoolItemRecord) {
 
 <style lang="scss" scoped>
 .item { min-width: 13rem; }
+// A German copy: another product, with its own market price.
+.lang {
+  margin-left: 0.4em;
+  padding: 0 0.35em;
+  border: 1px solid rgba($color-accent, 0.45);
+  color: $color-accent;
+  font-size: $font-size-xs;
+  letter-spacing: 0.08em;
+  vertical-align: 0.1em;
+}
 .date { white-space: nowrap; }
 .contributor { display: block; white-space: nowrap; }
 

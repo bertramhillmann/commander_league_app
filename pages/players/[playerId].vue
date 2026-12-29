@@ -793,7 +793,7 @@ import { buildPlacementPrognosis } from '~/utils/placementPrognosis'
 import { formatPlayerName } from '~/utils/playerNames'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { formatAveragePoints } from '~/utils/averagePoints'
-import { buildLeagueSeasonRanges, getResolvedLeagueSettings } from '~/utils/leagueSettings'
+import { buildLeagueSeasonRanges, exceptedCommanderKeys, getResolvedLeagueSettings, ratingExceptionsFor } from '~/utils/leagueSettings'
 import type { CardpoolResponse, CardPrinting } from '~/utils/cardpool'
 import { deckSlotCapacity } from '~/utils/shopOptions'
 import { winRatePercent } from '~/utils/winRate'
@@ -881,6 +881,7 @@ function averageCommanderMmrTimelineFor(playerName: string) {
     new Map(chronologicalGames.value.map((game) => [game.gameId, game.date])),
     leagueSettings.value.playerRating,
     calculateCommanderSlotReduction(records, chronologicalGames.value, leagueSettings.value),
+    ratingExceptionsFor(leagueSettings.value, playerName).commanders,
   )
 }
 
@@ -1025,6 +1026,10 @@ const averageCommanderMmrInsight = computed(() => {
     ? leagueSettings.value.playerRating.missingCommanderMmr
     : 0
   const usePeakCommanderMmr = leagueSettings.value.playerRating.usePeakCommanderMmrForAverage
+  // Commanders an admin lets count as tributes with fewer games.
+  const exceptedCommanders = exceptedCommanderKeys(ratingExceptionsFor(leagueSettings.value, playerId.value))
+  const meetsMinimum = (entry: { commander: string, plays: number }) =>
+    entry.plays >= minimumGames || exceptedCommanders.has(normalizeDeckIdentityKey(entry.commander))
 
   const orderedRecords = chronologicalGames.value
     .map((game) => gameRecords.value[playerId.value]?.[game.gameId])
@@ -1046,7 +1051,7 @@ const averageCommanderMmrInsight = computed(() => {
   }
 
   const eligible = [...statsByCommander.values()]
-    .filter((entry) => entry.plays >= minimumGames)
+    .filter(meetsMinimum)
     .map((entry) => ({
       ...entry,
       sourceMmr: usePeakCommanderMmr ? entry.peakMmr : entry.currentMmr,
@@ -1063,7 +1068,7 @@ const averageCommanderMmrInsight = computed(() => {
       const rank = eligible.findIndex((eligibleEntry) => eligibleEntry.commander === entry.commander)
       const status: CommanderAverageMmrInsight['status'] = countedNames.has(entry.commander)
         ? 'counted'
-        : entry.plays >= minimumGames
+        : meetsMinimum(entry)
           ? 'eligible'
           : 'ineligible'
 

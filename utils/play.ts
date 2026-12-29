@@ -29,6 +29,8 @@ export function formatCounter({ name, value }: { name: string, value: number }) 
 export type PodPick = { name: string, commander: string }
 // A table this small can be played and finished, but its result is never recorded as a league game.
 export const MIN_RECORDED_PLAYERS = 3
+/** League games have at most this many players: a pod holds no more, and no larger game is saved. */
+export const MAX_RECORDED_PLAYERS = 5
 export type PlayPresence = { key: string, name: string }
 // Everyone invited to the pod, or who joined it. Each player accepts, then picks their own commander.
 // invitedBy: the member who sent the invitation; a player who joined on their own has none.

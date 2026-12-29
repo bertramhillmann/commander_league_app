@@ -97,6 +97,7 @@ const result = await collection.bulkWrite(rows.map(([date, playerName, descripti
         playerName,
         description,
         priceEuro,
+        language: 'en',
         date: new Date(`${date}T00:00:00.000Z`),
         sourceKey: `historical-prize-pool-2026-${String(index + 1).padStart(3, '0')}`,
         createdAt: new Date(),

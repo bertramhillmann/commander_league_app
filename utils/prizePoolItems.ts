@@ -6,12 +6,28 @@ export interface PrizePoolShare {
   amountEuro: number
 }
 
+/**
+ * The language a product is printed in: German and English sell for different
+ * prices on Cardmarket, so the same card in both is two products.
+ */
+export type PrizePoolLanguage = 'en' | 'de'
+export const PRIZE_POOL_LANGUAGES: Record<PrizePoolLanguage, string> = { en: 'English', de: 'German' }
+
+export function normalizePrizePoolLanguage(value: unknown): PrizePoolLanguage {
+  return value === 'de' ? 'de' : 'en'
+}
+
+/** One item may cost at most 199,99 €: nothing of 200 € or more goes into the pool. */
+export const MAX_PRIZE_POOL_ITEM_CENTS = 19_999
+
 export interface PrizePoolItemRecord {
   id: string
   /** Who contributed it; for a shared item the first of them (see shares). */
   playerName: string
   description: string
   priceEuro: number
+  /** English unless an admin chose German. */
+  language: PrizePoolLanguage
   date: string
   createdAt: string
   /** Set when several players contributed it together: two or more, adding up to priceEuro. */

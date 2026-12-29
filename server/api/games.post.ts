@@ -4,9 +4,11 @@ import { Game } from '../models/Game'
 import { loadDecklistsByPlayer } from '../utils/decklists'
 import { fetchArchidektDeck } from '../utils/archidekt'
 import { getPlayerSession, isAdminUser } from '../utils/playerAuth'
+import { assertFirstGameDeadline } from '../utils/firstGameDeadline'
 import { formatPlayerName } from '~/utils/playerNames'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { parseGameStart } from '~/utils/timeZone'
+import { MAX_RECORDED_PLAYERS, MIN_RECORDED_PLAYERS } from '~/utils/play'
 
 export default defineEventHandler(async (event) => {
   const config = useRuntimeConfig()
@@ -26,8 +28,11 @@ export default defineEventHandler(async (event) => {
     players: { name: string; commander: string; placement: number; eliminations: number | null; commanderCasts: number | null }[]
   }
 
-  if (!date || !Array.isArray(players) || players.length < 2) {
+  if (!date || !Array.isArray(players)) {
     throw createError({ statusCode: 400, statusMessage: 'Invalid game data' })
+  }
+  if (players.length < MIN_RECORDED_PLAYERS || players.length > MAX_RECORDED_PLAYERS) {
+    throw createError({ statusCode: 400, statusMessage: `A game needs ${MIN_RECORDED_PLAYERS} to ${MAX_RECORDED_PLAYERS} players.` })
   }
   // A game is dated by its start: one begun before midnight counts for that day.
   const startedAt = parseGameStart(date, time)
@@ -44,6 +49,8 @@ export default defineEventHandler(async (event) => {
   }))
 
   const uniquePlayerNames = [...new Set(normalizedPlayers.map((player) => player.name))]
+  // After "First Game Until", only players who joined by then can play.
+  await assertFirstGameDeadline(uniquePlayerNames, startedAt.getTime())
   const playerDeckMap = await loadDecklistsByPlayer(uniquePlayerNames)
 
   const fetchedDeckCache = new Map<string, Awaited<ReturnType<typeof fetchArchidektDeck>> | null>()

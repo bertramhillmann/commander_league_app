@@ -1,8 +1,10 @@
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
+import type { PrizePoolLanguage } from '~/utils/prizePoolItems'
 
 // What a prize-pool item is, read from its description. Admins write them in one
 // style: "Path to Exile PF20 #1 F" (card, set, number, foil or non-foil) and "RVR
-// Collector Booster". Items of the same product share one market price.
+// Collector Booster". Items of the same product share one market price; a German
+// copy is another product than an English one (its key ends in "|de").
 
 export type BoosterKind = 'play' | 'set' | 'collector' | 'unspecified'
 
@@ -17,6 +19,7 @@ export interface PrizePoolProduct {
   number: string
   foil: boolean
   boosterKind?: BoosterKind
+  language: PrizePoolLanguage
 }
 
 const BOOSTER_KINDS: Record<string, BoosterKind> = {
@@ -32,9 +35,13 @@ const BOOSTER = /^([A-Z0-9]{3,6})\s+(?:(Play|Draft|Set|Collector|Sammler)[\s-]*)
 
 const clean = (value: string) => value.normalize('NFC').trim().replace(/\s+/g, ' ')
 
-export function parsePrizePoolProduct(description: string): PrizePoolProduct {
-  const text = clean(description)
+export function parsePrizePoolProduct(description: string, language: PrizePoolLanguage = 'en'): PrizePoolProduct {
+  const product = parseProduct(clean(description))
+  // English keeps the keys the market prices were saved under.
+  return language === 'de' ? { ...product, key: `${product.key}|de`, language } : { ...product, language }
+}
 
+function parseProduct(text: string): Omit<PrizePoolProduct, 'language'> {
   const card = CARD.exec(text)
   if (card) {
     const [, name, set, rawNumber, finish] = card as unknown as [string, string, string, string, string]
@@ -53,12 +60,18 @@ export function parsePrizePoolProduct(description: string): PrizePoolProduct {
   return { key: `other|${text.toLowerCase()}`, type: 'other', name: text, set: '', number: '', foil: false }
 }
 
-/** What was recognised, in one line: "Single card · INR · #438 · Foil". */
+/** What was recognised, in one line: "Single card · INR · #438 · Foil", "… · German" for a German one. */
 export function describePrizePoolProduct(product: PrizePoolProduct, setName?: string) {
   const set = setName ? `${setName} (${product.set})` : product.set
-  if (product.type === 'card') return ['Single card', set, `#${product.number}`, product.foil ? 'Foil' : 'Non-foil'].join(' · ')
-  if (product.type === 'booster') return ['Booster', set, BOOSTER_KIND_LABELS[product.boosterKind!]].join(' · ')
-  return 'Other product'
+  const german = product.language === 'de' ? ['German'] : []
+  if (product.type === 'card') return ['Single card', set, `#${product.number}`, product.foil ? 'Foil' : 'Non-foil', ...german].join(' · ')
+  if (product.type === 'booster') return ['Booster', set, BOOSTER_KIND_LABELS[product.boosterKind!], ...german].join(' · ')
+  return ['Other product', ...german].join(' · ')
+}
+
+/** How an item is named to the players: "Path to Exile PF20 #1 F", "… (German)" for a German copy. */
+export function prizePoolItemLabel(description: string, language: PrizePoolLanguage = 'en') {
+  return language === 'de' ? `${description} (German)` : description
 }
 
 export function scryfallProductUrl(product: PrizePoolProduct) {

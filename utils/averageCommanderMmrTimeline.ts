@@ -17,6 +17,8 @@ export function buildAverageCommanderMmrTimeline(
   dateByGameId: Map<string, string | Date>,
   config: PlayerRatingConfig,
   slotReduction: number,
+  /** Commanders an admin lets count with fewer than the minimum games. */
+  exceptedCommanders: readonly string[] = [],
 ): AverageCommanderMmrTimelinePoint[] {
   return records.map((record, index) => {
     const result = calculateAverageCommanderMMRScore(
@@ -26,6 +28,8 @@ export function buildAverageCommanderMmrTimeline(
       config.missingCommanderMmr,
       config.usePeakCommanderMmrForAverage,
       slotReduction,
+      0,
+      exceptedCommanders,
     )
     return {
       gameId: record.gameId,

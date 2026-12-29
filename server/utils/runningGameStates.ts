@@ -1,6 +1,7 @@
 import mongoose, { Schema, type Model } from 'mongoose'
-import { MIN_RECORDED_PLAYERS, type LiveTable, type PlayPlacement } from '../../utils/play'
+import { MAX_RECORDED_PLAYERS, MIN_RECORDED_PLAYERS, type LiveTable, type PlayPlacement } from '../../utils/play'
 import { formatPlayerName } from '../../utils/playerNames'
+import { commanderIdentityName } from '../../utils/deckLinks'
 import { Game } from '../models/Game'
 import { nextGameId } from './gameIds'
 import { connectToDatabase } from './mongoose'
@@ -116,10 +117,11 @@ export function validatePlacements(table: PlayTable, input: unknown): PlayPlacem
 }
 
 // Records the result and removes the running table; the new game's ID comes back. A table of
-// fewer than MIN_RECORDED_PLAYERS only ends: no game is written, and none comes back.
+// fewer than MIN_RECORDED_PLAYERS (or more than MAX_RECORDED_PLAYERS) only ends: no game is
+// written, and none comes back. League games have 3 to 5 players.
 export async function recordFinishedPlayTable(table: PlayTable, input: unknown): Promise<string | undefined> {
   const results = new Map(validatePlacements(table, input).map(result => [result.key, result]))
-  if (table.players.length < MIN_RECORDED_PLAYERS) {
+  if (table.players.length < MIN_RECORDED_PLAYERS || table.players.length > MAX_RECORDED_PLAYERS) {
     await connectToDatabase()
     const removed = await RunningGameState.deleteOne({ _id: table.id, revision: table.revision })
     if (!removed.deletedCount) throw new CheckpointConflictError('The table changed on another connection. Review the latest saved turn before finishing.')
@@ -142,7 +144,8 @@ export async function recordFinishedPlayTable(table: PlayTable, input: unknown):
           ...commander, damageTo: damageTo.map(({ key, amount }) => ({ player: names.get(key)!, amount })),
         })),
       },
-      name: names.get(player.key)!, commander: player.commanderName,
+      // The commander, not the deck: a second deck ("Atraxa (2)") plays the same commander.
+      name: names.get(player.key)!, commander: commanderIdentityName(player.commanderName),
       placement: result.placement, eliminations: result.eliminations,
       eliminatedBy: result.eliminatedBy ? names.get(result.eliminatedBy)! : null,
       points: null, decklist: null, commanderCasts: casts.get(player.key) ?? 0,

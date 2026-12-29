@@ -106,11 +106,15 @@
       </div>
 
       <div v-if="!rescanTarget" class="card-scanner__tray">
-        <div v-if="lastCard" class="card-scanner__last" :class="{ 'card-scanner__last--new': hitFlash }">
-          <img :src="lastCard.imageUrl || lastCard.thumbnail" alt="" />
+        <div v-if="lastCard" class="card-scanner__last" :class="{ 'card-scanner__last--new': hitFlash, 'card-scanner__last--banned': banned[lastCard.uid] }">
+          <span class="card-scanner__last-art">
+            <img :src="lastCard.imageUrl || lastCard.thumbnail" alt="" />
+            <span v-if="banned[lastCard.uid]" class="card-scanner__banned-stamp" aria-hidden="true">Banned</span>
+          </span>
           <span class="card-scanner__last-text">
             <strong>{{ lastCard.name }}</strong>
-            <small>{{ lastCard.status === 'resolving' ? 'Looking up…' : lastCard.setName ?? 'Default printing' }}</small>
+            <small v-if="banned[lastCard.uid]" class="card-scanner__banned-text">Recognised: {{ banned[lastCard.uid] }}, banned. It will not be added.</small>
+            <small v-else>{{ lastCard.status === 'resolving' ? 'Looking up…' : lastCard.setName ?? 'Default printing' }}</small>
           </span>
           <button
             type="button"
@@ -135,6 +139,7 @@
       v-if="mode === 'review'"
       :cards="cards"
       :excluded="excluded"
+      :banned="banned"
       :trade="Boolean(own)"
       :eyebrow="context || (deckLabel ? `Deck · ${deckLabel}` : 'Cardpool')"
       :deck-label="deckLabel"
@@ -162,6 +167,7 @@
 <script setup lang="ts">
 import { getCardImageUrl, type ScryfallCard } from '~/services/scryfallService'
 import { isFreeBasicLand } from '~/utils/cardpool'
+import { isBannedSet } from '~/utils/leagueSettings'
 import { loadCardNames, loadSetNames, type NameIndex, type SetIndex } from '~/utils/scanner/cardNames'
 import { disposeCardDetector, loadCardDetector } from '~/utils/scanner/cardDetector'
 import { COLLECTOR_BAND, TITLE_BAND, videoRectToView, type Rect } from '~/utils/scanner/frames'
@@ -735,10 +741,30 @@ function choosePrinting(printing: ScryfallCard & { collector_number?: string }) 
  */
 const excluded = computed<Record<string, string>>(() => {
   if (props.own) return notTradable(cards.value, props.own)
-  if (props.destination) return {}
+  const bannedReasons = Object.fromEntries(Object.entries(banned.value)
+    .map(([uid, set]) => [uid, `Banned set (${set}): not added`]))
+  if (props.destination) return bannedReasons
+  return {
+    ...Object.fromEntries(cards.value
+      .filter((card) => isFreeBasicLand(card.name))
+      .map((card) => [card.uid, 'Basic land, always in your cardpool'])),
+    ...bannedReasons,
+  }
+})
+
+/**
+ * Cards printed in one of the league's banned sets (admin "Settings"), by uid, with the set
+ * code. They are recognised and shown (in grey, stamped "Banned"), but never added.
+ * Handing cards over is left alone: they come out of a cardpool, which holds none.
+ */
+const { settings: leagueSettings, init: initLeagueSettings } = useLeagueSettings()
+const banned = computed<Record<string, string>>(() => {
+  if (props.own) return {}
+  const sets = leagueSettings.value.bannedSets
+  if (!sets.length) return {}
   return Object.fromEntries(cards.value
-    .filter((card) => isFreeBasicLand(card.name))
-    .map((card) => [card.uid, 'Basic land, always in your cardpool']))
+    .filter((card) => card.status !== 'resolving' && isBannedSet(card.printing?.set, sets))
+    .map((card) => [card.uid, card.printing!.set.toUpperCase()]))
 })
 
 // ── Camera view and review ───────────────────────────────────────────────────
@@ -782,7 +808,10 @@ async function confirm() {
   saving.value = true
   saveError.value = ''
   try {
-    await props.save(props.own ? cards.value.filter((card) => !excluded.value[card.uid]) : cards.value)
+    // Banned cards never leave the scanner; basic lands are left out by the server.
+    await props.save(props.own
+      ? cards.value.filter((card) => !excluded.value[card.uid])
+      : cards.value.filter((card) => !banned.value[card.uid]))
   } catch (error: any) {
     saveError.value = error?.data?.statusMessage ?? error?.statusMessage ?? error?.message ?? 'The cards could not be added.'
   } finally {
@@ -791,6 +820,7 @@ async function confirm() {
 }
 
 onMounted(() => {
+  void initLeagueSettings()
   closeButton.value?.focus()
   startCamera()
   startOcr()
@@ -1099,6 +1129,42 @@ onBeforeUnmount(() => {
     object-fit: cover;
     border-radius: 2px;
   }
+}
+
+// A card from a banned set: recognised, shown in grey with a stamp, never added.
+.card-scanner__last-art {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.card-scanner__last--banned {
+  border-color: rgba($color-danger, 0.6);
+
+  img {
+    filter: grayscale(1) brightness(0.75);
+  }
+}
+
+.card-scanner__banned-stamp {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  padding: 1px 3px;
+  border: 1px solid $color-danger;
+  background: rgba(0, 0, 0, 0.7);
+  color: $color-danger;
+  font-family: $font-family-ui;
+  font-size: 0.5rem;
+  font-weight: $font-weight-bold;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  transform: translate(-50%, -50%) rotate(-18deg);
+  pointer-events: none;
+}
+
+.card-scanner__last-text .card-scanner__banned-text {
+  color: $color-danger;
 }
 
 .card-scanner__last-text {

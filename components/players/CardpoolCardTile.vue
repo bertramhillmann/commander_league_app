@@ -10,6 +10,7 @@
         'card-tile--selected': selected,
         'card-tile--slot': slotMark,
         'card-tile--slot-open': slotMark?.kind === 'combo-open',
+        'card-tile--banned': slotMark?.kind === 'banned',
         'card-tile--blocked': blocked,
       },
     ]"
@@ -192,6 +193,12 @@ $card-radius: unquote("4.5% / 3.2%");
     outline: 2px solid rgba($faulty-color, 0.9);
   }
 
+  // On the season's Commander ban list.
+  .card-tile--banned & {
+    outline: 2px solid $faulty-color;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.9), 0 0 20px rgba($faulty-color, 0.4);
+  }
+
   // Irregular: waits for an admin's confirmation.
   .card-tile--irregular & {
     outline: 2px dashed rgba($color-warning, 0.9);
@@ -359,6 +366,12 @@ $card-radius: unquote("4.5% / 3.2%");
 
   &--top {
     top: 6px;
+  }
+
+  .card-tile--banned & {
+    border-color: rgba($faulty-color, 0.8);
+    background: rgba(34, 12, 12, 0.94);
+    color: $faulty-color;
   }
 }
 

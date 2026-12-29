@@ -2,7 +2,7 @@ import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import type { PrizePoolPrice } from '~/utils/prizePoolAdmin'
 import type { PrizePoolProductItem } from '~/utils/prizePoolCalc'
 import { itemContributions, type PrizePoolItemRecord } from '~/utils/prizePoolItems'
-import { parsePrizePoolProduct, type PrizePoolProduct } from '~/utils/prizePoolProducts'
+import { parsePrizePoolProduct, prizePoolItemLabel, type PrizePoolProduct } from '~/utils/prizePoolProducts'
 
 const toCents = (euro: number) => Math.round(euro * 100)
 
@@ -10,12 +10,13 @@ const toCents = (euro: number) => Math.round(euro * 100)
 export function toProductItems(items: PrizePoolItemRecord[], prices: PrizePoolPrice[]): PrizePoolProductItem[] {
   const priceByKey = new Map(prices.map((entry) => [entry.key, entry.priceEuro]))
   return items.map((item) => {
-    const { key } = parsePrizePoolProduct(item.description)
+    const { key } = parsePrizePoolProduct(item.description, item.language)
     const price = priceByKey.get(key) ?? null
     return {
       id: item.id,
       key,
-      label: item.description,
+      label: prizePoolItemLabel(item.description, item.language),
+      ...(item.language === 'de' ? { language: 'de' as const } : {}),
       contributions: itemContributions(item).map((share) => ({ player: normalizeDeckIdentityKey(share.playerName), cents: toCents(share.amountEuro) })),
       costCents: toCents(item.priceEuro),
       marketCents: price === null ? null : toCents(price),
@@ -40,7 +41,8 @@ export function groupByProduct(items: PrizePoolProductItem[]): PrizePoolProductG
       group.count++
       group.costCents += item.costCents
     } else {
-      const product = parsePrizePoolProduct(item.label)
+      const description = item.language === 'de' ? item.label.replace(/ \(German\)$/, '') : item.label
+      const product = parsePrizePoolProduct(description, item.language)
       groups.set(item.key, { product, label: item.label, count: 1, costCents: item.costCents, marketCents: item.marketCents })
     }
   }

@@ -17,11 +17,13 @@ export default defineEventHandler(async (event) => {
   const state = await loadPrizePoolCalc()
   assertNoCeremony(state)
 
-  const items = await PrizePoolItem.find({}).select('description').lean()
+  const items = await PrizePoolItem.find({}).select('description language').lean()
   const priced = new Set(state.prices.filter((entry) => entry.priceEuro !== null).map((entry) => entry.key))
-  const open = [...new Map(items.map((item) => parsePrizePoolProduct(item.description))
+  const unpriced = [...new Map(items.map((item) => parsePrizePoolProduct(item.description, item.language === 'de' ? 'de' : 'en'))
     .filter((product) => product.type === 'card' && !priced.has(product.key))
     .map((product) => [product.key, product])).values()]
+  // Scryfall's euro price is no German copy's: those are priced by hand.
+  const open = unpriced.filter((product) => product.language !== 'de')
 
   let cards: PricedCard[] = []
   if (open.length) {
@@ -33,7 +35,9 @@ export default defineEventHandler(async (event) => {
   }
 
   const found: PrizePoolPrice[] = []
-  const skipped: Array<{ name: string, reason: string }> = []
+  const skipped: Array<{ name: string, reason: string }> = unpriced
+    .filter((product) => product.language === 'de')
+    .map((product) => ({ name: `${product.name} ${product.set} #${product.number} (German)`, reason: 'German copy: enter its price by hand' }))
   for (const product of open) {
     const card = cards.find((entry) => entry.set === product.set.toLowerCase() && entry.collector_number.toLowerCase() === product.number.toLowerCase())
     const price = Number((product.foil ? card?.prices?.eur_foil : card?.prices?.eur) ?? Number.NaN)

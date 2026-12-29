@@ -204,6 +204,7 @@ import {
   type CardpoolTypeFilter,
   type CardPrinting,
   type CardTileDecor,
+  withBannedMark,
   withGameChangerMark,
 } from '~/utils/cardpool'
 
@@ -306,6 +307,7 @@ interface PoolCard {
   name: string
   printing?: CardPrinting
   gameChanger?: boolean
+  banned?: boolean
   owners: CardOwner[]
 }
 
@@ -319,6 +321,7 @@ const poolCards = computed(() => {
       const entry = cards.get(nameKey) ?? { name: card.name, printing: card.printing, owners: [] }
       entry.printing ??= card.printing
       if (card.gameChanger) entry.gameChanger = true
+      if (card.banned) entry.banned = true
       entry.owners.push({
         key,
         quantity: card.quantity,
@@ -358,6 +361,7 @@ function poolEntry(card: PoolCard): CardpoolEntry {
     reserved: card.owners.some((owner) => owner.reserved),
     irregular: card.owners.reduce((sum, owner) => sum + owner.irregular, 0) || undefined,
     gameChanger: card.gameChanger,
+    banned: card.banned,
     printing: card.printing,
   })
 }
@@ -478,14 +482,14 @@ function decorateCard(entry: CardpoolEntry): CardTileDecor {
   const lines = [entry.name, ...owners.map((owner) =>
     `${playerByKey.value.get(owner.key)?.shownName ?? owner.key}: ${ownerNote(owner)}`)]
   const inDeckOwners = owners.filter((owner) => owner.inDeck).length
-  return withGameChangerMark(entry, {
+  return withBannedMark(entry, withGameChangerMark(entry, {
     wanted: wantlist.has(entry.name),
     highlight: entry.inDeck ? 'in-deck' : 'owner',
     label: !entry.inDeck ? '' : owners.length > 1 ? `In deck · ${inDeckOwners}/${owners.length}` : 'In deck',
     title: lines.join('\n'),
     accentColor: owners.length === 1 ? dots[0]!.color : undefined,
     dots,
-  })
+  }))
 }
 
 const listGroups = computed(() => groupEntriesByType(visibleCards.value, decorateCard))

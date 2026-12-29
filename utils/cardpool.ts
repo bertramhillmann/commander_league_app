@@ -101,6 +101,8 @@ export interface CardpoolEntry {
   pairing?: CommanderPairing
   /** On the official game changer list: takes a slot in every deck that plays it. */
   gameChanger?: boolean
+  /** On the season's Commander ban list: it cannot go into a deck. */
+  banned?: boolean
   /** The pool's cards this one makes a listed 2-card combo with: each pair takes a slot in a deck that plays both. */
   comboPartners?: ComboPartner[]
 }
@@ -449,8 +451,14 @@ export function deckSkinImageUrl(skin: string | undefined) {
   return id ? `https://cards.scryfall.io/normal/front/${id[0]}/${id[1]}/${id}.jpg` : undefined
 }
 
-/** Commander decks are 99 cards plus the commander. */
+/** Commander decks are 100 cards: 99 plus the commander, or 98 plus two commanders (Partner, Background …). */
 export const COMMANDER_DECK_SIZE = 99
+export const COMMANDER_DECK_TOTAL = 100
+
+/** Cards a deck needs besides its commanders: 99 for one commander, 98 for a pair. */
+export function commanderDeckMainSize(commanderCount: number) {
+  return COMMANDER_DECK_TOTAL - Math.min(2, Math.max(1, Math.floor(commanderCount) || 1))
+}
 export const MAX_BASIC_LAND_QUANTITY = 99
 
 const BASIC_LAND_NAMES = new Set(
@@ -589,6 +597,8 @@ export interface CardpoolResponse {
     printings?: CardPrinting[]
     /** On the official game changer list. */
     gameChanger?: boolean
+    /** On the season's Commander ban list. */
+    banned?: boolean
     /** Cards of the same pool it makes a listed 2-card combo with. */
     comboPartners?: ComboPartner[]
   }>
@@ -853,7 +863,7 @@ export function removeFromCombo(cards: DeckCard[], key: string, combo?: number):
 
 /** Why a deck card is marked. combo-open: waits for the second card, so it takes no slot yet. */
 export interface DeckSlotMark {
-  kind: 'game-changer' | 'combo' | 'combo-open'
+  kind: 'game-changer' | 'combo' | 'combo-open' | 'banned'
   /** Short chip on the card, e.g. "Game changer" or "Combo". */
   label: string
   /** The chip where room is tight, e.g. "GC". */
@@ -890,6 +900,19 @@ const COMMANDER_GAME_CHANGER_MARK: DeckSlotMark = { kind: 'game-changer', label:
 export function withGameChangerMark(entry: Pick<CardpoolEntry, 'gameChanger'>, decor: CardTileDecor): CardTileDecor {
   if (!entry.gameChanger || decor.slotMark) return decor
   return { ...decor, slotMark: { ...GAME_CHANGER_MARK, title: 'Game changer: takes a slot in a deck' }, title: `${decor.title}\nGame changer: takes a slot in a deck` }
+}
+
+const BANNED_LINE = 'Banned in Commander: it cannot go into a deck'
+const BANNED_MARK: DeckSlotMark = { kind: 'banned', label: 'Banned', short: 'Banned', title: BANNED_LINE }
+
+/**
+ * A card on the season's ban list carries the "Banned" mark everywhere, in place
+ * of any other: it never goes into a deck, so slots and combos do not matter for it.
+ * blocked: greyed out as well, where cards are picked for a deck.
+ */
+export function withBannedMark(entry: Pick<CardpoolEntry, 'banned'>, decor: CardTileDecor, blocked = false): CardTileDecor {
+  if (!entry.banned) return decor
+  return { ...decor, slotMark: BANNED_MARK, title: `${decor.title}\n${BANNED_LINE}`, ...(blocked ? { blocked: true } : {}) }
 }
 
 /** The same for a card that makes a listed 2-card combo with another card of its pool. */
@@ -1055,7 +1078,7 @@ export interface CardTileDecor {
 // ── Commander rules ──────────────────────────────────────────────────────────
 
 export type DeckCardData = Pick<CardpoolEntry, 'typeLine' | 'colorIdentity' | 'canBeCommander' | 'pairing'>
-  & Partial<Pick<CardpoolEntry, 'quantity' | 'irregular' | 'unlimited' | 'gameChanger' | 'comboPartners'>>
+  & Partial<Pick<CardpoolEntry, 'quantity' | 'irregular' | 'unlimited' | 'gameChanger' | 'banned' | 'comboPartners'>>
 
 const CARD_COLORS: CardpoolColor[] = ['W', 'U', 'B', 'R', 'G']
 
@@ -1083,8 +1106,10 @@ export interface DeckValidation {
   valid: boolean
   /** Human-readable problems, most important first. */
   issues: string[]
-  /** Cards in the 99 (basic lands with their quantity); commander and Maybeboard excluded. */
+  /** Cards besides the commanders (basic lands with their quantity); Maybeboard excluded. */
   mainCount: number
+  /** The cards the deck needs besides its commanders: 99, or 98 next to two commanders. */
+  mainSize: number
   /** Names of the cards in the Commander group. */
   commanders: string[]
   /** Faulty cards by card key, with the reason. */
@@ -1095,10 +1120,10 @@ export interface DeckValidation {
 
 /**
  * Basic commander rules: one commander that can lead a deck (or two that pair,
- * e.g. with Partner), 99 other cards, a single copy of everything but basic
+ * e.g. with Partner), 99 other cards (98 beside two commanders), a single copy of everything but basic
  * lands, and nothing outside the commanders' colour identity. On top, the
- * league's: no more game changers and 2-card combos than the deck has slots.
- * The Maybeboard is not part of the deck.
+ * league's: nothing from the season's ban list, and no more game changers and
+ * 2-card combos than the deck has slots. The Maybeboard is not part of the deck.
  */
 export function validateDeck(
   deck: Pick<CardpoolDeck, 'commanderName' | 'commander' | 'groups' | 'cards'>,
@@ -1175,6 +1200,11 @@ export function validateDeck(
     if (outside) issues.push(`${outside} card${outside === 1 ? '' : 's'} outside ${commanderLabel}'s colour identity`)
   }
 
+  // The season's ban list, commanders included.
+  const banned = [...commanders, ...playing.map((card) => card.name)].filter((name) => cardData.get(cardNameKey(name))?.banned)
+  for (const name of banned) faultyCards.set(cardNameKey(name), 'Banned in Commander')
+  if (banned.length) issues.push(banned.length === 1 ? `${banned[0]} is banned` : `${banned.length} banned cards: ${banned.join(', ')}`)
+
   // Pending cards (irregular and Event-Set ones, commanders included) wait for an admin before they may be played.
   let irregular = 0
   for (const card of [...playing, ...commanders.map((name) => ({ name }))]) {
@@ -1191,12 +1221,13 @@ export function validateDeck(
     issues.push(`${slotUse.used} game changers / combos, ${slots} slot${slots === 1 ? '' : 's'}: ${slotUse.taken.join(', ')}`)
   }
 
-  // Size
+  // Size: 100 cards with the commanders, so 98 beside a pair.
   const mainCount = playing.reduce((sum, card) => sum + deckCardQuantity(card), 0)
-  if (mainCount < COMMANDER_DECK_SIZE) issues.push(`${mainCount} of ${COMMANDER_DECK_SIZE} cards`)
-  else if (mainCount > COMMANDER_DECK_SIZE) issues.push(`${mainCount} cards, ${COMMANDER_DECK_SIZE} allowed`)
+  const mainSize = commanderDeckMainSize(activeCommanders.length)
+  if (mainCount < mainSize) issues.push(`${mainCount} of ${mainSize} cards`)
+  else if (mainCount > mainSize) issues.push(`${mainCount} cards, ${mainSize} allowed`)
 
-  return { valid: issues.length === 0, issues, mainCount, commanders, faultyCards, complete }
+  return { valid: issues.length === 0, issues, mainCount, mainSize, commanders, faultyCards, complete }
 }
 
 // ── Trades ───────────────────────────────────────────────────────────────────

@@ -50,10 +50,15 @@ export async function importCardsIntoCardpool(
   const result = await addSourcedCards(playerName, owned, choice, via)
   const initial = 'initial' in result ? result.initial : undefined
   const eventSet = 'eventSet' in result ? result.eventSet : undefined
+  // Copies from banned sets did not go into the cardpool, so they cannot go into the deck either.
+  const banned = result.banned ?? []
+  const deckCards = banned.length
+    ? owned.filter((card) => !banned.some((entry) => cardNameKey(entry.name) === cardNameKey(card.name) && entry.set === card.printing?.set?.toLowerCase()))
+    : owned
   const deck = commanderName && !sourceAwaitsAdmin(choice.kind)
-    ? await addCardsToDeck(playerName, owned, commanderName)
+    ? await addCardsToDeck(playerName, deckCards, commanderName)
     : null
-  return { added: result.added, deck, ...(initial ? { initial } : {}), ...(eventSet ? { eventSet } : {}) }
+  return { added: result.added, deck, ...(initial ? { initial } : {}), ...(eventSet ? { eventSet } : {}), ...(banned.length ? { banned } : {}) }
 }
 
 /**

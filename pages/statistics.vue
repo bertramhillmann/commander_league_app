@@ -45,8 +45,8 @@
     <p v-if="atLeagueEnd" class="dashboard__league-end-note">
       The table if the league ended right now, nothing projected: missing commander slots count 0 MMR
       instead of {{ Math.round(settings.playerRating.missingCommanderMmr) }}, every started season (the current one too)
-      with fewer than {{ SEASON_MINIMUM_GAMES }} games scores 0, and a player whose commanders miss a colour
-      has their lowest counted commander count 0 MMR.
+      with fewer than {{ SEASON_MINIMUM_GAMES }} games scores 0 (unless an admin made an exception), and for
+      every colour a player's commanders miss, one of their lowest counted commanders counts 0 MMR.
     </p>
     <UITableScroll v-if="activeTable === 'standings' || atLeagueEnd" :label="activeTableLabel ?? 'Standings'">
     <table class="standings">
@@ -830,7 +830,7 @@
                 <tr v-for="item in prizePoolItems" :key="item.id">
                   <td>{{ formatSeasonDate(item.date) }}</td>
                   <td>{{ contributorLabel(item, displayName) }}</td>
-                  <td>{{ item.description }}</td>
+                  <td>{{ prizePoolItemLabel(item.description, item.language) }}</td>
                   <td>{{ formatEuro(item.priceEuro) }}</td>
                 </tr>
                 <tr v-if="prizePoolItems.length === 0"><td colspan="4" class="prize-pool-sidebar__empty">No prize-pool items recorded.</td></tr>
@@ -857,7 +857,9 @@ import { getFeaturedPlayers, type FeaturedPlayerCandidate } from '~/utils/featur
 import type { PlayerRatingBreakdownKey, RatingBreakdownEntry } from '~/composables/usePlayerRating'
 import {
   buildLeagueSeasonRanges,
+  exceptedCommanderKeys,
   hasActiveSeasons,
+  ratingExceptionsFor,
   SEASON_MINIMUM_GAMES,
 } from '~/utils/leagueSettings'
 import { usePlayerColorCoverage } from '~/composables/usePlayerColorCoverage'
@@ -869,6 +871,7 @@ import { formatPlayerName } from '~/utils/playerNames'
 import type { LoosterPurchaseRecord } from '~/utils/loosterPurchases'
 import { formatEuro } from '~/utils/prizePoolDebt'
 import { contributedEuroByPlayer, contributorLabel, type PrizePoolItemRecord } from '~/utils/prizePoolItems'
+import { prizePoolItemLabel } from '~/utils/prizePoolProducts'
 
 const { displayName, withKnownDisplayNames } = usePlayerNames()
 
@@ -1353,7 +1356,10 @@ function averageCommanderMmr(playerName: string, atLeagueEnd = false) {
   const topCount = Math.max(1, settings.value.playerRating.topCommandersForAverageMmr - slotReduction)
   const minimumGames = Math.max(1, settings.value.playerRating.minimumGamesForAverageCommanderMmr)
   const fallbackMmr = atLeagueEnd ? 0 : settings.value.playerRating.missingCommanderMmr
-  const colorPenalty = atLeagueEnd && penalizedPlayers.value.has(playerName)
+  // The colour rule: one counted commander at 0 for every missing colour.
+  const colorPenalty = atLeagueEnd ? penalizedPlayers.value.get(playerName) ?? 0 : 0
+  const exceptions = ratingExceptionsFor(settings.value, playerName)
+  const exceptedCommanders = exceptedCommanderKeys(exceptions)
   const usePeak = settings.value.playerRating.usePeakCommanderMmrForAverage
   const commanderStats = new Map<string, { games: number, current: number, peak: number }>()
 
@@ -1368,7 +1374,7 @@ function averageCommanderMmr(playerName: string, atLeagueEnd = false) {
   }
 
   const entries = [...commanderStats.entries()]
-    .filter(([, commander]) => commander.games >= minimumGames)
+    .filter(([commander, stats]) => stats.games >= minimumGames || exceptedCommanders.has(normalizeDeckIdentityKey(commander)))
     .map(([commander, stats]) => ({ commander, mmr: usePeak ? stats.peak : stats.current }))
     .sort((left, right) => right.mmr - left.mmr || left.commander.localeCompare(right.commander))
     .slice(0, topCount)
@@ -1380,9 +1386,8 @@ function averageCommanderMmr(playerName: string, atLeagueEnd = false) {
       fallback: false,
     }))
 
-  // The colour rule: the lowest counted commander contributes 0.
-  const lowest = entries.at(-1)
-  if (colorPenalty && lowest) {
+  // The colour rule: the lowest counted commanders contribute 0, one per missing colour.
+  for (const lowest of colorPenalty > 0 ? entries.slice(-colorPenalty) : []) {
     lowest.label = `${lowest.label} (missing colour: counts 0)`
     lowest.mmr = 0
     lowest.contribution = 0
@@ -1407,6 +1412,7 @@ function averageCommanderMmr(playerName: string, atLeagueEnd = false) {
     settings.value.playerRating.usePeakCommanderMmrForAverage,
     slotReduction,
     colorPenalty,
+    exceptions.commanders,
   )
   return {
     value: result.averageCommanderMMR,
@@ -1953,6 +1959,8 @@ const averageCommanderMmrChartData = computed<{ labels: string[], series: Perfor
             settings.value.playerRating.missingCommanderMmr,
             settings.value.playerRating.usePeakCommanderMmrForAverage,
             calculateCommanderSlotReduction(records, games, settings.value),
+            0,
+            ratingExceptionsFor(settings.value, playerName).commanders,
           ).averageCommanderMMR
         : initialCommanderMmr
       dataByPlayer[playerName].push(averageMmr)

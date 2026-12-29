@@ -7,7 +7,7 @@ import { loadDraftLockedSets, standardSetsOnly } from '../../../utils/standardSe
 import { chosenDisplay, loadStarterSettings } from '../../../utils/starterDisplay'
 import { Settings } from '../../../models/Settings'
 import type { CardSourceOptions, EventSetOption } from '~/utils/cardSourceOptions'
-import { EVENT_SET_BOOSTERS, normalizeLeagueEvents, openEventSetEvents } from '~/utils/leagueEvents'
+import { normalizeLeagueEvents, openEventSetEvents } from '~/utils/leagueEvents'
 import { formatPurchaseDate } from '~/utils/loosterPurchases'
 import { isLoosterPending } from '~/utils/loosterWitness'
 
@@ -45,7 +45,7 @@ export default defineEventHandler(async (event): Promise<CardSourceOptions> => {
     set: entry.set,
     setName: entry.setName,
     boostersAdded: boosters.get(entry.id) ?? 0,
-    boosters: EVENT_SET_BOOSTERS,
+    boosters: entry.boosters,
   }))
   return {
     loosters,

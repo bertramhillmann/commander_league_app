@@ -42,8 +42,20 @@
     <section v-for="group in years" :key="group.year" class="sets-year" :aria-labelledby="`sets-${group.year}`">
       <h2 :id="`sets-${group.year}`" class="sets-year__title">{{ group.year }}</h2>
       <ul class="sets-year__list">
-        <li v-for="set in group.sets" :key="set.code">
+        <li v-for="set in group.sets" :key="set.key">
+          <div v-if="!set.code" class="set-tile set-tile--waiting set-tile--upcoming">
+            <span class="set-tile__symbol set-tile__symbol--none" aria-hidden="true">?</span>
+            <span class="set-tile__text">
+              <span class="set-tile__name">{{ set.name }}</span>
+              <span class="set-tile__meta">
+                <span class="set-tile__code">{{ set.unannounced ? 'Unangekündigt' : 'Kürzel folgt' }}</span>
+                <span>{{ set.month }}</span>
+              </span>
+              <span class="set-tile__waiting">{{ set.waiting }}</span>
+            </span>
+          </div>
           <a
+            v-else
             :href="scryfallSetUrl(set.code)"
             target="_blank"
             rel="noopener"
@@ -71,7 +83,7 @@
 
 <script setup lang="ts">
 import { draftLockedSets, findDraftLockedSet } from '~/utils/leagueEvents'
-import { CORE_SETS, EXPANSION_SETS, scryfallSetUrl, setSymbolUrl, STANDARD_SETS } from '~/utils/standardSets'
+import { CORE_SETS, EXPANSION_SETS, scryfallSetUrl, setSymbolUrl, STANDARD_SETS, UPCOMING_SETS } from '~/utils/standardSets'
 
 // Readable without signing in, like the rules (middleware/auth.global.ts).
 definePageMeta({ public: true })
@@ -82,7 +94,7 @@ type Kind = 'all' | 'core' | 'expansion'
 const KINDS: { id: Kind, label: string, count: number }[] = [
   { id: 'all', label: 'Alle', count: STANDARD_SETS.length },
   { id: 'core', label: 'Core Sets', count: CORE_SETS.length },
-  { id: 'expansion', label: 'Expansions', count: EXPANSION_SETS.length },
+  { id: 'expansion', label: 'Expansions', count: EXPANSION_SETS.length + UPCOMING_SETS.length },
 ]
 const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember']
 const CORE_CODES = new Set(CORE_SETS.map((set) => set.code))
@@ -94,13 +106,32 @@ const { settings, init: initLeagueSettings } = useLeagueSettings()
 const now = useLeagueClock()
 const lockedSets = computed(() => draftLockedSets(settings.value.dates, now.value))
 
-/** Newest first, as STANDARD_SETS is. */
-const sets = computed(() => STANDARD_SETS.map((set) => ({
-  ...set,
-  core: CORE_CODES.has(set.code),
-  month: MONTHS[Number(set.released.slice(5, 7)) - 1],
-  waiting: waitingText(set.code, set.released),
-})))
+/**
+ * Newest first, as STANDARD_SETS is. The year's releases without a code yet
+ * are listed too, without a link: allowed once they have their code.
+ */
+const sets = computed(() => [
+  ...UPCOMING_SETS.map((set, index) => ({
+    key: `upcoming-${index}`,
+    code: '',
+    name: set.name.replace('Universes Beyond (unannounced)', 'Universes-Beyond-Set'),
+    released: set.released,
+    core: false,
+    unannounced: set.name.includes('(unannounced)'),
+    month: MONTHS[Number(set.released.slice(5, 7)) - 1],
+    waiting: set.monthOnly
+      ? `Erscheint im ${MONTHS[Number(set.released.slice(5, 7)) - 1]} ${set.released.slice(0, 4)}`
+      : `Erscheint am ${germanDate(set.released)}`,
+  })),
+  ...STANDARD_SETS.map((set) => ({
+    ...set,
+    key: set.code,
+    core: CORE_CODES.has(set.code),
+    unannounced: false,
+    month: MONTHS[Number(set.released.slice(5, 7)) - 1],
+    waiting: waitingText(set.code, set.released),
+  })),
+].sort((left, right) => right.released.localeCompare(left.released)))
 
 const years = computed(() => {
   const typed = searchKey(query.value)
@@ -309,7 +340,25 @@ onMounted(() => initLeagueSettings())
     opacity: 0.45;
   }
 
-  &:hover,
+  // Not announced, or no code yet: no symbol to show, nothing on Scryfall to open.
+  &__symbol--none {
+    display: grid;
+    place-items: center;
+    background: none;
+    border: 1px dashed rgba($color-accent, 0.5);
+    border-radius: 50%;
+    color: $color-accent;
+    font-family: $font-family-ornament;
+    font-size: $font-size-lg;
+    -webkit-mask: none;
+    mask: none;
+  }
+
+  &--upcoming {
+    border-style: dashed;
+  }
+
+  &:is(a):hover,
   &:focus-visible {
     border-color: rgba($color-accent, 0.6);
     color: $color-text;

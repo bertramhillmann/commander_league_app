@@ -85,6 +85,7 @@ const spans = computed(() => buildLeagueProgress(settings.value, now.value))
   }
 
   // Season starts: a notch across the bar. Drafts: a gilt diamond on its lower edge.
+  // The last day to join: an ember flag on its upper edge.
   &__mark {
     position: absolute;
     z-index: 2;
@@ -96,6 +97,27 @@ const spans = computed(() => buildLeagueProgress(settings.value, now.value))
       margin-left: -1px;
       background: rgba($color-accent, 0.55);
       box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7);
+    }
+
+    // Wider than the pole, so the tooltip is easy to find.
+    &--deadline {
+      top: -8px;
+      bottom: 1px;
+      width: 12px;
+      margin-left: -1px;
+      cursor: help;
+      background: linear-gradient(90deg, $color-primary-light 0 2px, transparent 2px);
+      filter: drop-shadow(0 0 4px rgba($color-primary-light, 0.7));
+
+      &::before {
+        content: '';
+        position: absolute;
+        top: 0;
+        left: 2px;
+        border-top: 4px solid transparent;
+        border-bottom: 4px solid transparent;
+        border-left: 7px solid $color-primary-light;
+      }
     }
 
     &--draft {

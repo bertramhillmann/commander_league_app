@@ -2,13 +2,14 @@ import { computeGamePoints } from '~/utils/placements'
 import { getMissedGameLoosterPoints, roundLoosterPoints } from '~/utils/loosterPoints'
 import { formatPlayerName } from '~/utils/playerNames'
 import { leagueDayOf } from '~/utils/timeZone'
-import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
+import { commanderIdentityName, normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { countWinsAndDraws, isDrawnWin, placementShares } from '~/utils/winRate'
 import {
   buildLeagueSeasonRanges,
   getResolvedLeagueSettings,
   hasActiveSeasons,
   playerSeasonScore,
+  ratingExceptionsFor,
   setRuntimeLeagueSettings,
   type LeagueSeasonRange,
   type LeagueSettingsDocument,
@@ -279,6 +280,8 @@ export interface SeasonAverageCache {
   endsNow?: boolean
   seasons: LeagueSeasonRange[]
   timestampByGameId: Map<string, number | null>
+  /** For the seasons an admin excepted per player. */
+  settings?: ReturnType<typeof getResolvedLeagueSettings>
 }
 
 function buildSeasonAverageCache(
@@ -290,6 +293,7 @@ function buildSeasonAverageCache(
   return {
     active,
     endsNow,
+    settings: resolvedSettings,
     seasons: active ? buildLeagueSeasonRanges(resolvedSettings.seasons) : [],
     timestampByGameId: active
       ? new Map(games.map((game) => {
@@ -320,6 +324,7 @@ export function calculatePlayerSeasonAverages(
   const firstGameMs = timedRecords.length > 0
     ? Math.min(...timedRecords.map((record) => record.timestamp))
     : null
+  const excepted = new Set(ratingExceptionsFor(cache.settings, playerName).seasons)
 
   return cache.seasons.map((season) => playerSeasonScore(
     timedRecords
@@ -329,6 +334,7 @@ export function calculatePlayerSeasonAverages(
     referenceMs,
     firstGameMs,
     cache.endsNow,
+    excepted.has(season.index + 1),
   ))
 }
 
@@ -524,6 +530,8 @@ export async function computeLeagueState(
       players: (game.players ?? []).map((player: any) => ({
         ...player,
         name: normalizePlayerName(player.name),
+        // A second deck for the same commander ("Atraxa (2)") plays the same commander.
+        commander: commanderIdentityName(String(player.commander ?? '')),
       })),
     }))
     .sort(compareGamesChronological)

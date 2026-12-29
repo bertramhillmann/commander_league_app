@@ -20,7 +20,10 @@
           @input="dirty = true"
         />
         <div v-else class="rules-page__subtitle rules-page__rich-text" v-html="withValues(editableRules.subtitle)" />
-        <NuxtLink to="/rules/sets" class="rules-page__sets-link">Erlaubte Sets ansehen <span aria-hidden="true">→</span></NuxtLink>
+        <div class="rules-page__links">
+          <NuxtLink to="/rules/sets" class="rules-page__sets-link">Erlaubte Sets ansehen <span aria-hidden="true">→</span></NuxtLink>
+          <NuxtLink to="/rules/banlist" class="rules-page__sets-link">Bannliste & Game Changer <span aria-hidden="true">→</span></NuxtLink>
+        </div>
         <div v-if="isAdmin" class="rules-page__admin-actions">
           <span>{{ actionsHint }}</span>
           <div class="rules-page__admin-buttons">
@@ -54,16 +57,33 @@
             @input="dirty = true"
           />
           <div v-else-if="section.body" class="rules-section__body">
-            <template v-for="(part, partIndex) in splitAtSetRule(withValues(section.body))" :key="partIndex">
+            <template v-for="(part, partIndex) in sectionParts(index)" :key="partIndex">
+              <div v-if="part.html" class="rules-page__rich-text" v-html="part.html" />
               <!-- Right below the text that says which sets are allowed. -->
-              <NuxtLink v-if="partIndex > 0" to="/rules/sets" class="rules-section__sets">
+              <NuxtLink v-if="part.link === 'sets'" to="/rules/sets" class="rules-section__sets">
                 <span>
                   <strong>Alle {{ STANDARD_SETS.length }} erlaubten Sets</strong>
                   <small>Die Liste der App, mit Suche und Links zu Scryfall</small>
                 </span>
                 <span aria-hidden="true">→</span>
               </NuxtLink>
-              <div v-if="part" class="rules-page__rich-text" v-html="part" />
+              <!-- Right below the text about the ban list and the game changers: the season's lists, their source and date. -->
+              <div v-else-if="part.link === 'lists'" class="rules-section__lists">
+                <NuxtLink to="/rules/banlist#bannliste" class="rules-section__sets">
+                  <span>
+                    <strong>Commander-Bannliste: {{ COMMANDER_BANNED_CARDS.length }} Karten</strong>
+                    <small>Stand {{ germanDate(BANNED_LIST.asOf) }} · Quelle: Scryfall</small>
+                  </span>
+                  <span aria-hidden="true">→</span>
+                </NuxtLink>
+                <NuxtLink to="/rules/banlist#game-changer" class="rules-section__sets">
+                  <span>
+                    <strong>Game Changer: {{ GAME_CHANGER_LIST.count }} Karten</strong>
+                    <small>Stand {{ germanDate(GAME_CHANGER_LIST.asOf) }} · Quelle: Scryfall</small>
+                  </span>
+                  <span aria-hidden="true">→</span>
+                </NuxtLink>
+              </div>
             </template>
           </div>
         </article>
@@ -76,6 +96,7 @@
 <script setup lang="ts">
 import { listRuleVariables, renderRuleVariables } from '~/utils/ruleVariables'
 import { STANDARD_SETS } from '~/utils/standardSets'
+import { BANNED_LIST, COMMANDER_BANNED_CARDS, GAME_CHANGER_LIST, germanDate } from '~/utils/seasonCardLists'
 
 // Readable without signing in (middleware/auth.global.ts).
 definePageMeta({ public: true })
@@ -101,7 +122,11 @@ const defaultRules: LeagueRules = {
   subtitle: 'Limited Commander League',
   sections: [
     { title: '1. Grundkonzept', body: 'Die Commander League ist eine einjährige Commander-Liga mit starkem Limited-Fokus.\n\nJede:r Spieler:in öffnet zu Beginn ein komplettes Play-Booster-Display. Aus diesem Display wird ein 100-Karten-Commander-Deck gebaut.\n\nIm weiteren Verlauf der Liga können Decks ausschließlich durch Karten erweitert werden, die in der Liga erspielt wurden.\n\nLeitgedanke der Liga\nAlle spielen mit ähnlichen, fairen Startbedingungen.\nDecks wachsen durchs Spiel und nicht durchs Geld.\nFairness, Kreativität und langfristiger Spielspaß stehen im Vordergrund.' },
-    { title: '2. Einstiegsregelung', body: 'Der Einstieg erfolgt über ein Play-Booster-Display eines Standard Sets des letzten Jahres. Aus diesem Display wird ein Liga-Commander-Deck gebaut.\n\nAußerdem muss zum Einstieg das erste Produkt in den Preispool gegeben werden (siehe unten).\n\nSpieler:innen können bis zum 23.08. einsteigen. An diesem Tag muss das erste gültige Spiel eingetragen sein. Sonst ist kein Einstieg für das laufende Ligajahr mehr möglich.' },
+    // HTML, to link the joining deadline to its setting (utils/ruleVariables: dates.firstGameUntil).
+    { title: '2. Einstiegsregelung', body: '<p>Der Einstieg erfolgt über ein Play-Booster-Display eines Standard Sets des letzten Jahres. Aus diesem Display wird ein Liga-Commander-Deck gebaut.</p>'
+      + '<p>Außerdem muss zum Einstieg das erste Produkt in den Preispool gegeben werden (siehe unten).</p>'
+      + '<p>Spieler:innen können bis zum <span data-setting="dates.firstGameUntil.long">2. August 2027</span> einsteigen. Bis zum Ende dieses Tages muss ihr erstes gültiges Ligaspiel gespielt sein. '
+      + 'Danach kann kein Spiel mit ihnen mehr eingetragen werden, und ein Einstieg ist im laufenden Ligajahr nicht mehr möglich.</p>' },
     { title: '3. Deckbau-Regeln', body: 'Es gelten die offiziellen Deckbauregeln für constructed Commander.\n\nEs gilt die offizielle Commander Bannliste.\n\nDie Karten der offiziellen „Game-Changer“-Liste sind gebannt.' },
     { title: '4. Spielregeln', body: 'Es gelten die offiziellen Jede:r-Gegen-Jeden-Multiplayer Commander-Regeln.\n\nBei Einstimmigkeit dürfen Pauper-Commander-Regeln angewendet werden.\n\nEin Spiel ist gültig und kann angerechnet werden, sofern mind. 3 Ligamitglieder teilnehmen und nur Liga-Decks gespielt werden.\n\nEs dürfen nur 3er, 4er und 5er Commander-Runden gespielt werden.\n\nEs kann neben Paper auch in TTS oder einer anderen Onlineplattform gespielt werden.' },
     { title: '5. Kartenpool & Deckerweiterung', body: 'Erlaubte Kartenquellen:\nInitiales Play-Booster-Display\nLimited-Events der Liga (z. B. Draft, Sealed)\nKarten dürfen dem Pool nur hinzugefügt werden (z. B. durch Drafts), wenn beim jeweiligen Event mindestens 50 % der Ligamitglieder (aufgerundet) teilgenommen haben.\nBei solchen Events abwesende Ligateilnehmer:innen dürfen Booster des gespielten Sets gleicher Anzahl öffnen und ihrem Pool hinzufügen.\nPreisbooster, die im Rahmen dieser Events gewonnen werden\nLooster (siehe unten)\nKartentausch mit anderen Ligamitgliedern\n\nZusätzliche Regeln:\nExtern verkaufte Karten gelten als aus dem Liga-Pool entfernt.\nProxies sind nicht erlaubt (sollte noch einmal abgestimmt werden).\nBasic-Länder dürfen frei hinzugefügt werden.\n\nExterne Kartenquellen sind verboten, u. a.:\nCardmarket oder andere Händler\nTausch mit Nicht-Liga-Spieler:innen\nKarten aus der eigenen privaten Sammlung' },
@@ -123,21 +148,64 @@ function withValues(html: string) {
   return renderRuleVariables(html, ruleVariables.value)
 }
 
+type RuleLink = 'sets' | 'lists'
+type RulePart = { html: string, link?: RuleLink }
+
 /**
- * The text up to and including the paragraph that names the allowed set categories
- * ("Expansion sets"), and the rest: the link to the list of sets goes between them.
- * A text without such a paragraph stays whole.
+ * Where the first paragraph that passes the test ends, or -1. Inside a list the
+ * text cannot be cut in two, so a paragraph there does not count.
  */
-function splitAtSetRule(html: string) {
+function paragraphEnd(html: string, test: (paragraph: string) => boolean) {
   for (const paragraph of html.matchAll(/<p>[\s\S]*?<\/p>/g)) {
-    if (!/Expansion[\s-]Sets?\b/i.test(paragraph[0])) continue
+    if (!test(paragraph[0])) continue
     const end = paragraph.index + paragraph[0].length
     const before = html.slice(0, end)
-    // Inside a list the text cannot be cut in two.
     if ((before.match(/<[uo]l>/g)?.length ?? 0) !== (before.match(/<\/[uo]l>/g)?.length ?? 0)) continue
-    return [before, html.slice(end)]
+    return end
   }
-  return [html]
+  return -1
+}
+
+const namesSetRule = (paragraph: string) => /Expansion[\s-]Sets?\b/i.test(paragraph)
+const namesBanList = (paragraph: string) => /Bannliste/i.test(paragraph)
+const namesGameChangers = (paragraph: string) => /Game[\s-]?Changer/i.test(paragraph)
+
+/**
+ * Where the lists' link goes, once in the whole rulebook: below the paragraph that
+ * names both lists, or else the first that names one of them.
+ */
+const listsLinkAt = computed(() => {
+  const bodies = editableRules.sections.map((section) => withValues(section.body))
+  for (const test of [(paragraph: string) => namesBanList(paragraph) && namesGameChangers(paragraph),
+    (paragraph: string) => namesBanList(paragraph) || namesGameChangers(paragraph)]) {
+    for (const [section, html] of bodies.entries()) {
+      const end = paragraphEnd(html, test)
+      if (end >= 0) return { section, end }
+    }
+  }
+  return null
+})
+
+/**
+ * A rule's text in parts, each followed by the link it calls for: the list of sets
+ * below the paragraph that names the allowed set categories ("Expansion sets"),
+ * the ban list and game changers below the paragraph about them.
+ */
+function sectionParts(index: number): RulePart[] {
+  const html = withValues(editableRules.sections[index]!.body)
+  const cuts: { end: number, link: RuleLink }[] = []
+  const setsEnd = paragraphEnd(html, namesSetRule)
+  if (setsEnd >= 0) cuts.push({ end: setsEnd, link: 'sets' })
+  if (listsLinkAt.value?.section === index) cuts.push({ end: listsLinkAt.value.end, link: 'lists' })
+  cuts.sort((left, right) => left.end - right.end)
+  const parts: RulePart[] = []
+  let start = 0
+  for (const cut of cuts) {
+    parts.push({ html: html.slice(start, cut.end), link: cut.link })
+    start = cut.end
+  }
+  parts.push({ html: html.slice(start) })
+  return parts
 }
 
 onMounted(async () => {
@@ -210,7 +278,10 @@ function escapeHtml(value: string) {
 }
 .rules-section__title { display: block; width: 100%; margin: 0 0 $spacing-3; color: $color-accent; font: inherit; font-size: $font-size-lg; font-weight: $font-weight-bold; letter-spacing: .01em; }
 .rules-section__body { display: block; width: 100%; margin: 0; color: rgba($color-text, .7); font: inherit; font-size: $font-size-sm; line-height: 1.7; }
+.rules-page__links { display: flex; flex-wrap: wrap; gap: 0 $spacing-6; }
 .rules-page__sets-link { display: inline-block; margin-top: $spacing-3; font-size: $font-size-sm; font-weight: $font-weight-semibold; }
+.rules-section__lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: $spacing-3; margin: $spacing-3 0 $spacing-4; }
+.rules-section__lists .rules-section__sets { margin: 0; }
 .rules-section__sets { display: flex; align-items: center; justify-content: space-between; gap: $spacing-4; margin: $spacing-3 0 $spacing-4; padding: $spacing-3 $spacing-4; border: 1px solid rgba($color-accent, .35); background: rgba($color-accent, .06); color: $color-accent; transition: background $transition-fast, border-color $transition-fast; }
 .rules-section__sets:hover, .rules-section__sets:focus-visible { border-color: $color-accent; background: rgba($color-accent, .12); }
 .rules-section__sets small { display: block; color: $color-text-muted; font-size: $font-size-xs; }

@@ -10,7 +10,7 @@
     <template v-if="detailed">
       <span class="color-coverage__label">Colours</span>
       <span class="color-coverage__count">{{ coverage.countedCount }}/5</span>
-      <span v-if="coverage.status === 'penalized'" class="color-coverage__badge" title="A colour is missing: the lowest counted commander counts 0 MMR in the rating">Colour penalty</span>
+      <span v-if="coverage.status === 'penalized'" class="color-coverage__badge" :title="penaltyTitle">Colour penalty</span>
       <span v-else-if="coverage.status === 'complete'" class="color-coverage__badge">All colours covered</span>
       <!-- The commanders behind a colour show only on hover (or focus / tap) of its symbol. -->
       <ul class="color-coverage__list">
@@ -40,12 +40,13 @@
           :style="{ left: `${popoverPos.left}px`, top: `${popoverPos.top}px` }"
         >
           <span class="color-coverage__popover-title">{{ MAGIC_COLOR_NAMES[activeEntry.color] }}</span>
+          <span v-if="activeEntry.excepted" class="color-coverage__popover-empty">counts: exception by an admin</span>
           <template v-if="activeEntry.state === 'missing'">
             <span class="color-coverage__popover-empty">not played yet</span>
           </template>
           <template v-else>
             <span v-for="commander in activeEntry.commanders" :key="commander.name" class="color-coverage__popover-commander">
-              {{ commander.name }}<span v-if="!commander.counts" class="color-coverage__games" :aria-label="`${commander.games} of ${coverage.minimumGames} games: does not count yet`">{{ commander.games }}/{{ coverage.minimumGames }}</span>
+              {{ commander.name }}<span v-if="commander.excepted" class="color-coverage__games" :aria-label="`${commander.games} games: counts by an admin's exception`">{{ commander.games }}/{{ coverage.minimumGames }} · exception</span><span v-else-if="!commander.counts" class="color-coverage__games" :aria-label="`${commander.games} of ${coverage.minimumGames} games: does not count yet`">{{ commander.games }}/{{ coverage.minimumGames }}</span>
             </span>
           </template>
         </span>
@@ -63,7 +64,7 @@
         :style="symbolStyle"
         draggable="false"
       />
-      <span v-if="coverage.status === 'penalized'" class="color-coverage__badge" title="A colour is missing: the lowest counted commander counts 0 MMR in the rating">−MMR</span>
+      <span v-if="coverage.status === 'penalized'" class="color-coverage__badge" :title="penaltyTitle">−MMR</span>
     </template>
   </div>
 </template>
@@ -86,6 +87,13 @@ const ariaLabel = computed(() => {
   if (!coverage) return undefined
   const missing = coverage.missing.map((color) => MAGIC_COLOR_NAMES[color]).join(', ')
   return `${coverage.countedCount} of 5 colours covered${missing ? `; missing ${missing}` : ''}`
+})
+
+const penaltyTitle = computed(() => {
+  const missing = props.coverage?.missing.length ?? 0
+  return missing === 1
+    ? 'A colour is missing: the lowest counted commander counts 0 MMR in the rating'
+    : `${missing} colours are missing: the ${missing} lowest counted commanders count 0 MMR in the rating`
 })
 
 // ── Popover (detailed only): follows the cursor, flips at the viewport edges ──
