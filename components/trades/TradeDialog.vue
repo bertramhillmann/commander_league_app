@@ -943,10 +943,12 @@ $faulty-color: #e0605a;
   &--br { bottom: 8px; right: 8px; border-bottom-width: 1px; border-right-width: 1px; }
 }
 
+// Sits just left of the top-right corner bracket (8px in, 22px long) and of the
+// scrollbar track, so its hover border never crosses either.
 .trade-dialog__close {
   position: absolute;
-  top: $spacing-3;
-  right: $spacing-4;
+  top: 14px;
+  right: 36px;
   z-index: 1;
   width: 34px;
   height: 34px;

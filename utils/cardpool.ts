@@ -1086,6 +1086,8 @@ export interface CardTileDecor {
   selected?: boolean
   /** On the viewer's wantlist. */
   wanted?: boolean
+  /** Own cardpool, "wanted by others" filter: the players who have the card on their wantlist. */
+  wantedBy?: string[]
   /** The card is a game changer or combo piece of the deck on screen. */
   slotMark?: DeckSlotMark
   /** Greyed out: it cannot go into the deck being built (no slot left). */

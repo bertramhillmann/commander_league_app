@@ -61,6 +61,9 @@
         v-model:rarity="rarity"
         v-model:sort-key="sortKey"
         v-model:card-type="cardType"
+        :wanted-by-others="showWantedFilter ? wantedByOthersOn : null"
+        :wanted-count="wantedByOthersCount"
+        @update:wanted-by-others="wantedByOthersOn = $event"
         :show-sort="wantlistOpen || !selectedDeck || Boolean(building)"
         :disabled="wantlistOpen ? !wantlistCounts.total : isEmpty"
         :compact="toolbarStuck"
@@ -840,7 +843,7 @@ import {
 } from '~/services/scryfallService'
 import { formatApproxCents } from '~/utils/cardValue'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
-import type { WantlistResponse } from '~/utils/wantlist'
+import type { WantedByOthers, WantlistResponse } from '~/utils/wantlist'
 import type { ExternalDeckCheck, ExternalDeckResult } from '~/utils/cardSourceOptions'
 import {
   addToCombo,
@@ -1136,7 +1139,7 @@ const filteredEntries = computed(() => {
     manaValues: activeManaValues.value,
     cardType: cardType.value,
     tags: cardSearchTags,
-  })
+  }).filter((entry) => !wantedFilterActive.value || wantedByFor(entry).length > 0)
   if (!checklist) return entries
   // Cards of the set: by name once the set is loaded (any printing counts), and by their own printing's set.
   const order = loadedSetChecklist.value?.order
@@ -1487,8 +1490,16 @@ function decorateCard(card: CardpoolEntry): CardTileDecor {
     const owner = isOwner.value ? 'your' : `${shownPlayerName.value}'s`
     return { highlight: null, label: '', title: `${card.name}\nNot in ${owner} cardpool`, dots: [], blocked: true }
   }
-  const decor = withBannedMark(card, withComboMark(card, withGameChangerMark(card, decorateBaseCard(card))))
+  const decor = withWantedBy(card, withBannedMark(card, withComboMark(card, withGameChangerMark(card, decorateBaseCard(card)))))
   return cardType.value === 'Commander' ? withDeckCards(decor, countDeckCards.value([card]), poolOwnerLabel.value) : decor
+}
+
+/** With the "wanted by others" filter on: who wants the card, across its middle. */
+function withWantedBy(card: CardpoolEntry, decor: CardTileDecor): CardTileDecor {
+  if (!wantedFilterActive.value) return decor
+  const wantedBy = wantedByFor(card)
+  if (!wantedBy.length) return decor
+  return { ...decor, wantedBy, title: `${decor.title}\nOn the wantlist of ${wantedBy.join(', ')}` }
 }
 
 /** How many cards of this cardpool a commander's deck can choose from. */
@@ -2129,6 +2140,46 @@ watch([() => myWantlist.revision.value, () => cardpoolChange.value.seq, tradeRev
 })
 onBeforeUnmount(() => clearTimeout(wantlistReload))
 
+// ── Wanted by others (own cardpool) ──────────────────────────────────────────
+// A filter for your cards that other players have on their wantlist; each card
+// then shows who wants it.
+
+const wantedByOthersOn = ref(false)
+const wantedByOthers = ref<Record<string, string[]>>({})
+let wantedByOthersRequest = 0
+
+/** Only on the cardpool itself: not in the wantlist, a deck or deck building. */
+const showWantedFilter = computed(() => isOwner.value && !wantlistOpen.value && !selectedDeck.value && !building.value)
+const wantedFilterActive = computed(() => showWantedFilter.value && wantedByOthersOn.value)
+
+function wantedByFor(card: CardpoolEntry) {
+  return wantedByOthers.value[cardNameKey(card.name)] ?? []
+}
+
+const wantedByOthersCount = computed(() => allEntries.value.filter((entry) => wantedByFor(entry).length > 0).length)
+
+async function loadWantedByOthers() {
+  if (!import.meta.client || !isOwner.value) return
+  const request = ++wantedByOthersRequest
+  const result = await $fetch<WantedByOthers>('/api/wantlist/wanted-by-others').catch(() => null)
+  if (result && request === wantedByOthersRequest) wantedByOthers.value = result.cards
+}
+
+watch(isOwner, (owner) => {
+  wantedByOthers.value = {}
+  if (!owner) wantedByOthersOn.value = false
+  else void loadWantedByOthers()
+}, { immediate: true })
+// Another player's wantlist is not announced: load again when the filter is switched on, and when cards move.
+watch(wantedByOthersOn, (on) => { if (on) void loadWantedByOthers() })
+let wantedByOthersReload: ReturnType<typeof setTimeout> | undefined
+watch([() => cardpoolChange.value.seq, tradeRevision, () => props.data], () => {
+  if (!isOwner.value) return
+  clearTimeout(wantedByOthersReload)
+  wantedByOthersReload = setTimeout(() => void loadWantedByOthers(), 300)
+})
+onBeforeUnmount(() => clearTimeout(wantedByOthersReload))
+
 function openWantlist() {
   selectedKey.value = null
   wantlistOpen.value = true
@@ -2290,6 +2341,7 @@ function clearFilters() {
   rarity.value = 'all'
   activeColors.value = new Set()
   activeManaValues.value = new Set()
+  wantedByOthersOn.value = false
 }
 
 /** Cards of the open deck that the toolbar filters hide. */
@@ -3418,13 +3470,16 @@ $cardpool-half-max: 1040px;
 
 .cardpool {
   --cardpool-gutter: #{$spacing-8};
+  // On desktop the players rail lies over the window's right edge (PlayersWidget):
+  // both sides keep clear of it, so the manager stays centred.
+  --cardpool-side: max(var(--cardpool-gutter), calc(var(--players-rail-width, 0px) + #{$spacing-3}));
 
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: $spacing-6;
-  width: min(calc(100vw - 2 * var(--cardpool-gutter)), #{2 * $cardpool-half-max});
-  margin-left: calc(50% - min(50vw - var(--cardpool-gutter), #{$cardpool-half-max}));
+  width: min(calc(100vw - 2 * var(--cardpool-side)), #{2 * $cardpool-half-max});
+  margin-left: calc(50% - min(50vw - var(--cardpool-side), #{$cardpool-half-max}));
 
   &--with-decks {
     grid-template-columns: minmax(0, 1fr) 280px;

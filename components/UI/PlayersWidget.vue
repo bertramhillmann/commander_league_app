@@ -202,11 +202,44 @@ function showToast(message: string) {
   toastTimer = setTimeout(() => (toast.value = ''), 4000)
 }
 
-onMounted(() => document.addEventListener('pointerdown', onOutsidePointer))
+// ── Room for the rail ────────────────────────────────────────────────────────
+// The rail lies over the right edge of the window. Layouts wider than the page column
+// (the cardpools) keep clear of it with --players-rail-width on <html>: what the rail
+// takes at rest from the window's right edge, scrollbar included, so it adds to 100vw sums.
+// Opened, it is a popup over the page and the value stays as it was.
+let railObserver: ResizeObserver | null = null
+
+function publishRailWidth() {
+  if (open.value) return
+  const rect = root.value?.getBoundingClientRect()
+  const space = rect?.width ? Math.ceil(window.innerWidth - rect.left) : 0
+  document.documentElement.style.setProperty('--players-rail-width', `${space}px`)
+}
+
+watch(root, (element, previous) => {
+  if (previous) railObserver?.unobserve(previous)
+  if (element) railObserver?.observe(element)
+  publishRailWidth()
+}, { flush: 'post' })
+watch(open, publishRailWidth, { flush: 'post' })
+
+onMounted(() => {
+  document.addEventListener('pointerdown', onOutsidePointer)
+  // The window's width moves the rail between tab and portraits, and hides it on tablets.
+  window.addEventListener('resize', publishRailWidth)
+  if (typeof ResizeObserver !== 'undefined') {
+    railObserver = new ResizeObserver(publishRailWidth)
+    if (root.value) railObserver.observe(root.value)
+  }
+  publishRailWidth()
+})
 onBeforeUnmount(() => {
   clearTimeout(closeTimer)
   clearTimeout(toastTimer)
   document.removeEventListener('pointerdown', onOutsidePointer)
+  window.removeEventListener('resize', publishRailWidth)
+  railObserver?.disconnect()
+  document.documentElement.style.removeProperty('--players-rail-width')
 })
 </script>
 

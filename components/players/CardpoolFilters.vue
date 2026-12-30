@@ -278,6 +278,25 @@
         </div>
       </fieldset>
 
+      <!-- Own cardpool: only the cards other players have on their wantlist. -->
+      <fieldset v-if="wantedByOthers !== null" class="filters__group" :class="{ 'filters__group--narrowed': wantedByOthers }">
+        <legend class="filters__legend">Wanted</legend>
+        <div class="filters__symbols">
+          <button
+            type="button"
+            class="filters__pill"
+            :class="{ 'filters__pill--active': wantedByOthers }"
+            :aria-pressed="wantedByOthers"
+            :disabled="disabled"
+            title="Only your cards that other players have on their wantlist"
+            @click="emit('update:wantedByOthers', !wantedByOthers)"
+          >
+            <span aria-hidden="true">★</span>
+            By others<template v-if="wantedCount !== undefined"> · {{ wantedCount }}</template>
+          </button>
+        </div>
+      </fieldset>
+
       <div class="filters__end">
       <p
         v-if="activeCount > 0 && totalCount !== undefined && matchCount !== undefined"
@@ -356,7 +375,13 @@ const props = withDefaults(defineProps<{
   /** Game changer / combo slots of the deck on screen, and what takes them. */
   slots?: { used: number, total: number, taken: string[] } | null
   searchPlaceholder?: string
+  /** "Wanted by others" toggle (own cardpool); null hides it. */
+  wantedByOthers?: boolean | null
+  /** How many of the cards other players want, beside the toggle. */
+  wantedCount?: number
 }>(), {
+  wantedByOthers: null,
+  wantedCount: undefined,
   cardType: 'all',
   showSort: true,
   disabled: false,
@@ -372,6 +397,7 @@ const emit = defineEmits<{
   'update:rarity': [value: CardpoolRarity | 'all']
   'update:sortKey': [value: CardpoolSortKey]
   'update:cardType': [value: CardpoolTypeFilter | 'all']
+  'update:wantedByOthers': [value: boolean]
 }>()
 
 const TYPE_PLURALS: Record<CardpoolTypeFilter, string> = {
@@ -406,7 +432,7 @@ const rarityOptions: Array<{ key: CardpoolRarity, label: string }> = [
 
 const activeCount = computed(() =>
   props.colors.size + props.manaValues.size + (props.rarity === 'all' ? 0 : 1) + (props.query.trim() ? 1 : 0)
-    + (props.cardType === 'all' ? 0 : 1),
+    + (props.cardType === 'all' ? 0 : 1) + (props.wantedByOthers ? 1 : 0),
 )
 
 // ── Layout: a crowded bar tidies up, and the bar can fold away ───────────────
@@ -649,6 +675,7 @@ function clearAll() {
   emit('update:manaValues', new Set())
   emit('update:rarity', 'all')
   emit('update:cardType', 'all')
+  if (props.wantedByOthers) emit('update:wantedByOthers', false)
 }
 </script>
 

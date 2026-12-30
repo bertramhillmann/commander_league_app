@@ -47,6 +47,12 @@ export interface WantlistEntry {
   reserved?: boolean
 }
 
+/** The signed-in player's cards that are on other players' wantlists. */
+export interface WantedByOthers {
+  /** cardNameKey → the active players who want that card, by name. */
+  cards: Record<string, string[]>
+}
+
 /**
  * A player's wantlist. Their own: every card, with who owns it. Someone
  * else's: only the cards on it that the viewer owns, to offer them.

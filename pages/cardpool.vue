@@ -617,6 +617,12 @@ $sticky-top: calc(#{$menu-bottom} + #{$spacing-3});
 
 .page--cardpool {
   max-width: 2080px;
+
+  // Wider than other pages: keep clear of the players rail at the window's right edge
+  // (PlayersWidget). Smaller screens have no rail and keep the page's own padding.
+  @media (min-width: #{$breakpoint-lg + 1px}) {
+    padding-inline: max(#{$spacing-8}, calc(var(--players-rail-width, 0px) + #{$spacing-3}));
+  }
 }
 
 .pool {

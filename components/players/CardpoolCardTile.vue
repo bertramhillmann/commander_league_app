@@ -56,6 +56,11 @@
       <span v-if="trade" class="card-tile__trade" :class="{ 'card-tile__trade--low': slotMark }" :title="title">⇄ {{ trade }}</span>
       <span v-if="entry.setCode && !$slots.actions" class="card-tile__set">{{ entry.setCode.toUpperCase() }}</span>
 
+      <span v-if="wantedBy.length" class="card-tile__wanted-by" :title="title">
+        <span class="card-tile__wanted-by-label">★ Wanted by</span>
+        <span class="card-tile__wanted-by-names">{{ wantedBy.join(', ') }}</span>
+      </span>
+
       <span v-if="deckCards !== undefined" class="card-tile__deck-cards" :title="title">
         <strong>{{ deckCards }}</strong>
         <span>{{ deckCards === 1 ? 'card' : 'cards' }}</span>
@@ -100,6 +105,8 @@ const props = withDefaults(defineProps<{
   selected?: boolean
   /** On the viewer's wantlist. */
   wanted?: boolean
+  /** Players who have the card on their wantlist (own cardpool, "wanted by others" filter). */
+  wantedBy?: string[]
   /** Game changer or combo piece of the deck on screen. */
   slotMark?: DeckSlotMark
   /** Greyed out: it cannot go into the deck (no slot left). */
@@ -116,6 +123,7 @@ const props = withDefaults(defineProps<{
   trade: '',
   selected: false,
   wanted: false,
+  wantedBy: () => [],
   slotMark: undefined,
   blocked: false,
   deckCards: undefined,
@@ -421,6 +429,50 @@ $slot-color: #c79bff;
     letter-spacing: 0.08em;
     text-transform: uppercase;
   }
+}
+
+// Who wants the card: a dark band across the middle, the names in gilt. Sized by the card's width.
+.card-tile__wanted-by {
+  container-type: inline-size;
+  position: absolute;
+  top: 50%;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 5px 8px;
+  transform: translateY(-50%);
+  border: solid rgba($color-accent-light, 0.75);
+  border-width: 1px 0;
+  background: rgba(14, 10, 6, 0.9);
+  box-shadow: 0 0 18px rgba(0, 0, 0, 0.85), 0 0 12px -4px rgba($color-accent, 0.6);
+  font-family: $font-family-ui;
+  line-height: 1.15;
+  text-align: center;
+  pointer-events: none;
+}
+
+.card-tile__wanted-by-label {
+  color: $color-text-muted;
+  font-size: clamp(0.55rem, 6.5cqw, 0.8rem);
+  font-weight: $font-weight-bold;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.card-tile__wanted-by-names {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  max-width: 100%;
+  color: $color-accent-light;
+  font-size: clamp(0.75rem, 10cqw, 1.3rem);
+  font-weight: $font-weight-bold;
+  overflow-wrap: anywhere;
 }
 
 .card-tile__name {

@@ -83,6 +83,7 @@
               <span v-if="row.decor?.deckCards !== undefined" class="card-list__flag">{{ row.decor.deckCards }} {{ row.decor.deckCards === 1 ? 'card' : 'cards' }}</span>
               <span v-if="row.decor?.trade" class="card-list__flag card-list__flag--trade">⇄ {{ row.decor.trade }}</span>
               <span v-if="row.decor?.wanted" class="card-list__flag card-list__flag--trade" title="On your wantlist">★ Wanted</span>
+              <span v-if="row.decor?.wantedBy?.length" class="card-list__flag card-list__flag--trade" title="On their wantlist">★ {{ row.decor.wantedBy.join(', ') }}</span>
             </span>
             <span v-if="row.decor?.dots?.length" class="card-list__dots">
               <span
@@ -392,7 +393,7 @@ function onWindowResize() {
 // every render of its own (each hover, for one), which must not re-measure.
 const layoutSignature = computed(() => visibleGroups.value.map((group) => [
   group.name,
-  isCollapsed(group.name) ? 'collapsed' : group.rows.map((row) => `${row.entry.id}:${row.decor?.label ?? ''}:${row.decor?.trade ?? ''}:${row.decor?.wanted ? 1 : 0}`).join(','),
+  isCollapsed(group.name) ? 'collapsed' : group.rows.map((row) => `${row.entry.id}:${row.decor?.label ?? ''}:${row.decor?.trade ?? ''}:${row.decor?.wanted ? 1 : 0}:${row.decor?.wantedBy?.join(',') ?? ''}`).join(','),
 ].join('|')).join('\n'))
 
 watch(layoutSignature, () => nextTick(updateColumnLayout))

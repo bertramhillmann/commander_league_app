@@ -2489,6 +2489,8 @@ function openMenu(card: TableCard, event: MouseEvent) {
 // moved up or left as far as needed. A resize is seen before the page is painted, so they
 // never show cut off first.
 const cardMenuEl = ref<HTMLElement>()
+// Declared here, not with the library menu below: keepOnScreen reads it during setup.
+const libraryMenu = ref<{ x: number, y: number }>()
 const libraryMenuEl = ref<HTMLElement>()
 const handMenuEl = ref<HTMLElement>()
 function keepOnScreen(el: Ref<HTMLElement | undefined>, spot: () => { x: number, y: number } | undefined) {
@@ -2603,7 +2605,6 @@ function nudge() {
 
 // ── Library menu: right-click your library ──────────────────────────────────
 
-const libraryMenu = ref<{ x: number, y: number }>()
 // Basic lands left in your library, as the server counts them.
 const libraryBasics = computed(() => state.value?.basics ?? [])
 // Drawing, scrying and searching wait until the cards owed to the bottom after a mulligan are put there.
