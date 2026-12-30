@@ -1673,6 +1673,35 @@ function fanOut(list: TableCard[]) {
   })
 }
 
+// The wheel over your hand makes all its cards larger or smaller, on your screen only, and a
+// middle click there puts them back to their usual size. The fan grows upwards over your
+// battlefield rather than pushing the board aside. Kept for every game in this browser.
+const HAND_SCALE_KEY = 'lcl-hand-scale'
+const HAND_SCALE_MIN = 0.6
+const HAND_SCALE_MAX = 2.4
+const handScale = ref(1)
+onMounted(() => {
+  const saved = Number(localStorage.getItem(HAND_SCALE_KEY))
+  if (Number.isFinite(saved) && saved > 0) handScale.value = Math.min(HAND_SCALE_MAX, Math.max(HAND_SCALE_MIN, saved))
+})
+watch(handScale, (scale) => {
+  try {
+    if (scale === 1) localStorage.removeItem(HAND_SCALE_KEY)
+    else localStorage.setItem(HAND_SCALE_KEY, String(scale))
+  } catch {
+    // Storage blocked: the size still holds until the page reloads.
+  }
+})
+function scaleHand(event: WheelEvent) {
+  if (!event.deltaY) return
+  event.preventDefault()
+  const next = handScale.value * Math.exp(-event.deltaY * 0.0014)
+  handScale.value = Math.round(Math.min(HAND_SCALE_MAX, Math.max(HAND_SCALE_MIN, next)) * 1000) / 1000
+}
+function resetHandScale() {
+  handScale.value = 1
+}
+
 // A big hand squeezes together so it always fits its column, and Pass turn beside it stays
 // on screen: --fit-overlap is the least overlap that makes every card fit.
 const handFan = ref<HTMLElement>()
@@ -1700,8 +1729,9 @@ const fitOverlap = computed(() => {
   const count = hand.value.length
   const width = fanCardWidth.value
   if (count < 2 || !width || !fanRoom.value) return 0
-  // Leave room for the outer cards' tilt and for a hovered card growing.
-  const room = fanRoom.value - width * 0.6
+  // Leave room for the outer cards' tilt and for a hovered card growing. A resized hand has
+  // the column's width in its own, scaled units.
+  const room = fanRoom.value / handScale.value - width * 0.6
   return Math.min(0.92, Math.max(0, (count * width - room) / ((count - 1) * width)))
 })
 
@@ -2460,6 +2490,7 @@ onBeforeUnmount(() => {
             <p>Right-click another player's name or portrait to chat with them or aim an emote at them · <kbd>Enter</kbd> opens the chat</p>
             <p><kbd>E</kbd> emotes, then <kbd>1</kbd>–<kbd>9</kbd> · <kbd>P</kbd> or middle-click pings the spot under your pointer for everyone</p>
             <p>Drag cards between zones and seats · drag within your hand to reorder it</p>
+            <p>Wheel over your hand to make its cards larger or smaller · middle-click it for the usual size</p>
             <p>Drag your library to move its top card · right-click it to shuffle, scry, surveil or search for a basic land</p>
             <p><kbd>Ctrl</kbd>+<kbd>C</kbd> copy the hovered card · <kbd>Ctrl</kbd>+<kbd>V</kbd> put a copy on your battlefield</p>
             <p>Hover a card and click <kbd>+</kbd> on its right edge to create its token</p>
@@ -2655,7 +2686,11 @@ onBeforeUnmount(() => {
 
         <!-- The fan stays centred in the middle column and squeezes together rather than grow out of it. -->
         <div ref="handFan" class="hand-fan" :class="{ 'hand-fan--discarding': randomDiscard }">
-          <div class="hand-fan__cards" :style="{ '--fit-overlap': fitOverlap.toFixed(3) }">
+          <div
+            class="hand-fan__cards" :class="{ 'hand-fan__cards--scaled': handScale !== 1 }"
+            :style="{ '--fit-overlap': fitOverlap.toFixed(3), '--hand-scale': handScale }"
+            @wheel="scaleHand" @mousedown.middle.prevent="resetHandScale"
+          >
             <div
               v-for="(slot, index) in opening ? [] : fan" :key="slot.card.id" class="hand-fan__slot"
               :class="{
@@ -4215,6 +4250,17 @@ kbd {
   position: relative;
   display: flex;
   align-items: flex-end;
+  transform-origin: 50% 100%;
+  transition: transform 120ms ease-out;
+
+  // Resized with the wheel: grows up from its foot, over your battlefield. The scale makes
+  // the fan a layer of its own, so a raised card stays in front of the selection bar only
+  // when the whole fan comes forward while you point at it.
+  &--scaled {
+    transform: scale(var(--hand-scale, 1));
+
+    &:is(:hover, :focus-within) { z-index: 40; }
+  }
 }
 
 .hand-fan__slot {
