@@ -24,8 +24,6 @@ const props = defineProps<{
   playmat?: string
   // Battlefield cards picked with the selection rectangle or Ctrl-click.
   selected?: ReadonlySet<string>
-  // The zones folded into one narrow column, each pile showing only its top card.
-  compact?: boolean
   // Labelled rectangles this player drew on their battlefield.
   areas?: TableArea[]
   // The card being dragged right now, dimmed where it was picked up.
@@ -52,7 +50,6 @@ const emit = defineEmits<{
   dragTop: [event: DragEvent]
   // Right-clicking your own library: shuffle, scry, surveil, search for a basic land.
   libraryMenu: [event: MouseEvent]
-  compact: [value: boolean]
   token: [card: TableCard, token: CardToken]
   areaEdit: [area: TableArea]
   areaDelete: [id: string]
@@ -103,11 +100,12 @@ const sleeveOf = useSleeveOf()
 const sleeve = computed(() => sleeveOf(props.player.key))
 const field = computed(() => props.cards.filter(card => card.zone === 'battlefield' && card.controller === props.player.key))
 const ZONE_ORDER = ['command', 'graveyard', 'exile'] as const
-const SHORT: Record<PlayZone, string> = { ...PLAY_ZONES, command: 'Command', graveyard: 'Graveyard' }
+// Short enough for the narrow zone column.
+const SHORT: Record<PlayZone, string> = { ...PLAY_ZONES, command: 'Command' }
 const piles = computed(() => ZONE_ORDER.map((zone) => {
   const cards = props.cards.filter(card => card.zone === zone && card.owner === props.player.key).reverse()
-  // Folded piles show only the newest card; the count and the list still cover the whole pile.
-  return { zone, cards, shown: props.compact ? cards.slice(0, 1) : cards }
+  // A pile shows only its newest card; the count and the list still cover the whole pile.
+  return { zone, cards, shown: cards.slice(0, 1) }
 }))
 // Commander names with their current tax, when the commander card is visible to you.
 const commanderLine = computed(() => props.player.commanders.map((commander) => {
@@ -244,7 +242,7 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
 <template>
   <section
     class="seat" :data-seat="player.key"
-    :class="{ 'seat--top': top, 'seat--headless': headless, 'seat--zones-left': zones === 'left', 'seat--current': current, 'seat--out': player.conceded, 'seat--self': mine, 'seat--blue': felt === 'blue', 'seat--slate': felt === 'slate', 'seat--ember': felt === 'ember', 'seat--compact': compact }"
+    :class="{ 'seat--top': top, 'seat--headless': headless, 'seat--zones-left': zones === 'left', 'seat--current': current, 'seat--out': player.conceded, 'seat--self': mine, 'seat--blue': felt === 'blue', 'seat--slate': felt === 'slate', 'seat--ember': felt === 'ember' }"
   >
     <header v-if="!headless" class="seat__head">
       <div
@@ -336,8 +334,7 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
       </Transition>
     </div>
 
-    <!-- The dock keeps the collapsed column's width; expanded zones float over the battlefield's
-         edge so opening them never resizes the boards. -->
+    <!-- One narrow column beside the battlefield: command zone, library, graveyard, exile. -->
     <div class="seat__dock">
     <div class="seat__zones">
       <section
@@ -348,10 +345,10 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
         }]"
         @dragover.prevent @drop.prevent.stop="emit('drop', $event, pile.zone, player.key)"
       >
-        <h3 v-if="pile.zone === 'command'">{{ compact ? SHORT[pile.zone] : PLAY_ZONES[pile.zone] }} <span>{{ pile.cards.length }}</span></h3>
+        <h3 v-if="pile.zone === 'command'">{{ SHORT[pile.zone] }}</h3>
         <h3 v-else>
           <button type="button" class="zone__open" :title="`Show ${displayName(player.name)}'s ${PLAY_ZONES[pile.zone].toLowerCase()} in order`" @click.stop="emit('view', pile.zone, player.key)">
-            {{ compact ? SHORT[pile.zone] : PLAY_ZONES[pile.zone] }} <span>{{ pile.cards.length }}</span>
+            {{ SHORT[pile.zone] }}
           </button>
         </h3>
         <div class="zone__cards">
@@ -366,6 +363,7 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
             @dragstart="cancelHold(); emit('drag', card, $event)" @token="emit('token', card, $event)"
           />
           <span v-if="!pile.cards.length" class="zone__empty" />
+          <span v-if="pile.zone !== 'command'" class="zone__count">{{ pile.cards.length }}</span>
         </div>
       </section>
       <section
@@ -373,10 +371,10 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
         @dragover.prevent @drop.prevent.stop="emit('drop', $event, 'library', player.key)"
         @contextmenu.prevent.stop="mine && canPlay && emit('libraryMenu', $event)"
       >
-        <h3 v-if="!mine || !canPlay">Library <span>{{ player.libraryCount }}</span></h3>
+        <h3 v-if="!mine || !canPlay">Library</h3>
         <h3 v-else>
           <button type="button" class="zone__open" title="Show your library in order" @click.stop="emit('view', 'library', player.key)">
-            Library <span>{{ player.libraryCount }}</span>
+            Library
           </button>
         </h3>
         <div class="zone__cards">
@@ -399,16 +397,9 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
             </template>
           </component>
           <span v-else class="zone__empty" :data-library="player.key" />
+          <span class="zone__count">{{ player.libraryCount }}</span>
         </div>
       </section>
-      <button
-        type="button" class="seat__compact" :aria-pressed="Boolean(compact)"
-        :title="compact ? 'Expand the zones' : 'Collapse the zones into one narrow column'"
-        :aria-label="compact ? 'Expand the zones' : 'Collapse the zones'"
-        @click.stop="emit('compact', !compact)"
-      >
-        <span aria-hidden="true">{{ (zones === 'left') === Boolean(compact) ? '›' : '‹' }}</span><template v-if="!compact"> Collapse</template>
-      </button>
     </div>
     </div>
   </section>
@@ -691,7 +682,7 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   container-type: size;
   --card-w: clamp(30px, min(20cqh, 11cqw), 140px);
   // Only visible where the battlefield is larger than the play area.
-  outline: 1px dashed rgba($color-accent, 0.32);
+  outline: 1px dashed rgba($color-accent, 0.1);
   outline-offset: -1px;
   // Dims the felt outside the play area.
   box-shadow: 0 0 0 100vmax var(--felt-dim);
@@ -875,18 +866,17 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   // Above the battlefield, so the expanded zones can lie over its edge.
   z-index: 4;
   // On the cloth, dimmed like the felt outside the play area: part of the table, not of the
-  // battlefield. The column is 6px wider than its cards and has no gap to the battlefield, so
-  // its cards are 14px larger than they used to be in the same width. Where the seat is too
-  // short for four piles that large, they shrink to what fits (the reserve is the labels,
-  // the toggle and the name plate).
-  --dock-reserve: 236px;
-  --card-w: clamp(26px, max(9cqh, min(9cqh + 14px, (100cqh - var(--dock-reserve)) / 5.6)), 68px);
-  width: calc(var(--card-w) + 6px);
+  // battlefield. The cards keep 8px of cloth on either side. Where the seat is too short for
+  // four piles that large, they shrink to what fits (the reserve is the labels and the name
+  // plate).
+  --dock-reserve: 164px;
+  --card-w: clamp(26px, max(9cqh, min(9cqh + 16px, (100cqh - var(--dock-reserve)) / 5.6)), 70px);
+  width: calc(var(--card-w) + 16px);
   min-height: 0;
   background: var(--felt-dim);
 }
 
-.seat--headless .seat__dock { --dock-reserve: 186px; }
+.seat--headless .seat__dock { --dock-reserve: 114px; }
 
 .seat__field { isolation: isolate; }
 
@@ -945,144 +935,35 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   }
 }
 
+// The piles fill the column, command zone over library, each showing only its top card.
 .seat__zones {
-  --card-w: clamp(30px, 12cqh, 82px);
-  position: absolute;
-  top: 0;
-  right: 0;
-  display: grid;
-  grid-template-areas: 'command library' 'graveyard graveyard' 'exile exile' 'toggle toggle';
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-content: start;
-  gap: 4px;
-  width: clamp(150px, 25cqw, 300px);
-  max-height: 100%;
-  padding: 4px;
-  overflow: hidden auto;
-  scrollbar-width: thin;
-  // The same cloth, a shade darker, so it reads as the table and still hides the cards under it.
-  background: linear-gradient(rgba(0, 0, 0, 0.4), rgba(0, 0, 0, 0.4)), var(--felt);
-  border: 1px solid rgba($color-accent, 0.3);
-  box-shadow: -10px 0 24px -8px rgba(0, 0, 0, 0.85);
-  transform-origin: right center;
-  animation: zones-open 0.14s ease-out;
-}
-
-.seat--zones-left .seat__zones {
-  right: auto;
-  left: 0;
-  transform-origin: left center;
-  box-shadow: 10px 0 24px -8px rgba(0, 0, 0, 0.85);
-}
-
-@keyframes zones-open {
-  from { opacity: 0; transform: scaleX(0.9); }
-}
-
-.seat--zones-left .seat__zones {
-  grid-template-areas: 'library command' 'graveyard graveyard' 'exile exile' 'toggle toggle';
-  grid-template-columns: auto minmax(0, 1fr);
-}
-
-.seat__compact {
-  grid-area: toggle;
-  justify-self: end;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 0;
-  padding: 2px 7px;
-  border: 1px solid rgba($color-accent, 0.22);
-  border-radius: $border-radius-md;
-  background: rgba(3, 3, 3, 0.5);
-  color: $color-text-muted;
-  @include ui-label(0.62rem);
-  white-space: nowrap;
-  cursor: var(--cursor-pointer, pointer);
-  transition: border-color $transition-fast, color $transition-fast;
-
-  span { font-size: 0.85rem; line-height: 1; }
-
-  &:hover {
-    border-color: $color-accent;
-    color: $color-accent-light;
-  }
-
-  .seat--zones-left & { justify-self: start; }
-}
-
-// Collapsed: the zones keep their side of the battlefield but shrink to one narrow column,
-// command zone over library, each pile showing only its top card.
-.seat.seat--compact .seat__zones {
-  --card-w: inherit;
-  position: static;
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  width: 100%;
   height: 100%;
-  max-height: none;
-  padding: 0;
-  background: none;
-  border: 0;
-  box-shadow: none;
-  animation: none;
-
-  .zone--command { order: -2; }
-  .zone--library { order: -1; }
-
-  .zone {
-    flex: none;
-    padding: 3px 3px 4px;
-    // No frame: the empty piles' dashed outlines and the labels mark the zones well enough.
-    border: 0;
-
-    h3 {
-      flex-direction: column;
-      align-items: center;
-      gap: 0;
-      margin-bottom: 2px;
-      font-size: clamp(0.48rem, calc(var(--card-w) * 0.15), 0.62rem);
-      letter-spacing: 0.04em;
-      text-align: center;
-    }
-  }
-
-  .zone__open {
-    flex-direction: column;
-    align-items: center;
-    gap: 0;
-  }
-
-  .zone__cards { justify-content: center; }
-
-  .zone__deck { margin-right: 0; }
-
-  .seat__compact {
-    order: 99;
-    justify-content: center;
-    align-self: stretch;
-    padding: 2px 0;
-  }
+  overflow: hidden auto;
+  scrollbar-width: none;
 }
 
 .zone {
+  flex: none;
   min-width: 0;
-  padding: 3px 5px 5px;
-  border: 1px solid rgba($color-accent, 0.12);
+  // No frame: the empty piles' dashed outlines and the labels mark the zones well enough.
+  padding: 3px 8px 4px;
 
   h3 {
     display: flex;
-    justify-content: space-between;
-    gap: 4px;
-    margin: 0 0 3px;
+    flex-direction: column;
+    align-items: center;
+    margin: 0 0 2px;
     color: $color-text-muted;
     @include ui-label(0.62rem);
+    font-size: clamp(0.48rem, calc(var(--card-w) * 0.15), 0.62rem);
+    letter-spacing: 0.04em;
     line-height: 1.4;
+    text-align: center;
     // No plate behind the text: a dark halo keeps it readable on felt and mats.
     text-shadow: 0 0 3px rgba(0, 0, 0, 0.95), 0 1px 2px rgba(0, 0, 0, 0.9);
-
-    span { color: $color-accent; }
   }
 
   // Held down: a gilt ring grows around the pile until it is selected.
@@ -1098,16 +979,14 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
     box-shadow: 0 0 0 1px $color-accent-light, 0 0 16px 2px rgba($color-accent, 0.6);
   }
 
-  &--command { grid-area: command; }
-  &--library { grid-area: library; }
-  &--graveyard { grid-area: graveyard; }
-  &--exile { grid-area: exile; }
+  &--command { order: -2; }
+  &--library { order: -1; }
 }
 
 .zone__open {
   display: flex;
-  justify-content: space-between;
-  gap: 4px;
+  flex-direction: column;
+  align-items: center;
   width: 100%;
   padding: 0;
   border: 0;
@@ -1122,7 +1001,9 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
 }
 
 .zone__cards {
+  position: relative;
   display: flex;
+  justify-content: center;
   min-height: calc(var(--card-w) * 1.397);
   overflow-x: auto;
   scrollbar-width: thin;
@@ -1135,6 +1016,23 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
 
     &:is(:hover, :focus-visible) { z-index: 99; }
   }
+}
+
+// The pile's size, written on the pile itself. The pointer goes through it to the card.
+.zone__count {
+  position: absolute;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: $color-accent-light;
+  font-family: $font-family-ui;
+  font-size: clamp(0.8rem, calc(var(--card-w) * 0.3), 1.35rem);
+  font-weight: $font-weight-semibold;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 3px rgba(0, 0, 0, 0.95), 0 1px 3px rgba(0, 0, 0, 0.9);
+  pointer-events: none;
 }
 
 // The library holds a single deck, which needs room to riffle.
@@ -1164,7 +1062,6 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
 
   width: var(--card-w);
   height: calc(var(--card-w) * 1.397);
-  margin-right: 4px;
   border-radius: calc(var(--card-w) * 0.05);
   box-shadow: 1px 1px 0 #1a1612, 2px 2px 0 #0b0a08, 3px 3px 0 #1a1612, 4px 4px 0 #0b0a08, 4px 6px 10px rgba(0, 0, 0, 0.8);
 

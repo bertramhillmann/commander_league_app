@@ -412,8 +412,6 @@ const felt = ref<TableFelt>('green')
 const showMats = ref(true)
 // Cards across the table face their owners, upside down to you, as when you play in paper.
 const turnOpponents = ref(false)
-// Zones start folded into a narrow column; these seats' zones you opened, by player key.
-const expandedSeats = ref<string[]>([])
 // Sound effects: on unless you turn them off, at the volume you set.
 const sounds = ref(true)
 const soundVolume = ref(0.6)
@@ -434,21 +432,16 @@ onMounted(() => {
     if (typeof saved.music === 'boolean') music.value = saved.music
     if (typeof saved.emotes === 'boolean') showEmotes.value = saved.emotes
     if (typeof saved.musicVolume === 'number' && saved.musicVolume >= 0 && saved.musicVolume <= 1) musicVolume.value = saved.musicVolume
-    if (Array.isArray(saved.expandedSeats)) expandedSeats.value = saved.expandedSeats.filter((key: unknown) => typeof key === 'string').slice(0, 50)
   } catch {
     // Unreadable settings fall back to the defaults.
   }
 })
-watch([felt, showMats, turnOpponents, expandedSeats, sounds, soundVolume, music, musicVolume, showEmotes], () => {
+watch([felt, showMats, turnOpponents, sounds, soundVolume, music, musicVolume, showEmotes], () => {
   localStorage.setItem(VIEW_KEY, JSON.stringify({
-    felt: felt.value, showMats: showMats.value, turnOpponents: turnOpponents.value, expandedSeats: expandedSeats.value, sounds: sounds.value, soundVolume: soundVolume.value,
+    felt: felt.value, showMats: showMats.value, turnOpponents: turnOpponents.value, sounds: sounds.value, soundVolume: soundVolume.value,
     music: music.value, musicVolume: musicVolume.value, emotes: showEmotes.value,
   }))
 })
-function setCompact(player: TablePlayer, compact: boolean) {
-  const others = expandedSeats.value.filter(key => key !== player.key)
-  expandedSeats.value = compact ? others : [...others, player.key].slice(-50)
-}
 // Your own mat always shows; other players' only while you want to see them.
 function playmatOf(player: TablePlayer) {
   return player.key === you.value || showMats.value ? player.playmat : undefined
@@ -1115,7 +1108,7 @@ function measurePlayArea() {
   measureHandReach()
 }
 watch(playRatio, () => nextTick(measureHandReach))
-watch(() => [Boolean(state.value), players.value.map(player => player.key).join(), expandedSeats.value.join()], async () => {
+watch(() => [Boolean(state.value), players.value.map(player => player.key).join()], async () => {
   if (!import.meta.client) return
   await nextTick()
   fieldObserver?.disconnect()
@@ -2577,9 +2570,8 @@ onBeforeUnmount(() => {
                   v-for="(player, index) in row" :key="player.key" :top="rowIndex === 0" :mirrored="rowIndex === 0" :turned="turnOpponents && rowIndex === 0" :headless="player.key === you"
                   :zones="zoneSide(row, index)" :player="player" :you="you" :cards="cards"
                   :current="state.turn === player.key" :can-play="canPlay" :felt="felt" :playmat="playmatOf(player)" :selected="selected"
-                  :compact="!expandedSeats.includes(player.key)" :land-bottom="landBottom(player.key)" :areas="areasOf(player.key)" :dragging-id="dragging?.id" :lifted="remoteLifted" :still="stillCards" :tokens-of="tokensOf"
+                  :land-bottom="landBottom(player.key)" :areas="areasOf(player.key)" :dragging-id="dragging?.id" :lifted="remoteLifted" :still="stillCards" :tokens-of="tokensOf"
                   :upkeep="player.key === you ? upkeepReminder : undefined"
-                  @compact="setCompact(player, $event)"
                   @menu="openMenu" @hover="hover" @drag="startDrag" @drop="drop" @view="viewFromSeat" @drag-top="startTopDrag" @library-menu="openLibraryMenu" @select-pile="selectPile" @player-menu="openPlayerMenu"
                   @token="createTokenFrom" @area-edit="editArea" @area-delete="act({ type: 'areaDelete', id: $event })"
                   @area-move="(id, x, y) => act({ type: 'areaMove', id, x, y })"

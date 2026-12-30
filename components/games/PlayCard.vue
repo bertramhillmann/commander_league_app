@@ -163,6 +163,10 @@ function untiltFoil(event: PointerEvent) {
   transition: transform 150ms ease-out;
 }
 
+// The sheen stops drifting while the face may tilt: a running animation inside the 3D turn makes
+// Chrome raster the face at the card's unscaled size, so a raised, enlarged hand card turns pixelated.
+.table-card:hover :deep(.foil-sheen__foil) { animation: none; }
+
 @media (prefers-reduced-motion: reduce) {
   .table-card__face { transition: none; }
 }

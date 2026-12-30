@@ -54,8 +54,11 @@ defineProps<{ tilted?: boolean }>()
     transition: opacity 300ms ease-out;
   }
 
+  // No drift while the sheen follows the pointer: a running animation inside a 3D-tilted card
+  // makes Chrome raster the whole face at its unscaled size, so a zoomed card turns pixelated.
   *:hover > &--tilted &__foil {
     opacity: 0.5;
+    animation: none;
   }
 
   *:hover > &--tilted &__glare {
