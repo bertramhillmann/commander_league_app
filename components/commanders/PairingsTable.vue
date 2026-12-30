@@ -192,8 +192,8 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { useImageCache } from '~/composables/useImageCache'
-import { getPlayerCommanderMetrics } from '~/composables/useLeagueState'
-import { getCommanderTierFromMMR, type CommanderMMRTier } from '~/composables/useCommanderMMR'
+import { groupCommanderRecords, summarizeCommanderRecords } from '~/utils/league/engine'
+import { getCommanderTierFromMMR } from '~/composables/useCommanderMMR'
 import { formatAveragePoints } from '~/utils/averagePoints'
 import { formatLoosterPoints } from '~/utils/loosterPoints'
 import { formatPlayerName } from '~/utils/playerNames'
@@ -228,43 +228,25 @@ const availablePlayers = computed(() =>
     .sort((a, b) => a.localeCompare(b)),
 )
 
-function playerCommanderMmr(playerName: string, commanderName: string) {
-  const records = Object.values(gameRecords.value[playerName] ?? {})
-    .filter((record) => record.commander === commanderName)
-  return records.at(-1)?.commanderMMRAfter ?? 0
-}
-
-function playerCommanderPeakMmr(playerName: string, commanderName: string) {
-  const records = Object.values(gameRecords.value[playerName] ?? {})
-    .filter((record) => record.commander === commanderName)
-
-  return records.reduce((peak, record) =>
-    Math.max(peak, record.commanderMMRBefore ?? 0, record.commanderMMRAfter ?? 0),
-  0)
-}
-
-function playerCommanderTier(playerName: string, commanderName: string): CommanderMMRTier | null {
-  const mmr = playerCommanderMmr(playerName, commanderName)
-  return mmr > 0 ? getCommanderTierFromMMR(mmr) : null
-}
-
-const pairingTable = computed(() => {
-  const rows = Object.entries(gameRecords.value).flatMap(([playerName, recordsMap]) => {
-    if (selectedPlayerFilter.value && playerName !== selectedPlayerFilter.value) return []
+const pairingRows = computed(() =>
+  Object.entries(gameRecords.value).flatMap(([playerName, recordsMap]) => {
     if (isDormant(playerName)) return []
-    const byCommander = new Set(Object.values(recordsMap).map((record) => record.commander))
+    const byCommander = groupCommanderRecords(Object.values(recordsMap))
 
-    return Array.from(byCommander).flatMap((commanderName) => {
-      const metrics = getPlayerCommanderMetrics(playerName, commanderName, gameRecords.value)
+    return Array.from(byCommander).flatMap(([commanderName, records]) => {
+      const metrics = summarizeCommanderRecords(records)
       if (!metrics) return []
+      const commanderMMR = records.at(-1)?.commanderMMRAfter ?? 0
+      const peakCommanderMMR = records.reduce((peak, record) =>
+        Math.max(peak, record.commanderMMRBefore ?? 0, record.commanderMMRAfter ?? 0), 0)
 
       return {
         key: `${playerName}::${commanderName}`,
         playerName,
         commanderName,
-        commanderMMR: playerCommanderMmr(playerName, commanderName),
-        peakCommanderMMR: playerCommanderPeakMmr(playerName, commanderName),
-        commanderTier: playerCommanderTier(playerName, commanderName),
+        commanderMMR,
+        peakCommanderMMR,
+        commanderTier: commanderMMR > 0 ? getCommanderTierFromMMR(commanderMMR) : null,
         totalPoints: metrics.totalFinalPoints,
         gamesPlayed: metrics.plays,
         totalLosses: metrics.totalLosses,
@@ -273,9 +255,13 @@ const pairingTable = computed(() => {
         totalLPoints: metrics.totalLPoints,
       }
     })
-  })
+  }),
+)
 
-  return rows
+const pairingTable = computed(() => {
+  const player = selectedPlayerFilter.value
+  return pairingRows.value
+    .filter((row) => !player || row.playerName === player)
     .sort((a, b) => {
       const direction = sortDirection.value === 'desc' ? -1 : 1
       const delta = a[sortKey.value] - b[sortKey.value]
@@ -292,7 +278,7 @@ watch(selectedPlayerFilter, () => {
 })
 
 watch(
-  () => pairingTable.value.map((row) => row.commanderName),
+  () => pairingRows.value.map((row) => row.commanderName),
   async (commanders) => {
     const names = [...new Set(commanders)].filter(Boolean)
     if (!names.length) {

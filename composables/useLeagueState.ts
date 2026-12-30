@@ -71,6 +71,7 @@ let pendingLeagueInit: Promise<void> | null = null
 // One computation per app instance instead of one per component that calls
 // useLeagueState() (tooltips used to rebuild the full standings on every hover).
 const sharedComputeds = new WeakMap<NuxtApp, {
+  allLeagueRecords: ComputedRef<PlayerGameRecord[]>
   standings: ComputedRef<LeagueStanding[]>
   allStandings: ComputedRef<LeagueStanding[]>
   leagueEndStandings: ComputedRef<LeagueStanding[]>
@@ -139,12 +140,11 @@ export function useLeagueState() {
       progress.value = { current: 0, total: 0 }
 
       try {
-        await initLeagueSettings(force)
-
         const [rawGames, rosterEntries, savedCommanderTitles] = await Promise.all([
           $fetch<RawLeagueGame[]>('/api/games'),
           $fetch<{ name: string; dormant: boolean }[]>('/api/players', { query: { details: 1 } }),
           $fetch<SavedCommanderTitle[]>('/api/commander-titles').catch(() => []),
+          initLeagueSettings(force),
         ])
         // Every player, dormant ones included: their old games are replayed like any other.
         const roster = rosterEntries.map((entry) => entry.name)
@@ -181,6 +181,7 @@ export function useLeagueState() {
   let shared = sharedComputeds.get(nuxtApp)
   if (!shared) {
     shared = effectScope(true).run(() => {
+      const allLeagueRecords = computed(() => Object.values(gameRecords.value).flatMap((records) => Object.values(records)))
       const dormantKeys = computed(() => new Set<string>(dormantPlayers.value.map((name) => normalizeDeckIdentityKey(name))))
       const resolvedSettings = computed(() => getResolvedLeagueSettings(rawSettings.value))
       const standingsContext = computed(() => ({
@@ -215,11 +216,11 @@ export function useLeagueState() {
         standingsContext.value,
         { atLeagueEnd: true, colorPenaltyPlayers: penalizedPlayers.value },
       )))
-      return { standings, allStandings, leagueEndStandings, dormantKeys }
+      return { standings, allStandings, leagueEndStandings, dormantKeys, allLeagueRecords }
     })!
     sharedComputeds.set(nuxtApp, shared)
   }
-  const { standings, allStandings, leagueEndStandings, dormantKeys } = shared
+  const { standings, allStandings, leagueEndStandings, dormantKeys, allLeagueRecords } = shared
 
   /** True for a player an admin set dormant: shown with their old games, but in no table. */
   function isDormant(playerName: string) {
@@ -251,6 +252,7 @@ export function useLeagueState() {
     players,
     commanders,
     gameRecords,
+    allLeagueRecords,
     leagueSnapshots,
     commanderTitleSelections,
     /** The current league's players only: dormant players are left out and the rest ranked without them. */

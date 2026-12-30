@@ -235,7 +235,7 @@ const emit = defineEmits<{
   (e: 'open-game', gameId: string): void
 }>()
 
-const { gameRecords, games, commanderTitleSelections, standings } = useLeagueState()
+const { allLeagueRecords, gameRecords, games, commanderTitleSelections, standings } = useLeagueState()
 
 // Commander titles are hidden for now; flip this to bring them back.
 const showCommanderTitles = false
@@ -264,7 +264,6 @@ const titlePreview = reactive<{
 const PREVIEW_OFFSET_X = 18
 const PREVIEW_OFFSET_Y = 18
 const chronologicalGames = computed(() => [...games.value].sort(compareGamesChronological))
-const allLeagueRecords = computed(() => Object.values(gameRecords.value).flatMap((records) => Object.values(records)))
 const gamesById = computed(() => new Map(games.value.map((game) => [game.gameId, game])))
 
 const rankedEntries = computed<PairStats[]>(() => {

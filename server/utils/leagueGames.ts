@@ -19,7 +19,11 @@ export type LeagueGameScope =
 
 export async function loadLeagueGameScope(): Promise<LeagueGameScope> {
   const doc = await Settings.findOne({ key: 'league' }).lean()
-  const settings = getResolvedLeagueSettings(doc ? toPublicSettings(doc) : null)
+  return resolveLeagueGameScope(doc ? toPublicSettings(doc) : null)
+}
+
+function resolveLeagueGameScope(rawSettings: LeagueComputationInput['rawSettings']): LeagueGameScope {
+  const settings = getResolvedLeagueSettings(rawSettings)
   if (settings.demo.enabled && settings.demo.year !== null) {
     return { kind: 'demo', year: settings.demo.year }
   }
@@ -43,13 +47,14 @@ export function filterGamesToScope<T extends { date?: unknown }>(games: T[], sco
 
 /** What the browser replays the league from (composables/useLeagueState), for replaying it on the server. */
 export async function loadLeagueInput() {
-  const [doc, scope, players, savedCommanderTitles] = await Promise.all([
+  const [doc, players, savedCommanderTitles] = await Promise.all([
     Settings.findOne({ key: 'league' }).lean(),
-    loadLeagueGameScope(),
     Player.find({}).sort({ name: 1 }).select('name dormant').lean(),
     Decklist.find({ selectedTitle: { $exists: true, $nin: ['', null] } })
       .select('playerName playerNameKey commanderName commanderNameKey selectedTitle -_id').lean(),
   ])
+  const rawSettings = doc ? toPublicSettings(doc) : null
+  const scope = resolveLeagueGameScope(rawSettings)
   const games = await Game.find({ hidden: { $ne: true }, ...leagueScopeQuery(scope) }, { 'players.decklist': 0 })
     .sort({ gameId: 1 }).lean()
 
@@ -58,7 +63,7 @@ export async function loadLeagueInput() {
     rawGames: JSON.parse(JSON.stringify(filterGamesToScope(games, scope))) as RawLeagueGame[],
     roster: players.map((player) => player.name),
     savedCommanderTitles: savedCommanderTitles as SavedCommanderTitle[],
-    rawSettings: doc ? toPublicSettings(doc) : null,
+    rawSettings,
   }
   return { input, players }
 }

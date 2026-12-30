@@ -132,7 +132,6 @@ const stackLayers = computed(() => Array.from({ length: stackDepth.value }, (_, 
 $maybe-color: #6fa8d6;
 $faulty-color: #e0605a;
 $slot-color: #c79bff;
-$card-radius: unquote("4.5% / 3.2%");
 
 .card-tile {
   --deck-color: #{$color-accent};

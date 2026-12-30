@@ -33,96 +33,81 @@ export interface PlacementTimelineRange {
   endLabel: string
 }
 
+interface CommanderTimelines {
+  timeline: PlacementTimelinePoint[]
+  mmrTimeline: CommanderMMRTimelinePoint[]
+}
+
+export function buildPlayerCommanderTimelines(
+  games: ProcessedGame[],
+  records: Record<string, PlayerGameRecord>,
+) {
+  const byCommander = new Map<string, CommanderTimelines>()
+  for (const game of games) {
+    const record = records[game.gameId]
+    if (!record) continue
+    let charts = byCommander.get(record.commander)
+    if (!charts) {
+      charts = { timeline: [], mmrTimeline: [] }
+      byCommander.set(record.commander, charts)
+    }
+    appendGame(charts.timeline, game, record, charts.mmrTimeline)
+  }
+  return byCommander
+}
+
 export function buildCommanderPlacementTimeline(
   games: ProcessedGame[],
   gameRecords: Record<string, Record<string, PlayerGameRecord>>,
   playerName: string,
   commanderName: string,
 ): PlacementTimelinePoint[] {
-  let previousTier: CommanderMMRTier | null = null
   const timeline: PlacementTimelinePoint[] = []
-  let gamesWithCommander = 0
-
+  const records = gameRecords[playerName]
   for (const game of games) {
-    const targetRecord = gameRecords[playerName]?.[game.gameId]
-    if (!targetRecord || targetRecord.commander !== commanderName) continue
-
-    gamesWithCommander += 1
-    const tier = getCommanderTierFromMMR(targetRecord.commanderMMRAfter)
-
-    let tierChange: 'rise' | 'drop' | null = null
-    if (previousTier) {
-      const previousRank = COMMANDER_MMR_TIER_RANK[previousTier]
-      const nextRank = COMMANDER_MMR_TIER_RANK[tier]
-      if (nextRank < previousRank) tierChange = 'rise'
-      if (nextRank > previousRank) tierChange = 'drop'
-    }
-
-    timeline.push({
-      gameId: game.gameId,
-      dateMs: new Date(game.date).getTime(),
-      dateLabel: formatGameDate(game.date),
-      placement: targetRecord.placement,
-      playerCount: targetRecord.playerCount,
-      gamesWithCommander,
-      tier,
-      tierLabel: commanderMmrTierLabel(tier),
-      tierChange,
-      projectedTier: null,
-      projectedTierLabel: null,
-    })
-
-    previousTier = tier
+    const record = records?.[game.gameId]
+    if (record?.commander === commanderName) appendGame(timeline, game, record)
   }
-
   return timeline
 }
 
-export function buildCommanderMMRTimeline(
-  games: ProcessedGame[],
-  gameRecords: Record<string, Record<string, PlayerGameRecord>>,
-  playerName: string,
-  commanderName: string,
-): CommanderMMRTimelinePoint[] {
-  let previousTier: CommanderMMRTier | null = null
-  const timeline: CommanderMMRTimelinePoint[] = []
+const gameDateFormatter = new Intl.DateTimeFormat('de-DE', {
+  day: '2-digit',
+  month: '2-digit',
+  year: '2-digit',
+})
 
-  for (const game of games) {
-    const targetRecord = gameRecords[playerName]?.[game.gameId]
-    if (!targetRecord || targetRecord.commander !== commanderName) continue
-
-    const tier = getCommanderTierFromMMR(targetRecord.commanderMMRAfter)
-    let tierChange: "rise" | "drop" | null = null
-
-    if (previousTier) {
-      const previousRank = COMMANDER_MMR_TIER_RANK[previousTier]
-      const nextRank = COMMANDER_MMR_TIER_RANK[tier]
-      if (nextRank < previousRank) tierChange = "rise"
-      if (nextRank > previousRank) tierChange = "drop"
-    }
-
-    timeline.push({
-      gameId: game.gameId,
-      dateMs: new Date(game.date).getTime(),
-      dateLabel: formatGameDate(game.date),
-      mmr: targetRecord.commanderMMRAfter,
-      delta: targetRecord.commanderMMRDelta,
-      tier,
-      tierLabel: commanderMmrTierLabel(tier),
-      tierChange,
-    })
-
-    previousTier = tier
+function appendGame(
+  timeline: PlacementTimelinePoint[],
+  game: ProcessedGame,
+  record: PlayerGameRecord,
+  mmrTimeline?: CommanderMMRTimelinePoint[],
+) {
+  const tier = getCommanderTierFromMMR(record.commanderMMRAfter)
+  const previous = timeline.at(-1)?.tier
+  const change = previous ? COMMANDER_MMR_TIER_RANK[previous] - COMMANDER_MMR_TIER_RANK[tier] : 0
+  const tierChange: PlacementTimelinePoint['tierChange'] = change > 0 ? 'rise' : change < 0 ? 'drop' : null
+  const date = new Date(game.date)
+  const common = {
+    gameId: game.gameId,
+    dateMs: date.getTime(),
+    dateLabel: Number.isNaN(date.getTime()) ? 'Invalid Date' : gameDateFormatter.format(date),
+    tier,
+    tierLabel: commanderMmrTierLabel(tier),
+    tierChange,
   }
-
-  return timeline
-}
-
-function formatGameDate(date: string | Date) {
-  return new Date(date).toLocaleDateString('de-DE', {
-    day: '2-digit',
-    month: '2-digit',
-    year: '2-digit',
+  timeline.push({
+    ...common,
+    placement: record.placement,
+    playerCount: record.playerCount,
+    gamesWithCommander: timeline.length + 1,
+    projectedTier: null,
+    projectedTierLabel: null,
+  })
+  mmrTimeline?.push({
+    ...common,
+    mmr: record.commanderMMRAfter,
+    delta: record.commanderMMRDelta,
   })
 }
 

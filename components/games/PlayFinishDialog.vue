@@ -258,7 +258,6 @@ onMounted(() => form.value?.querySelector<HTMLInputElement>('input')?.focus())
 </template>
 
 <style lang="scss" scoped>
-$card-radius: unquote("4.5% / 3.2%");
 
 .finish {
   position: fixed;

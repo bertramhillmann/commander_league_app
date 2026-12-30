@@ -79,7 +79,7 @@ const props = defineProps<{
   commanderName: string
 }>()
 
-const { commanders, gameRecords, games, commanderTitleSelections, standings } = useLeagueState()
+const { commanders, allLeagueRecords, gameRecords, games, commanderTitleSelections, standings } = useLeagueState()
 
 // Commander titles are hidden for now; flip this to bring them back.
 const showCommanderTitles = false
@@ -123,7 +123,7 @@ const commanderTitle = computed(() =>
     commanderName: props.commanderName,
     commanderRecords: commanderRecords.value,
     playerRecords: Object.values(gameRecords.value[props.playerName] ?? {}),
-    allRecords: Object.values(gameRecords.value).flatMap((entry) => Object.values(entry)),
+    allRecords: allLeagueRecords.value,
     games: [...games.value].sort(compareGamesChronological),
     standings: standings.value,
   }, commanderTitleSelections.value[normalizeDeckIdentityKey(props.playerName)]?.[normalizeDeckIdentityKey(props.commanderName)]).displayTitle,

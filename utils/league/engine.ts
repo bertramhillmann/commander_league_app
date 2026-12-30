@@ -362,23 +362,47 @@ export function getPlayerCommanderMetrics(
   commanderName: string,
   gameRecords: Record<string, Record<string, PlayerGameRecord>>,
 ): PlayerCommanderMetrics | null {
-  const records = getPlayerCommanderRecords(playerName, commanderName, gameRecords)
-  if (records.length === 0) return null
+  return summarizeCommanderRecords(getPlayerCommanderRecords(playerName, commanderName, gameRecords))
+}
 
+export function groupCommanderRecords(records: PlayerGameRecord[]) {
+  const groups = new Map<string, PlayerGameRecord[]>()
+  for (const record of records) {
+    const group = groups.get(record.commander)
+    if (group) group.push(record)
+    else groups.set(record.commander, [record])
+  }
+  return groups
+}
+
+export function summarizeCommanderRecords(records: PlayerGameRecord[]): PlayerCommanderMetrics | null {
   const plays = records.length
-  const first = records.filter((record) => record.placement === 1).length
-  const second = records.filter((record) => record.placement === 2).length
-  const last = records.filter((record) => record.placement === record.playerCount).length
-  const totalBasePoints = round3(records.reduce((sum, record) => sum + record.basePoints, 0))
-  const totalFinalPoints = round3(records.reduce((sum, record) => sum + record.finalPoints, 0))
-  const totalLPoints = roundLoosterPoints(records.reduce((sum, record) => sum + record.lPoints, 0))
-  const totalLosses = records.filter((record) => record.basePoints === 0).length
-  const avgBasePoints = plays > 0 ? round3(totalBasePoints / plays) : 0
-  const avgPlacement = plays > 0
-    ? Math.round((records.reduce((sum, record) => sum + record.placement, 0) / plays) * 100) / 100
-    : 0
-  const bestGame = Math.max(...records.map((record) => record.basePoints), 0)
-  const winRate = plays > 0 ? Math.round((first / plays) * 100) : 0
+  if (!plays) return null
+
+  let first = 0
+  let second = 0
+  let last = 0
+  let totalLosses = 0
+  let bestGame = 0
+  let totalBasePoints = 0
+  let totalFinalPoints = 0
+  let looster = 0
+  let placements = 0
+  for (const record of records) {
+    if (record.placement === 1) first++
+    if (record.placement === 2) second++
+    if (record.placement === record.playerCount) last++
+    if (record.basePoints === 0) totalLosses++
+    bestGame = Math.max(bestGame, record.basePoints)
+    totalBasePoints += record.basePoints
+    totalFinalPoints += record.finalPoints
+    looster += record.lPoints
+    placements += record.placement
+  }
+  const totalLPoints = roundLoosterPoints(looster)
+  const avgBasePoints = totalBasePoints / plays
+  const avgPlacement = Math.round((placements / plays) * 100) / 100
+  const winRate = Math.round((first / plays) * 100)
 
   return {
     plays,
@@ -450,13 +474,13 @@ export function getPlayerCommanderPerformanceEdgeMetrics(
   return {
     withGames,
     withoutGames,
-    withAvg: round3(withAvg),
-    withoutAvg: round3(withoutAvg),
-    rawEdge: round3(rawEdge),
-    weightedEdge: round3(weightedEdge),
-    confidence: round3(confidence),
-    pickRate: round3(pickRate),
-    importanceScore: round3(importanceScore),
+    withAvg,
+    withoutAvg,
+    rawEdge,
+    weightedEdge,
+    confidence,
+    pickRate,
+    importanceScore,
     hasLowCommanderSample: withGames < 5,
     hasLowPoolSample,
     isReliable: !hasLowPoolSample,
@@ -685,9 +709,9 @@ export async function computeLeagueState(
       }
 
       const ps = playerMap[p.name]
-      ps.totalPoints = round3(ps.totalPoints + finalPoints)
+      ps.totalPoints += finalPoints
       ps.totalLPoints = roundLoosterPoints(ps.totalLPoints + adjustedLPoints)
-      ps.totalBasePoints = round3(ps.totalBasePoints + p.points)
+      ps.totalBasePoints += p.points
       if (p.placement === 1) {
         // A shared 1st place is a draw: neither a win nor a loss.
         if (isDrawnWin({ placement: p.placement, placementShare: shares.get(p.placement) })) {
@@ -700,8 +724,8 @@ export async function computeLeagueState(
       ps.gamesPlayed++
 
       const cs = commanderMap[commanderId]
-      cs.totalPoints = round3(cs.totalPoints + finalPoints)
-      cs.totalBasePoints = round3(cs.totalBasePoints + p.points)
+      cs.totalPoints += finalPoints
+      cs.totalBasePoints += p.points
       cs.totalLPoints = roundLoosterPoints(cs.totalLPoints + adjustedLPoints)
       cs.gamesPlayed++
       if (p.placement === 1) cs.wins++
@@ -768,10 +792,6 @@ export async function computeLeagueState(
       return acc
     }, {}),
   }
-}
-
-function round3(n: number): number {
-  return n
 }
 
 function yieldToEventLoop() {

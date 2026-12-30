@@ -786,10 +786,11 @@
 <script setup lang="ts">
 import { RATING_FACTOR_COLORS } from '~/utils/ratingFactorColors'
 import { podDiffSummary, POD_DIFF_TITLE, ratingFactorPoints } from '~/utils/ratingFactorPoints'
+import { groupCommanderRecords, summarizeCommanderRecords } from '~/utils/league/engine'
 import { compareGamesChronological, getPlayerCommanderPerformanceEdgeMetrics, getPlayerCommanderMetrics } from '~/composables/useLeagueState'
 import { useAuth } from '~/composables/useAuth'
 import { cardIdentifierKey, fetchCardsByIdentifiers, fetchCardsByName, fetchSetByCode, getCardImageUrl, type ScryfallCard, type ScryfallCardIdentifier } from '~/services/scryfallService'
-import { buildCommanderMMRTimeline, buildCommanderPlacementTimeline, type CommanderMMRTimelinePoint, type PlacementTimelinePoint, type PlacementTimelineRange } from '~/utils/commanderTimeline'
+import { buildPlayerCommanderTimelines, type CommanderMMRTimelinePoint, type PlacementTimelinePoint, type PlacementTimelineRange } from '~/utils/commanderTimeline'
 import { buildPlayerLeagueTimeline } from '~/utils/playerLeagueTimeline'
 import { buildAverageCommanderMmrTimeline } from '~/utils/averageCommanderMmrTimeline'
 import {
@@ -851,7 +852,7 @@ function closeGameModal() {
   openGameModalId.value = null
 }
 
-const { games, commanders, players, gameRecords, leagueSnapshots, commanderTitleSelections, standings, allStandings, isDormant } = useLeagueState()
+const { games, commanders, players, allLeagueRecords, gameRecords, leagueSnapshots, commanderTitleSelections, standings, allStandings, isDormant } = useLeagueState()
 const colorCoverage = usePlayerColorCoverage()
 const playerColorCoverage = computed(() => colorCoverage.value.get(playerId.value) ?? null)
 const { preloadCommanderImages, getCachedCommanderImage } = useImageCache()
@@ -1597,44 +1598,34 @@ function getTimeframeFilteredGameRecords(playerName: string, range: PlacementTim
 // Kept separate from commanderRows so its array references stay stable when only
 // commanderTimeframes changes — the chart relies on reference equality of `points`
 // to know whether its own drag-selection is still valid.
-const commanderChartTimelines = computed(() => {
-  const names = new Set(allRecords.value.map((r) => r.commander))
-  const map: Record<string, { timeline: PlacementTimelinePoint[]; mmrTimeline: CommanderMMRTimelinePoint[] }> = {}
-  for (const name of names) {
-    map[name] = {
-      timeline: buildCommanderPlacementTimeline(chronologicalGames.value, gameRecords.value, playerId.value, name),
-      mmrTimeline: buildCommanderMMRTimeline(chronologicalGames.value, gameRecords.value, playerId.value, name),
-    }
-  }
-  return map
-})
+const commanderChartTimelines = computed(() =>
+  buildPlayerCommanderTimelines(chronologicalGames.value, gameRecords.value[playerId.value] ?? {}),
+)
+
+const recordsByCommander = computed(() => groupCommanderRecords(allRecords.value))
 
 const commanderRows = computed((): CommanderRow[] => {
-  const byCommander: Record<string, typeof allRecords.value> = {}
-  for (const r of allRecords.value) {
-    if (!byCommander[r.commander]) byCommander[r.commander] = []
-    byCommander[r.commander].push(r)
-  }
-
-  return Object.entries(byCommander).map(([name, records]) => {
+  return Array.from(recordsByCommander.value).map(([name, records]) => {
     const timeframe: PlacementTimelineRange | null = commanderTimeframes[name] ?? null
     const effectiveGameRecords = timeframe
       ? getTimeframeFilteredGameRecords(playerId.value, timeframe)
       : gameRecords.value
-    const metrics = getPlayerCommanderMetrics(playerId.value, name, effectiveGameRecords)
+    const metrics = timeframe
+      ? getPlayerCommanderMetrics(playerId.value, name, effectiveGameRecords)
+      : summarizeCommanderRecords(records)
     if (!metrics) return null
     const edgeMetrics = getPlayerCommanderPerformanceEdgeMetrics(playerId.value, name, effectiveGameRecords)
     const mmr = records[records.length - 1]?.commanderMMRAfter ?? 0
     const mmrTier = getCommanderTierFromMMR(mmr)
     const mmrTierLabel = commanderMmrTierLabel(mmrTier)
-    const { timeline, mmrTimeline } = commanderChartTimelines.value[name] ?? { timeline: [], mmrTimeline: [] }
+    const { timeline, mmrTimeline } = commanderChartTimelines.value.get(name) ?? { timeline: [], mmrTimeline: [] }
     const peakMmr = mmrTimeline.reduce((peak, point) => Math.max(peak, point.mmr), mmr)
     const titleSummary = getCommanderTitleSummary({
       playerName: playerId.value,
       commanderName: name,
       commanderRecords: records,
       playerRecords: allRecords.value,
-      allRecords: Object.values(gameRecords.value).flatMap((entry) => Object.values(entry)),
+      allRecords: allLeagueRecords.value,
       games: chronologicalGames.value,
       standings: standings.value,
     }, getCommanderSelectedTitleId(name))

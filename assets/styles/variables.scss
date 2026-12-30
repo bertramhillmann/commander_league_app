@@ -1,3 +1,5 @@
+@use "sass:list";
+
 // =============================================================================
 // LCL 2027: "Black & Gilt"
 // Near-black stone, gilded hairlines and gold lettering, with blood red as the
@@ -377,3 +379,6 @@ $tier-silver-min:         0.7; // silver: 0.7 – 1.2× avg
     color: $color-accent;
   }
 }
+
+// Elliptical corners of printed cards.
+$card-radius: list.slash(4.5%, 3.2%);

@@ -192,7 +192,7 @@ const { displayName } = usePlayerNames()
 const route = useRoute()
 const commanderName = computed(() => route.params.commanderName as string)
 
-const { games, commanders, players, gameRecords, commanderTitleSelections, standings } = useLeagueState()
+const { games, commanders, players, allLeagueRecords, gameRecords, commanderTitleSelections, standings } = useLeagueState()
 
 // Commander titles are hidden for now; flip this to bring them back.
 const showCommanderTitles = false
@@ -303,7 +303,7 @@ const playerRows = computed((): PlayerRow[] => {
       commanderName: name,
       commanderRecords: cmdRecords,
       playerRecords: Object.values(gameRecords.value[playerName] ?? {}),
-      allRecords: Object.values(gameRecords.value).flatMap((entry) => Object.values(entry)),
+      allRecords: allLeagueRecords.value,
       games: chronologicalGames.value,
       standings: standings.value,
     }, commanderTitleSelections.value[normalizeDeckIdentityKey(playerName)]?.[normalizeDeckIdentityKey(name)])

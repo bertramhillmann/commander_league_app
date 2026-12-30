@@ -125,7 +125,6 @@ const othersShown = computed(() => (Object.keys(BAN_CATEGORY_LABELS) as (keyof t
 
 <style lang="scss" scoped>
 $banned-color: #e0605a;
-$card-radius: unquote("4.5% / 3.2%");
 
 .banlist-note {
   max-width: 46rem;

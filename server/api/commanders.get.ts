@@ -4,14 +4,8 @@ import { commanderIdentityName } from '~/utils/deckLinks'
 
 export default defineEventHandler(async () => {
   await connectToDatabase()
-  const games = await Game.find({}, { 'players.commander': 1, _id: 0 }).lean()
-
-  const names = new Set<string>()
-  for (const game of games) {
-    for (const player of game.players) {
-      if (player.commander) names.add(commanderIdentityName(player.commander))
-    }
-  }
+  const commanders = await Game.distinct<string, string>('players.commander')
+  const names = new Set(commanders.filter(Boolean).map((name) => commanderIdentityName(name)))
 
   return [...names].sort((a, b) => a.localeCompare(b))
 })
