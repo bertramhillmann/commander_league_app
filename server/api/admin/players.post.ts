@@ -1,3 +1,4 @@
+import { scheduleRole } from '../../discord/roles'
 import { findPlayerLogin, noStore, parsePlayerLogins, requireAdminSession } from '../../utils/playerAuth'
 import { generateTemporaryPassword, hashPassword } from '../../utils/passwords'
 import { Player } from '../../models/Player'
@@ -51,6 +52,7 @@ export default defineEventHandler(async (event) => {
     { $set: { passwordHash: await hashPassword(temporaryPassword), mustChangePassword: true, passwordChangedAt: new Date() } },
     { upsert: true },
   )
+  scheduleRole(nameKey)
   console.info(`[Auth] ${admin.user} added the player ${name}`)
   return { ok: true, name, temporaryPassword }
 })

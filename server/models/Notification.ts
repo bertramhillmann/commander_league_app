@@ -20,7 +20,7 @@ export interface INotification {
 const NotificationSchema = new Schema<INotification>({
   recipientKey: { type: String, required: true },
   sourceEventId: { type: String, required: true },
-  type: { type: String, enum: ['trade.created', 'trade.updated', 'announcement', 'admin.log', 'cardpool.reviewed', 'date.reminder', 'season.started', 'prize-pool.reminder', 'shop.return-requested', 'shop.return-reviewed', 'looster.witness-requested', 'looster.witness-reviewed', 'placement.changed', 'discord.invited', 'game.submitted', 'game.reviewed', 'game-night.reminder', 'wantlist.gained', 'cross-trade.created', 'cross-trade.updated', 'play.open-lobby'], required: true },
+  type: { type: String, enum: ['trade.created', 'trade.updated', 'announcement', 'admin.log', 'cardpool.reviewed', 'date.reminder', 'season.started', 'prize-pool.reminder', 'shop.return-requested', 'shop.return-reviewed', 'looster.witness-requested', 'looster.witness-reviewed', 'placement.changed', 'discord.invited', 'game.submitted', 'game.reviewed', 'game-night.reminder', 'game-night.registered', 'wantlist.gained', 'cross-trade.created', 'cross-trade.updated', 'play.open-lobby'], required: true },
   title: { type: String, required: true },
   message: { type: String, required: true },
   tradeId: String,

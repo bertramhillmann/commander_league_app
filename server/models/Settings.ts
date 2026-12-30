@@ -55,11 +55,6 @@ export interface ISettings extends Document {
   }
   /** Draft / sealed events and free dates: see utils/leagueEvents.ts. */
   dates?: Partial<LeagueEvents>
-  /**
-   * The league's Discord server (utils/discord.ts). Not part of the public
-   * /api/settings: signed-in players get it from /api/discord.
-   */
-  discord?: { url?: string }
   /** Demonstration mode: show the games of league `year` instead of the league window. */
   demo?: {
     enabled?: boolean
@@ -88,7 +83,6 @@ const SettingsSchema = new Schema<ISettings>(
     shopCards: { type: Schema.Types.Mixed, default: undefined },
     starter: { type: Schema.Types.Mixed, default: undefined },
     dates: { type: Schema.Types.Mixed, default: undefined },
-    discord: { type: Schema.Types.Mixed, default: undefined },
     demo: { type: Schema.Types.Mixed, default: undefined },
     ratingExceptions: { type: Schema.Types.Mixed, default: undefined },
     bannedSets: { type: [String], default: undefined },

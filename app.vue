@@ -82,6 +82,7 @@ if (import.meta.server && usesLeagueShell(route.path)) {
 if (import.meta.client) {
   onMounted(startChat)
   onMounted(startRealtimeNotifications)
+  onMounted(startLiveLeagueData)
   onMounted(startPushNotifications)
   watch(
     () => route.path,

@@ -1,5 +1,5 @@
 import { GameNight } from '../../../models/GameNight'
-import { assertActivePlayer, formatGameNight, gameNightIdParam, readGameNightTime } from '../../../utils/gameNights'
+import { assertActivePlayer, formatGameNight, gameNightIdParam, readGameNightTime, tellProposer } from '../../../utils/gameNights'
 import { requirePlayerSession } from '../../../utils/playerAuth'
 import { leagueToday } from '~/utils/timeZone'
 
@@ -27,5 +27,6 @@ export default defineEventHandler(async (event) => {
     { new: true },
   ).lean()
   if (!updated) throw createError({ statusCode: 409, statusMessage: 'Could not register, please try again' })
+  if (!changed) await tellProposer(updated, session.user, session.userKey)
   return formatGameNight(updated)
 })

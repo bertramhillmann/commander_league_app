@@ -1,5 +1,5 @@
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
-import type { AppNotification, RealtimeEvent } from '~/utils/realtime'
+import { LEAGUE_TOPICS, type AppNotification, type LeagueTopic, type RealtimeEvent } from '~/utils/realtime'
 
 let sendToServer: (payload: object) => boolean = () => false
 
@@ -17,13 +17,15 @@ export function useRealtimeNotifications() {
   const cardpoolChange = useState<{ playerKey: string, seq: number }>('realtime:cardpool-change', () => ({ playerKey: '', seq: 0 }))
   /** Keys (normalizeDeckIdentityKey) of the players connected right now. */
   const onlinePlayers = useState<string[]>('realtime:online-players', () => [])
+  // Bumped per topic when games, pending games, league settings or game nights change (league.changed).
+  const leagueRevision = useState<Record<LeagueTopic, number>>('realtime:league-revision', () => Object.fromEntries(LEAGUE_TOPICS.map((topic) => [topic, 0])) as Record<LeagueTopic, number>)
 
   async function dismiss(id: string) {
     await $fetch('/api/notifications/' + id, { method: 'PATCH' })
     notifications.value = notifications.value.filter(item => item.id !== id)
   }
 
-  return { notifications, tradeRevision, loosterRevision, cardpoolChange, onlinePlayers, dismiss }
+  return { notifications, tradeRevision, loosterRevision, cardpoolChange, onlinePlayers, leagueRevision, dismiss }
 }
 
 /**
@@ -51,7 +53,7 @@ function showSystemNotification(item: AppNotification, text: (value: string) => 
 
 export function startRealtimeNotifications() {
   const { user } = useAuth()
-  const { notifications, tradeRevision, loosterRevision, cardpoolChange, onlinePlayers } = useRealtimeNotifications()
+  const { notifications, tradeRevision, loosterRevision, cardpoolChange, onlinePlayers, leagueRevision } = useRealtimeNotifications()
   const { revision: crossTradeRevision } = useCrossTrade()
   const { displayName, setDisplayName, withDisplayNames } = usePlayerNames()
 
@@ -70,8 +72,15 @@ export function startRealtimeNotifications() {
     let reconnect: ReturnType<typeof setTimeout> | undefined
     let attempts = 0
     let alive = false
+    let connectedBefore = false
     // The first sync brings what was unread already; anything after it is news.
     let synced = false
+
+    function bumpLeague(topics: readonly LeagueTopic[]) {
+      const next = { ...leagueRevision.value }
+      for (const topic of topics) next[topic]++
+      leagueRevision.value = next
+    }
 
     function receive(items: AppNotification[], isNews: boolean) {
       if (stopped) return
@@ -114,6 +123,9 @@ export function startRealtimeNotifications() {
       connection.onopen = () => {
         attempts = 0
         alive = true
+        // Back after a lost connection: whatever changed meanwhile was not announced.
+        if (connectedBefore) bumpLeague(LEAGUE_TOPICS)
+        connectedBefore = true
         void sync()
       }
       connection.onmessage = ({ data }) => {
@@ -131,6 +143,9 @@ export function startRealtimeNotifications() {
           }
           if (message.version === 1 && message.type === 'player.renamed' && !stopped) {
             setDisplayName(message.data.name, message.data.displayName)
+          }
+          if (message.version === 1 && message.type === 'league.changed' && !stopped) {
+            bumpLeague([message.data.topic])
           }
           if (message.version === 1 && message.type === 'cardpool.changed' && !stopped) {
             cardpoolChange.value = { playerKey: message.data.playerKey, seq: cardpoolChange.value.seq + 1 }

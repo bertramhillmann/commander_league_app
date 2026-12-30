@@ -125,7 +125,7 @@ watch(() => draft.value.trimStart().startsWith('@'), at => at && void ensureRost
 
 /** A command is on its way. */
 const busy = ref(false)
-const SEND_LABELS: Partial<Record<string, string>> = { 'resolve-wants': 'Find', trade: 'Offer', game: 'Play', deck: 'Share', want: 'Add', remind: 'Remind', ticket: 'File', announce: 'Announce' }
+const SEND_LABELS: Partial<Record<string, string>> = { 'resolve-wants': 'Find', trade: 'Offer', game: 'Play', deck: 'Share', want: 'Add', remind: 'Remind', ticket: 'File', date: 'Propose', announce: 'Announce' }
 const sendLabel = computed(() => {
   const command = parseChatCommand(draft.value)
   return command ? SEND_LABELS[command.name] ?? 'Show' : 'Send'

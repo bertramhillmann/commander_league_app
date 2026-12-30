@@ -54,6 +54,10 @@ const timeline = computed(() => buildLeagueTimeline(settings.value, now.value, n
 function refreshWhenVisible() {
   if (document.visibilityState === 'visible') void refreshNights()
 }
+// Proposed, joined or removed by someone else: the websocket says so (league.changed).
+const { leagueRevision } = useRealtimeNotifications()
+watch(() => leagueRevision.value['game-nights'], () => void refreshNights())
+
 onMounted(() => {
   void refreshNights()
   document.addEventListener('visibilitychange', refreshWhenVisible)

@@ -44,7 +44,6 @@ export const FBLTHP_REFUSALS: Partial<Record<ChatCommandName, string>> = {
   trade: 'I have no cards. I lost them. I lost everything',
   deck: 'I looked at your deck. I got lost in it. no thanks',
   remind: 'remind me of what? I dont even know where I am',
-  date: 'a game night? I would never find my way there',
   player: 'there is nothing to know about me',
   approve: 'I am not waiting for anything. except the way home',
 }

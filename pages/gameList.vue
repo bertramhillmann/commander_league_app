@@ -237,6 +237,12 @@ watch(pageLoading, (isLoading) => {
   }
 }, { immediate: true })
 
+// Entered, approved, declined or edited elsewhere: the websocket says so (league.changed).
+// The games themselves reload through startLiveLeagueData (app.vue).
+const { leagueRevision } = useRealtimeNotifications()
+watch(() => leagueRevision.value['pending-games'], () => { if (user.value) void refreshPendingGames() })
+watch(() => leagueRevision.value.games, () => { if (isAdmin.value) void refreshHiddenGames() })
+
 async function onGameUpdated() {
   await Promise.all([
     refreshLeagueState(),
