@@ -799,6 +799,16 @@ function look(mode: 'scry' | 'surveil') {
   act({ type: 'look', count: cardCount(peekCount.value), mode })
 }
 
+// The scry zone's cards lie in one row that scrolls sideways: once it overflows, the mouse
+// wheel scrolls it too. A sideways swipe on a touchpad scrolls it as it is.
+function scrollLook(event: WheelEvent) {
+  const row = event.currentTarget as HTMLElement
+  if (row.scrollWidth <= row.clientWidth || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return
+  event.preventDefault()
+  // Firefox counts the wheel in lines, not pixels.
+  row.scrollLeft += event.deltaY * (event.deltaMode === 1 ? 32 : 1)
+}
+
 // Scry offers top or bottom, surveil top or graveyard; cards dropped in by hand get all three.
 function placeLooked(card: TableCard, where: 'top' | 'bottom' | 'graveyard') {
   if (where === 'graveyard') act({ type: 'move', id: card.id, zone: 'graveyard' })
@@ -1902,8 +1912,9 @@ function dropCard(event: DragEvent, zone: PlayZone, player?: string) {
     if (card.zone === 'hand') return
   }
   if (zone === 'battlefield') {
+    // Dropped on the battlefield, or on the life tile that lies over it.
     const field = event.currentTarget as HTMLElement
-    const area = field.querySelector<HTMLElement>('.seat__area') ?? field
+    const area = field.querySelector<HTMLElement>('.seat__area') ?? field.closest('.seat')?.querySelector<HTMLElement>('.seat__area') ?? field
     const bounds = area.getBoundingClientRect()
     const mirrored = area.classList.contains('seat__area--mirrored')
     // Measured on screen, so the size already includes the zoom.
@@ -2844,7 +2855,7 @@ onBeforeUnmount(() => {
           <!-- Where there is room beside Pass turn the zone reaches up to the top of the hand and the
                cards lie in it; otherwise only the controls sit in the row and the cards rise above them. -->
           <div class="look-zone__body">
-          <div v-if="looking.length" class="look-zone__cards">
+          <div v-if="looking.length" class="look-zone__cards" @wheel="scrollLook">
             <small v-if="looking.length > 1" class="look-zone__hint">Top card first</small>
             <div v-for="card in looking" :key="card.id" class="look-zone__slot">
               <GamesPlayCard
@@ -2853,9 +2864,9 @@ onBeforeUnmount(() => {
                 @mouseenter="hover(card)" @mouseleave="hover(null)" @dragstart="startDrag(card, $event)"
               />
               <div class="look-zone__actions">
-                <button type="button" :disabled="!canPlay" @click="placeLooked(card, 'top')">Top</button>
-                <button v-if="lookMode !== 'surveil'" type="button" :disabled="!canPlay" @click="placeLooked(card, 'bottom')">Bottom</button>
-                <button v-if="lookMode !== 'scry'" type="button" :disabled="!canPlay" @click="placeLooked(card, 'graveyard')">Yard</button>
+                <button type="button" class="look-zone__top" :disabled="!canPlay" title="On top of your library" @click="placeLooked(card, 'top')">Top</button>
+                <button v-if="lookMode !== 'surveil'" type="button" class="look-zone__bottom" :disabled="!canPlay" title="On the bottom of your library" @click="placeLooked(card, 'bottom')">Bot</button>
+                <button v-if="lookMode !== 'scry'" type="button" class="look-zone__yard" :disabled="!canPlay" title="Into your graveyard" @click="placeLooked(card, 'graveyard')">Yard</button>
               </div>
             </div>
           </div>
@@ -4547,6 +4558,20 @@ kbd {
   pointer-events: auto;
 }
 
+// A tinted button (library menu, scry zone), so neighbouring actions are told apart at a glance.
+@mixin library-look-tint($tint) {
+  border-color: rgba($tint, 0.5);
+  background: linear-gradient(180deg, rgba($tint, 0.22), rgba($tint, 0.08));
+  box-shadow: inset 0 1px 0 rgba($tint, 0.18), 0 1px 2px rgba(0, 0, 0, 0.6);
+  color: $tint;
+
+  &:hover:not(:disabled) {
+    border-color: $tint;
+    background: linear-gradient(180deg, rgba($tint, 0.34), rgba($tint, 0.14));
+    color: $color-text;
+  }
+}
+
 // ── Scry zone ───────────────────────────────────────────────────────────────
 
 // One row of controls in line with the hand controls; looked-at cards rise above it.
@@ -4636,7 +4661,8 @@ kbd {
   }
 
   .look-zone__cards {
-    --card-w: max(28px, min(var(--look-card-w), calc((100cqh - 40px) / 1.397)));
+    // Up to the hand's card size, as tall as the zone allows (less its hint line and padding).
+    --card-w: max(28px, min(var(--look-card-w) * 1.25, calc((100cqh - 24px) / 1.397)));
     position: static;
     flex: 1;
     align-items: flex-end;
@@ -4660,22 +4686,29 @@ kbd {
 }
 
 .look-zone__slot {
-  display: grid;
-  justify-items: center;
-  gap: 3px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 
+// Beside the card, one above the other, so the card can take the zone's whole height.
 .commander-table .look-zone__actions {
   display: flex;
-  gap: 2px;
+  flex-direction: column;
+  gap: 3px;
 
   button {
     min-height: 0;
-    padding: 1px 5px;
+    padding: 2px 6px;
     font-size: 0.52rem;
     letter-spacing: 0.06em;
   }
 }
+
+// Top blue, bottom red, graveyard purple.
+:is(.commander-table, .end-step) button.look-zone__top { @include library-look-tint($color-info); }
+:is(.commander-table, .end-step) button.look-zone__bottom { @include library-look-tint($color-primary-light); }
+:is(.commander-table, .end-step) button.look-zone__yard { @include library-look-tint($color-arcane-light); }
 
 .look-zone__hint {
   position: absolute;
@@ -5501,19 +5534,6 @@ kbd {
 }
 
 // Scry, surveil and mill each have their own tint, so they are told apart at a glance.
-@mixin library-look-tint($tint) {
-  border-color: rgba($tint, 0.5);
-  background: linear-gradient(180deg, rgba($tint, 0.22), rgba($tint, 0.08));
-  box-shadow: inset 0 1px 0 rgba($tint, 0.18), 0 1px 2px rgba(0, 0, 0, 0.6);
-  color: $tint;
-
-  &:hover:not(:disabled) {
-    border-color: $tint;
-    background: linear-gradient(180deg, rgba($tint, 0.34), rgba($tint, 0.14));
-    color: $color-text;
-  }
-}
-
 :is(.commander-table, .end-step) button.library-menu__scry { @include library-look-tint($color-info); }
 :is(.commander-table, .end-step) button.library-menu__surveil { @include library-look-tint($color-arcane-light); }
 :is(.commander-table, .end-step) button.library-menu__mill { @include library-look-tint($color-primary-light); }

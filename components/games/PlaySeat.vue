@@ -320,21 +320,25 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
           />
         </div>
       </div>
-      <!-- Life and commander damage in the battlefield's corner nearest the middle of the table.
-           Cards are kept off it. -->
-      <div
-        v-if="$slots.life" ref="life" class="seat__life"
-        :class="[`seat__life--${lifeSide ?? 'center'}`, top ? 'seat__life--bottom' : 'seat__life--top']"
-        @click.stop
-      >
-        <slot name="life" />
-      </div>
       <Transition name="seat-upkeep">
         <div v-if="upkeep?.length" class="seat__upkeep" role="alert">
           <strong>Upkeep trigger?</strong>
           <span>{{ upkeep.join(' · ') }}</span>
         </div>
       </Transition>
+    </div>
+
+    <!-- Life and commander damage in the battlefield's corner nearest the middle of the table,
+         placed on the seat so a centred tile sits under the middle of the table, not of the
+         battlefield beside the piles. The piles are always on the far side, so a corner of the
+         seat there is a corner of the battlefield. Cards are kept off it; one dropped on it
+         lands just clear of it. -->
+    <div
+      v-if="$slots.life" ref="life" class="seat__life"
+      :class="[`seat__life--${lifeSide ?? 'center'}`, top ? 'seat__life--bottom' : 'seat__life--top']"
+      @click.stop @dragover.prevent @drop.prevent.stop="emit('drop', $event, 'battlefield', player.key)"
+    >
+      <slot name="life" />
     </div>
 
     <!-- One narrow column beside the battlefield: the player's name on top, the same on every
@@ -352,7 +356,6 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
         />
         <h2>{{ displayName(player.name) }}</h2>
       </div>
-      <span v-if="mine" class="seat__tag seat__tag--you">You</span>
       <span v-if="player.conceded" class="seat__tag">Conceded</span>
       <span v-else-if="player.online === false" class="seat__tag seat__tag--offline" title="This player's table is closed. They can rejoin from Play.">Disconnected</span>
     </div>
@@ -613,8 +616,9 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   grid-row: 2;
   grid-column: 1;
   position: absolute;
-  // Level with the top of the command zone's label (the zone's 3px padding).
-  top: 3px;
+  // Level with the top of the command card: below the zone's 3px padding, its label (font
+  // size × line height 1.4, as in .zone h3) and the label's 2px margin.
+  top: calc(5px + clamp(0.48rem, calc(var(--card-w) * 0.15), 0.62rem) * 1.4);
   right: 100%;
   // The backs on top, the count and label centred beneath them.
   display: flex;
@@ -886,11 +890,11 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   // Above the battlefield, so the expanded zones can lie over its edge.
   z-index: 4;
   // On the cloth, dimmed like the felt outside the play area: part of the table, not of the
-  // battlefield. The cards keep 8px of cloth on either side. Where the seat is too short for
-  // four piles that large, they shrink to what fits (the reserve is the labels and the name
-  // plate).
+  // battlefield. The cards keep 8px of cloth on either side. The four piles fill the column's
+  // height (the reserve is the labels and the name plate), up to 110px wide; on a very short
+  // seat they keep at least 9% of its height and the column scrolls.
   --dock-reserve: 150px;
-  --card-w: clamp(26px, max(9cqh, min(9cqh + 16px, (100cqh - var(--dock-reserve)) / 5.6)), 70px);
+  --card-w: clamp(26px, max(9cqh, (100cqh - var(--dock-reserve)) / 5.6), 110px);
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr);
@@ -903,7 +907,7 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
 
 .seat__field { isolation: isolate; }
 
-// Above the cards (a hovered card rises to 500) and the upkeep alert. The table's fold toggle
+// Above the battlefield, its cards and the upkeep alert. The table's fold toggle
 // sits where the seats meet, so a tile keeps a little more room from that point: a corner tile
 // from both edges, a centred one from the edge it lies on.
 .seat__life {
@@ -914,7 +918,15 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   &--top { top: 6px; }
   &--bottom { bottom: 6px; }
   &--left { left: 6px; }
-  &--right { right: 6px; }
+  &--right {
+    right: 6px;
+
+    // The life tile's lock goes on its left, so it never reaches into the next seat.
+    :deep(.life-tile .life-tile__life .life-tile__lock) {
+      left: auto;
+      right: calc(100% + 5px);
+    }
+  }
 
   &--center {
     left: 50%;

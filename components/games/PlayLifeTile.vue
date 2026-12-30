@@ -374,17 +374,19 @@ function damageStep(commander: string, sign: 1 | -1) {
   }
 }
 
-// In the corner, so the total stays centred between its keys.
+// Outside the tile beside its top edge, so the tile needs no room for it. The seat moves it to the
+// other side when the tile lies against the seat's right edge.
 .life-tile .life-tile__life .life-tile__lock {
   position: absolute;
-  top: 5px;
-  right: 5px;
-  width: 22px;
-  height: 22px;
-  border-color: transparent;
-  background: transparent;
+  top: 0;
+  left: calc(100% + 5px);
+  width: 26px;
+  height: 26px;
+  border-color: rgba($color-accent, 0.3);
+  border-radius: $border-radius-md;
+  background: linear-gradient(180deg, rgba(22, 19, 16, 0.92), rgba(8, 7, 6, 0.95));
   color: $color-text-muted;
-  box-shadow: none;
+  box-shadow: 0 4px 12px -6px rgba(0, 0, 0, 0.95);
 
   &--on {
     border-color: rgba($color-accent, 0.6);
@@ -598,7 +600,7 @@ function damageStep(commander: string, sign: 1 | -1) {
 .life-tile.life-tile--board {
   --chip: 30px;
   gap: 5px;
-  width: 12.5rem;
+  width: 10.5rem;
   padding: 6px 8px 8px;
 
   .life-tile__life {

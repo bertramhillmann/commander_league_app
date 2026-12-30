@@ -57,4 +57,41 @@ onMounted(refresh)
 @use './account-form.scss';
 
 #discord { scroll-margin-top: 6rem; }
+
+// Discord's blurple in place of the panel's gold.
+$discord: #5865f2;
+$discord-light: #949cf7;
+
+#discord .account-panel {
+  border-color: rgba($discord, 0.45);
+  background:
+    radial-gradient(120% 60% at 50% 0%, rgba($discord, 0.22), transparent 65%),
+    linear-gradient(180deg, #14152a, #09091a);
+  box-shadow:
+    0 1.2rem 3rem rgba(0, 0, 0, 0.55),
+    inset 0 0 0 3px rgba(9, 9, 26, 0.9),
+    inset 0 0 0 4px rgba($discord, 0.2);
+
+  :deep(.account-panel__corner) { border-color: rgba($discord-light, 0.8); }
+  :deep(.account-panel__eyebrow) { color: $discord-light; }
+  :deep(.account-panel__title) { color: #fff; }
+  :deep(.account-panel__intro) { color: #b5bac1; }
+
+  .account-button--primary {
+    border-color: $discord;
+    background: $discord;
+    color: #fff;
+
+    &:hover:not(:disabled),
+    &:focus-visible { border-color: #4752c4; background: #4752c4; color: #fff; }
+  }
+
+  .account-button--info {
+    border-color: rgba($discord, 0.7);
+    color: $discord-light;
+
+    &:hover:not(:disabled),
+    &:focus-visible { border-color: $discord; background: rgba($discord, 0.2); color: #fff; }
+  }
+}
 </style>
