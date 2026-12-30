@@ -12,9 +12,19 @@ import { message, verifyLog } from '../server/discord/log'
 import { deadline, provision, remove } from '../server/discord/rooms'
 import { decision } from '../server/discord/roles'
 import { consent, joinIfAbsent } from '../server/discord/consent'
+import { statusDiagnostic } from '../server/discord/diagnostics'
 
 const env = { discordGuildId: '1', discordApplicationId: '2', discordMemberRoleId: '3', discordJudgeRoleId: '4', discordTechnicalAdminRoleId: '5', discordArenaCategoryId: '6', discordLogChannelId: '7', discordBotToken: 'fixture' }
 const c = configuration(env)
+test('status diagnostics isolate failures without exposing credentials or raw messages', () => {
+  const missing = configuration({ ...env, discordGuildId: '2', discordBotToken: '' })
+  assert.equal(statusDiagnostic('configuration', null, missing),
+    '[Discord] status configuration missing, invalid or duplicate: discordApplicationId, discordGuildId, discordBotToken')
+  assert.equal(statusDiagnostic('application', new Failure('private',401),c),'[Discord] status application Discord HTTP 401')
+  assert.equal(statusDiagnostic('application', new Failure('Wrong application'),c),'[Discord] status application Wrong application')
+  assert.equal(statusDiagnostic('indexes',{ code:13, message:'private' },c),'[Discord] status indexes error code 13')
+  assert.equal(statusDiagnostic('player',new Error('private'),c),'[Discord] status player failed')
+})
 test('approval is bound to the operation, scope and linked identity',() => {
   assert.equal(consent('link','identify guilds.join'),false)
   assert.equal(consent('both','identify guilds.join'),true)

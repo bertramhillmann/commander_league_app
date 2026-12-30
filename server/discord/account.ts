@@ -7,34 +7,55 @@ import { config as c, enabled, snowflake } from './config'
 import { check } from './api'
 import { policy } from './permissions'
 import { consent, joinIfAbsent } from './consent'
+import { statusDiagnostic, type StatusStep } from './diagnostics'
 import { api, assertTarget, db, event, free, identity, lease, now, prepare, release } from './store'
 
-export async function account(e: H3Event, mutation = false) {
+export async function account(e: H3Event, mutation = false, trace?: (step: StatusStep) => void) {
   noStore(e)
+  trace?.('session')
   const s = requirePlayerSession(e)
   if (mutation && (getHeader(e,'x-discord-action') !== 'account' || !c.callback || getHeader(e,'origin') !== new URL(c.callback).origin)) throw createError({ statusCode: 403 })
+  trace?.('configuration')
   if (!enabled) throw createError({ statusCode: 503 })
+  trace?.('player')
   const player = await Player.findOne({ nameKey: s.userKey }).select('name displayName dormant').lean()
-  if (!player || !await Session.exists({ tokenHash: s.tokenHash, userKey: s.userKey, expiresAt: { $gt: new Date() } })) throw createError({ statusCode: 403 })
+  if (!player) throw createError({ statusCode: 403 })
+  trace?.('session-store')
+  if (!await Session.exists({ tokenHash: s.tokenHash, userKey: s.userKey, expiresAt: { $gt: new Date() } })) throw createError({ statusCode: 403 })
+  trace?.('indexes')
   await prepare()
+  trace?.('link')
   const link = await db().links.findOne({ key: s.userKey })
   if (link) assertTarget(link)
   return { s, player, link }
 }
 
 export async function status(e: H3Event) {
-  const { player, link } = await account(e)
-  await api.application()
+  let step: StatusStep = 'session'
+  const trace = (value: StatusStep) => { step = value }
+  const report = (error: unknown) => console.warn(statusDiagnostic(step,error,c))
+  const { player, link } = await account(e,false,trace).catch(error => {
+    if (step !== 'session' || e.headers.has('cookie') || e.headers.has('authorization')) report(error)
+    throw error
+  })
+  trace('application')
+  await api.application().catch(error => { report(error); throw error })
   const base = { username: link?.username, inactive: !!player.dormant, sync: link?.error ? 'Retrying role check' : link?.status }
   const oauth = !!(c.callback && c.secret)
+  if (!oauth) console.warn('[Discord] OAuth missing or invalid', !c.callback ? 'discordRedirectUri' : '', !c.secret ? 'discordClientSecret' : '')
   try {
+    trace('guild')
     const server = await api.server()
+    trace('permissions')
     const join = oauth && policy(c,server).join
+    trace('membership')
     const m = link && await api.member(link._id)
     const state = !link ? 'unlinked' : !m ? 'absent' : m.pending ? 'screening' : 'connected'
+    trace('sync')
     if (link && (now() - (link.checked || 0) > 60000) && !link.error) await db().links.updateOne({ _id: link._id }, { $min: { due: now() } })
     return { ...base, state, guild: server.g.name, action: !link ? join ? 'both' : oauth ? 'link' : null : !m && join ? 'join' : null }
-  } catch {
+  } catch (error) {
+    report(error)
     return { ...base, state: 'unknown', action: !link && oauth ? 'link' : null }
   }
 }
