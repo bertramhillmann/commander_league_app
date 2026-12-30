@@ -1,12 +1,14 @@
 import { connectToDatabase } from '../utils/mongoose'
-import { enabled } from '../discord/config'
+import { enabled, startupDiagnostic } from '../discord/config'
 import { prepare } from '../discord/store'
 import { drain, workRoom } from '../discord/rooms'
 import { sync } from '../discord/roles'
 import { deliver } from '../discord/log'
 
 export default defineNitroPlugin(nitro => {
-  if (!enabled || import.meta.prerender) return
+  if (import.meta.prerender) return
+  console.info(startupDiagnostic)
+  if (!enabled) return
   const tasks = [drain, () => workRoom(true), sync, () => deliver('discordLinks'), () => deliver('discordRooms')]
   if (process.env.discordCleanupOnly !== 'true') tasks.push(() => workRoom(false))
   const stops = tasks.map(task => {

@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, existsSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
+import { resolve } from 'node:path'
 import { compile, createSSRApp, defineComponent, h } from 'vue'
 import { parse } from 'vue/compiler-sfc'
 import { renderToString } from 'vue/server-renderer'
@@ -16,6 +18,22 @@ import { statusDiagnostic } from '../server/discord/diagnostics'
 
 const env = { discordGuildId: '1', discordApplicationId: '2', discordMemberRoleId: '3', discordJudgeRoleId: '4', discordTechnicalAdminRoleId: '5', discordArenaCategoryId: '6', discordLogChannelId: '7', discordBotToken: 'fixture' }
 const c = configuration(env)
+test('Nitro placeholder URL resolves the PM2 script and logs only safe configuration flags', () => {
+  const root = resolve('fixture app')
+  const pm = { pm_exec_path: resolve(root,'.output/server/index.mjs') }
+  let log = ''
+  const read = (file: URL) => {
+    assert.equal(file.href,pathToFileURL(resolve(root,'.env')).href)
+    return 'discordGuildId=1\ndiscordApplicationId=2\ndiscordBotToken=private-token'
+  }
+  const loaded = runtimeConfiguration(pm,'file:///_entry.js',read,line => { log = line })
+  assert.equal(loaded.token,'private-token')
+  assert.match(log,/loaded=true matchesFile=true/)
+  assert.doesNotMatch(log,/private-token/)
+  runtimeConfiguration({ ...pm,discordBotToken:'override' },'file:///_entry.js',read,line => { log = line })
+  assert.match(log,/matchesFile=false/)
+  assert.doesNotMatch(log,/override|private-token/)
+})
 test('PM2 startup resolves the project .env beside .output with process overrides', () => {
   const url = 'file:///srv/league%20app/.output/server/chunks/nitro/nitro.mjs'
   const loaded = runtimeConfiguration({ discordGuildId:'99' },url,file => {

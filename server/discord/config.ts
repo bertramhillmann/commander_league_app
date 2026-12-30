@@ -1,4 +1,6 @@
 import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { parseEnv } from 'node:util'
 
 export function snowflake(value: unknown): value is string {
@@ -24,25 +26,36 @@ export function configuration(env: NodeJS.ProcessEnv) {
   return Object.freeze({ ...ids, callback, token: env.discordBotToken || '', secret: env.discordClientSecret || '' })
 }
 export type Config = ReturnType<typeof configuration>
-// PM2 may start Nitro from a different working directory. Resolve the file
-// from the deployed module, regardless of Nitro's chunk layout. Source imports
-// (tests and the operator CLI) never implicitly load the project's credentials.
-export function runtimeConfiguration(env: NodeJS.ProcessEnv, moduleUrl: string,
-  read = (file: URL) => readFileSync(file, 'utf8')) {
+// Nitro evaluates server chunks before the entry module sets the real URL.
+// PM2's script path is available even when Nitro supplies file:///_entry.js.
+function projectEnv(env: NodeJS.ProcessEnv, moduleUrl: string) {
   const marker = '/.output/server/'
-  const index = moduleUrl.lastIndexOf(marker)
-  if (index < 0 || !moduleUrl.startsWith('file:')) return configuration(env)
+  for (const url of [moduleUrl, env.pm_exec_path && pathToFileURL(env.pm_exec_path).href,
+    process.argv[1] && pathToFileURL(process.argv[1]).href]) {
+    if (!url?.startsWith('file:')) continue
+    const index = url.lastIndexOf(marker)
+    if (index >= 0) return new URL(url.slice(0, index) + '/.env')
+  }
+  if (moduleUrl === 'file:///_entry.js') return pathToFileURL(resolve('.env'))
+}
+
+export function runtimeConfiguration(env: NodeJS.ProcessEnv, moduleUrl: string,
+  read = (file: URL) => readFileSync(file, 'utf8'), report?: (message: string) => void) {
+  const file = projectEnv(env,moduleUrl)
+  if (!file) return configuration(env)
   try {
-    const file = new URL(moduleUrl.slice(0, index) + '/.env')
     const values = parseEnv(read(file))
-    // Only configuration() consumes these values. Never mutate process.env.
-    return configuration({ ...values, ...env })
+    const result = configuration({ ...values, ...env })
+    const fromFile = configuration(values)
+    const matches = (Object.keys(result) as (keyof Config)[]).every(key => result[key] === fromFile[key])
+    report?.(`file=${file.pathname} loaded=true matchesFile=${matches}`)
+    return result
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-      console.warn('[Discord] Could not read the project .env file. Using process variables only.')
-    }
+    report?.(`file=${file.pathname} loaded=false`)
     return configuration(env)
   }
 }
-export const config = runtimeConfiguration(process.env, import.meta.url)
+let source = 'process variables only'
+export const config = runtimeConfiguration(process.env, import.meta.url, undefined, result => { source = result })
 export const enabled = Boolean(config.app && config.guild && config.token)
+export const startupDiagnostic = `[Discord] startup ${source} enabled=${enabled} oauthConfigured=${Boolean(config.callback && config.secret)}`
