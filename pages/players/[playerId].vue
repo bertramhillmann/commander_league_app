@@ -804,7 +804,7 @@ import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { formatAveragePoints } from '~/utils/averagePoints'
 import { buildLeagueGoals } from '~/utils/leagueGoals'
 import { buildLeagueSeasonRanges, exceptedCommanderKeys, getResolvedLeagueSettings, hasActiveSeasons, ratingExceptionsFor } from '~/utils/leagueSettings'
-import type { CardMenuItem, CardpoolResponse, CardPrinting, TradeRecord } from '~/utils/cardpool'
+import type { CardMenuItem, CardpoolResponse, CardPrinting } from '~/utils/cardpool'
 import { deckSlotCapacity } from '~/utils/shopOptions'
 import { winRatePercent } from '~/utils/winRate'
 import type { LoosterCardPrinting, LoosterPurchaseRecord } from '~/utils/loosterPurchases'
@@ -866,23 +866,9 @@ const player = computed(() => players.value[playerId.value] ?? null)
 // ── Right-click: a trade with this player, with nothing in it yet ────────────
 // E.g. to give them L-Points alone. Wherever right-click does nothing else on the page.
 
-const { openTrade } = useTradeDialog()
-const { openTrades, refreshOpenCount } = useOpenTrades()
+const { tradeMenuItem, openTradeWithPlayer } = useTradeWithPlayer()
 const tradeMenu = reactive({ open: false, x: 0, y: 0 })
-const openingTrade = ref(false)
-
-/** The open trade you already share with this player: two players have one at a time. */
-const openTradeWithPlayer = computed(() => {
-  const key = normalizeDeckIdentityKey(displayPlayerName.value)
-  return openTrades.value.find((trade) => trade.status === 'open'
-    && [trade.requester, trade.owner].some((name) => normalizeDeckIdentityKey(name) === key)) ?? null
-})
-
-const tradeMenuItems = computed<CardMenuItem[]>(() => [
-  openTradeWithPlayer.value
-    ? { key: 'trade', label: 'Open your trade', icon: '⇄', hint: `You already have an open trade with ${shownPlayerName.value}` }
-    : { key: 'trade', label: 'Open empty trade', icon: '⇄', hint: `${shownPlayerName.value} hears of it once you add something`, disabled: openingTrade.value },
-])
+const tradeMenuItems = computed<CardMenuItem[]>(() => [tradeMenuItem(displayPlayerName.value)])
 
 /** Right-click keeps its meaning where the page has a menu of its own, on links, in fields and on selected text. */
 function rightClickTaken(event: MouseEvent) {
@@ -902,21 +888,8 @@ function onPageContextMenu(event: MouseEvent) {
 }
 
 async function onTradeMenuSelect() {
-  if (openTradeWithPlayer.value) {
-    openTrade(openTradeWithPlayer.value.id)
-    return
-  }
-  if (openingTrade.value) return
-  openingTrade.value = true
-  try {
-    const response = await $fetch<{ trade: TradeRecord }>('/api/trades/empty', { method: 'POST', body: { with: displayPlayerName.value } })
-    openTrade(response.trade.id)
-    void refreshOpenCount()
-  } catch (error: any) {
-    showPageToast(error?.data?.statusMessage ?? 'The trade could not be opened. Please try again.')
-  } finally {
-    openingTrade.value = false
-  }
+  const problem = await openTradeWithPlayer(displayPlayerName.value)
+  if (problem) showPageToast(problem)
 }
 
 const pageToast = ref('')

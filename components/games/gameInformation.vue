@@ -363,7 +363,7 @@ function round3(n: number): number {
     color: $color-text;
 
     &--pts { color: $color-secondary; }
-    &--lp  { color: $color-danger; }
+    &--lp  { color: #b795f7; }
     &--lp-mod-up { color: rgba($color-success, 0.9); }
     &--lp-mod-down { color: rgba($color-danger, 0.9); }
     &--muted { color: $color-text-muted; }

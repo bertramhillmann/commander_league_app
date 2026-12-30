@@ -80,6 +80,10 @@
       @select="onMenuSelect"
       @close="closeMenu"
     />
+    <!-- Out of the rail: its transform would pin a fixed element to it. -->
+    <Teleport to="body">
+      <p v-if="toast" class="players-widget__toast" role="status">{{ toast }}</p>
+    </Teleport>
   </aside>
 </template>
 
@@ -163,12 +167,14 @@ function onOutsidePointer(event: PointerEvent) {
 // ── Right-click menu of a player ─────────────────────────────────────────────
 
 const { openChat } = useChat()
+const { tradeMenuItem, openTradeWithPlayer } = useTradeWithPlayer()
 const menu = reactive({ player: '', x: 0, y: 0 })
 const menuItems = computed<CardMenuItem[]>(() => [
   {
     key: 'chat', label: 'Chat', icon: '❝',
     hint: menu.player && presenceOf(menu.player) === 'offline' ? 'Offline: messages cannot arrive now' : undefined,
   },
+  ...(menu.player ? [tradeMenuItem(menu.player)] : []),
 ])
 
 function openMenu(player: string, event: MouseEvent) {
@@ -180,13 +186,26 @@ function closeMenu() {
   if (!hovered) open.value = false
 }
 
-function onMenuSelect(key: string) {
+async function onMenuSelect(key: string) {
   if (key === 'chat') openChat(menu.player)
+  if (key === 'trade') {
+    const problem = await openTradeWithPlayer(menu.player)
+    if (problem) showToast(problem)
+  }
+}
+
+const toast = ref('')
+let toastTimer: ReturnType<typeof setTimeout> | undefined
+function showToast(message: string) {
+  toast.value = message
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => (toast.value = ''), 4000)
 }
 
 onMounted(() => document.addEventListener('pointerdown', onOutsidePointer))
 onBeforeUnmount(() => {
   clearTimeout(closeTimer)
+  clearTimeout(toastTimer)
   document.removeEventListener('pointerdown', onOutsidePointer)
 })
 </script>
@@ -217,6 +236,23 @@ $rail-from: 1560px;
     width: 17rem;
     box-shadow: 0 1.2rem 3rem rgba(0, 0, 0, 0.7);
   }
+}
+
+// The player page's toast. Scoped styles still reach it: the attribute goes with it to the body.
+.players-widget__toast {
+  position: fixed;
+  left: 50%;
+  bottom: $spacing-6;
+  z-index: 10002;
+  max-width: min(520px, calc(100vw - 2rem));
+  margin: 0;
+  padding: 10px 16px;
+  border: 1px solid rgba($color-accent, 0.35);
+  background: #0e0c0a;
+  box-shadow: 0 14px 30px -12px rgba(0, 0, 0, 0.95);
+  color: $color-text;
+  font-size: $font-size-sm;
+  transform: translateX(-50%);
 }
 
 .players-widget__head {

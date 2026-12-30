@@ -382,7 +382,7 @@ function lPointsExplanation(who: string, record: PlayerGameRecord): RatingExplan
 
           <div class="game-rating-analysis__game-points">
             <span>Game points <strong><GamesRatingExplainer :explanation="player.gamePointsExplanation">{{ signed(player.gamePoints) }}</GamesRatingExplainer></strong></span>
-            <span>L-points <strong><IconsLPointIcon :size="12" /><GamesRatingExplainer :explanation="player.lPointsExplanation">{{ signed(player.lPoints) }}</GamesRatingExplainer></strong></span>
+            <span>L-points <strong class="game-rating-analysis__lpoints"><IconsLPointIcon :size="12" /><GamesRatingExplainer :explanation="player.lPointsExplanation">{{ signed(player.lPoints) }}</GamesRatingExplainer></strong></span>
           </div>
 
           <div class="game-rating-analysis__factor-head">
@@ -561,6 +561,8 @@ function lPointsExplanation(who: string, record: PlayerGameRecord): RatingExplan
     letter-spacing: normal;
     font-variant-numeric: tabular-nums;
     color: $color-text;
+
+    &.game-rating-analysis__lpoints { color: #b795f7; }
   }
 }
 
