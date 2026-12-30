@@ -1,7 +1,6 @@
 import { connectToDatabase } from '../../utils/mongoose'
-import { Player } from '../../models/Player'
 import { getPlayerSession } from '../../utils/playerAuth'
-import { buildPlayerLookup, ensurePlayerExists } from '../../utils/playerData'
+import { findPlayerPair } from '../../utils/playerData'
 import { normalizePrinting } from '../../utils/cardpoolCards'
 import { formatTrade, sendPaperTrade } from '../../utils/trades'
 import { TradeTransferError } from '../../utils/tradeTransfer'
@@ -43,19 +42,12 @@ export default defineEventHandler(async (event) => {
   }
 
   await connectToDatabase()
-  const receiver = await Player.findOne(buildPlayerLookup(receiverName).query).select('name nameKey').lean()
-  if (!receiver?.nameKey) {
-    throw createError({ statusCode: 404, statusMessage: 'Player not found' })
-  }
-  const me = await ensurePlayerExists(session.user)
-  if (me.nameKey === receiver.nameKey) {
-    throw createError({ statusCode: 400, statusMessage: 'You cannot trade with yourself' })
-  }
+  const { me, other: receiver } = await findPlayerPair(session.user, receiverName)
 
   try {
     const { trade, matched } = await sendPaperTrade(
-      { name: me.name, nameKey: me.nameKey },
-      { name: receiver.name, nameKey: receiver.nameKey },
+      me,
+      receiver,
       cards,
       body?.acceptDeckRemoval === true,
     )

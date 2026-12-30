@@ -1,8 +1,7 @@
 import { connectToDatabase } from '../utils/mongoose'
-import { Player } from '../models/Player'
 import { Trade } from '../models/Trade'
 import { getPlayerSession } from '../utils/playerAuth'
-import { buildPlayerLookup, ensurePlayerExists } from '../utils/playerData'
+import { findPlayerPair } from '../utils/playerData'
 import { loadCardpoolWithDecks } from '../utils/decklists'
 import { describeCards, formatTrade, isUnannounced, tradeEvent } from '../utils/trades'
 import { cardNameKey, isTradableCard, untradableReason } from '~/utils/cardpool'
@@ -34,15 +33,7 @@ export default defineEventHandler(async (event) => {
 
   await connectToDatabase()
 
-  const ownerLookup = buildPlayerLookup(ownerName)
-  const holder = await Player.findOne(ownerLookup.query).select('name nameKey').lean()
-  if (!holder?.nameKey) {
-    throw createError({ statusCode: 404, statusMessage: 'Player not found' })
-  }
-  const me = await ensurePlayerExists(session.user)
-  if (me.nameKey === holder.nameKey) {
-    throw createError({ statusCode: 400, statusMessage: 'You cannot trade with yourself' })
-  }
+  const { me, other: holder } = await findPlayerPair(session.user, ownerName)
 
   // Any card the holder owns can be asked for, also one a deck plays: if they
   // agree, the trade takes it out of their decks. Basic lands are free for everyone,

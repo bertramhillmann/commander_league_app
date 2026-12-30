@@ -24,9 +24,11 @@ const COMMANDS = [
   { name: 'wants', hint: 'Your cards the other player wants' },
   { name: 'need', hint: 'Cards you want that the other player has' },
   { name: 'vs', hint: 'Your record against the other player' },
+  { name: 'last', hint: 'Your last game with the other player' },
   { name: 'rank', hint: 'Both your places in the standings' },
   { name: 'tickets', hint: 'All open tickets' },
   { name: 'trade', hint: 'Offers a quick trade, your side first', usage: QUICK_TRADE_EXAMPLE },
+  { name: 'want', hint: 'Puts a card on your wantlist', usage: '@want: [Card]' },
   { name: 'game', hint: 'Opens a lobby with players who are online', usage: QUICK_GAME_EXAMPLE },
   { name: 'deck', hint: 'Lets the other player look at one of your decks, once', usage: '@deck: [Commander]' },
   { name: 'remind', hint: 'Reminds the other player of your trades', usage: '@remind: trade' },
@@ -91,11 +93,11 @@ export function commandToken(text: string, caret: number): { query: string, star
   return { query, start: match[1]!.length, end: caret }
 }
 
-/** The open "[…" of "@deck: [" or "@ticket: [" the caret stands in, or null. */
-export function commandBracketToken(text: string, caret: number): { query: string, start: number, end: number, of: 'deck' | 'ticket' } | null {
-  const match = /^\s*@(deck|ticket)\s*:\s*\[([^[\]\n]{0,150})$/i.exec(text.slice(0, caret))
+/** The open "[…" of "@deck: [", "@want: [" or "@ticket: [" the caret stands in, or null. */
+export function commandBracketToken(text: string, caret: number): { query: string, start: number, end: number, of: 'deck' | 'want' | 'ticket' } | null {
+  const match = /^\s*@(deck|want|ticket)\s*:\s*\[([^[\]\n]{0,150})$/i.exec(text.slice(0, caret))
   if (!match) return null
-  return { query: match[2]!, start: caret - match[2]!.length - 1, end: caret, of: match[1]!.toLowerCase() as 'deck' | 'ticket' }
+  return { query: match[2]!, start: caret - match[2]!.length - 1, end: caret, of: match[1]!.toLowerCase() as 'deck' | 'want' | 'ticket' }
 }
 
 /** The one name in brackets, e.g. of "@deck: [Atraxa]"; '' for anything else. */

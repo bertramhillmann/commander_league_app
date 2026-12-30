@@ -233,33 +233,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 // ── Frame (as components/trades/TradeDialog.vue) ─────────────────────────────
 
 .exceptions-dialog {
-  position: fixed;
-  inset: 0;
-  z-index: 1300;
-  display: grid;
-  place-items: center;
-  padding: $spacing-6;
+  @include dialog-backdrop;
   overflow-y: auto;
-  background:
-    radial-gradient(80% 60% at 50% 0%, rgba($color-primary-dark, 0.35), transparent 70%),
-    rgba(3, 3, 3, 0.82);
 }
 
 .exceptions-dialog__panel {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  width: min(100%, 720px);
-  max-height: calc(100vh - #{$spacing-6 * 2});
-  border: 1px solid rgba($color-accent, 0.28);
-  background:
-    radial-gradient(120% 50% at 50% 0%, rgba($color-accent, 0.07), transparent 60%),
-    linear-gradient(180deg, #14110e, #0a0908 40%);
-  box-shadow:
-    0 2rem 5rem rgba(0, 0, 0, 0.7),
-    inset 0 0 0 4px rgba(10, 9, 8, 0.9),
-    inset 0 0 0 5px rgba($color-accent, 0.12);
-  outline: none;
+  @include dialog-panel(720px);
 }
 
 .exceptions-dialog__scroll {
@@ -272,41 +251,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 }
 
 .exceptions-dialog__corner {
-  position: absolute;
-  width: 22px;
-  height: 22px;
-  border-color: rgba($color-accent, 0.65);
-  border-style: solid;
-  border-width: 0;
-  pointer-events: none;
-  z-index: 2;
-
-  &--tl { top: 8px; left: 8px; border-top-width: 1px; border-left-width: 1px; }
-  &--tr { top: 8px; right: 8px; border-top-width: 1px; border-right-width: 1px; }
-  &--bl { bottom: 8px; left: 8px; border-bottom-width: 1px; border-left-width: 1px; }
-  &--br { bottom: 8px; right: 8px; border-bottom-width: 1px; border-right-width: 1px; }
+  @include dialog-corner;
 }
 
 .exceptions-dialog__close {
-  position: absolute;
-  top: $spacing-3;
-  right: $spacing-4;
-  z-index: 1;
-  width: 34px;
-  height: 34px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: $color-text-muted;
-  font-size: 1.5rem;
-  line-height: 1;
-  cursor: pointer;
-  transition: color $transition-fast, border-color $transition-fast;
-
-  &:hover,
-  &:focus-visible {
-    color: $color-accent;
-    border-color: rgba($color-accent, 0.4);
-  }
+  @include dialog-close;
 }
 
 // ── Head ─────────────────────────────────────────────────────────────────────

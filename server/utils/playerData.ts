@@ -31,6 +31,15 @@ export function buildPlayerLookup(name: string) {
   }
 }
 
+/** The signed-in player and the other one of a trade or chat. Refuses an unknown player, and oneself with `selfMessage`. */
+export async function findPlayerPair(userName: string, otherName: string, selfMessage = 'You cannot trade with yourself') {
+  const other = await Player.findOne(buildPlayerLookup(otherName).query).select('name nameKey').lean()
+  if (!other?.nameKey) throw createError({ statusCode: 404, statusMessage: 'Player not found' })
+  const me = await ensurePlayerExists(userName)
+  if (me.nameKey === other.nameKey) throw createError({ statusCode: 400, statusMessage: selfMessage })
+  return { me: { name: me.name, nameKey: me.nameKey }, other: { name: other.name, nameKey: other.nameKey } }
+}
+
 export async function ensurePlayerExists(name: string) {
   const { formattedName, nameKey, query } = buildPlayerLookup(name)
   return await Player.findOneAndUpdate(

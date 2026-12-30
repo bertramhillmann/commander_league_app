@@ -158,6 +158,19 @@
                   A land that makes several colours counts for each. Mana from other cards is not counted.
                   <template v-if="stats.withoutCost">{{ countLabel(stats.withoutCost, 'two-faced card') }} left out: the mana cost is not on file.</template>
                 </p>
+                <div v-if="stats.colors.length > 1" class="deck-stats__adjust">
+                  <button
+                    type="button"
+                    class="deck-stats__adjust-button"
+                    :disabled="!basicLands"
+                    :title="adjustTitle"
+                    @click="adjustBasicLands"
+                  >
+                    Auto adjust basic lands
+                  </button>
+                  <button v-if="cardsBefore" type="button" class="deck-stats__undo" @click="undoAdjust">Undo</button>
+                  <p v-if="adjustNote" ref="adjustNoteLine" class="deck-stats__adjust-note" role="status">{{ adjustNote }}</p>
+                </div>
               </section>
             </div>
 
@@ -179,7 +192,7 @@
 </template>
 
 <script setup lang="ts">
-import { deckDisplayName, manaSymbolUrl, type CardpoolDeck, type CardpoolEntry } from '~/utils/cardpool'
+import { deckDisplayName, manaSymbolUrl, type CardpoolDeck, type CardpoolEntry, type DeckCard } from '~/utils/cardpool'
 import { MAGIC_COLOR_NAMES } from '~/utils/commanderColors'
 import {
   buildDeckStats,
@@ -187,6 +200,7 @@ import {
   drawOpeningHand,
   KEEPABLE_LANDS,
   OPENING_HAND_SIZE,
+  planBasicLands,
   type DeckStatsBar,
   type LibraryCard,
 } from '~/utils/deckStats'
@@ -197,7 +211,11 @@ const props = defineProps<{
   /** The cardpool by card key, in the skins of this deck. */
   entries: Map<string, CardpoolEntry>
 }>()
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{
+  close: []
+  /** The deck's cards with other basic lands. */
+  update: [cards: DeckCard[]]
+}>()
 
 const { question } = useConfirmDialog()
 
@@ -239,6 +257,45 @@ function cardNames(bar: DeckStatsBar) {
   if (!bar.cards.length) return ''
   const more = bar.cards.length - NAMES_SHOWN
   return `: ${bar.cards.slice(0, NAMES_SHOWN).join(', ')}${more > 0 ? ` and ${more} more` : ''}`
+}
+
+// ── Basic lands ──────────────────────────────────────────────────────────────
+
+/** Without the data of more than a few cards, their colours would be missing from the count. */
+const tooManyUnknown = computed(() => stats.value.unknown * 20 > stats.value.size)
+const basicLands = computed(() => (props.open && !tooManyUnknown.value ? planBasicLands(props.deck, props.entries) : null))
+const adjustTitle = computed(() => {
+  if (tooManyUnknown.value) return `Not possible yet: no card data for ${countLabel(stats.value.unknown, 'card')}`
+  return basicLands.value
+    ? 'Same number of basic lands, dealt out by the mana symbols, with enough of each colour for your opening hand'
+    : 'This deck has no basic lands to adjust'
+})
+const adjustNote = ref('')
+const adjustNoteLine = ref<HTMLElement | null>(null)
+// It appears at the end of the popup, often just out of sight.
+watch(adjustNote, () => adjustNoteLine.value?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), { flush: 'post' })
+/** The deck's cards before the basic lands were adjusted, for Undo. */
+const cardsBefore = shallowRef<DeckCard[] | null>(null)
+
+function adjustBasicLands() {
+  const plan = basicLands.value
+  if (!plan) return
+  const chances = plan.chances.map(({ color, chance }) => `${MAGIC_COLOR_NAMES[color].toLowerCase()} ${percent(chance)}`).join(', ')
+  const odds = `Chance of a land for each colour in the opening hand: ${chances}.`
+  if (!plan.changes.length) {
+    adjustNote.value = `The basic lands already fit. ${odds}`
+    return
+  }
+  adjustNote.value = `${plan.changes.map(({ name, from, to }) => `${name} ${from} → ${to}`).join(', ')}. ${odds}`
+  cardsBefore.value = props.deck.cards
+  emit('update', plan.cards)
+}
+
+function undoAdjust() {
+  if (!cardsBefore.value) return
+  emit('update', cardsBefore.value)
+  cardsBefore.value = null
+  adjustNote.value = ''
 }
 
 // ── Test hands ───────────────────────────────────────────────────────────────
@@ -288,6 +345,8 @@ watch(() => props.open, (open) => {
   if (!import.meta.client) return
   if (open) {
     hand.value = []
+    adjustNote.value = ''
+    cardsBefore.value = null
     curveBar.value = typeBar.value = oddsColumn.value = null
     document.addEventListener('keydown', onKeydown)
     void nextTick(() => panel.value?.focus())
@@ -304,69 +363,19 @@ $bar-color: #c98d34;
 $bar-lands-color: #4a8fdc;
 
 .deck-stats {
-  position: fixed;
-  inset: 0;
-  z-index: 1300;
-  display: grid;
-  place-items: center;
-  padding: $spacing-6;
-  background:
-    radial-gradient(80% 60% at 50% 0%, rgba($color-primary-dark, 0.35), transparent 70%),
-    rgba(3, 3, 3, 0.82);
+  @include dialog-backdrop;
 }
 
 .deck-stats__panel {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  width: min(100%, 980px);
-  max-height: calc(100vh - #{$spacing-6 * 2});
-  max-height: calc(100dvh - #{$spacing-6 * 2});
-  border: 1px solid rgba($color-accent, 0.28);
-  background:
-    radial-gradient(120% 50% at 50% 0%, rgba($color-accent, 0.07), transparent 60%),
-    linear-gradient(180deg, #14110e, #0a0908 40%);
-  box-shadow:
-    0 2rem 5rem rgba(0, 0, 0, 0.7),
-    inset 0 0 0 4px rgba(10, 9, 8, 0.9),
-    inset 0 0 0 5px rgba($color-accent, 0.12);
-  outline: none;
+  @include dialog-panel;
 }
 
 .deck-stats__corner {
-  position: absolute;
-  z-index: 2;
-  width: 22px;
-  height: 22px;
-  border: 0 solid rgba($color-accent, 0.65);
-  pointer-events: none;
-
-  &--tl { top: 8px; left: 8px; border-top-width: 1px; border-left-width: 1px; }
-  &--tr { top: 8px; right: 8px; border-top-width: 1px; border-right-width: 1px; }
-  &--bl { bottom: 8px; left: 8px; border-bottom-width: 1px; border-left-width: 1px; }
-  &--br { bottom: 8px; right: 8px; border-bottom-width: 1px; border-right-width: 1px; }
+  @include dialog-corner;
 }
 
 .deck-stats__close {
-  position: absolute;
-  top: $spacing-3;
-  right: $spacing-4;
-  z-index: 3;
-  width: 34px;
-  height: 34px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: $color-text-muted;
-  font-size: 1.5rem;
-  line-height: 1;
-  cursor: var(--cursor-pointer, pointer);
-  transition: color $transition-fast, border-color $transition-fast;
-
-  &:hover,
-  &:focus-visible {
-    border-color: rgba($color-accent, 0.4);
-    color: $color-accent;
-  }
+  @include dialog-close;
 }
 
 .deck-stats__scroll {
@@ -695,6 +704,40 @@ $bar-lands-color: #4a8fdc;
     color: $color-text;
     font-weight: $font-weight-semibold;
   }
+}
+
+.deck-stats__adjust {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $spacing-2 $spacing-3;
+}
+
+.deck-stats__adjust-button {
+  @include button-minor(0.68rem);
+  padding: 8px $spacing-3;
+}
+
+.deck-stats__undo {
+  padding: 4px;
+  border: 0;
+  background: transparent;
+  color: $color-accent;
+  font-size: $font-size-sm;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: var(--cursor-pointer, pointer);
+
+  &:hover,
+  &:focus-visible { color: $color-accent-light; }
+}
+
+.deck-stats__adjust-note {
+  flex-basis: 100%;
+  color: $color-text;
+  font-size: $font-size-xs;
+  line-height: 1.5;
+  scroll-margin-bottom: $spacing-4;
 }
 
 .deck-stats__missing {

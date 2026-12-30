@@ -3,6 +3,28 @@ import type { CardPrinting } from './cardpool'
 /** Cards one wantlist may hold. */
 export const MAX_WANTLIST_CARDS = 500
 
+/** Loosters of one set a player has to have opened for all its cards to be wanted, owned by someone or not. */
+export const WANTED_SET_LOOSTERS = 3
+
+/** Every card a player can put on their wantlist. */
+export interface WantableCards {
+  /** In another player's cardpool. */
+  owned: string[]
+  /** Sets a player opened WANTED_SET_LOOSTERS Loosters of, with all their cards. */
+  sets: { name: string, cards: string[] }[]
+}
+
+export interface WantlistAdded {
+  /** The names on the wantlist now. */
+  cards: string[]
+  /** The card asked for, in its own spelling. */
+  card: string
+  /** False when it was on the wantlist already. */
+  added: boolean
+  /** Name of the opened set it is in, when no other player owns it. */
+  set?: string
+}
+
 /** Who has a card on someone's wantlist (their own wantlist only). */
 export interface WantlistOwner {
   playerName: string

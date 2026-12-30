@@ -1,8 +1,7 @@
 import { connectToDatabase } from '../../utils/mongoose'
-import { Player } from '../../models/Player'
 import { Trade } from '../../models/Trade'
 import { getPlayerSession } from '../../utils/playerAuth'
-import { buildPlayerLookup, ensurePlayerExists } from '../../utils/playerData'
+import { findPlayerPair } from '../../utils/playerData'
 import { formatTrade } from '../../utils/trades'
 
 /**
@@ -20,12 +19,7 @@ export default defineEventHandler(async (event) => {
   if (!otherName) throw createError({ statusCode: 400, statusMessage: 'with is required' })
 
   await connectToDatabase()
-  const other = await Player.findOne(buildPlayerLookup(otherName).query).select('name nameKey').lean()
-  if (!other?.nameKey) throw createError({ statusCode: 404, statusMessage: 'Player not found' })
-  const me = await ensurePlayerExists(session.user)
-  if (me.nameKey === other.nameKey) {
-    throw createError({ statusCode: 400, statusMessage: 'You cannot trade with yourself' })
-  }
+  const { me, other } = await findPlayerPair(session.user, otherName)
 
   const existing = await Trade.findOne({
     status: 'open',

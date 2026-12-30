@@ -1,38 +1,32 @@
 import { connectToDatabase } from '../utils/mongoose'
-import { Cardpool } from '../models/Cardpool'
 import { Wantlist } from '../models/Wantlist'
 import { getPlayerSession } from '../utils/playerAuth'
 import { ensurePlayerExists } from '../utils/playerData'
-import { loadWantlistCards } from '../utils/wantlist'
-import { cardNameKey, isFreeBasicLand } from '~/utils/cardpool'
-import { MAX_WANTLIST_CARDS } from '~/utils/wantlist'
+import { findWantableCard, loadWantlistCards } from '../utils/wantlist'
+import { cardNameKey, untradableReason } from '~/utils/cardpool'
+import { MAX_WANTLIST_CARDS, type WantlistAdded } from '~/utils/wantlist'
 
-/** Puts a card from another player's cardpool on the signed-in player's wantlist ({ cardName }). */
-export default defineEventHandler(async (event) => {
+/**
+ * Puts a card on the signed-in player's wantlist ({ cardName }): one from another player's
+ * cardpool, or of a set a player opened several Loosters of (see findWantableCard).
+ */
+export default defineEventHandler(async (event): Promise<WantlistAdded> => {
   const session = getPlayerSession(event)
   if (!session) throw createError({ statusCode: 401, statusMessage: 'Authentication required' })
 
   const body = await readBody<{ cardName?: unknown }>(event).catch(() => null)
-  const cardName = typeof body?.cardName === 'string' ? body.cardName.trim() : ''
-  if (!cardName || cardName.length > 200) {
+  const asked = typeof body?.cardName === 'string' ? body.cardName.trim() : ''
+  if (!asked || asked.length > 200) {
     throw createError({ statusCode: 400, statusMessage: 'cardName is required' })
   }
-  if (isFreeBasicLand(cardName)) {
-    throw createError({ statusCode: 400, statusMessage: 'Basic lands are free for every player' })
-  }
+  const untradable = untradableReason(asked)
+  if (untradable) throw createError({ statusCode: 400, statusMessage: untradable })
 
   await connectToDatabase()
   const me = await ensurePlayerExists(session.user)
 
-  // Only cards someone else has: a wantlist is for cards to trade for. The raw
-  // collection, since older pools still hold plain names the schema would not cast.
-  const elsewhere = await Cardpool.collection.countDocuments({
-    playerNameKey: { $ne: me.nameKey },
-    $or: [{ 'cards.name': cardName }, { cards: cardName }],
-  }, { limit: 1 })
-  if (!elsewhere) {
-    throw createError({ statusCode: 404, statusMessage: 'No other player owns this card' })
-  }
+  // Only cards someone else has, or may well open soon: a wantlist is for cards to trade for.
+  const { name: cardName, set } = await findWantableCard(asked, me.nameKey)
 
   const nameKey = cardNameKey(cardName)
   await Wantlist.updateOne(
@@ -53,5 +47,5 @@ export default defineEventHandler(async (event) => {
   if (!added.modifiedCount && !cards.some((card) => card.nameKey === nameKey)) {
     throw createError({ statusCode: 409, statusMessage: `Your wantlist is full (${MAX_WANTLIST_CARDS} cards)` })
   }
-  return { cards: cards.map((card) => card.name) }
+  return { cards: cards.map((card) => card.name), card: cardName, added: added.modifiedCount > 0, ...(set ? { set } : {}) }
 })

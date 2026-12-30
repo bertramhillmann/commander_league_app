@@ -254,16 +254,17 @@ export function useChat() {
 
   /**
    * Opens the window as it was when it was closed. If it was not closed this session, with the
-   * latest chat kept in this browser, or else with Fblthp, who says `greeting`. False if it is open.
+   * latest chat kept in this browser, or else with Fblthp, who says `greeting`. `alone` (no other
+   * player is online): always with Fblthp, next to the chats of the closed window. False if it is open.
    */
-  function reopen(greeting: string) {
+  function reopen(greeting: string, alone: boolean) {
     if (!owner || open.value) return false
     const last = chat.closed.value
-    if (last) {
-      tabs.value = last.tabs
+    if (last) tabs.value = last.tabs
+    if (last && !alone) {
       activate(last.active)
     } else {
-      const { key, name } = latestChat() ?? FBLTHP
+      const { key, name } = (alone ? undefined : latestChat()) ?? FBLTHP
       addTab(key, name)
       activate(key)
     }

@@ -1,6 +1,6 @@
 import { connectToDatabase } from '../utils/mongoose'
 import { getPlayerSession } from '../utils/playerAuth'
-import { loadEarnedLoosterPoints, loosterPointBalance } from '../utils/loosterBalance'
+import { loadRecentEarnedLoosterPoints, loosterPointBalance } from '../utils/loosterBalance'
 import { resolveLoosterCost } from '../utils/loosterCost'
 import { findLoosterDebt } from '../utils/prizePoolDebt'
 import { Player } from '../models/Player'
@@ -16,7 +16,7 @@ export default defineEventHandler(async (event) => {
   }
   await connectToDatabase()
   const [balance, settingsDoc, player] = await Promise.all([
-    loadEarnedLoosterPoints().then((earned) => loosterPointBalance(session.userKey, earned)),
+    loadRecentEarnedLoosterPoints().then((earned) => loosterPointBalance(session.userKey, earned)),
     Settings.findOne({ key: 'league' }).lean(),
     Player.findOne({ nameKey: session.userKey }).select('name dormant').lean(),
   ])

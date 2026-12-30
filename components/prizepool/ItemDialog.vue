@@ -106,9 +106,9 @@ watch(() => props.item, (item) => {
 })
 
 const cents = (euro: number | '') => Math.round(Number(euro) * 100)
-/** What the shares still lack to the price. */
 /** 200 € or more: no single item may cost that much. */
 const tooExpensive = computed(() => cents(price.value) > MAX_PRIZE_POOL_ITEM_CENTS)
+/** What the shares still lack to the price. */
 const openCents = computed(() => cents(price.value) - shares.value.reduce((sum, share) => sum + cents(share.amountEuro), 0))
 
 function addShare() {

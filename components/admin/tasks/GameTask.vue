@@ -36,23 +36,15 @@ const props = defineProps<{ task: AdminTaskWithId }>()
 const emit = defineEmits<{ changed: [task: AdminTask], done: [task: AdminTask, text: string] }>()
 
 const { displayName } = usePlayerNames()
-const { askConfirm } = useConfirmDialog()
+const { byPlace, detailsOf, decideGame, confirmDecline } = usePendingGameReview()
 const leagueState = useLeagueState()
 
 const { item, loading, busy, error, run } = useAdminTask(async () =>
   (await $fetch<PendingGameEntry[]>('/api/games/pending')).find((game) => game.id === props.task.id))
-const players = computed(() => [...item.value?.players ?? []].sort((left, right) => left.placement - right.placement))
-
-/** "eliminated by Franz · commander cast 3×" */
-function detailsOf(player: PendingGameEntry['players'][number]) {
-  return [
-    player.eliminatedBy ? `eliminated by ${displayName(player.eliminatedBy)}` : '',
-    player.commanderCasts !== null ? `commander cast ${player.commanderCasts}×` : '',
-  ].filter(Boolean).join(' · ')
-}
+const players = computed(() => (item.value ? byPlace(item.value) : []))
 
 async function decide(action: 'approve' | 'decline') {
-  const saved = await run(action, () => $fetch(`/api/games/pending/${encodeURIComponent(props.task.id)}`, { method: 'PUT', body: { action } }))
+  const saved = await run(action, () => decideGame(props.task.id, action))
   if (!saved) return
   // It is a league game now: work the league out again.
   if (action === 'approve' && leagueState.loaded.value) void leagueState.refresh()
@@ -60,12 +52,7 @@ async function decide(action: 'approve' | 'decline') {
 }
 
 async function decline() {
-  if (await askConfirm({
-    title: 'Decline this game?',
-    message: `The game ${displayName(props.task.player)} entered is removed and never counts. They are told about it.`,
-    confirmLabel: 'Decline',
-    danger: true,
-  })) await decide('decline')
+  if (await confirmDecline(props.task.player)) await decide('decline')
 }
 </script>
 

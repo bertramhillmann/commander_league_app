@@ -50,18 +50,10 @@ const emit = defineEmits<{ decided: [approved: boolean] }>()
 const { user, isAdmin } = useAuth()
 const { displayName } = usePlayerNames()
 const { askConfirm } = useConfirmDialog()
+const { byPlace, detailsOf, decideGame, confirmDecline } = usePendingGameReview()
 
 const isOwn = (game: PendingGameEntry) => normalizeDeckIdentityKey(game.submittedBy) === normalizeDeckIdentityKey(user.value ?? '')
-const byPlace = (game: PendingGameEntry) => [...game.players].sort((left, right) => left.placement - right.placement)
 const whenOf = (game: PendingGameEntry) => `${formatDay(leagueDayOf(game.date))}, ${leagueTimeOf(game.date)}`
-
-/** "eliminated by Franz · commander cast 3×" */
-function detailsOf(player: PendingGameEntry['players'][number]) {
-  return [
-    player.eliminatedBy ? `eliminated by ${displayName(player.eliminatedBy)}` : '',
-    player.commanderCasts !== null ? `commander cast ${player.commanderCasts}×` : '',
-  ].filter(Boolean).join(' · ')
-}
 
 const busyId = ref('')
 const failed = ref<{ id: string, message: string } | null>(null)
@@ -82,20 +74,12 @@ async function run(game: PendingGameEntry, request: () => Promise<unknown>, appr
   }
 }
 
-const decide = (game: PendingGameEntry, action: 'approve' | 'decline') =>
-  $fetch(`/api/games/pending/${game.id}`, { method: 'PUT', body: { action } })
-
 function approve(game: PendingGameEntry) {
-  return run(game, () => decide(game, 'approve'), true)
+  return run(game, () => decideGame(game.id, 'approve'), true)
 }
 
 async function decline(game: PendingGameEntry) {
-  if (await askConfirm({
-    title: 'Decline this game?',
-    message: `The game ${displayName(game.submittedBy)} entered is removed and never counts. They are told about it.`,
-    confirmLabel: 'Decline',
-    danger: true,
-  })) await run(game, () => decide(game, 'decline'))
+  if (await confirmDecline(game.submittedBy)) await run(game, () => decideGame(game.id, 'decline'))
 }
 
 async function withdraw(game: PendingGameEntry) {

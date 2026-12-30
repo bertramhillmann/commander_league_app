@@ -100,7 +100,13 @@ export function quickTradeToken(text: string, caret: number): QuickTradeToken | 
 export function quickTradeSuggestions(query: string, pool: string[], limit: number): string[] {
   const typed = query.trim().toLowerCase()
   if (!typed) return []
-  if (parsePoints(typed) !== null) return [typed]
+  return parsePoints(typed) !== null ? [typed] : cardSuggestions(query, pool, limit)
+}
+
+/** The cards of `pool` that go on like `query`, those starting like it first. */
+export function cardSuggestions(query: string, pool: string[], limit: number): string[] {
+  const typed = query.trim().toLowerCase()
+  if (!typed) return []
   const rank = (name: string) => {
     const key = name.toLowerCase()
     return key.startsWith(typed) ? 0 : key.includes(` ${typed}`) ? 1 : key.includes(typed) ? 2 : 3

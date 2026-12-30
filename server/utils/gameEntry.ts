@@ -94,7 +94,7 @@ export function readGameEntry(body: unknown, author: string): GameEntry {
 }
 
 /** Adds the decklist of each player's saved Archidekt deck, where there is one. */
-async function withDecklists(players: IPendingGamePlayer[]) {
+export async function withDecklists<T extends { name: string, commander: string }>(players: T[]) {
   const decksByPlayer = await loadDecklistsByPlayer([...new Set(players.map((player) => player.name))])
   const fetched = new Map<string, Promise<Awaited<ReturnType<typeof fetchArchidektDeck>> | null>>()
 

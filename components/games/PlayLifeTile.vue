@@ -556,6 +556,7 @@ function damageStep(commander: string, sign: 1 | -1) {
 
 @media (prefers-reduced-motion: reduce) {
   .life-tile--big .life-tile__life strong { animation: none; }
+  .cmd-chip--lethal { animation: none; }
 }
 
 @keyframes life-throb {

@@ -29,7 +29,7 @@
             <strong v-if="entry.player">{{ displayName(entry.player) }}</strong> {{ withDisplayNames(entry.text, entry.players) }}
           </component>
 
-          <button v-if="entry.card" type="button" class="chat-note__button" @click="emit('card', entry.card.name, entry.card.side)">
+          <button v-if="entry.card?.side" type="button" class="chat-note__button" @click="emit('card', entry.card.name, entry.card.side)">
             {{ entry.card.side === 'gives' ? 'Offer' : 'Ask for' }}
           </button>
           <span v-else-if="entry.done" class="chat-note__done" role="status">{{ entry.done }}</span>

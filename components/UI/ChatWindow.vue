@@ -124,7 +124,7 @@ watch(() => draft.value.trimStart().startsWith('@'), at => at && void ensureRost
 
 /** A command is on its way. */
 const busy = ref(false)
-const SEND_LABELS: Partial<Record<string, string>> = { trade: 'Offer', game: 'Play', deck: 'Share', remind: 'Remind', ticket: 'File', announce: 'Announce' }
+const SEND_LABELS: Partial<Record<string, string>> = { trade: 'Offer', game: 'Play', deck: 'Share', want: 'Add', remind: 'Remind', ticket: 'File', announce: 'Announce' }
 const sendLabel = computed(() => {
   const command = parseChatCommand(draft.value)
   return command ? SEND_LABELS[command.name] ?? 'Show' : 'Send'
@@ -255,7 +255,8 @@ function onWindowKeydown(event: KeyboardEvent) {
   if (event.key !== 'Enter' || event.defaultPrevented || event.repeat || event.isComposing) return
   if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || usesEnter(event.target)) return
   // Neither clicks the focused control nor starts a new line in the text field.
-  if (reopen(fblthpGreeting(displayName(user.value), isAlone()))) event.preventDefault()
+  const alone = isAlone()
+  if (reopen(fblthpGreeting(displayName(user.value), alone), alone)) event.preventDefault()
 }
 
 onMounted(() => {

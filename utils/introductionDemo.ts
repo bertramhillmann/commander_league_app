@@ -57,7 +57,6 @@ export interface DemoPlayer {
   /** The portrait's colour, in place of a photo. */
   tone: string
   rating: number
-  trend: number
   games: number
   topCommander: keyof typeof DEMO_COMMANDERS
   topMmr: number
@@ -71,12 +70,12 @@ export interface DemoPlayer {
 
 /** Invented league members, best rated first. */
 export const DEMO_PLAYERS: DemoPlayer[] = [
-  { name: 'Mira', tone: '#8a3ffc', rating: 1912, trend: 2, games: 41, topCommander: 'niv', topMmr: 2268, winRate: 41, podDiff: 12, avgMmr: 2154, signal: 'Win streak rolling' },
-  { name: 'Jonas', tone: '#c8402f', rating: 1874, trend: -1, games: 37, topCommander: 'gishath', topMmr: 2104, winRate: 36, podDiff: 6, avgMmr: 1989 },
-  { name: 'Selin', tone: '#2f9e8f', rating: 1820, trend: 1, games: 44, topCommander: 'teysa', topMmr: 1968, winRate: 32, podDiff: 4.5, avgMmr: 1902 },
-  { name: 'Kaito', tone: '#d08a2e', rating: 1771, trend: 0, games: 29, topCommander: 'kellan', topMmr: 1893, winRate: 30, podDiff: -2, avgMmr: 1846, signal: 'Back in form' },
-  { name: 'Lea', tone: '#4c7bd9', rating: 1735, trend: -2, games: 33, topCommander: 'ghalta', topMmr: 1812, winRate: 27, podDiff: -5, avgMmr: 1774 },
-  { name: 'Fynn', tone: '#6f9a5b', rating: 1688, trend: 1, games: 22, topCommander: 'yarok', topMmr: 1706, winRate: 23, podDiff: -9, avgMmr: 1702 },
+  { name: 'Mira', tone: '#8a3ffc', rating: 1912, games: 41, topCommander: 'niv', topMmr: 2268, winRate: 41, podDiff: 12, avgMmr: 2154, signal: 'Win streak rolling' },
+  { name: 'Jonas', tone: '#c8402f', rating: 1874, games: 37, topCommander: 'gishath', topMmr: 2104, winRate: 36, podDiff: 6, avgMmr: 1989 },
+  { name: 'Selin', tone: '#2f9e8f', rating: 1820, games: 44, topCommander: 'teysa', topMmr: 1968, winRate: 32, podDiff: 4.5, avgMmr: 1902 },
+  { name: 'Kaito', tone: '#d08a2e', rating: 1771, games: 29, topCommander: 'kellan', topMmr: 1893, winRate: 30, podDiff: -2, avgMmr: 1846, signal: 'Back in form' },
+  { name: 'Lea', tone: '#4c7bd9', rating: 1735, games: 33, topCommander: 'ghalta', topMmr: 1812, winRate: 27, podDiff: -5, avgMmr: 1774 },
+  { name: 'Fynn', tone: '#6f9a5b', rating: 1688, games: 22, topCommander: 'yarok', topMmr: 1706, winRate: 23, podDiff: -9, avgMmr: 1702 },
 ]
 
 /** An MMR curve: from the start value through ups and downs to the end, for the demo charts. */

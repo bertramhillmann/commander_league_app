@@ -1,8 +1,7 @@
 import { connectToDatabase } from '../../utils/mongoose'
-import { Player } from '../../models/Player'
 import { Trade } from '../../models/Trade'
 import { getPlayerSession } from '../../utils/playerAuth'
-import { buildPlayerLookup, ensurePlayerExists } from '../../utils/playerData'
+import { findPlayerPair } from '../../utils/playerData'
 import { loadCardpoolWithDecks } from '../../utils/decklists'
 import { describeCards, formatTrade, isUnannounced, tradeEvent } from '../../utils/trades'
 import { cardNameKey, isTradableCard, untradableReason } from '~/utils/cardpool'
@@ -32,12 +31,7 @@ export default defineEventHandler(async (event) => {
   }
 
   await connectToDatabase()
-  const receiver = await Player.findOne(buildPlayerLookup(toName).query).select('name nameKey').lean()
-  if (!receiver?.nameKey) throw createError({ statusCode: 404, statusMessage: 'Player not found' })
-  const me = await ensurePlayerExists(session.user)
-  if (me.nameKey === receiver.nameKey) {
-    throw createError({ statusCode: 400, statusMessage: 'You cannot trade with yourself' })
-  }
+  const { me, other: receiver } = await findPlayerPair(session.user, toName)
 
   // Only cards I own; basic lands are free for everyone and never traded, nor are
   // the few cards that stay with their player (The Prismatic Piper).

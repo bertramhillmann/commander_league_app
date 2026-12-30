@@ -27,8 +27,8 @@ export interface NoteEntry {
   path?: string
   /** … or writes this command into the text field. */
   insert?: string
-  /** A card to put into a quick trade: the player's own (gives) or the other player's (gets). */
-  card?: { name: string, side: 'gives' | 'gets' }
+  /** A card. With a side it can go into a quick trade: the player's own (gives) or the other player's (gets). */
+  card?: { name: string, side?: 'gives' | 'gets' }
   decide?: NoteDecision
   /** What was decided. */
   done?: string

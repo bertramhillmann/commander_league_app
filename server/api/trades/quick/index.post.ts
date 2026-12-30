@@ -1,10 +1,9 @@
 import { connectToDatabase } from '../../../utils/mongoose'
-import { Player } from '../../../models/Player'
 import { QuickTrade } from '../../../models/QuickTrade'
 import { chatObstacle, publishChat } from '../../../utils/chat'
 import { assertOwnLoosterPoints } from '../../../utils/loosterBalance'
 import { getPlayerSession } from '../../../utils/playerAuth'
-import { buildPlayerLookup, ensurePlayerExists } from '../../../utils/playerData'
+import { findPlayerPair } from '../../../utils/playerData'
 import { resolveQuickTradeCards } from '../../../utils/quickTrades'
 import { tradeDeckImpact } from '../../../utils/trades'
 import { normalizeChatText } from '~/utils/chat'
@@ -27,16 +26,11 @@ export default defineEventHandler(async (event) => {
   if (!terms) throw createError({ statusCode: 400, statusMessage: `Write it like this: ${QUICK_TRADE_EXAMPLE}` })
 
   await connectToDatabase()
-  const other = await Player.findOne(buildPlayerLookup(toName).query).select('name nameKey').lean()
-  if (!other?.nameKey) throw createError({ statusCode: 404, statusMessage: 'Player not found' })
-  const me = await ensurePlayerExists(session.user)
-  if (me.nameKey === other.nameKey) {
-    throw createError({ statusCode: 400, statusMessage: 'You cannot trade with yourself' })
-  }
+  const { me, other } = await findPlayerPair(session.user, toName)
 
   const [offeredCards, requestedCards] = await Promise.all([
-    resolveQuickTradeCards({ name: me.name, nameKey: me.nameKey }, terms.gives.cards, true),
-    resolveQuickTradeCards({ name: other.name, nameKey: other.nameKey }, terms.gets.cards, false),
+    resolveQuickTradeCards(me, terms.gives.cards, true),
+    resolveQuickTradeCards(other, terms.gets.cards, false),
   ])
   await assertOwnLoosterPoints(me.nameKey, terms.gives.points)
 

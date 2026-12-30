@@ -1,7 +1,8 @@
 <template>
   <!-- The chat's text field. An @ at its start offers the commands. In a quick trade ("@trade: …") its
        [brackets] offer the cards of the player's own cardpool, and after "vs." those of the other
-       player's; "@deck: [" offers the player's decks and "@ticket: [" the types of ticket.
+       player's; "@deck: [" offers the player's decks, "@want: [" the cards they can put on their
+       wantlist and "@ticket: [" the types of ticket.
        In a quick game ("@game: …") its @ offers the players who are online. -->
   <div class="chat-field">
     <div v-if="open || note" class="chat-field__menu">
@@ -52,8 +53,9 @@ import { MAX_CHAT_LENGTH } from '~/utils/chat'
 import { chatCommands, commandBracketToken, commandInsert, commandToken } from '~/utils/chatCommands'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { parseQuickGame, quickGameToken, startsQuickGame } from '~/utils/quickGame'
-import { isQuickTradePoints, quickTradeSuggestions, quickTradeToken, startsQuickTrade, type QuickTradeToken } from '~/utils/quickTrade'
+import { cardSuggestions, isQuickTradePoints, quickTradeSuggestions, quickTradeToken, startsQuickTrade, type QuickTradeToken } from '~/utils/quickTrade'
 import { TICKET_CATEGORIES, TICKET_CATEGORY_LABELS } from '~/utils/tickets'
+import type { WantableCards } from '~/utils/wantlist'
 
 const props = defineProps<{
   modelValue: string
@@ -120,7 +122,7 @@ watch(() => cardpoolChange.value.seq, () => {
 
 // ── Suggestions ──────────────────────────────────────────────────────────────
 
-type OtherToken = { query: string, start: number, end: number, side: 'players' | 'commands' | 'deck' | 'ticket' }
+type OtherToken = { query: string, start: number, end: number, side: 'players' | 'commands' | 'deck' | 'want' | 'ticket' }
 type Option = { value: string, label: string, hint?: string, points?: boolean }
 
 /** The player's own decks, for "@deck: [": by the commander they are listed under, which tells them apart. */
@@ -138,6 +140,23 @@ watch([user, sharing], async ([name, active], [previousName]) => {
     label: deck.commanderName,
     ...(deckDisplayName(deck) !== deck.commanderName ? { hint: deckDisplayName(deck) } : {}),
   }))
+}, { immediate: true })
+
+/** For "@want: [": the cards other players own, and those of the opened sets with the set's name; null until loaded. */
+const wantable = shallowRef<Map<string, string> | null>(null)
+let wantableRequest = 0
+const wantlist = useWantlist()
+const wanting = computed(() => /^\s*@want\s*:/i.test(props.modelValue))
+watch([user, wanting], async ([name, active], [previousName]) => {
+  if (name !== previousName) wantable.value = null
+  if (!active || !name) return
+  void wantlist.ensure()
+  const request = ++wantableRequest
+  const response = await $fetch<WantableCards>('/api/wantlist/cards').catch(() => null)
+  if (!response || request !== wantableRequest) return
+  const cards = new Map(response.sets.flatMap((set) => set.cards.map((card) => [card, set.name] as const)))
+  for (const card of response.owned) cards.set(card, '')
+  wantable.value = cards
 }, { immediate: true })
 
 const { taggable, onlinePlayers } = useQuickGame()
@@ -168,6 +187,12 @@ const options = computed<Option[]>(() => {
       .sort((left, right) => Number(right.name === current.query) - Number(left.name === current.query))
       .map((command) => ({ value: commandInsert(command), label: `@${command.name}`, hint: command.hint }))
   }
+  if (current.side === 'want') {
+    const cards = wantable.value
+    if (!cards) return []
+    return cardSuggestions(current.query, [...cards.keys()].filter((card) => !wantlist.has(card)), MAX_OPTIONS)
+      .map((value) => ({ value, label: value, ...(cards.get(value) ? { hint: cards.get(value) } : {}) }))
+  }
   if (current.side === 'deck' || current.side === 'ticket') {
     const query = current.query.trim().toLowerCase()
     const all: Option[] = current.side === 'deck' ? decks.value ?? [] : TICKET_CATEGORIES.map((value) => ({ value, label: value, hint: TICKET_CATEGORY_LABELS[value] }))
@@ -182,6 +207,7 @@ const sideLabel = computed(() => {
     case 'players': return 'Online players'
     case 'commands': return 'Commands'
     case 'deck': return 'Your decks'
+    case 'want': return 'Cards to want'
     case 'ticket': return 'Type of ticket'
   }
   return token.value?.side === 'gets' ? `You get from ${props.otherName}` : 'You give'
@@ -194,6 +220,7 @@ const note = computed(() => {
   if (current.side === 'ticket') return 'No such type'
   if (current.side === 'deck') return decks.value ? 'No such deck of yours' : 'Loading decks…'
   if (!current.query.trim()) return ''
+  if (current.side === 'want') return !wantable.value ? 'Loading cards…' : wantlist.has(current.query) ? 'On your wantlist already' : 'Nobody owns it, and it is in no opened set'
   if (!pools[current.side]) return 'Loading cards…'
   return current.side === 'gives' ? 'Not in your cardpool' : `Not in ${props.otherName}'s cardpool`
 })

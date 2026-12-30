@@ -46,6 +46,8 @@ let rafId = 0
 let lastTime = 0
 let elapsed = 0
 let observer: ResizeObserver | null = null
+// Nothing is drawn while the canvas is out of view.
+let visibility: IntersectionObserver | null = null
 // The window the canvas lives in: it may sit in another tab (the ready check),
 // whose frames keep coming while the app's own tab is in the background.
 let view: Window & typeof globalThis = window
@@ -158,13 +160,21 @@ onMounted(() => {
   sprites = COLORS.map(makeSprite)
   resize()
   observer = new view.ResizeObserver(resize)
-  if (canvas.value) observer.observe(canvas.value)
-  rafId = view.requestAnimationFrame(frame)
+  visibility = new view.IntersectionObserver((entries) => {
+    view.cancelAnimationFrame(rafId)
+    lastTime = 0
+    if (entries.at(-1)?.isIntersecting) rafId = view.requestAnimationFrame(frame)
+  })
+  if (canvas.value) {
+    observer.observe(canvas.value)
+    visibility.observe(canvas.value)
+  }
 })
 
 onBeforeUnmount(() => {
   view.cancelAnimationFrame(rafId)
   observer?.disconnect()
+  visibility?.disconnect()
   embers = []
   ctx = null
 })

@@ -8,7 +8,7 @@
       <header class="chapter__head">
         <p v-if="eyebrow" class="chapter__eyebrow">{{ eyebrow }}</p>
         <h2 class="chapter__title">{{ title }}</h2>
-        <p v-if="lead || $slots.lead" class="chapter__lead"><slot name="lead">{{ lead }}</slot></p>
+        <p v-if="lead" class="chapter__lead">{{ lead }}</p>
       </header>
       <div class="chapter__visual"><slot /></div>
       <div v-if="$slots.notes" ref="notes" class="chapter__notes"><slot name="notes" /></div>

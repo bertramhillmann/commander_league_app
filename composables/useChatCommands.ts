@@ -1,7 +1,8 @@
 import type { ChatMessage } from '~/utils/chat'
 import { bracketed, helpGroups, parseTicket, type ParsedChatCommand } from '~/utils/chatCommands'
 import type { ChatNote, NoteGroup } from '~/utils/chatNotes'
-import { rankGroups, versusGroups } from '~/utils/chatRecord'
+import { lastGameGroups, rankGroups, versusGroups } from '~/utils/chatRecord'
+import { cardNameKey } from '~/utils/cardpool'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { FBLTHP, FBLTHP_REFUSALS } from '~/utils/fblthp'
 import { TICKET_CATEGORY_LABELS, type TicketRecord } from '~/utils/tickets'
@@ -18,6 +19,7 @@ export function useChatCommands() {
   const { noteWriter } = useChat()
   const { offerQuickTrade } = useQuickTrade()
   const { startQuickGame } = useQuickGame()
+  const wantlist = useWantlist()
   const { init, loaded, games, gameRecords, standings } = useLeagueState()
 
   /** The groups of a private answer to a command in the chat with `other` (internal name). */
@@ -73,16 +75,40 @@ export function useChatCommands() {
         return { title: 'Open tickets', groups: entries.length ? [{ title: 'Newest first', entries }] : [], empty: 'No open tickets.' }
       }
       case 'vs':
+      case 'last':
       case 'rank': {
         await init()
         if (!loaded.value) throw new Error('The standings could not be loaded')
         const me = user.value ?? ''
+        if (name === 'last') {
+          return { title: `Last game with ${shown}`, groups: lastGameGroups(me, other, games.value, gameRecords.value), empty: `You and ${shown} have not played together yet.` }
+        }
         return name === 'vs'
           ? { title: `You against ${shown}`, groups: versusGroups(me, other, shown, games.value, gameRecords.value), empty: `You and ${shown} have not played together yet.` }
           : { title: 'You two', groups: rankGroups([me, other], standings.value), empty: 'Neither of you is in the standings yet.' }
       }
       default:
         return { title: 'Commands', groups: helpGroups(isAdmin.value) }
+    }
+  }
+
+  /** Puts a card on the player's wantlist, and tells who has it. */
+  async function want(card: string, other: string): Promise<Omit<ChatNote, 'command'>> {
+    const result = await wantlist.add(card)
+    // It is on the list by now: without its owners the answer is only shorter.
+    const mine = await $fetch<WantlistResponse>(`/api/players/${encodeURIComponent(user.value ?? '')}/wantlist`).catch(() => null)
+    const owners = mine?.cards.find((entry) => cardNameKey(entry.name) === cardNameKey(result.card))?.owners?.map((owner) => owner.playerName)
+    const text = owners?.length
+      ? `${owners.map(displayName).join(', ')} ${owners.length === 1 ? 'owns' : 'own'} it`
+      : [owners || result.set ? 'nobody to trade it with yet' : '', result.set ?? ''].filter(Boolean).join(' · ')
+    const here = owners?.some((name) => normalizeDeckIdentityKey(name) === normalizeDeckIdentityKey(other))
+    return {
+      title: 'Your wantlist',
+      groups: [{
+        title: result.added ? 'Added' : 'On it already',
+        full: true,
+        entries: [{ text, card: { name: result.card, ...(here ? { side: 'gets' as const } : {}) } }],
+      }],
     }
   }
 
@@ -122,6 +148,12 @@ export function useChatCommands() {
           const deck = bracketed(rest)
           if (!deck) return { done: false, error: 'Write it like this: @deck: [Commander]' }
           await post('/api/chat/deck', { to: other, deck })
+          return { done: true }
+        }
+        case 'want': {
+          const card = bracketed(rest)
+          if (!card) return { done: false, error: 'Write it like this: @want: [Card]' }
+          write({ command: name, ...await want(card, other) })
           return { done: true }
         }
         case 'remind': {

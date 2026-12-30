@@ -1,4 +1,5 @@
 import { cardNameKey } from '~/utils/cardpool'
+import type { WantlistAdded } from '~/utils/wantlist'
 
 /**
  * The signed-in player's wantlist, by card name: shared by the Cardpool page,
@@ -24,14 +25,13 @@ export function useWantlist() {
     if (result) names.value = result.cards
   }
 
-  async function change(name: string, add: boolean) {
+  async function change<T extends { cards: string[] }>(name: string, request: () => Promise<T>) {
     busy.value = name
     try {
-      const result = add
-        ? await $fetch<{ cards: string[] }>('/api/wantlist', { method: 'POST', body: { cardName: name } })
-        : await $fetch<{ cards: string[] }>('/api/wantlist', { method: 'DELETE', query: { name } })
+      const result = await request()
       names.value = result.cards
       revision.value++
+      return result
     } finally {
       busy.value = null
     }
@@ -44,7 +44,7 @@ export function useWantlist() {
     busy,
     revision,
     ensure,
-    add: (name: string) => change(name, true),
-    remove: (name: string) => change(name, false),
+    add: (name: string) => change(name, () => $fetch<WantlistAdded>('/api/wantlist', { method: 'POST', body: { cardName: name } })),
+    remove: (name: string) => change(name, () => $fetch<{ cards: string[] }>('/api/wantlist', { method: 'DELETE', query: { name } })),
   }
 }

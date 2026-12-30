@@ -35,7 +35,8 @@
       <p v-if="loading && !data">Opening the wantlist…</p>
       <p v-else-if="isOwner">
         Your wantlist is empty. Right-click a card in another player's cardpool, or on the
-        <NuxtLink to="/cardpool">Cardpool</NuxtLink> page, and choose “Add to wantlist”.
+        <NuxtLink to="/cardpool">Cardpool</NuxtLink> page, and choose “Add to wantlist”,
+        or write “@want: [Card]” in a chat.
       </p>
       <p v-else>None of the cards on {{ shownPlayerName }}'s wantlist are in your cardpool.</p>
     </div>

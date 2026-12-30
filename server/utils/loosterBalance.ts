@@ -31,6 +31,24 @@ export async function loadEarnedLoosterPoints(): Promise<Map<string, number>> {
   return await earned
 }
 
+// How long the top menu may show L-Points earned in games before they are looked up again.
+const RECENT_MS = 30_000
+let recent: { at: number, earned: Promise<Map<string, number>> } | null = null
+
+/**
+ * loadEarnedLoosterPoints for showing only: at most RECENT_MS old, so that players changing
+ * pages do not read the whole league each time. What is spent or traded is checked exactly.
+ */
+export async function loadRecentEarnedLoosterPoints(): Promise<Map<string, number>> {
+  if (recent && Date.now() - recent.at < RECENT_MS) return await recent.earned
+  const entry = { at: Date.now(), earned: loadEarnedLoosterPoints() }
+  recent = entry
+  entry.earned.catch(() => {
+    if (recent === entry) recent = null
+  })
+  return await entry.earned
+}
+
 /** L-Points each player (by key) got in completed trades, minus those they gave. */
 export async function tradedLoosterPoints(session: ClientSession | null = null) {
   const trades = await Trade.find({

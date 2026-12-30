@@ -35,6 +35,7 @@
         :key="chapter.id"
         :ref="element => { if (element) sections[position] = element as HTMLElement }"
         class="intro__chapter"
+        :class="{ 'intro__chapter--far': Math.abs(position - index) > 1 }"
         :aria-label="chapter.label"
         :inert="position !== index"
       >
@@ -310,6 +311,19 @@ onBeforeUnmount(() => {
       opacity: calc(1 - var(--distance, 0) * 1.1);
       transform: translateX(calc(var(--offset, 0) * -28%)) scale(calc(1 - var(--distance, 0) * 0.06));
       will-change: transform, opacity;
+    }
+
+    // Visited chapters stay mounted: those out of reach of a swipe hold still.
+    &--far {
+      > :deep(*) {
+        will-change: auto;
+      }
+
+      :deep(*),
+      :deep(*::before),
+      :deep(*::after) {
+        animation-play-state: paused !important;
+      }
     }
   }
 

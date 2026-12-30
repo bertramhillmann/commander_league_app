@@ -308,7 +308,7 @@
       @close="closeCardMenu"
     />
 
-    <PlayersCardpoolDeckStats :open="statsOpen" :deck="deck" :entries="entries" @close="statsOpen = false" />
+    <PlayersCardpoolDeckStats :open="statsOpen" :deck="deck" :entries="entries" @update="update({ cards: $event })" @close="statsOpen = false" />
   </div>
 </template>
 
