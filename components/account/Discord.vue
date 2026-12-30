@@ -16,12 +16,12 @@
     </template>
     <p v-if="info.inactive">League participation is inactive. You can still watch as a spectator.</p>
     <p v-if="error" role="alert">{{ error }}</p>
-    <div class="actions">
-      <button v-if="info.action" type="button" class="btn btn--primary" :disabled="busy" @click="act(info.action)">
+    <div class="account-actions">
+      <button v-if="info.action" type="button" class="account-button account-button--primary" :disabled="busy" @click="act(info.action)">
         {{ info.action === 'both' ? 'Connect Discord & Join Server' : info.action === 'join' ? 'Join Server' : 'Connect Discord' }}
       </button>
-      <button type="button" :disabled="busy" @click="refresh">Refresh status</button>
-      <button v-if="info.username" type="button" :disabled="busy" @click="act('disconnect')">Disconnect</button>
+      <button type="button" class="account-button" :disabled="busy" @click="refresh">Refresh status</button>
+      <button v-if="info.username" type="button" class="account-button" :disabled="busy" @click="act('disconnect')">Disconnect</button>
     </div>
     <small v-if="info.username">Disconnect removes your link and managed League Member role. You stay on the server.</small>
   </AccountPanel>
@@ -53,9 +53,8 @@ async function act(action: string) {
 onMounted(refresh)
 </script>
 
-<style scoped>
+<style lang="scss" scoped>
+@use './account-form.scss';
+
 #discord { scroll-margin-top: 6rem; }
-.actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
-button { color: #e9c57b; padding: .6rem; cursor: pointer; }
-button:disabled { opacity: .6; }
 </style>
