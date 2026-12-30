@@ -7,6 +7,9 @@
  * starting set must come from one of these sets. The year's releases without
  * a code yet are in UPCOMING_SETS: /rules/sets lists them, but they are not
  * allowed until they move here with their code.
+ *
+ * Left out on purpose: March of the Machine: The Aftermath (mat), which was
+ * Standard legal but sold no draft boosters.
  */
 export interface StandardSet {
   code: string
@@ -138,7 +141,6 @@ export const EXPANSION_SETS: StandardSet[] = [
   { code: 'bro', name: "The Brothers' War", released: '2022-11-18' },
   { code: 'one', name: 'Phyrexia: All Will Be One', released: '2023-02-10' },
   { code: 'mom', name: 'March of the Machine', released: '2023-04-21' },
-  { code: 'mat', name: 'March of the Machine: The Aftermath', released: '2023-05-12' },
   { code: 'woe', name: 'Wilds of Eldraine', released: '2023-09-08' },
   { code: 'lci', name: 'The Lost Caverns of Ixalan', released: '2023-11-17' },
   { code: 'mkm', name: 'Murders at Karlov Manor', released: '2024-02-09' },

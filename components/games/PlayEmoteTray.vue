@@ -101,8 +101,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   width: min(340px, calc(100vw - 24px));
   padding: $spacing-2;
   border: 1px solid rgba($color-accent, 0.3);
-  background: #0e0c0a;
-  box-shadow: 0 16px 36px -12px rgba(0, 0, 0, 0.95);
+  border-radius: $border-radius-md;
+  // Frosted glass: the table shows through, blurred.
+  background: rgba(14, 12, 10, 0.55);
+  -webkit-backdrop-filter: blur(14px) saturate(1.3);
+  backdrop-filter: blur(14px) saturate(1.3);
+  box-shadow: inset 0 1px 0 rgba(255, 240, 210, 0.08), 0 16px 36px -12px rgba(0, 0, 0, 0.95);
 
   button {
     border: 1px solid rgba($color-accent, 0.2);
@@ -139,6 +143,32 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   gap: 2px;
   padding: 8px 4px 6px;
   border-radius: $border-radius-md;
+
+  // Bare smileys, no box: the table's button chrome is cleared, also on hover.
+  .emotes &,
+  .emotes &:hover:not(:disabled) {
+    border-color: transparent;
+    background: none;
+    box-shadow: none;
+  }
+
+  .emotes__icon {
+    transition: transform $transition-fast;
+  }
+
+  &:hover:not(:disabled) .emotes__icon {
+    transform: scale(1.18);
+  }
+
+  &:hover:not(:disabled) small,
+  &:focus-visible small {
+    color: $color-accent-light;
+  }
+
+  .emotes &:focus-visible {
+    border-color: transparent;
+    background: rgba($color-accent, 0.1);
+  }
 
   kbd {
     position: absolute;
@@ -233,6 +263,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .emotes button { transition: none; }
+  .emotes button,
+  .emotes__icon { transition: none; }
 }
 </style>

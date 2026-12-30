@@ -2665,7 +2665,26 @@ onBeforeUnmount(() => {
                 <button
                   type="button" class="emote-spot__toggle" :class="{ 'emote-spot__toggle--open': emoteTrayOpen }" :aria-expanded="emoteTrayOpen"
                   :disabled="!canEmote" aria-label="Emotes" title="Emotes (E)" @click="emoteTrayOpen = !emoteTrayOpen"
-                >☺</button>
+                >
+                  <!-- A little red devil: horns, scowling brows, gold eyes and a fanged grin. -->
+                  <svg viewBox="0 0 32 32" aria-hidden="true">
+                    <defs>
+                      <radialGradient id="emote-devil-face" cx="38%" cy="32%" r="75%">
+                        <stop offset="0" stop-color="#ef5a48" />
+                        <stop offset="0.55" stop-color="#c0392b" />
+                        <stop offset="1" stop-color="#6e140c" />
+                      </radialGradient>
+                    </defs>
+                    <path d="M7.2 11.5 C5.2 8.6 5 5.2 6.2 2.6 C7.4 5.4 9.4 7.4 11.8 8.4 Z" fill="#8e1f15" stroke="#2a0704" stroke-width="0.9" stroke-linejoin="round" />
+                    <path d="M24.8 11.5 C26.8 8.6 27 5.2 25.8 2.6 C24.6 5.4 22.6 7.4 20.2 8.4 Z" fill="#8e1f15" stroke="#2a0704" stroke-width="0.9" stroke-linejoin="round" />
+                    <circle cx="16" cy="18" r="12" fill="url(#emote-devil-face)" stroke="#2a0704" stroke-width="1" />
+                    <path d="M8.6 13.2 L14 15.6 M23.4 13.2 L18 15.6" stroke="#2a0704" stroke-width="1.9" stroke-linecap="round" />
+                    <path d="M10.4 16.6 L14 17.4 L13.2 19.2 Q11.2 19.2 10.4 16.6 Z" fill="#f0c35a" />
+                    <path d="M21.6 16.6 L18 17.4 L18.8 19.2 Q20.8 19.2 21.6 16.6 Z" fill="#f0c35a" />
+                    <path d="M9.4 21.4 Q16 23.4 22.6 21.4 Q20.6 27.6 16 27.6 Q11.4 27.6 9.4 21.4 Z" fill="#2a0704" />
+                    <path d="M11.6 22.2 L12.8 24.6 L13.8 22.6 Z M20.4 22.2 L19.2 24.6 L18.2 22.6 Z" fill="#f6ead2" />
+                  </svg>
+                </button>
                 <GamesPlayEmoteTray
                   v-if="emoteTrayOpen" class="emote-spot__tray" :players="players" :you="you" :spectator="false" :disabled="!canEmote"
                   @send="sendEmote" @close="emoteTrayOpen = false"
@@ -3435,6 +3454,15 @@ kbd {
   user-select: none;
 }
 
+// Floating popups and panels: frosted glass with a faint neutral edge, no gold frame.
+@mixin table-glass {
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: linear-gradient(180deg, rgba(18, 16, 14, 0.8), rgba(9, 8, 7, 0.84));
+  box-shadow: $shadow-lg;
+  backdrop-filter: blur(14px) saturate(1.15);
+  -webkit-backdrop-filter: blur(14px) saturate(1.15);
+}
+
 .table-help {
   position: relative;
 
@@ -3453,9 +3481,7 @@ kbd {
   gap: 6px;
   width: max-content;
   padding: $spacing-3 $spacing-4;
-  border: 1px solid rgba($color-accent, 0.35);
-  background: linear-gradient(180deg, rgba(18, 16, 14, 0.98), rgba(9, 8, 7, 0.98));
-  box-shadow: $shadow-lg;
+  @include table-glass;
   color: $color-text-muted;
   font-size: $font-size-sm;
 }
@@ -3502,9 +3528,7 @@ kbd {
   top: calc(100% + 8px);
   right: 0;
   padding: $spacing-3 $spacing-4;
-  border: 1px solid rgba($color-accent, 0.35);
-  background: linear-gradient(180deg, rgba(18, 16, 14, 0.97), rgba(9, 8, 7, 0.97));
-  box-shadow: $shadow-lg, inset 0 0 0 3px rgba(9, 8, 7, 0.9), inset 0 0 0 4px rgba($color-accent, 0.1);
+  @include table-glass;
 }
 
 // Rolls and seat changes, shown to everyone for a few seconds.
@@ -3840,9 +3864,7 @@ kbd {
   min-height: 0;
   max-height: calc(var(--card-w) * 6);
   padding: 6px 10px;
-  background: linear-gradient(180deg, rgba(18, 16, 14, 0.97), rgba(9, 8, 7, 0.97));
-  border: 1px solid rgba($color-accent, 0.35);
-  box-shadow: $shadow-lg, inset 0 0 0 3px rgba(9, 8, 7, 0.9), inset 0 0 0 4px rgba($color-accent, 0.1);
+  @include table-glass;
 
   header {
     display: flex;
@@ -4125,7 +4147,7 @@ kbd {
   position: relative;
 }
 
-// A small round button on the corner of your portrait.
+// A little devil smiley on the corner of your portrait.
 .emote-spot--self {
   position: absolute;
   top: -4px;
@@ -4134,22 +4156,33 @@ kbd {
 }
 
 .commander-table button.emote-spot__toggle {
-  width: 26px;
-  height: 26px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
   min-height: 0;
   padding: 0;
-  border: 1px solid rgba($color-accent, 0.55);
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #2a241a, #0b0a08);
-  color: $color-accent-light;
-  font-size: 0.95rem;
-  line-height: 1;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
-  transition: transform $transition-base, border-color $transition-base;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  line-height: 0;
+  transition: transform $transition-base, filter $transition-base;
+
+  svg {
+    width: 100%;
+    height: 100%;
+    filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.7));
+  }
 
   &:hover:not(:disabled), &--open {
-    transform: scale(1.12);
-    border-color: $color-accent;
+    transform: scale(1.15) rotate(-6deg);
+    background: none;
+    filter: drop-shadow(0 0 5px rgba($color-danger, 0.6));
+  }
+
+  &:disabled {
+    opacity: 0.45;
   }
 }
 
@@ -4760,9 +4793,7 @@ kbd {
   display: grid;
   gap: $spacing-2;
   padding: $spacing-3 $spacing-4;
-  background: linear-gradient(180deg, rgba(18, 16, 14, 0.98), rgba(9, 8, 7, 0.98));
-  border: 1px solid rgba($color-accent, 0.35);
-  box-shadow: $shadow-lg, inset 0 0 0 3px rgba(9, 8, 7, 0.9), inset 0 0 0 4px rgba($color-accent, 0.1);
+  @include table-glass;
 
   header {
     display: flex;

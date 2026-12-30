@@ -279,13 +279,18 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
       </div>
     </header>
 
+    <!-- The cloth (or mat) lies under the battlefield and the zone column alike, so the piles sit
+         on the table; only the battlefield takes cards dropped on it. -->
+    <div class="seat__felt" aria-hidden="true">
+      <span v-if="playmat && !matFailed" class="seat__mat">
+        <img :src="playmat" alt="" referrerpolicy="no-referrer" draggable="false" @error="matFailed = true">
+      </span>
+    </div>
+
     <div
       class="seat__field" :class="{ 'seat__field--mat': playmat && !matFailed }"
       @dragover.prevent @drop.prevent.stop="emit('drop', $event, 'battlefield', player.key)"
     >
-      <span v-if="playmat && !matFailed" class="seat__mat" aria-hidden="true">
-        <img :src="playmat" alt="" referrerpolicy="no-referrer" draggable="false" @error="matFailed = true">
-      </span>
       <span class="seat__mark" aria-hidden="true">{{ displayName(player.name) }}</span>
       <!-- Every battlefield shares one shape, so a layout reads the same at every seat. Where
            this seat is wider or taller than that shape, the dashed outline marks the play area. -->
@@ -417,10 +422,19 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   grid-template-areas: 'field zones' 'head head';
   grid-template-rows: minmax(0, 1fr) auto;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 6px;
+  // No gap between battlefield and zones: one cloth runs under both.
+  gap: 6px 0;
   min-width: 0;
   min-height: 0;
   padding: 6px;
+  // Matte green felt: a soft centre light, fine grain and a dark rim. The other cloths
+  // below swap these; custom properties take Sass values only through #{}.
+  --felt:
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.1  0 0 0 0 0.16  0 0 0 0 0.12  0 0 0 0.35 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"),
+    radial-gradient(ellipse at 50% 50%, #34503f, #263b2f 62%, #1c2c23);
+  --felt-shadow: inset 0 0 36px rgba(0, 0, 0, 0.55), inset 0 0 0 1px #{rgba($color-accent, 0.08)};
+  // The felt outside the play area is dimmed by this much; the zone column shares it.
+  --felt-dim: rgba(0, 0, 0, 0.22);
   background: linear-gradient(180deg, rgba(16, 14, 12, 0.92), rgba(8, 7, 6, 0.94));
   border: 1px solid rgba($color-accent, 0.16);
   box-shadow: inset 0 0 0 3px rgba(8, 7, 6, 0.9), inset 0 0 0 4px rgba($color-accent, 0.06);
@@ -651,12 +665,18 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  // Matte green felt: a soft centre light, fine grain and a dark rim.
-  background:
-    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.1  0 0 0 0 0.16  0 0 0 0 0.12  0 0 0 0.35 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"),
-    radial-gradient(ellipse at 50% 50%, #34503f, #263b2f 62%, #1c2c23);
+}
+
+// The cloth under the battlefield and the zone column, across the whole row.
+.seat__felt {
+  grid-row: field;
+  grid-column: 1 / -1;
+  position: relative;
+  overflow: hidden;
+  background: var(--felt);
   border: 1px solid rgba(0, 0, 0, 0.55);
-  box-shadow: inset 0 0 36px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba($color-accent, 0.08);
+  box-shadow: var(--felt-shadow);
+  pointer-events: none;
 }
 
 // The shared play area: the largest box of the table's common shape (--play-ratio, width
@@ -674,12 +694,12 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   outline: 1px dashed rgba($color-accent, 0.32);
   outline-offset: -1px;
   // Dims the felt outside the play area.
-  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.22);
+  box-shadow: 0 0 0 100vmax var(--felt-dim);
 }
 
 // Blue felt: the green cloth's light and grain, dyed a deep navy.
-.seat--blue .seat__field {
-  background:
+.seat--blue {
+  --felt:
     url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.08  0 0 0 0 0.12  0 0 0 0 0.2  0 0 0 0.35 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"),
     radial-gradient(ellipse at 50% 50%, #33506f, #253c56 62%, #1b2b40);
 
@@ -687,22 +707,22 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
 }
 
 // Slate: a dark grey cloth fading to black at the rim, with no tint at all.
-.seat--slate .seat__field {
-  background:
+.seat--slate {
+  --felt:
     url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.14  0 0 0 0 0.14  0 0 0 0 0.15  0 0 0 0.35 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"),
     radial-gradient(ellipse at 50% 50%, #34363a, #222326 62%, #111213);
-  box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.7), inset 0 0 0 1px rgba($color-accent, 0.08);
+  --felt-shadow: inset 0 0 40px rgba(0, 0, 0, 0.7), inset 0 0 0 1px #{rgba($color-accent, 0.08)};
 
   .seat__mark { color: rgba(#ffffff, 0.05); }
 }
 
 // Embers and ash: a charcoal cloth with a dim red glow, for players who prefer it to the felt.
-.seat--ember .seat__field {
-  background:
+.seat--ember {
+  --felt:
     url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.16  0 0 0 0 0.06  0 0 0 0 0.05  0 0 0 0.4 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"),
-    radial-gradient(ellipse at 50% 55%, rgba($color-primary, 0.32), transparent 70%),
+    radial-gradient(ellipse at 50% 55%, #{rgba($color-primary, 0.32)}, transparent 70%),
     radial-gradient(ellipse at 50% 50%, #1d1110, #120b0a 62%, #0a0706);
-  box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.7), inset 0 0 0 1px rgba($color-primary-light, 0.12);
+  --felt-shadow: inset 0 0 40px rgba(0, 0, 0, 0.7), inset 0 0 0 1px #{rgba($color-primary-light, 0.12)};
 
   .seat__mark { color: rgba($color-accent, 0.05); }
 }
@@ -854,10 +874,19 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   position: relative;
   // Above the battlefield, so the expanded zones can lie over its edge.
   z-index: 4;
-  --card-w: clamp(26px, 9cqh, 54px);
-  width: calc(var(--card-w) + 14px);
+  // On the cloth, dimmed like the felt outside the play area: part of the table, not of the
+  // battlefield. The column is 6px wider than its cards and has no gap to the battlefield, so
+  // its cards are 14px larger than they used to be in the same width. Where the seat is too
+  // short for four piles that large, they shrink to what fits (the reserve is the labels,
+  // the toggle and the name plate).
+  --dock-reserve: 236px;
+  --card-w: clamp(26px, max(9cqh, min(9cqh + 14px, (100cqh - var(--dock-reserve)) / 5.6)), 68px);
+  width: calc(var(--card-w) + 6px);
   min-height: 0;
+  background: var(--felt-dim);
 }
+
+.seat--headless .seat__dock { --dock-reserve: 186px; }
 
 .seat__field { isolation: isolate; }
 
@@ -917,7 +946,7 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
 }
 
 .seat__zones {
-  --card-w: clamp(26px, 10cqh, 68px);
+  --card-w: clamp(30px, 12cqh, 82px);
   position: absolute;
   top: 0;
   right: 0;
@@ -926,12 +955,13 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   grid-template-columns: minmax(0, 1fr) auto;
   align-content: start;
   gap: 4px;
-  width: clamp(130px, 22cqw, 260px);
+  width: clamp(150px, 25cqw, 300px);
   max-height: 100%;
   padding: 4px;
   overflow: hidden auto;
   scrollbar-width: thin;
-  background: rgba(10, 9, 8, 0.94);
+  // The same cloth, a shade darker, so it reads as the table and still hides the cards under it.
+  background: linear-gradient(rgba(0, 0, 0, 0.4), rgba(0, 0, 0, 0.4)), var(--felt);
   border: 1px solid rgba($color-accent, 0.3);
   box-shadow: -10px 0 24px -8px rgba(0, 0, 0, 0.85);
   transform-origin: right center;
@@ -966,7 +996,7 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   border-radius: $border-radius-md;
   background: rgba(3, 3, 3, 0.5);
   color: $color-text-muted;
-  @include ui-label(0.55rem);
+  @include ui-label(0.62rem);
   white-space: nowrap;
   cursor: var(--cursor-pointer, pointer);
   transition: border-color $transition-fast, color $transition-fast;
@@ -984,7 +1014,7 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
 // Collapsed: the zones keep their side of the battlefield but shrink to one narrow column,
 // command zone over library, each pile showing only its top card.
 .seat.seat--compact .seat__zones {
-  --card-w: clamp(26px, 9cqh, 54px);
+  --card-w: inherit;
   position: static;
   display: flex;
   flex-direction: column;
@@ -1003,14 +1033,16 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
 
   .zone {
     flex: none;
-    padding: 2px 3px 3px;
+    padding: 3px 3px 4px;
+    // No frame: the empty piles' dashed outlines and the labels mark the zones well enough.
+    border: 0;
 
     h3 {
       flex-direction: column;
       align-items: center;
       gap: 0;
       margin-bottom: 2px;
-      font-size: 0.48rem;
+      font-size: clamp(0.48rem, calc(var(--card-w) * 0.15), 0.62rem);
       letter-spacing: 0.04em;
       text-align: center;
     }
@@ -1037,7 +1069,6 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
 .zone {
   min-width: 0;
   padding: 3px 5px 5px;
-  background: rgba(3, 3, 3, 0.65);
   border: 1px solid rgba($color-accent, 0.12);
 
   h3 {
@@ -1046,8 +1077,10 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
     gap: 4px;
     margin: 0 0 3px;
     color: $color-text-muted;
-    @include ui-label(0.55rem);
+    @include ui-label(0.62rem);
     line-height: 1.4;
+    // No plate behind the text: a dark halo keeps it readable on felt and mats.
+    text-shadow: 0 0 3px rgba(0, 0, 0, 0.95), 0 1px 2px rgba(0, 0, 0, 0.9);
 
     span { color: $color-accent; }
   }
@@ -1111,7 +1144,7 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   display: block;
   width: var(--card-w);
   height: calc(var(--card-w) * 1.397);
-  border: 1px dashed rgba($color-accent, 0.18);
+  border: 1px dashed rgba($color-accent, 0.28);
   border-radius: calc(var(--card-w) * 0.05);
 }
 

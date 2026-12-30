@@ -73,10 +73,10 @@ function damageStep(commander: string, sign: 1 | -1) {
     :style="{ '--danger': danger }"
   >
     <div class="life-tile__life">
-      <button type="button" :aria-label="`Remove life from ${displayName(player.name)} (Shift: 5)`" :title="`−1 · Shift −5${lockedNote}`" :disabled="disabled" @click="lifeStep(-1, $event)">−</button>
+      <button type="button" :aria-label="`Remove life from ${displayName(player.name)} (Shift: 5)`" :title="`−1 · Shift −5${lockedNote}`" :disabled="disabled" @click="lifeStep(-1, $event)"><svg class="life-tile__sign" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6h8" /></svg></button>
       <!-- Keyed by its value, so every change plays the jump again. -->
       <strong :key="player.life" :class="moved && `life-tile__total--${moved}`">{{ player.life }}</strong>
-      <button type="button" :aria-label="`Add life to ${displayName(player.name)} (Shift: 5)`" :title="`+1 · Shift +5${lockedNote}`" :disabled="disabled" @click="lifeStep(1, $event)">+</button>
+      <button type="button" :aria-label="`Add life to ${displayName(player.name)} (Shift: 5)`" :title="`+1 · Shift +5${lockedNote}`" :disabled="disabled" @click="lifeStep(1, $event)"><svg class="life-tile__sign" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6h8M6 2v8" /></svg></button>
       <button
         v-if="own && big" type="button" class="life-tile__lock" :class="{ 'life-tile__lock--on': locked }"
         :aria-pressed="locked" :disabled="!canPlay"
@@ -189,6 +189,16 @@ function damageStep(commander: string, sign: 1 | -1) {
       opacity: 0.4;
       cursor: var(--cursor-disabled, not-allowed);
     }
+  }
+
+  // Drawn rather than typed, so the sign sits dead centre whatever the font's metrics.
+  .life-tile__sign {
+    width: 0.62em;
+    height: 0.62em;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
   }
 
   // Your own tile left of the hand: a large total between two raised keys, the commander

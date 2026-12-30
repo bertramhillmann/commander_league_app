@@ -20,8 +20,8 @@
       <button v-if="info.action" type="button" class="account-button account-button--primary" :disabled="busy" @click="act(info.action)">
         {{ info.action === 'both' ? 'Connect Discord & Join Server' : info.action === 'join' ? 'Join Server' : 'Connect Discord' }}
       </button>
-      <button type="button" class="account-button" :disabled="busy" @click="refresh">Refresh status</button>
-      <button v-if="info.username" type="button" class="account-button" :disabled="busy" @click="act('disconnect')">Disconnect</button>
+      <button type="button" class="account-button account-button--info" :disabled="busy" @click="refresh">Refresh status</button>
+      <button v-if="info.username" type="button" class="account-button account-button--danger" :disabled="busy" @click="act('disconnect')">Disconnect</button>
     </div>
     <small v-if="info.username">Disconnect removes your link and managed League Member role. You stay on the server.</small>
   </AccountPanel>

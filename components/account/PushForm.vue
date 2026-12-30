@@ -9,8 +9,7 @@
         <small>{{ device.hint }}</small>
       </span>
       <template v-if="access === 'on'">
-        <button type="button" class="account-button" :disabled="busy || testing" @click="sendTest">{{ testing ? 'Sending…' : 'Send a test' }}</button>
-        <button type="button" class="account-button" :disabled="busy" @click="run(disable)">Turn off</button>
+        <button type="button" class="account-button account-button--danger" :disabled="busy" @click="run(disable)">Turn off</button>
       </template>
       <button v-else-if="access === 'off' || access === 'denied'" type="button" class="account-button account-button--primary" :disabled="busy" @click="run(enable)">
         {{ access === 'denied' ? 'Ask again' : 'Turn on' }}
@@ -50,7 +49,6 @@ const { access, busy, inBrowser, refresh, enable, disable } = usePushNotificatio
 
 const shown = ref({ ...props.preferences })
 const saving = ref<PushCategory | null>(null)
-const testing = ref(false)
 const status = ref<{ tone: 'ok' | 'error', text: string } | null>(null)
 
 const categories = computed(() => PUSH_CATEGORIES.filter((category) => !('adminOnly' in category) || isAdmin.value))
@@ -95,17 +93,6 @@ async function save(id: PushCategory, value: boolean) {
   } finally {
     saving.value = null
   }
-}
-
-async function sendTest() {
-  testing.value = true
-  await run(async () => {
-    // Android shows nothing while the app itself is open, so the server waits a moment.
-    status.value = { tone: 'ok', text: inBrowser.value ? 'It comes in 5 seconds.' : 'It comes in 5 seconds. Leave the app now to see it.' }
-    await $fetch('/api/account/push/test', { method: 'POST' })
-    status.value = { tone: 'ok', text: 'Sent.' }
-  })
-  testing.value = false
 }
 </script>
 
