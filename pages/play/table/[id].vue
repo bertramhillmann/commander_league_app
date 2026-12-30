@@ -418,7 +418,97 @@ watch(finishVoting, (voting) => {
 
 // ── Table settings ──────────────────────────────────────────────────────────
 
-const settingsOpen = ref(false)
+// Settings and the controls list share one drawer on the right, over the battlefields.
+type SidePanel = 'settings' | 'controls'
+const sidePanel = ref<SidePanel | null>(null)
+function toggleSide(panel: SidePanel) {
+  sidePanel.value = sidePanel.value === panel ? null : panel
+}
+// Any press outside the drawer closes it: the top bar, popups, the board. A press on the
+// board lands on the scrim, so it closes the drawer without also acting on a card.
+function closeSideOutside(event: PointerEvent) {
+  if (!(event.target as HTMLElement | null)?.closest?.('[data-side-panel], [data-side-toggle], .side-scrim')) sidePanel.value = null
+}
+watch(sidePanel, (open, was) => {
+  if (open && !was) window.addEventListener('pointerdown', closeSideOutside, { capture: true })
+  if (!open) window.removeEventListener('pointerdown', closeSideOutside, { capture: true })
+})
+onBeforeUnmount(() => window.removeEventListener('pointerdown', closeSideOutside, { capture: true }))
+
+// The controls list, by topic. Each row names its keys or mouse actions (alternatives,
+// "+" for a combination) and what they do.
+type ControlRow = { keys: string[], text: string }
+const CONTROL_GROUPS: { title: string, rows: ControlRow[] }[] = [
+  {
+    title: 'Cards',
+    rows: [
+      { keys: ['Click', 'Right-click'], text: 'Open a card\'s actions' },
+      { keys: ['Alt'], text: 'Inspect the hovered card' },
+      { keys: ['Drag'], text: 'Move cards between zones and seats' },
+      { keys: ['T'], text: 'Tap or untap the hovered card' },
+      { keys: ['F'], text: 'Flip the hovered card face down · in your hand, show its back' },
+      { keys: ['Shift+F'], text: 'Transform the hovered card' },
+      { keys: ['+'], text: 'Click the + on a hovered card\'s right edge to create its token' },
+      { keys: ['Ctrl+C'], text: 'Copy the hovered card' },
+      { keys: ['Ctrl+V'], text: 'Put a copy on your battlefield' },
+      { keys: ['Del'], text: 'Delete the hovered token' },
+    ],
+  },
+  {
+    title: 'Battlefield',
+    rows: [
+      { keys: ['Left-drag'], text: 'On empty battlefield: select the cards inside' },
+      { keys: ['Shift+Click', 'Ctrl+Click'], text: 'Add one card to the selection' },
+      { keys: ['Ctrl+A'], text: 'Select all your cards' },
+      { keys: ['Drag'], text: 'A selected card moves the whole selection' },
+      { keys: ['Shift+S'], text: 'Sort your battlefield by kind, copies stacked when room runs short · only the selection, when cards are selected' },
+      { keys: ['U'], text: 'Untap all your cards' },
+      { keys: ['Esc'], text: 'Clear the selection, close menus, cancel an area' },
+    ],
+  },
+  {
+    title: 'Hand, library & piles',
+    rows: [
+      { keys: ['D'], text: 'Draw a card' },
+      { keys: ['Drag'], text: 'Drag your library to move its top card · drag within your hand to reorder it' },
+      { keys: ['Click'], text: 'On a graveyard, exile or your library: list it in order' },
+      { keys: ['Right-click'], text: 'On your library: shuffle, scry, surveil or search for a basic land' },
+      { keys: ['Hold'], text: 'Hold the left button on your graveyard or exile to select the whole pile' },
+      { keys: ['Right-click', '⋯'], text: 'On your hand: discard at random or show it to a player' },
+      { keys: ['Wheel'], text: 'Over your hand: larger or smaller cards' },
+      { keys: ['Middle-click'], text: 'On your hand: back to the usual size' },
+    ],
+  },
+  {
+    title: 'Life',
+    rows: [
+      { keys: ['Shift+Click'], text: 'On life ±: change it by 5' },
+      { keys: ['Click', 'Right-click'], text: 'On a commander under a life total: +1 or −1 commander damage' },
+    ],
+  },
+  {
+    title: 'Table & view',
+    rows: [
+      { keys: ['Wheel'], text: 'Zoom the table' },
+      { keys: ['Right-drag'], text: 'Pan the table' },
+      { keys: ['0'], text: 'Reset the zoom' },
+      { keys: ['P', 'Middle-click'], text: 'Ping the spot under your pointer for everyone' },
+      { keys: ['Drag'], text: 'Create area, then drag on your battlefield to mark it' },
+      { keys: ['Drag'], text: 'Move a popup by its title' },
+    ],
+  },
+  {
+    title: 'Players & chat',
+    rows: [
+      { keys: ['Enter'], text: 'Open the chat' },
+      { keys: ['E'], text: 'Emotes, then 1–9 to send one' },
+      { keys: ['Right-click'], text: 'On another player\'s name or portrait: chat with them or aim an emote at them' },
+    ],
+  },
+]
+const MOUSE_INPUT = /click|drag|wheel|hold/i
+// "Shift+Click" → Shift, Click; a lone "+" stays one key.
+const comboParts = (combo: string) => combo.split(/(?<=.)\+(?=.)/)
 // Personal view settings live in this browser only; other players keep their own.
 const felt = ref<TableFelt>('green')
 const showMats = ref(true)
@@ -1371,6 +1461,67 @@ function moveSelected(zone: PlayZone, options: { bottom?: boolean } = {}) {
   if (zone !== 'battlefield') clearSelection()
 }
 
+// Stack: the selected cards on a battlefield go into one pile where the highest of them lies,
+// each a little lower than the one before and on top of it, in the order they lie on each other
+// now, so every card's name shows. Lands in an automatic row keep the row.
+const stackable = computed(() => pileSelected.value ? [] : selectedCards.value.filter((card) => {
+  if (card.zone !== 'battlefield' || !mine(card)) return false
+  const seat = players.value.find(player => player.key === card.controller)
+  return !(seat && !seat.manualLands && isLandCard(card))
+}))
+function stackSelected() {
+  const groups = new Map<string, TableCard[]>()
+  for (const card of stackable.value) groups.set(card.controller, [...(groups.get(card.controller) ?? []), card])
+  for (const [controller, list] of groups) {
+    const size = fieldCardSize(controller)
+    const spots = list.map(card => card.x !== undefined && card.y !== undefined ? { x: card.x, y: card.y } : fieldPosition(card.id))
+      .filter(spot => spot !== undefined)
+    const anchor = [...spots].sort((a, b) => a.y - b.y || a.x - b.x)[0]
+    if (list.length < 2 || !size || !anchor) continue
+    const maxX = Math.max(0, 100 - size.w)
+    const maxY = Math.max(0, 100 - size.h)
+    const count = list.length - 1
+    // Close enough to stay on the battlefield, never so close that a name is hidden.
+    const step = Math.max(size.h * 0.08, Math.min(size.h * 0.18, (maxY - anchor.y) / count))
+    const top = Math.max(0, Math.min(anchor.y, maxY - count * step))
+    const x = roundPercent(Math.min(maxX, anchor.x))
+    moveCards(list.map((card, index) => ({ id: card.id, x, y: roundPercent(Math.min(maxY, top + index * step)) })), 'battlefield', { controller })
+  }
+}
+
+// The selection bar opens centred under the selected cards on the battlefield, where there is
+// room for it; otherwise it keeps its place above the hand. Followed every frame while cards are
+// selected, so it moves with the board and the cards.
+const selectionBar = ref<HTMLElement>()
+const selectionSpot = ref<{ left: number, top: number }>()
+let selectionFrame = 0
+function placeSelectionBar() {
+  selectionFrame = 0
+  const bar = selectionBar.value
+  const rects = bar && !pileSelected.value
+    ? selectedCards.value.flatMap((card) => {
+        const rect = viewport.value?.querySelector(`.seat__card[data-card-id="${CSS.escape(card.id)}"]`)?.getBoundingClientRect()
+        return rect?.width ? [rect] : []
+      })
+    : []
+  let spot: { left: number, top: number } | undefined
+  if (bar && rects.length) {
+    const left = Math.min(...rects.map(rect => rect.left))
+    const right = Math.max(...rects.map(rect => rect.right))
+    const top = Math.max(...rects.map(rect => rect.bottom)) + 8
+    if (top + bar.offsetHeight <= window.innerHeight - 8) {
+      spot = { left: Math.round(Math.max(8, Math.min(window.innerWidth - bar.offsetWidth - 8, (left + right - bar.offsetWidth) / 2))), top: Math.round(top) }
+    }
+  }
+  if (spot?.left !== selectionSpot.value?.left || spot?.top !== selectionSpot.value?.top) selectionSpot.value = spot
+  if (selectedCards.value.length) selectionFrame = requestAnimationFrame(placeSelectionBar)
+}
+watch(() => selectedCards.value.length > 0, (any) => {
+  if (any && !selectionFrame) selectionFrame = requestAnimationFrame(placeSelectionBar)
+  if (!any) selectionSpot.value = undefined
+}, { flush: 'post' })
+onBeforeUnmount(() => cancelAnimationFrame(selectionFrame))
+
 // Taps every selected card, or untaps them all when they already are.
 function tapSelected(tapped = selectedCards.value.some(card => !card.tapped)) {
   const entries = selectedCards.value.map(card => ({ id: card.id }))
@@ -1543,7 +1694,9 @@ function rowsHeight(rows: Array<{ height: number }>, size: { h: number }, gap = 
 // Layouts come roomiest first, every card on its own, then copies stacked: the first that fits
 // is used. When even the last does not, neighbours overlap until it does. A row that would lie
 // over the life tile (avoid) moves sideways beside it; blocked says one had no room there.
-function arrangeStacks(layouts: SortStack[][][], region: SortRegion, size: { w: number, h: number }, avoid?: FieldBox) {
+// With your snap grid, every row and every stack starts on the next grid point.
+type SortGrid = { step: number, gapX: number, gapY: number }
+function arrangeStacks(layouts: SortStack[][][], region: SortRegion, size: { w: number, h: number }, avoid?: FieldBox, grid?: SortGrid) {
   const bands = layouts.find(option => rowsHeight(packRows(option, region.width, size, 1), size) <= region.height) ?? layouts.at(-1)!
   let rows = packRows(bands, region.width, size, 1)
   for (const squeeze of [0.8, 0.62, 0.48, 0.36]) {
@@ -1558,6 +1711,8 @@ function arrangeStacks(layouts: SortStack[][][], region: SortRegion, size: { w: 
   const maxY = Math.max(0, 100 - size.h)
   const placed: Array<{ id: string, x: number, y: number }> = []
   let blocked = false
+  // On a grid: the first height free below the row before.
+  let freeY = -Infinity
   for (const row of rows) {
     let left = region.left + (region.width - row.width) / 2
     if (avoid && top < avoid.y1 && top + row.height > avoid.y0 && left < avoid.x1 && left + row.width > avoid.x0) {
@@ -1569,15 +1724,21 @@ function arrangeStacks(layouts: SortStack[][][], region: SortRegion, size: { w: 
       if (shifts.length) left = shifts[0]!
       else blocked = true
     }
+    const rowTop = grid ? gridAfter(Math.max(top, freeY), size.h, grid.gapY, grid.step) : top
+    // On a grid: the first place free beside the stack before.
+    let freeX = -Infinity
     for (const { stack, x } of row.items) {
+      const span = grid ? gridAfter(Math.max(left + x, freeX), size.w, grid.gapX, grid.step) : left + x
+      freeX = span + stack.w + (grid?.gapX ?? 0)
       // A tapped card turns around its centre, so its upright box sits in the middle of its span.
-      const start = left + x + (stack.base - size.w) / 2
+      const start = span + (stack.base - size.w) / 2
       stack.cards.forEach((card, index) => placed.push({
         id: card.id,
         x: roundPercent(Math.min(maxX, Math.max(0, start + index * stack.dx))),
-        y: roundPercent(Math.min(maxY, Math.max(0, top + index * stack.dy))),
+        y: roundPercent(Math.min(maxY, Math.max(0, rowTop + index * stack.dy))),
       }))
     }
+    freeY = rowTop + row.height + (grid?.gapY ?? 0)
     top += row.height + gap
   }
   return { placed, blocked }
@@ -1586,13 +1747,13 @@ function arrangeStacks(layouts: SortStack[][][], region: SortRegion, size: { w: 
 // The layout of arrangeStacks, kept off the life tile: beside it where the rows allow, else
 // in what is left of the region below it. When even that is too small the cards lie where the
 // full region puts them, and the seat shows any that end up on the tile just clear of it.
-function arrangeClear(layouts: SortStack[][][], region: SortRegion, size: { w: number, h: number }, avoid?: FieldBox) {
-  const first = arrangeStacks(layouts, region, size, avoid)
+function arrangeClear(layouts: SortStack[][][], region: SortRegion, size: { w: number, h: number }, avoid?: FieldBox, grid?: SortGrid) {
+  const first = arrangeStacks(layouts, region, size, avoid, grid)
   if (!first.blocked || !avoid) return first.placed
   const top = Math.max(region.top, avoid.y1)
   const height = region.top + region.height - top
   if (height < size.h) return first.placed
-  const below = arrangeStacks(layouts, { ...region, top, height }, size, avoid)
+  const below = arrangeStacks(layouts, { ...region, top, height }, size, avoid, grid)
   return below.blocked ? first.placed : below.placed
 }
 
@@ -1607,6 +1768,9 @@ function sortField() {
   if (!size || !seat || !canPlay.value) return
   const autoLands = !seat.manualLands
   const avoid = lifeBoxOf(player)
+  // Your snap grid (Settings), with its gap the same few pixels across and down as when you drop
+  // a card: size.h is 1.397 card widths in pixels, as a share of the area's height.
+  const grid = snapGrid.value ? { step: snapGrid.value, gapX: size.w * SNAP_GAP, gapY: size.h * SNAP_GAP / 1.397 } : undefined
   const field = cards.value.filter(card => card.zone === 'battlefield' && card.controller === player && mine(card))
   const picked = field.filter(card => selected.value.has(card.id))
   const sorting = selected.value.size ? picked : field
@@ -1689,10 +1853,10 @@ function sortField() {
       const rows = landRows.find(option => rowsHeight(option, size, 0.18) <= half) ?? landRows.at(-1)!
       const height = Math.min(half, rowsHeight(rows, size, 0.18))
       const above = { ...region, height: region.height - height - size.h * 0.15 }
-      moves.push(...arrangeClear(layouts.map(option => option.filter(band => !isLand(band))), above, size, avoid))
-      moves.push(...arrangeClear(landLayouts, { ...region, top: region.top + region.height - height, height }, size, avoid))
+      moves.push(...arrangeClear(layouts.map(option => option.filter(band => !isLand(band))), above, size, avoid, grid))
+      moves.push(...arrangeClear(landLayouts, { ...region, top: region.top + region.height - height, height }, size, avoid, grid))
     } else {
-      moves.push(...arrangeClear(layouts, region, size, avoid))
+      moves.push(...arrangeClear(layouts, region, size, avoid, grid))
     }
   }
 
@@ -1935,10 +2099,13 @@ function dropCard(event: DragEvent, zone: PlayZone, player?: string) {
       ? bounds.bottom - (event.clientY + (1 - grab.y) * height)
       : event.clientY - bounds.top - grab.y * height) / bounds.height * 100
     const size = { w: width / bounds.width * 100, h: height / bounds.height * 100 }
-    // Your snap grid (Settings): the card's corner goes to the nearest point of it.
+    // Your snap grid (Settings): the card's corner goes to the nearest point of it. The grid
+    // keeps a small gap between cards and from the edges: the same few pixels across and down.
     const step = snapGrid.value
-    const gx = step ? Math.round(x / (size.w * step)) * size.w * step : x
-    const gy = step ? Math.round(y / (size.h * step)) * size.h * step : y
+    const gapX = size.w * SNAP_GAP
+    const gapY = gapX * bounds.width / bounds.height
+    const gx = step ? onGrid(x, size.w, gapX, step) : x
+    const gy = step ? onGrid(y, size.h, gapY, step) : y
     const life = lifeBoxOf(player ?? you.value)
     const anchor = group.length ? fieldPosition(card.id) : undefined
     // A selected graveyard or exile has no layout to keep: it fans out from where it was let go,
@@ -1963,12 +2130,53 @@ function dropCard(event: DragEvent, zone: PlayZone, player?: string) {
     if (seat && !seat.manualLands && isLandCard({ ...card, transformed: card.zone === 'battlefield' && card.transformed })) {
       return placeLand(card, seat.key, x, size)
     }
-    // Let go over the life tile, it lands just clear of it.
-    const spot = clearOfBox({ x: fitX(gx), y: fitY(gy) }, size, life, card.zone === 'battlefield' && card.tapped)
+    // Let go on top of another card, it stacks a little lower; over the life tile, it lands
+    // just clear of it.
+    const stacked = stackOn({ x: fitX(gx), y: fitY(gy) }, size, card.id, player ?? you.value, maxX, maxY)
+    const spot = clearOfBox(stacked, size, life, card.zone === 'battlefield' && card.tapped)
     act({ type: 'move', id: card.id, zone, controller: player, x: spot.x, y: spot.y })
   } else {
     act({ type: 'move', zone, id: card.id, bottom: zone === 'library' && Boolean(state.value?.bottomRemaining) })
   }
+}
+
+// The gap a snap grid keeps between cards and from the play area's edges, in card widths.
+const SNAP_GAP = 0.06
+
+// The nearest grid point to a card's corner along one side of the play area, in percent: one gap
+// in from the edge, then every card plus gap (or the chosen part of that), never so far that the
+// card would come closer than a gap to the other edge.
+function onGrid(value: number, card: number, gap: number, step: number) {
+  const cell = (card + gap) * step
+  const last = Math.max(0, Math.floor((100 - card - 2 * gap) / cell))
+  return gap + Math.min(last, Math.max(0, Math.round((value - gap) / cell))) * cell
+}
+
+// The first grid point at or after value (see onGrid), never past the last one.
+function gridAfter(value: number, card: number, gap: number, step: number) {
+  const cell = (card + gap) * step
+  const last = Math.max(0, Math.floor((100 - card - 2 * gap) / cell))
+  return gap + Math.min(last, Math.max(0, Math.ceil((value - gap) / cell - 1e-6))) * cell
+}
+
+// A card let go on top of another on the battlefield (a snap grid makes that exact) lies a little
+// lower, so the top of the one beneath, with its name, still shows; hovering or clicking that
+// strip brings it up as usual. On a pile it goes past each card; at the foot of the play area
+// it steps right instead. Positions and size are percentages of the play area.
+function stackOn(spot: { x: number, y: number }, size: { w: number, h: number }, id: string, controller: string, maxX: number, maxY: number) {
+  const beneath = cards.value.filter(entry => entry.zone === 'battlefield' && entry.controller === controller && entry.id !== id
+    && typeof entry.x === 'number' && typeof entry.y === 'number')
+  const stepY = size.h * 0.18
+  const stepX = size.w * 0.2
+  let { x, y } = spot
+  for (let count = 0; count < 20; count++) {
+    const covered = beneath.some(entry => Math.abs(entry.x! - x) < size.w * 0.3 && Math.abs(entry.y! - y) < stepY * 0.6)
+    if (!covered) break
+    if (y + stepY <= maxY) y += stepY
+    else if (x + stepX <= maxX) x += stepX
+    else break
+  }
+  return { x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 }
 }
 
 // ── Card menu, inspection, copies and tokens ────────────────────────────────
@@ -2358,7 +2566,7 @@ function onKey(event: KeyboardEvent) {
   }
   if (event.key === 'Escape') {
     closeMenu()
-    settingsOpen.value = false
+    sidePanel.value = null
     emoteTrayOpen.value = false
     tokenOpen.value = false
     nodeMode.value = false
@@ -2528,7 +2736,7 @@ onBeforeUnmount(() => {
 <template>
   <main
     class="commander-table" :class="{ 'commander-table--settling': settling }"
-    @click="closeMenu(); settingsOpen = false; emoteTrayOpen = false" @dragend="endDrag(); cursorShare.now()"
+    @click="closeMenu(); sidePanel = null; emoteTrayOpen = false" @dragend="endDrag(); cursorShare.now()"
   >
     <header class="table-bar">
       <NuxtLink to="/play" class="table-bar__back">‹ Play</NuxtLink>
@@ -2573,49 +2781,16 @@ onBeforeUnmount(() => {
           title="Show the game log: turns, life, draws, scry results and more" @click.stop="logOpen = !logOpen"
         >Log <span>{{ log.length }}</span></button>
         <button v-if="camera.zoom > 1" type="button" title="Reset zoom (0)" @click="resetZoom">Zoom {{ Math.round(camera.zoom * 100) }}% · Reset</button>
-        <details class="table-help" @click.stop>
-          <summary>Controls</summary>
-          <div class="table-help__body">
-            <p><kbd>Alt</kbd> inspect the hovered card</p>
-            <p>Wheel to zoom · right-drag the table to pan · <kbd>0</kbd> reset</p>
-            <p>Left-drag on empty battlefield to select cards · <kbd>Shift</kbd>/<kbd>Ctrl</kbd>+click adds one · <kbd>Ctrl</kbd>+<kbd>A</kbd> all</p>
-            <p>Drag a selected card to move the whole selection · <kbd>Esc</kbd> clear</p>
-            <p><kbd>Shift</kbd>+<kbd>S</kbd> sort your battlefield by kind, copies stacked when room runs short · only the selection, when cards are selected</p>
-            <p>Hold the left button on your graveyard or exile to select the whole pile</p>
-            <p>Click a graveyard, exile or your library to list it in order</p>
-            <p>Click or right-click a card for actions</p>
-            <p>Right-click your hand (or <kbd>⋯</kbd> beside it) to discard at random or show it to a player</p>
-            <p>Right-click another player's name or portrait to chat with them or aim an emote at them · <kbd>Enter</kbd> opens the chat</p>
-            <p><kbd>E</kbd> emotes, then <kbd>1</kbd>–<kbd>9</kbd> · <kbd>P</kbd> or middle-click pings the spot under your pointer for everyone</p>
-            <p>Drag cards between zones and seats · drag within your hand to reorder it</p>
-            <p>Wheel over your hand to make its cards larger or smaller · middle-click it for the usual size</p>
-            <p>Drag your library to move its top card · right-click it to shuffle, scry, surveil or search for a basic land</p>
-            <p><kbd>Ctrl</kbd>+<kbd>C</kbd> copy the hovered card · <kbd>Ctrl</kbd>+<kbd>V</kbd> put a copy on your battlefield</p>
-            <p>Hover a card and click <kbd>+</kbd> on its right edge to create its token</p>
-            <p><kbd>Del</kbd> delete the hovered token</p>
-            <p><kbd>D</kbd> draw · <kbd>U</kbd> untap all</p>
-            <p><kbd>T</kbd> tap · <kbd>F</kbd> flip · <kbd>Shift</kbd>+<kbd>F</kbd> transform · <kbd>F</kbd> in hand shows a card's back</p>
-            <p><kbd>Shift</kbd>+click life ± to change it by 5</p>
-            <p>Click a commander under a life total for +1 damage, right-click for −1</p>
-            <p>Create area, then drag on your battlefield to mark it · <kbd>Esc</kbd> cancels</p>
-            <p>Drag a popup by its title to move it</p>
-          </div>
-        </details>
-        <div class="table-settings" @click.stop>
-          <button type="button" :aria-expanded="settingsOpen" :class="{ 'table-settings__toggle--on': settingsOpen }" @click="settingsOpen = !settingsOpen">
-            <span aria-hidden="true">⚙</span>&nbsp;Settings
-          </button>
-          <div v-if="settingsOpen" class="table-settings__body">
-            <GamesPlayTableSettings
-              v-model:felt="felt" v-model:showMats="showMats" v-model:turnOpponents="turnOpponents" v-model:snapGrid="snapGrid" v-model:sounds="sounds" v-model:soundVolume="soundVolume" v-model:music="music" v-model:musicVolume="musicVolume"
-              v-model:emotes="showEmotes" :turn-timer="turnTimer?.minutes ?? 0"
-              :can-play="canPlay" :seated="!spectating" :turn-number="state.turnNumber"
-              :events="state.events ?? []" :playmat="self?.playmat ?? ''" :tap-left="Boolean(self?.tapLeft)" :auto-lands="!self?.manualLands"
-              :sleeve="self?.sleeve" :commander="(self?.commanders ?? []).map(commander => commander.name).join(' / ')"
-              @act="act" @playmat="savePlaymat" @tap="saveTapLeft" @lands="saveAutoLands" @sleeve="saveSleeve"
-            />
-          </div>
-        </div>
+        <button
+          type="button" class="side-toggle" data-side-toggle :class="{ 'side-toggle--on': sidePanel === 'controls' }"
+          :aria-expanded="sidePanel === 'controls'" aria-controls="table-side" title="Mouse and keyboard controls"
+          @click.stop="toggleSide('controls')"
+        ><span aria-hidden="true">⌨</span>&nbsp;Controls</button>
+        <button
+          type="button" class="side-toggle" data-side-toggle :class="{ 'side-toggle--on': sidePanel === 'settings' }"
+          :aria-expanded="sidePanel === 'settings'" aria-controls="table-side" title="Table, view and sound settings"
+          @click.stop="toggleSide('settings')"
+        ><span aria-hidden="true">⚙</span>&nbsp;Settings</button>
         <button
           v-if="!spectating || isAdmin" type="button" :disabled="!connected || savingTurn || Boolean(finishVote || restartVote)"
           :title="finishVote ? 'A result is waiting for confirmation' : restartVote ? 'A restart vote is open' : 'Enter the final places; everyone at the table confirms them'"
@@ -2629,6 +2804,62 @@ onBeforeUnmount(() => {
         <GamesDiscordVoice v-if="connected" :table="String(route.params.id)" :seated="!spectating" />
       </div>
     </header>
+
+    <!-- Settings and controls: a drawer from the right, over the battlefields. A press anywhere
+         else closes it; on the board the scrim takes that press, so no card acts on it. -->
+    <div v-if="sidePanel" class="side-scrim" aria-hidden="true" @pointerdown.stop @click.stop="sidePanel = null" @contextmenu.prevent.stop="sidePanel = null" />
+    <Transition name="side">
+      <aside v-if="sidePanel && state" id="table-side" class="table-side" data-side-panel :aria-label="sidePanel === 'settings' ? 'Settings' : 'Controls'" @click.stop>
+        <header class="table-side__head">
+          <div class="table-side__tabs" role="tablist" aria-label="Sidebar">
+            <button
+              type="button" role="tab" :aria-selected="sidePanel === 'settings'" :class="{ 'table-side__tab--on': sidePanel === 'settings' }"
+              @click="sidePanel = 'settings'"
+            ><span aria-hidden="true">⚙</span>&nbsp;Settings</button>
+            <button
+              type="button" role="tab" :aria-selected="sidePanel === 'controls'" :class="{ 'table-side__tab--on': sidePanel === 'controls' }"
+              @click="sidePanel = 'controls'"
+            ><span aria-hidden="true">⌨</span>&nbsp;Controls</button>
+          </div>
+          <button type="button" class="table-close" aria-label="Close" @click="sidePanel = null">×</button>
+        </header>
+        <div class="table-side__body">
+          <GamesPlayTableSettings
+            v-if="sidePanel === 'settings'" stacked
+            v-model:felt="felt" v-model:showMats="showMats" v-model:turnOpponents="turnOpponents" v-model:snapGrid="snapGrid" v-model:sounds="sounds" v-model:soundVolume="soundVolume" v-model:music="music" v-model:musicVolume="musicVolume"
+            v-model:emotes="showEmotes" :turn-timer="turnTimer?.minutes ?? 0"
+            :can-play="canPlay" :seated="!spectating" :turn-number="state.turnNumber"
+            :events="state.events ?? []" :playmat="self?.playmat ?? ''" :tap-left="Boolean(self?.tapLeft)" :auto-lands="!self?.manualLands"
+            :sleeve="self?.sleeve" :commander="(self?.commanders ?? []).map(commander => commander.name).join(' / ')"
+            @act="act" @playmat="savePlaymat" @tap="saveTapLeft" @lands="saveAutoLands" @sleeve="saveSleeve"
+          />
+          <div v-else class="table-controls">
+            <p class="table-controls__legend">
+              <kbd>Key</kbd> keyboard <kbd class="table-controls__mouse">Click</kbd> mouse
+            </p>
+            <section v-for="group in CONTROL_GROUPS" :key="group.title" class="table-controls__group">
+              <h3>{{ group.title }}</h3>
+              <dl>
+                <div v-for="row in group.rows" :key="row.text" class="table-controls__row">
+                  <dt>
+                    <template v-for="(combo, index) in row.keys" :key="combo">
+                      <span v-if="index" class="table-controls__or">or</span>
+                      <span class="table-controls__combo">
+                        <template v-for="(part, step) in comboParts(combo)" :key="part">
+                          <span v-if="step" class="table-controls__plus">+</span>
+                          <kbd :class="{ 'table-controls__mouse': MOUSE_INPUT.test(part) }">{{ part }}</kbd>
+                        </template>
+                      </span>
+                    </template>
+                  </dt>
+                  <dd>{{ row.text }}</dd>
+                </div>
+              </dl>
+            </section>
+          </div>
+        </div>
+      </aside>
+    </Transition>
 
     <div v-if="gameOver" class="table-loading">
       <section class="table-recorded" role="status">
@@ -2734,10 +2965,19 @@ onBeforeUnmount(() => {
       </div>
 
       <section v-if="!spectating" class="hand-dock" aria-label="Your hand" @dragover.prevent @drop.prevent.stop="drop($event, 'hand', you)">
-        <div v-if="selectedCards.length" class="selection-bar" role="toolbar" aria-label="Selected cards" @click.stop>
+        <div
+          v-if="selectedCards.length" ref="selectionBar" class="selection-bar" :class="{ 'selection-bar--placed': selectionSpot }"
+          :style="selectionSpot ? { left: `${selectionSpot.left}px`, top: `${selectionSpot.top}px` } : undefined"
+          role="toolbar" aria-label="Selected cards" @click.stop
+        >
           <strong>{{ selectedCards.length }} selected</strong>
           <template v-if="!pileSelected">
             <button type="button" :disabled="!canPlay" @click="tapSelected()">{{ selectedCards.some(card => !card.tapped) ? 'Tap' : 'Untap' }}<span class="tkey">T</span></button>
+            <button
+              type="button" :disabled="!canPlay || stackable.length < 2"
+              :title="stackable.length < 2 ? 'Select two or more cards you can move on a battlefield (lands in the automatic row keep their row)' : 'Put them in one pile, each a little lower, so every name shows'"
+              @click="stackSelected"
+            >Stack</button>
             <span class="selection-bar__rule" aria-hidden="true" />
           </template>
           <button v-else type="button" :disabled="!canPlay" @click="selectionToField()">Battlefield</button>
@@ -3355,8 +3595,18 @@ onBeforeUnmount(() => {
   --cursor-pointer: url('/cursors/gem-blue.svg') 2 2, pointer;
   --cursor-disabled: url('/cursors/gem-empty.svg') 2 2, not-allowed;
   cursor: var(--cursor-default);
+  // A left-drag here moves cards, selects them or pans: never the browser's text highlight.
+  user-select: none;
+  -webkit-user-select: none;
 
   a { cursor: var(--cursor-pointer); }
+
+  input,
+  textarea,
+  [contenteditable] {
+    user-select: text;
+    -webkit-user-select: text;
+  }
 }
 
 // ── Controls ────────────────────────────────────────────────────────────────
@@ -3535,9 +3785,7 @@ kbd {
 
   // The wrapped controls (cheer, controls, settings) would otherwise sit on a text
   // baseline inside their block wrappers and drift off the bare buttons' line.
-  > .emote-spot,
-  > .table-help,
-  > .table-settings {
+  > .emote-spot {
     display: flex;
     align-items: center;
   }
@@ -3545,9 +3793,7 @@ kbd {
   // One height for every control in the bar, whatever icon or count it carries.
   // Only the bar's own controls: popups opened from it keep their own sizes.
   > button,
-  > .emote-spot > button,
-  > .table-settings > button,
-  > .table-help > summary {
+  > .emote-spot > button {
     box-sizing: border-box;
     height: 26px;
     min-height: 26px;
@@ -3597,40 +3843,6 @@ kbd {
   -webkit-backdrop-filter: blur(14px) saturate(1.15);
 }
 
-.table-help {
-  position: relative;
-
-  summary {
-    list-style: none;
-
-    &::-webkit-details-marker { display: none; }
-  }
-}
-
-.table-help__body {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
-  display: grid;
-  gap: 6px;
-  width: max-content;
-  padding: $spacing-3 $spacing-4;
-  @include table-glass;
-  color: $color-text-muted;
-  font-size: $font-size-sm;
-}
-
-.table-settings {
-  position: relative;
-
-  > button span { font-size: 0.9rem; line-height: 1; }
-}
-
-.commander-table button.table-settings__toggle--on {
-  border-color: $color-accent;
-  color: $color-accent-light;
-}
-
 // Opens the shared stack popup; the count glows while spells are waiting on it.
 .commander-table button.stack-toggle {
   gap: 6px;
@@ -3656,13 +3868,202 @@ kbd {
   }
 }
 
-.table-settings__body {
-  position: absolute;
-  z-index: 40;
-  top: calc(100% + 8px);
-  right: 0;
-  padding: $spacing-3 $spacing-4;
+// ── Sidebar: settings and controls ───────────────────────────────────────────
+
+.commander-table button.side-toggle {
+  span { font-size: 0.9rem; line-height: 1; }
+
+  &.side-toggle--on {
+    border-color: $color-accent;
+    color: $color-accent-light;
+  }
+}
+
+// Under the top bar, over everything on the board: a faint shade that takes the press which
+// closes the drawer.
+.side-scrim {
+  grid-area: 2 / 1 / 4 / 2;
+  position: relative;
+  z-index: 58;
+  background: rgba(0, 0, 0, 0.22);
+}
+
+.table-side {
+  grid-area: 2 / 1 / 4 / 2;
+  justify-self: end;
+  position: relative;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  width: min(420px, calc(100vw - 24px));
+  min-height: 0;
   @include table-glass;
+  border-width: 0 0 0 1px;
+  border-left-color: rgba($color-accent, 0.22);
+  background: linear-gradient(180deg, rgba(16, 14, 12, 0.94), rgba(8, 7, 6, 0.96));
+}
+
+.side-enter-active,
+.side-leave-active { transition: transform 0.22s ease, opacity 0.22s ease; }
+
+.side-enter-from,
+.side-leave-to {
+  transform: translateX(40px);
+  opacity: 0;
+}
+
+.table-side__head {
+  display: flex;
+  align-items: center;
+  gap: $spacing-2;
+  padding: $spacing-2 $spacing-3 0 $spacing-4;
+  border-bottom: 1px solid rgba($color-accent, 0.16);
+}
+
+.table-side__tabs {
+  flex: 1;
+  display: flex;
+  gap: $spacing-4;
+}
+
+// Tabs read as headings, underlined in gold when chosen, rather than as more buttons.
+:is(.commander-table, .end-step) .table-side__tabs button:not(.table-card) {
+  min-height: 34px;
+  margin-bottom: -1px;
+  padding: 0 2px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: $color-text-muted;
+  @include ui-label(0.68rem);
+
+  span { font-size: 0.95rem; line-height: 1; }
+
+  &:hover:not(:disabled) {
+    border-color: transparent;
+    background: none;
+    color: $color-text;
+  }
+
+  &.table-side__tab--on,
+  &.table-side__tab--on:hover:not(:disabled) {
+    border-bottom-color: $color-accent;
+    color: $color-accent-light;
+  }
+}
+
+.table-side__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: $spacing-3 $spacing-4 $spacing-4;
+  scrollbar-width: thin;
+  scrollbar-color: rgba($color-accent, 0.3) transparent;
+}
+
+// Each topic a block of rows: the keys in a fixed column on the left, what they do beside them.
+.table-controls {
+  display: grid;
+  gap: $spacing-4;
+
+  kbd {
+    display: inline-flex;
+    align-items: center;
+    min-width: 1.7em;
+    height: 1.7em;
+    justify-content: center;
+    padding: 0 6px;
+    border: 1px solid rgba($color-accent, 0.4);
+    border-bottom-width: 2px;
+    border-radius: 4px;
+    background: linear-gradient(180deg, #2a241b, #17140f);
+    color: $color-accent-light;
+    font-family: $font-family-ui;
+    font-size: 0.72rem;
+    font-weight: $font-weight-semibold;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  // Mouse actions: a cool blue chip, so they tell apart from keys at a glance.
+  kbd.table-controls__mouse {
+    border-color: rgba($color-info, 0.45);
+    border-radius: 999px;
+    background: rgba($color-info, 0.1);
+    color: $color-info;
+    font-weight: $font-weight-normal;
+  }
+}
+
+.table-controls__legend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: $color-text-muted;
+  font-size: $font-size-sm;
+
+  kbd + kbd,
+  kbd.table-controls__mouse { margin-left: $spacing-2; }
+}
+
+.table-controls__group {
+  display: grid;
+  gap: $spacing-2;
+
+  h3 {
+    margin: 0;
+    padding-bottom: 4px;
+    border-bottom: 1px solid rgba($color-accent, 0.14);
+    color: $color-accent;
+    @include ui-label(0.64rem);
+  }
+
+  dl {
+    display: grid;
+    gap: 2px;
+    margin: 0;
+  }
+}
+
+.table-controls__row {
+  display: grid;
+  grid-template-columns: 8.5rem minmax(0, 1fr);
+  align-items: baseline;
+  gap: $spacing-3;
+  padding: 5px 6px;
+  border-radius: $border-radius-md;
+
+  &:hover { background: rgba($color-accent, 0.06); }
+
+  dt {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+  }
+
+  dd {
+    margin: 0;
+    color: $color-text;
+    font-size: $font-size-sm;
+    line-height: 1.4;
+  }
+}
+
+.table-controls__combo {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.table-controls__plus,
+.table-controls__or {
+  color: $color-text-muted;
+  font-size: 0.68rem;
 }
 
 // Rolls and seat changes, shown to everyone for a few seconds.
@@ -4386,6 +4787,13 @@ kbd {
   }
 }
 
+// Under the selected cards: placed by the page, in the viewport.
+.selection-bar--placed {
+  position: fixed;
+  bottom: auto;
+  transform: none;
+}
+
 .selection-bar__rule {
   flex: none;
   width: 1px;
@@ -4592,7 +5000,9 @@ kbd {
   max-width: 100%;
   padding: 3px 6px 3px 8px;
   background: linear-gradient(180deg, rgba(16, 14, 12, 0.92), rgba(8, 7, 6, 0.94));
-  border: 1px dashed rgba($color-accent, 0.25);
+  // No frame of its own: the dashed drop area inside marks it. It lights up while a card is
+  // dragged over it.
+  border: 1px solid transparent;
   transition: border-color $transition-base, box-shadow $transition-base;
 
   // Under Pass turn, lined up with it.

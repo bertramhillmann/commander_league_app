@@ -19,6 +19,8 @@ const props = defineProps<{
   commander: string
   // The table's turn limit in minutes; 0 is off.
   turnTimer: number
+  // One column filling its parent, as in the table's sidebar.
+  stacked?: boolean
 }>()
 const felt = defineModel<TableFelt>('felt', { required: true })
 const showMats = defineModel<boolean>('showMats', { required: true })
@@ -91,7 +93,7 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
 </script>
 
 <template>
-  <div class="settings" :class="{ 'settings--solo': !seated }">
+  <div class="settings" :class="{ 'settings--solo': !seated, 'settings--stacked': stacked }">
     <div v-if="seated" class="settings__col">
       <section class="settings__group" aria-label="Table">
         <h3>Table</h3>
@@ -104,17 +106,18 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
           >Roll starting player</button>
           <button type="button" class="tbtn--danger" :disabled="!canPlay" title="Ask everyone to reset and start again from the opening hands" @click="restart">Restart game</button>
         </div>
-        <form class="settings__row settings__die" @submit.prevent="emit('act', { type: 'roll', sides: dieSides })">
-          <label>
-            <span>Die sides</span>
+        <!-- The label on its own line, then field, roll and the quick dice in one row. -->
+        <form class="settings__die" @submit.prevent="emit('act', { type: 'roll', sides: dieSides })">
+          <span>Die sides</span>
+          <div class="settings__die-row">
             <input v-model.number="sides" type="number" min="2" :max="MAX_DIE_SIDES" aria-label="Number of sides on the die">
-          </label>
-          <button type="submit" class="tbtn--primary" :disabled="!canPlay">Roll d{{ dieSides }}</button>
-          <span class="settings__presets">
-            <button v-for="preset in [2, 6, 20]" :key="preset" type="button" :disabled="!canPlay" :title="preset === 2 ? 'Flip a coin' : `Roll a d${preset}`" @click="emit('act', { type: 'roll', sides: preset })">
-              {{ preset === 2 ? 'Coin' : `d${preset}` }}
-            </button>
-          </span>
+            <button type="submit" class="tbtn--primary" :disabled="!canPlay">Roll d{{ dieSides }}</button>
+            <span class="settings__presets">
+              <button v-for="preset in [2, 6, 20]" :key="preset" type="button" :disabled="!canPlay" :title="preset === 2 ? 'Flip a coin' : `Roll a d${preset}`" @click="emit('act', { type: 'roll', sides: preset })">
+                {{ preset === 2 ? 'Coin' : `d${preset}` }}
+              </button>
+            </span>
+          </div>
         </form>
         <div class="settings__timer">
           <span>Turn timer</span>
@@ -158,22 +161,11 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
       </section>
     </div>
 
+    <!-- By topic: the game in the first column, how you play and hear it in the second, how the
+         table looks in the third. -->
     <div class="settings__col">
-      <section class="settings__group" aria-label="Your view">
-        <h3>Your view <small>Only you see these</small></h3>
-        <div class="settings__felt" role="radiogroup" aria-label="Battlefield style">
-          <button
-            v-for="option in TABLE_FELTS" :key="option" type="button" role="radio"
-            class="settings__swatch" :class="[`settings__swatch--${option}`, { 'settings__swatch--on': felt === option }]"
-            :aria-checked="felt === option" @click="felt = option"
-          >
-            <i aria-hidden="true" />{{ TABLE_FELT_LABELS[option] }}
-          </button>
-        </div>
-        <label class="settings__check">
-          <input v-model="showMats" type="checkbox">
-          <span>Show other players' playing mats</span>
-        </label>
+      <section class="settings__group" aria-label="Playing">
+        <h3>Playing <small>Only you see these</small></h3>
         <label class="settings__check" title="Cards across the table face the players who own them, upside down to you, as when you play in paper">
           <input v-model="turnOpponents" type="checkbox">
           <span>Opponents' cards face them</span>
@@ -193,6 +185,10 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
           </div>
           <small>Where your cards land when you move them</small>
         </div>
+      </section>
+
+      <section class="settings__group" aria-label="Sound">
+        <h3>Sound <small>Only you hear it</small></h3>
         <div class="settings__sound">
           <label class="settings__check" title="A swoosh when cards are drawn, a riffle on shuffles and a chime when the turn changes">
             <input v-model="sounds" type="checkbox">
@@ -217,8 +213,25 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
 
     </div>
 
-    <div v-if="seated" class="settings__col">
-      <form class="settings__group" aria-label="Your playing mat" @submit.prevent="matValid && emit('playmat', normalizePlaymat(matInput) ?? '')">
+    <div class="settings__col">
+      <section class="settings__group" aria-label="Your view">
+        <h3>Your view <small>Only you see these</small></h3>
+        <div class="settings__felt" role="radiogroup" aria-label="Battlefield style">
+          <button
+            v-for="option in TABLE_FELTS" :key="option" type="button" role="radio"
+            class="settings__swatch" :class="[`settings__swatch--${option}`, { 'settings__swatch--on': felt === option }]"
+            :aria-checked="felt === option" @click="felt = option"
+          >
+            <i aria-hidden="true" />{{ TABLE_FELT_LABELS[option] }}
+          </button>
+        </div>
+        <label class="settings__check">
+          <input v-model="showMats" type="checkbox">
+          <span>Show other players' playing mats</span>
+        </label>
+      </section>
+
+      <form v-if="seated" class="settings__group" aria-label="Your playing mat" @submit.prevent="matValid && emit('playmat', normalizePlaymat(matInput) ?? '')">
         <h3>Your playing mat <small>Everyone at the table sees it</small></h3>
         <input v-model="matInput" type="url" :maxlength="PLAYMAT_MAX_LENGTH" placeholder="https://… image link" aria-label="Playing mat image link">
         <figure v-if="matPreview" class="settings__preview">
@@ -274,10 +287,18 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
   gap: $spacing-4;
   width: min(900px, calc(100vw - 48px));
 
-  // Spectators only have the view settings, so they get a narrow single column.
+  // Spectators only have the playing, sound and view settings: one narrow column, the groups
+  // one under the other.
   &--solo {
     grid-template-columns: minmax(0, 1fr);
     width: min(330px, calc(100vw - 24px));
+
+    .settings__col + .settings__col {
+      padding-left: 0;
+      border-left: 0;
+      padding-top: $spacing-3;
+      border-top: 1px solid rgba($color-accent, 0.14);
+    }
   }
 
   // Two columns on medium screens, the last one runs along the bottom.
@@ -364,6 +385,20 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
   }
 }
 
+// In the sidebar: one column at the sidebar's width, a rule between the groups.
+.settings.settings--stacked {
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+
+  .settings__col + .settings__col {
+    grid-column: auto;
+    padding-left: 0;
+    border-left: 0;
+    padding-top: $spacing-3;
+    border-top: 1px solid rgba($color-accent, 0.14);
+  }
+}
+
 // Groups stay whole inside a column; a thin rule separates the columns.
 .settings__col {
   display: grid;
@@ -412,16 +447,31 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
   gap: 6px;
 }
 
-.settings__die label {
+.settings__die {
   display: grid;
   gap: 2px;
 
-  span {
+  > span {
     @include ui-label(0.52rem);
     color: $color-text-muted;
   }
+}
 
-  input { width: 4.6rem; }
+// One line, never wrapped: the quick dice keep to the right end of it.
+.settings__die-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+
+  input {
+    flex: none;
+    width: 3.4rem;
+  }
+
+  .settings & button {
+    flex: none;
+    padding-inline: 8px;
+  }
 }
 
 .settings__presets {

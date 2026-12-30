@@ -284,6 +284,12 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
       @dragover.prevent @drop.prevent.stop="emit('drop', $event, 'battlefield', player.key)"
     >
       <span class="seat__mark" aria-hidden="true">{{ displayName(player.name) }}</span>
+      <!-- A player whose table is closed: large across their battlefield, over the cards, for
+           everyone to see. It never catches the pointer. -->
+      <p v-if="player.online === false && !player.conceded" class="seat__away" role="status">
+        <strong>Disconnected</strong>
+        <small>{{ displayName(player.name) }}'s table is closed · they can rejoin from Play</small>
+      </p>
       <!-- Every battlefield shares one shape, so a layout reads the same at every seat. Where
            this seat is wider or taller than that shape, the dashed outline marks the play area. -->
       <div ref="area" class="seat__area" :class="{ 'seat__area--mirrored': mirrored }">
@@ -357,7 +363,6 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
         <h2>{{ displayName(player.name) }}</h2>
       </div>
       <span v-if="player.conceded" class="seat__tag">Conceded</span>
-      <span v-else-if="player.online === false" class="seat__tag seat__tag--offline" title="This player's table is closed. They can rejoin from Play.">Disconnected</span>
     </div>
     <!-- Their hand lies on the battlefield beside the command zone. -->
     <div v-if="!handInDock" class="seat__hand" :data-hand="player.key" data-zone="hand" :title="`${player.handCount} card(s) in hand`">
@@ -598,11 +603,6 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
     background: rgba($color-primary, 0.35);
     color: $color-text;
   }
-
-  &--offline {
-    border-color: rgba($color-primary-light, 0.55);
-    color: $color-primary-light;
-  }
 }
 
 .seat__stat-label {
@@ -616,9 +616,9 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   grid-row: 2;
   grid-column: 1;
   position: absolute;
-  // Level with the top of the command card: below the zone's 3px padding, its label (font
+  // Level with the top of the command card: below the zone's 2px padding, its label (font
   // size × line height 1.4, as in .zone h3) and the label's 2px margin.
-  top: calc(5px + clamp(0.48rem, calc(var(--card-w) * 0.15), 0.62rem) * 1.4);
+  top: calc(4px + clamp(0.48rem, calc(var(--card-w) * 0.15), 0.62rem) * 1.4);
   right: 100%;
   // The backs on top, the count and label centred beneath them.
   display: flex;
@@ -768,6 +768,35 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
 
 .seat__field--mat .seat__mark { display: none; }
 
+.seat__away {
+  position: absolute;
+  inset: 50% 0 auto;
+  z-index: 550;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 10px 12px;
+  transform: translateY(-50%);
+  background: linear-gradient(90deg, transparent, rgba(6, 5, 4, 0.72) 18%, rgba(6, 5, 4, 0.72) 82%, transparent);
+  text-align: center;
+  text-shadow: 0 0 4px #000, 0 2px 6px rgba(0, 0, 0, 0.9);
+  pointer-events: none;
+  user-select: none;
+
+  strong {
+    color: $color-primary-light;
+    @include ui-label(clamp(1rem, 12cqh, 3rem));
+    letter-spacing: 0.18em;
+    line-height: 1;
+  }
+
+  small {
+    color: $color-text-muted;
+    font-size: clamp(0.62rem, 3.4cqh, 0.85rem);
+  }
+}
+
 .seat__mark {
   position: absolute;
   inset: 50% 0 auto;
@@ -890,16 +919,17 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   // Above the battlefield, so the expanded zones can lie over its edge.
   z-index: 4;
   // On the cloth, dimmed like the felt outside the play area: part of the table, not of the
-  // battlefield. The cards keep 8px of cloth on either side. The four piles fill the column's
+  // battlefield. The cards keep 3px of cloth on either side. The four piles fill the column's
   // height (the reserve is the labels and the name plate), up to 110px wide; on a very short
   // seat they keep at least 9% of its height and the column scrolls.
-  --dock-reserve: 150px;
+  // Name plate with a tag (about 45px) and four labels with their padding (about 20px each).
+  --dock-reserve: 124px;
   --card-w: clamp(26px, max(9cqh, (100cqh - var(--dock-reserve)) / 5.6), 110px);
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr);
-  // At least as wide as a short name plate; a longer name reaches over the battlefield.
-  width: max(calc(var(--card-w) + 16px), 100px);
+  // Just the cards and their cloth; a longer name reaches over the battlefield.
+  width: calc(var(--card-w) + 6px);
   min-height: 0;
   background: var(--felt-dim);
 }
@@ -1008,7 +1038,7 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   flex: none;
   min-width: 0;
   // No frame: the empty piles' dashed outlines and the labels mark the zones well enough.
-  padding: 3px 8px 4px;
+  padding: 2px 3px;
 
   h3 {
     display: flex;
@@ -1064,6 +1094,10 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   display: flex;
   justify-content: center;
   min-height: calc(var(--card-w) * 1.397);
+  // Scrolling sideways clips top and bottom too: room inside the box for a card's hover ring,
+  // given back outside so the column keeps its spacing.
+  padding-block: 4px;
+  margin-block: -4px;
   overflow-x: auto;
   scrollbar-width: thin;
 
