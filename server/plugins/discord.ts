@@ -6,7 +6,7 @@ import { sync } from '../discord/roles'
 import { deliver } from '../discord/log'
 
 export default defineNitroPlugin(nitro => {
-  if (!enabled || import.meta.dev || import.meta.prerender) return
+  if (!enabled || import.meta.prerender) return
   const tasks = [drain, () => workRoom(true), sync, () => deliver('discordLinks'), () => deliver('discordRooms')]
   if (process.env.discordCleanupOnly !== 'true') tasks.push(() => workRoom(false))
   const stops = tasks.map(task => {

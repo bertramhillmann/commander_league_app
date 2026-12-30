@@ -23,5 +23,4 @@ export function configuration(env: NodeJS.ProcessEnv) {
 export type Config = ReturnType<typeof configuration>
 // Read at server startup only. Never serialize credentials into build artifacts.
 export const config = configuration(process.env)
-export const enabled = process.env.NODE_ENV === 'production' && !process.env.CI &&
-  (!process.env.environment || process.env.environment === 'production') && !!(config.app && config.guild && config.token)
+export const enabled = Boolean(config.app && config.guild && config.token)
