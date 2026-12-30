@@ -22,7 +22,7 @@
 | discordClientSecret | OAuth-Zugang |
 | discordRedirectUri | Exakte registrierte Rücksprungadresse |
 
-Alle IDs als Dezimalzeichenfolgen übergeben. Die Prüfung liegt in `server/discord/config.ts`. Die Konfiguration wird beim Prozessstart geladen.
+Alle IDs als Dezimalzeichenfolgen übergeben. Die Prüfung liegt in `server/discord/config.ts`. Beim Start liest der gebaute Nitro-Server zusätzlich die Datei `.env` im Projektordner neben `.output` (Node 20.12+ oder 22 empfohlen). Bereits gesetzte Prozessvariablen haben Vorrang. Die Datei darf nicht öffentlich abrufbar sein. Nach einer Änderung genügt für die Werte aus der Datei ein Neustart mit `pm2 restart cmd-2027`. Für die CLI die Umgebung weiterhin explizit laden.
 
 ```sh
 npx --no-install jiti scripts/discord.ts check

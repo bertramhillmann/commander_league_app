@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, existsSync } from 'node:fs'
-import { compile, createSSRApp } from 'vue'
+import { compile, createSSRApp, defineComponent, h } from 'vue'
 import { parse } from 'vue/compiler-sfc'
 import { renderToString } from 'vue/server-renderer'
-import { configuration, snowflake } from '../server/discord/config'
+import { configuration, runtimeConfiguration, snowflake } from '../server/discord/config'
 import { adapter, Failure } from '../server/discord/api'
 import { policy, transmit, type Channel } from '../server/discord/permissions'
 import { audience, event, identity, type Room } from '../server/discord/store'
@@ -16,6 +16,37 @@ import { statusDiagnostic } from '../server/discord/diagnostics'
 
 const env = { discordGuildId: '1', discordApplicationId: '2', discordMemberRoleId: '3', discordJudgeRoleId: '4', discordTechnicalAdminRoleId: '5', discordArenaCategoryId: '6', discordLogChannelId: '7', discordBotToken: 'fixture' }
 const c = configuration(env)
+test('PM2 startup resolves the project .env beside .output with process overrides', () => {
+  const url = 'file:///srv/league%20app/.output/server/chunks/nitro/nitro.mjs'
+  const loaded = runtimeConfiguration({ discordGuildId:'99' },url,file => {
+    assert.equal(file.href,'file:///srv/league%20app/.env')
+    return 'discordGuildId=1\ndiscordApplicationId="1234567890123456789"\ndiscordBotToken="fixture#test"\ndiscordClientSecret=demo\ndiscordRedirectUri=https://example.org/api/discord/callback\nOTHER=ignored'
+  })
+  assert.equal(loaded.guild,'99')
+  assert.equal(loaded.app,'1234567890123456789')
+  assert.equal(loaded.token,'fixture#test')
+  assert.equal(loaded.secret,'demo')
+  assert.equal(loaded.callback,'https://example.org/api/discord/callback')
+  assert.equal('OTHER' in loaded,false)
+  assert.deepEqual(runtimeConfiguration(env,url,() => { throw Object.assign(new Error(),{ code:'ENOENT' }) }),c)
+  assert.deepEqual(runtimeConfiguration(env,'file:///srv/league/server/discord/config.ts',() => assert.fail()),c)
+})
+test('Discord panel distinguishes missing OAuth setup, failed checks and transport failures', async () => {
+  const { descriptor } = parse(readFileSync('components/account/Discord.vue','utf8'))
+  const render = compile(descriptor.template!.content)
+  async function intro(info: object) {
+    const app = createSSRApp({ render, data: () => ({ info, busy:false, error:'', act() {}, refresh() {} }) })
+    app.component('AccountPanel', defineComponent({
+      setup(_, { slots }) { return () => h('div', slots.intro?.() ?? []) },
+    }))
+    return renderToString(app)
+  }
+  assert.match(await intro({ state:'unlinked', action:null }),/OAuth settings/)
+  assert.match(await intro({ state:'unavailable' }),/server logs/)
+  assert.match(await intro({ state:'unknown' }),/server membership/)
+  assert.match(await intro({}),/connection/)
+  assert.match(await intro({ state:'unlinked', action:'both', guild:'League' }),/Approval joins League/)
+})
 test('status diagnostics isolate failures without exposing credentials or raw messages', () => {
   const missing = configuration({ ...env, discordGuildId: '2', discordBotToken: '' })
   assert.equal(statusDiagnostic('configuration', null, missing),
