@@ -34,12 +34,12 @@
       </div>
 
       <div v-if="!past" class="game-night__actions">
-        <button v-if="!own" type="button" class="game-night__btn game-night__btn--primary" :disabled="busy" @click="editing = true">
+        <button v-if="!own" type="button" class="game-night__btn game-night__btn--join" :disabled="busy" @click="editing = true">
           I'm in
         </button>
         <template v-else>
           <button type="button" class="game-night__btn" :disabled="busy" @click="editing = true">Change my time</button>
-          <button v-if="!isAuthor" type="button" class="game-night__btn" :disabled="busy" @click="leave">Withdraw</button>
+          <button v-if="!isAuthor" type="button" class="game-night__btn game-night__btn--quiet" :disabled="busy" @click="leave">Withdraw</button>
         </template>
         <button v-if="isAuthor" type="button" class="game-night__btn game-night__btn--danger" :disabled="busy" @click="drop">
           Cancel proposal
@@ -237,43 +237,52 @@ async function drop() {
     margin-top: $spacing-3;
   }
 
+  // The app's button plates (button-major / button-minor), smaller; jade for joining,
+  // a quiet plate for stepping back, a dark red one for taking the game night away.
   &__btn {
-    padding: 3px 9px;
-    border: 1px solid $border-color-strong;
-    border-radius: 0;
-    background: $color-bg-sunken;
-    color: $color-text-muted;
-    @include ui-label(0.56rem);
-    cursor: pointer;
-    transition: color $transition-fast, border-color $transition-fast, background $transition-fast;
+    padding: 5px 11px;
+    @include button-minor(0.6rem);
 
-    &:hover:not(:disabled),
-    &:focus-visible {
-      color: $color-text;
-      border-color: $color-secondary;
-      outline: none;
-    }
-
-    &:disabled {
-      opacity: 0.55;
-      cursor: not-allowed;
-    }
-
-    &--primary {
-      border-color: rgba($color-secondary, 0.6);
-      background: linear-gradient(180deg, #0f3a2c, #08241b);
-      color: $color-secondary;
-    }
-
-    &--danger {
-      border-color: rgba($color-danger, 0.55);
-      color: #f18a8a;
+    &--quiet {
+      border-color: rgba($color-accent, 0.35);
+      background: linear-gradient(180deg, #1b1714, #0d0b0a);
+      color: $color-text-muted;
 
       &:hover:not(:disabled),
       &:focus-visible {
-        color: #fff;
-        border-color: $color-danger;
-        background: rgba($color-danger, 0.2);
+        border-color: rgba($color-accent, 0.7);
+        color: $color-accent-light;
+        filter: none;
+      }
+    }
+
+    &--join {
+      @include button-major(0.6rem, 0.16em);
+      border-color: rgba($color-secondary, 0.45);
+      background: linear-gradient(180deg, #0f4a37, #072a1f);
+      color: #b9f3dc;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 6px 16px -8px rgba($color-secondary, 0.55);
+
+      &:hover:not(:disabled),
+      &:focus-visible {
+        border-color: rgba($color-secondary, 0.8);
+        color: #e4fff4;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 8px 20px -8px rgba($color-secondary, 0.7);
+      }
+    }
+
+    &--danger {
+      @include button-major(0.6rem, 0.16em);
+      border-color: rgba($color-danger, 0.5);
+      background: linear-gradient(180deg, #3a0c0c, #1f0606);
+      color: #f3a1a1;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+
+      &:hover:not(:disabled),
+      &:focus-visible {
+        border-color: rgba($color-danger, 0.85);
+        color: #ffd2d2;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 6px 16px -8px rgba($color-danger, 0.8);
       }
     }
   }

@@ -1,3 +1,4 @@
+import { voiceVisibility } from '../discord/visibility'
 import { randomUUID } from 'node:crypto'
 import type { Peer } from 'crossws'
 import { normalizeDeckIdentityKey } from '../../utils/deckLinks'
@@ -79,6 +80,12 @@ function audienceOf(table: PlayTable) {
     else online.add(state.key)
   }
   return { online, spectators }
+}
+
+voiceVisibility.allowed = (id, key) => {
+  const table = tables.get(id)
+  return !!table && isPlayTableRunning(table) && (Date.now() - table.updatedAt < LISTED_IDLE ||
+    audienceOf(table).online.size > 0 || [...peers.values()].some(p => p.table === id && p.key === key))
 }
 
 function liveTables() {

@@ -40,7 +40,7 @@ export default defineEventHandler(async (event) => {
     }
   }
 
-  // The shop, the dates and Discord have admin pages of their own (admin/*.put.ts):
+  // The shop and the dates have admin pages of their own (admin/*.put.ts):
   // nothing here touches them. Neither do rating exceptions (admin/players/[playerName]/exceptions.put.ts).
   // Banned sets are saved with the rest, but "clear" keeps them.
   if (!nextSettings || isEmptySettings(nextSettings)) {

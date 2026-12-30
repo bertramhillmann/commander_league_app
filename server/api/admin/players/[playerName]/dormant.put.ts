@@ -1,3 +1,4 @@
+import { scheduleRole } from '../../../../discord/roles'
 import { noStore, requireAdminSession } from '../../../../utils/playerAuth'
 import { Player } from '../../../../models/Player'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
@@ -26,6 +27,7 @@ export default defineEventHandler(async (event) => {
     : null
   if (!player) throw createError({ statusCode: 404, statusMessage: 'Player not found' })
 
+  scheduleRole(nameKey)
   console.info(`[Players] ${admin.user} set ${player.name} ${dormant ? 'dormant' : 'active'}`)
   return {
     ok: true,

@@ -398,6 +398,7 @@ function isReady(name: string) {
               </li>
             </ul>
 
+            <GamesDiscordVoice :table="game.id" :seated="!!game.seat" />
             <footer class="mm__live-foot">
               <span class="mm__live-info">
                 <template v-if="game.paused">Saved checkpoint</template>

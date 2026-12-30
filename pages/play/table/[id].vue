@@ -2424,6 +2424,7 @@ onBeforeUnmount(() => {
       <span v-else-if="savedTime" class="table-bar__eyebrow">Saved {{ savedTime }}</span>
 
       <div v-if="state" class="table-bar__tools">
+        <GamesDiscordVoice v-if="connected" :table="String(route.params.id)" :seated="!spectating" />
         <!-- Spectators cheer from the stands; seated players have their button by their portrait. -->
         <div v-if="spectating" class="emote-spot emote-spot--bar" @click.stop>
           <button type="button" :aria-expanded="emoteTrayOpen" :disabled="!canEmote" title="Cheer (E)" @click="emoteTrayOpen = !emoteTrayOpen">

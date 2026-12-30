@@ -37,8 +37,8 @@
     </form>
 
     <template #actions>
-      <button type="button" class="admin-dialog__btn" :disabled="sending" @click="$emit('close')">Cancel</button>
-      <button type="submit" form="game-night-form" class="admin-dialog__btn admin-dialog__btn--primary" :disabled="sending || !ready">
+      <button type="button" class="game-night-btn game-night-btn--quiet" :disabled="sending" @click="$emit('close')">Cancel</button>
+      <button type="submit" form="game-night-form" class="game-night-btn game-night-btn--main" :disabled="sending || !ready">
         {{ sending ? 'Saving…' : submitLabel }}
       </button>
     </template>
@@ -174,6 +174,27 @@ async function submit() {
     color: #f18a8a;
     font-size: $font-size-sm;
     text-align: center;
+  }
+}
+
+// The app's button plates: the main action as button-major, Cancel as a quiet plate beside it.
+.game-night-btn {
+  padding: 8px 18px;
+
+  &--main { @include button-major(0.7rem, 0.16em); }
+
+  &--quiet {
+    @include button-minor(0.66rem);
+    border-color: rgba($color-accent, 0.35);
+    background: linear-gradient(180deg, #1b1714, #0d0b0a);
+    color: $color-text-muted;
+
+    &:hover:not(:disabled),
+    &:focus-visible {
+      border-color: rgba($color-accent, 0.7);
+      color: $color-accent-light;
+      filter: none;
+    }
   }
 }
 </style>

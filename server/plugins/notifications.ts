@@ -9,6 +9,7 @@ import { announcePlacementChanges } from '../utils/placementChanges'
 import { pushMissive } from '../utils/push'
 import { publishToAll, publishToPlayer } from '../utils/realtime'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
+import type { LeagueTopic } from '~/utils/realtime'
 
 const PLACEMENT_SETTLE_MS = 20_000
 
@@ -195,6 +196,46 @@ export default defineNitroPlugin(nitro => {
     }
   }
 
+  // Every instance tells its own connections when games, paper games waiting for approval, the
+  // league's settings or game nights change, whoever changed them, so open pages reload them.
+  // A burst (an admin entering several games, a transaction) goes out as one event per topic.
+  const LEAGUE_COLLECTIONS: Record<string, LeagueTopic> = {
+    games: 'games',
+    pendingGames: 'pending-games',
+    settings: 'settings',
+    gameNights: 'game-nights',
+  }
+  const LEAGUE_SETTLE_MS = 400
+  const leagueTimers = new Map<LeagueTopic, ReturnType<typeof setTimeout>>()
+  function announceLeagueChange(topic: LeagueTopic) {
+    if (leagueTimers.has(topic)) return
+    const timer = setTimeout(() => {
+      leagueTimers.delete(topic)
+      publishToAll({ version: 1, type: 'league.changed', data: { topic } })
+    }, LEAGUE_SETTLE_MS)
+    timer.unref()
+    leagueTimers.set(topic, timer)
+  }
+
+  async function watchLeagueData(db: Db) {
+    const startAtOperationTime = await clusterTime(db)
+    const stream = db.watch([
+      { $match: { 'ns.coll': { $in: Object.keys(LEAGUE_COLLECTIONS) }, operationType: { $in: ['insert', 'update', 'replace', 'delete'] } } },
+      { $project: { ns: 1 } },
+    ], { startAtOperationTime })
+    streams.add(stream)
+    try {
+      for await (const change of stream) {
+        if (controller.signal.aborted) break
+        const topic = LEAGUE_COLLECTIONS[(change as { ns?: { coll?: string } }).ns?.coll ?? '']
+        if (topic) announceLeagueChange(topic)
+      }
+    } finally {
+      streams.delete(stream)
+      await stream.close()
+    }
+  }
+
   // Players hear about a new place in the standings once the games have settled:
   // an admin often enters or corrects several in a row.
   let placementTimer: ReturnType<typeof setTimeout> | undefined
@@ -245,13 +286,15 @@ export default defineNitroPlugin(nitro => {
   const notificationLoop = run(watchNotifications)
   const tradeLoop = run(watchTrades)
   const cardpoolLoop = run(watchCardpools)
+  const leagueLoop = run(watchLeagueData)
   // Not in development: its scoring code may differ from the site's on the same database.
   const gameLoop = import.meta.dev ? undefined : run(watchGames)
   nitro.hooks.hook('close', async () => {
     controller.abort()
     clearTimeout(placementTimer)
+    for (const timer of leagueTimers.values()) clearTimeout(timer)
     await Promise.allSettled([...streams].map(stream => stream.close()))
-    await Promise.allSettled([notificationLoop, tradeLoop, cardpoolLoop, gameLoop, placementCheck])
+    await Promise.allSettled([notificationLoop, tradeLoop, cardpoolLoop, leagueLoop, gameLoop, placementCheck])
   })
 })
 

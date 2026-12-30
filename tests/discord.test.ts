@@ -1,0 +1,199 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync, existsSync } from 'node:fs'
+import { compile, createSSRApp } from 'vue'
+import { parse } from 'vue/compiler-sfc'
+import { renderToString } from 'vue/server-renderer'
+import { configuration, snowflake } from '../server/discord/config'
+import { adapter, Failure } from '../server/discord/api'
+import { policy, transmit, type Channel } from '../server/discord/permissions'
+import { audience, event, identity, type Room } from '../server/discord/store'
+import { message, verifyLog } from '../server/discord/log'
+import { deadline, provision, remove } from '../server/discord/rooms'
+import { decision } from '../server/discord/roles'
+import { consent, joinIfAbsent } from '../server/discord/consent'
+
+const env = { discordGuildId: '1', discordApplicationId: '2', discordMemberRoleId: '3', discordJudgeRoleId: '4', discordTechnicalAdminRoleId: '5', discordArenaCategoryId: '6', discordLogChannelId: '7', discordBotToken: 'fixture' }
+const c = configuration(env)
+test('approval is bound to the operation, scope and linked identity',() => {
+  assert.equal(consent('link','identify guilds.join'),false)
+  assert.equal(consent('both','identify guilds.join'),true)
+  assert.throws(() => consent('both','identify'))
+  assert.throws(() => consent('join','identify guilds.join','11','12'))
+  assert.throws(() => consent('both','identify guilds.join','11','11'))
+  assert.equal(consent('join','identify guilds.join','11','11'),true)
+})
+test('confirmed absence requires a current account and joins once without roles',async () => {
+  let writes = 0
+  const client = adapter(c, async (url,opt) => {
+    const path = String(url).split('/v10')[1]
+    if (path === '/applications/@me') return Response.json({ id:'2' })
+    if (path === '/guilds/1') return Response.json(g)
+    if (path === '/guilds/1/members/2') return Response.json(bot)
+    assert.equal(path,'/guilds/1/members/11')
+    if (opt?.method === 'PUT') {
+      writes++
+      assert.deepEqual(JSON.parse(String(opt.body)),{ access_token:'fixture' })
+      return new Response(null,{ status:204 })
+    }
+    return writes ? Response.json({ user:{ id:'11' },roles:[],pending:true }) : Response.json({ code:10007 },{ status:404 })
+  })
+  await assert.rejects(joinIfAbsent(client,'11','fixture',async () => false))
+  assert.equal(writes,0)
+  for (let i=0;i<2;i++) await joinIfAbsent(client,'11','fixture',async () => true)
+  assert.equal(writes,1)
+})
+const role = (id: string, position: number, permissions = 0n) => ({ id,position,permissions: String(permissions), name: 'Admin' })
+const g = { id: '1', roles: [role('1',0,1n),role('3',1),role('4',3),role('5',4),
+  { ...role('8',2,1n<<28n), managed:true, tags:{ bot_id:'2' } },role('9',5,8n)] }
+const bot = { roles: ['8'],user: { id: '2',bot: true } }
+const p = policy(c,{ g,bot })
+const ow = (id: string, allow: bigint, type = 0, deny = 0n) => ({ id,type,allow:String(allow),deny:String(deny) })
+const arena: Channel = { id:'6', type:4, guild_id:'1', name:'Arena', permission_overwrites:[
+  ow('1',1049600n,0,transmit),ow('4',transmit),ow('2',transmit | 16n,1),
+] }
+const log: Channel = { id:'7',type:0,guild_id:'1',name:'log',permission_overwrites:[ow('1',0n,0,1024n),ow('2',19456n,1),ow('5',66560n)] }
+const room = (): Room => ({ _id:'example',target:identity(c),arena:'6',judge:'4',keys:[],names:[],started:0,due:0 })
+
+test('canonical IDs remain exact and duplicates fail closed',() => {
+  for (const id of ['9999999999999999999','18446744073709551615']) assert.equal(configuration({ ...env, discordGuildId:id }).guild,id)
+  for (const id of [1,'','01','-1','1e9','18446744073709551616','<@1>','https://example.org']) assert.equal(snowflake(id),false)
+  assert.equal(configuration({ ...env,discordMemberRoleId:'4' }).member,'')
+  assert.equal(configuration({}).reader,null)
+})
+
+test('spectators, Judge, technical support and bot remain separate',() => {
+  p.voice(arena)
+  assert.equal(p.effective(['5'],arena) & transmit,0n)
+  assert.equal(p.effective(['4'],arena) & transmit,transmit)
+  assert.equal(p.effective(['9'],arena),-1n)
+  assert.throws(() => p.voice({ ...arena,permission_overwrites:[...arena.permission_overwrites,ow('3',transmit)] }))
+  assert.throws(() => p.badge([{ ...arena,permission_overwrites:[ow('3',1024n)] }]))
+  assert.equal(p.badge([arena]).id,'3')
+})
+test('privacy blocks public, writable, unapproved and revoked access',() => {
+  p.log(log)
+  for (const extra of [ow('3',1024n),ow('4',2048n),ow('20',1024n,1),ow('1',1024n)]) {
+    assert.throws(() => p.log({ ...log,permission_overwrites:[...log.permission_overwrites,extra] }))
+  }
+  const restricted = policy({ ...c,reader:null },{ g,bot })
+  assert.throws(() => restricted.log(log))
+  restricted.log({ ...log, permission_overwrites:log.permission_overwrites.slice(0,2) })
+})
+test('operator checks only read the configured application, guild, bot and log',async () => {
+  const reads: string[] = []
+  const client = adapter(c,async (url,options) => {
+    assert.equal(options?.method,'GET')
+    const path = String(url).split('/v10')[1]
+    reads.push(path)
+    if (path === '/applications/@me') return Response.json({ id:'2' })
+    if (path === '/guilds/1') return Response.json(g)
+    if (path === '/guilds/1/members/2') return Response.json(bot)
+    return Response.json(log)
+  })
+  await verifyLog(client)
+  assert.deepEqual(reads,['/applications/@me','/guilds/1','/guilds/1/members/2','/channels/7'])
+  await assert.rejects(verifyLog(adapter(c,async () => Response.json({ id:'99' }))),/Wrong application/)
+  assert.notEqual(audience(c),audience({ ...c,reader:null }))
+  assert.notEqual(audience(c),audience({ ...c,log:'70' }))
+  assert.notEqual(identity(c),identity({ ...c,guild:'100' }))
+})
+test('unknown channel and failed cleanup remain distinct',async () => {
+  const r = { ...room(),channel:'30' }
+  const api = (status: number,code: number) => adapter(c,async () => Response.json({ code },{ status }))
+  assert.equal(await remove(api(404,10003),r),'Voice Channel Already Absent')
+  await assert.rejects(remove(api(403,50013),r),/403/)
+  await assert.rejects(remove(api(404,10004),r),/404/)
+})
+test('role changes affect only managed badges',() => {
+  const ordinary = { roles:['4','5'] }
+  const member = { roles:['3','4','5'] }
+  assert.equal(decision(true,ordinary,'3',false),'PUT')
+  assert.equal(decision(false,ordinary,'3',false),'Spectator')
+  assert.equal(decision(false,member,'3',true),'DELETE')
+  assert.equal(decision(false,member,'3',false),'Manual role requires review')
+  assert.equal(decision(true,member,'3',true),'League Member')
+  assert.equal(decision(true,null,'3',true),'Absent')
+  assert.equal(decision(true,{ ...ordinary,pending:true },'3',false),'Screening')
+})
+test('only confirmed Unknown Member means absent',async () => {
+  for (const [status,code] of [[403,0],[404,10007],[404,10003],[401,0],[429,0],[500,0]]) {
+    const client = adapter(c,async () => Response.json({ code,retry_after:10 },{ status }))
+    if (code === 10007) assert.equal(await client.member('11'),null)
+    else await assert.rejects(client.member('11'),(e: Failure) => e.status === status && (status !== 429 || e.delay === 10000))
+  }
+  await assert.rejects(adapter(c,async () => { throw Error('private') }).member('11'),/unreachable/)
+})
+for (const count of [2,3,4,5]) test(count + ' seats, retry and exact deletion',async () => {
+  const child: Channel = { ...structuredClone(arena),id:'30',parent_id:'6',type:2,user_limit:0 }
+  const seats = ['11','12','13','14','15'].slice(0,count)
+  let creates = 0, deletes = 0
+  const client = adapter(c,async (url,options) => {
+    const path = String(url).split('/v10')[1]!
+    if (path === '/applications/@me') return Response.json({ id:'2' })
+    if (path === '/guilds/1') return Response.json(g)
+    if (path === '/channels/6') return Response.json(arena)
+    if (path.includes('/members/')) {
+      const id = path.split('/').pop()
+      return Response.json(id === '2' ? bot : { user:{ id },roles:['5'] })
+    }
+    if (options?.method === 'POST') { creates++; return Response.json(child) }
+    if (options?.method === 'DELETE') { deletes++; return Response.json(child) }
+    if (options?.method === 'PUT') {
+      child.permission_overwrites.push({ id:path.split('/').pop(), ...JSON.parse(String(options.body)) })
+      return new Response(null,{ status:204 })
+    }
+    return Response.json(child)
+  })
+  const r = room()
+  const run = () => provision(client,r,seats,async () => {},async () => {})
+  await run()
+  await run()
+  assert.equal(creates,1)
+  assert.equal(child.permission_overwrites.length,count+3)
+  assert.equal(p.effective(['5'],child,'11') & transmit,transmit)
+  assert.equal(p.effective(['5'],child,'19') & transmit,0n)
+  await assert.rejects(remove(client,{ ...r,arena:'99' }))
+  assert.equal(deletes,0)
+  assert.equal(await remove(client,r),'Voice Channel Deleted')
+  assert.equal(deletes,1)
+})
+test('absolute deadlines and sanitized embeds',() => {
+  assert.equal(deadline(125,false),900125)
+  assert.equal(deadline(125,true),125)
+  const payload = message(event('Match Finished','@everyone **Max** https://discord.gg/example a@example.com'))
+  assert.deepEqual(payload.allowed_mentions.parse,[])
+  assert.doesNotMatch(payload.embeds[0]!.description,/[@*:]/)
+})
+test('voice controls show one destination and only render personal setup on request',async () => {
+  const { descriptor } = parse(readFileSync('components/games/DiscordVoice.vue','utf8'))
+  const render = compile(descriptor.template!.content)
+  const show = (seated: boolean,voice: object) => renderToString(createSSRApp({ render, data: () => ({ seated,voice }) }))
+  const url = 'https://discord.com/channels/1/30'
+  assert.match(await show(true,{ url }),/channels\/1\/30.*Join voice/)
+  assert.match(await show(false,{ url }),/channels\/1\/30.*Listen on Discord/)
+  assert.match(await show(true,{ account:true }),/account#discord/)
+  assert.doesNotMatch(await show(false,{ pending:true }),/href/)
+  assert.doesNotMatch(await show(true,{}),/href/)
+})
+test('unknown creation is held for review, unrelated destinations cannot receive bot requests',async () => {
+  let requests = 0
+  const client = adapter(c,async url => {
+    requests++
+    const path = String(url).split('/v10')[1]
+    if (path === '/applications/@me') return Response.json({ id:'2' })
+    if (path === '/guilds/1') return Response.json(g)
+    if (path === '/channels/6') return Response.json(arena)
+    if (path === '/guilds/1/members/2') return Response.json(bot)
+    return Response.json({ user:{ id:path.split('/').pop() },roles:[] })
+  })
+  await assert.rejects(client.request('https://example.org'))
+  assert.equal(requests,0)
+  await assert.rejects(provision(client,{ ...room(),creating:true },['11','12'],async () => {},async () => {}),/ambiguous/)
+  await assert.rejects(remove(client,{ ...room(),creating:true }),/ambiguous/)
+})
+test('retired routes and cached notices',() => {
+  for (const path of ['pages/admin/discord.vue','server/api/discord.get.ts','server/api/admin/discord.put.ts','server/api/players/[playerName]/discord-invite.post.ts']) assert.equal(existsSync(path),false)
+  assert.doesNotMatch(readFileSync('components/UI/Notifications.vue','utf8'),/item\.link/)
+  assert.match(readFileSync('components/UI/PlayersWidget.vue','utf8'),/openChat\(menu.player\)/)
+})

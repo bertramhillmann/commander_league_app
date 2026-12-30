@@ -49,9 +49,6 @@
             <UITradeCardsIcon />
             Open trade
           </button>
-          <a v-else-if="item.link" :href="item.link" target="_blank" rel="noopener noreferrer" class="notice__open" @click="dismissNotification(item.id)">
-            Join the Discord server
-          </a>
           <button v-else-if="MISSIVE_PAGES[item.type]" type="button" class="notice__open" @click.stop="openPage(item)">
             {{ MISSIVE_PAGES[item.type]!.label }}
           </button>
@@ -127,7 +124,7 @@ function tone(item: AppNotification) {
   if (item.type === 'announcement' || item.type === 'season.started') return 'announcement'
   if (item.type === 'admin.log' || item.type === 'shop.return-requested' || item.type === 'game.submitted') return 'admin'
   if (item.type === 'shop.return-reviewed') return /denied/i.test(item.title) ? 'muted' : 'done'
-  if (item.type === 'date.reminder' || item.type === 'prize-pool.reminder' || item.type === 'game-night.reminder') return 'date'
+  if (item.type === 'date.reminder' || item.type === 'prize-pool.reminder' || item.type === 'game-night.reminder' || item.type === 'game-night.registered') return 'date'
   if (item.type === 'cardpool.reviewed' || item.type === 'game.reviewed') return /declined/i.test(item.title) ? 'muted' : 'done'
   if (item.type === 'looster.witness-requested') return 'admin'
   if (item.type === 'looster.witness-reviewed') return /declined/i.test(item.title) ? 'muted' : 'done'
@@ -144,7 +141,7 @@ function icon(item: AppNotification) {
   if (item.type === 'season.started') return '⚑'
   if (item.type === 'date.reminder') return / missing: /.test(item.message) ? '!' : '✦'
   if (item.type === 'prize-pool.reminder') return '€'
-  if (item.type === 'game-night.reminder') return '⚄'
+  if (item.type === 'game-night.reminder' || item.type === 'game-night.registered') return '⚄'
   if (item.type === 'admin.log') return /removed/i.test(item.title) ? '−' : '!'
   if (item.type === 'shop.return-requested') return '↩'
   if (item.type === 'shop.return-reviewed') return /denied/i.test(item.title) ? '×' : '↩'

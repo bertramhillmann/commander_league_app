@@ -1,3 +1,5 @@
+import { config, enabled } from '../discord/config'
+import { identity } from '../discord/store'
 import mongoose, { Schema, type Model } from 'mongoose'
 import { MAX_RECORDED_PLAYERS, MIN_RECORDED_PLAYERS, type LiveTable, type PlayPlacement } from '../../utils/play'
 import { formatPlayerName } from '../../utils/playerNames'
@@ -14,6 +16,8 @@ interface StoredGameState {
   playerKeys: string[]
   revision: number
   state: Snapshot
+  discord?: unknown
+  terminal?: unknown
   summary: LiveTable
 }
 
@@ -22,6 +26,8 @@ const stateSchema = new Schema<StoredGameState>({
   playerKeys: { type: [String], required: true, index: true },
   revision: { type: Number, required: true },
   state: { type: Schema.Types.Mixed, required: true },
+  discord: Schema.Types.Mixed,
+  terminal: Schema.Types.Mixed,
   summary: { type: Schema.Types.Mixed, required: true },
 }, { collection: 'runningGameStates', versionKey: false })
 
@@ -47,6 +53,7 @@ function storedState(table: PlayTable): StoredGameState {
 export async function insertPlayCheckpoint(table: PlayTable) {
   await connectToDatabase()
   const { _id, ...checkpoint } = storedState(table)
+  if (enabled) checkpoint.discord = { target: identity(config), arena: config.arena, judge: config.judge, keys: checkpoint.playerKeys, names: table.players.map(p => p.name), started: table.startedAt }
   await RunningGameState.updateOne({ _id }, { $setOnInsert: checkpoint }, { upsert: true })
 }
 
@@ -60,21 +67,34 @@ export async function savePlayCheckpoint(table: PlayTable) {
 export async function loadPlayCheckpoint(id: string) {
   await connectToDatabase()
   const doc = await RunningGameState.findById(id).select('state').lean<Pick<StoredGameState, 'state'>>()
-  if (!doc) return undefined
+  if (!doc?.state) return undefined
   // An open end step ran on a timer that is gone: the player on turn passes again.
   const table: PlayTable = { ...doc.state, cards: new Map(doc.state.cards), endStep: undefined }
   return table
 }
 
+// Replace game data atomically with a small receipt. The worker consumes it only
+// after persisting the terminal transition in the independent room record.
+async function endCheckpoint(id: string, discard: boolean, revision?: number, result = '', session?: mongoose.ClientSession) {
+  if (!enabled) {
+    const result = await RunningGameState.deleteOne({ _id: id, ...(revision === undefined ? {} : { revision }) }, { session })
+    return { matchedCount: result.deletedCount }
+  }
+  return RunningGameState.updateOne({ _id: id, terminal: { $exists: false }, ...(revision === undefined ? {} : { revision }) }, {
+    $unset: { state: 1, summary: 1, playerKeys: 1, revision: 1 },
+    $set: { terminal: { at: Date.now(), discard, result } },
+  }, { session })
+}
+
 // An admin throws a running game away: no result is recorded.
 export async function deletePlayCheckpoint(id: string) {
   await connectToDatabase()
-  await RunningGameState.deleteOne({ _id: id })
+  await endCheckpoint(id, true)
 }
 
 export async function listPlayCheckpoints(playerKey: string, admin: boolean) {
   await connectToDatabase()
-  const docs = await RunningGameState.find(admin ? {} : { playerKeys: playerKey })
+  const docs = await RunningGameState.find({ terminal: { $exists: false }, ...(admin ? {} : { playerKeys: playerKey }) })
     .select('summary -_id').lean<Array<Pick<StoredGameState, 'summary'>>>()
   return docs.map(doc => doc.summary)
 }
@@ -124,8 +144,8 @@ export async function recordFinishedPlayTable(table: PlayTable, input: unknown):
   const results = new Map(validatePlacements(table, input).map(result => [result.key, result]))
   if (table.players.length < MIN_RECORDED_PLAYERS || table.players.length > MAX_RECORDED_PLAYERS) {
     await connectToDatabase()
-    const removed = await RunningGameState.deleteOne({ _id: table.id, revision: table.revision })
-    if (!removed.deletedCount) throw new CheckpointConflictError('The table changed on another connection. Review the latest saved turn before finishing.')
+    const removed = await endCheckpoint(table.id, false, table.revision)
+    if (!removed.matchedCount) throw new CheckpointConflictError('The table changed on another connection. Review the latest saved turn before finishing.')
     return undefined
   }
   const casts = new Map<string, number>()
@@ -159,8 +179,14 @@ export async function recordFinishedPlayTable(table: PlayTable, input: unknown):
       return await mongoose.connection.transaction(async session => {
         const existing = await Game.findOne({ sourceTableId: table.id }).select('gameId').session(session).lean()
         if (existing) return existing.gameId
-        const removed = await RunningGameState.deleteOne({ _id: table.id, revision: table.revision }, { session })
-        if (!removed.deletedCount) throw new CheckpointConflictError('The table changed on another connection. Review the latest saved turn before finishing.')
+        const first = players.filter(p => p.placement === 1)
+        const duration = stats.game.durationMs
+        const result = [
+          first.length === 1 ? 'Winner ' + first[0]!.name : '',
+          typeof duration === 'number' && Number.isFinite(duration) && duration > 0 ? Math.round(duration / 60000) + ' min' : '',
+        ].filter(Boolean).join(' \u00b7 ')
+        const removed = await endCheckpoint(table.id, false, table.revision, result, session)
+        if (!removed.matchedCount) throw new CheckpointConflictError('The table changed on another connection. Review the latest saved turn before finishing.')
         const gameId = await nextGameId(session)
         await Game.create([{
           gameId, sourceTableId: table.id, date: new Date(table.startedAt), players, playStats: stats.game,

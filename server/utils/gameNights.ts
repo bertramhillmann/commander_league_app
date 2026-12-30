@@ -7,11 +7,13 @@ import { connectToDatabase } from './mongoose'
 import type { PlayerSession } from './playerAuth'
 import {
   attendeesByTime,
+  registeredText,
   GAME_NIGHT_REMINDER_TIME,
   GAME_NIGHT_TITLE_MAX_LENGTH,
   gameNightTimeProblem,
   type GameNight as GameNightView,
 } from '~/utils/gameNights'
+import { formatDay } from '~/utils/leagueTimeline'
 import { leagueDayOf, leagueMoment } from '~/utils/timeZone'
 
 type GameNightRecord = IGameNight & { _id: unknown }
@@ -72,6 +74,33 @@ export async function withdrawGameNightReminders(id: string, recipientKey?: stri
     },
     { $set: { readAt: new Date() } },
   )
+}
+
+/**
+ * Tells the proposer that `name` registered: once per player and game night (sourceEventId),
+ * so withdrawing and registering again sends nothing new.
+ */
+export async function tellProposer(night: GameNightRecord, name: string, nameKey: string) {
+  if (nameKey === night.authorKey) return
+  const from = night.attendees.find((attendee) => attendee.nameKey === nameKey)?.from
+  try {
+    // The notifications plugin pushes it to the proposer's sockets and phones.
+    await Notification.updateOne(
+      { sourceEventId: `game-night-join:${String(night._id)}:${nameKey}`, recipientKey: night.authorKey },
+      {
+        $setOnInsert: {
+          type: 'game-night.registered',
+          title: `${name} joins your game night`,
+          message: `${name} registered for “${night.title}” on ${formatDay(night.date, { weekday: 'long', day: 'numeric', month: 'long' })}${from ? ` from ${from}` : ''}. ${registeredText(night.attendees.length)} now.`,
+          players: [name],
+          createdAt: new Date(),
+        },
+      },
+      { upsert: true },
+    )
+  } catch (error) {
+    if ((error as { code?: number }).code !== 11000) throw error
+  }
 }
 
 function reminderText(record: GameNightRecord, nameKey: string) {

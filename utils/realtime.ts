@@ -18,6 +18,7 @@ export interface AppNotification {
    * game.reviewed: an admin approved or declined the paper game the player entered.
    * placement.changed: the player's place in the standings changed (see server/utils/placementChanges).
    * game-night.reminder: at 11:00 on the day of a game night the player registered for (see server/utils/gameNights).
+   * game-night.registered: another player registered for the game night this one proposed.
    * wantlist.gained: another player opened, bought or added a card on this player's wantlist (see server/utils/wantlistAlerts).
    * cross-trade.created: a cross trade involving the player was created.
    * cross-trade.updated: a cross trade involving the player changed.
@@ -26,7 +27,7 @@ export interface AppNotification {
   type: 'trade.created' | 'trade.updated' | 'announcement' | 'admin.log' | 'cardpool.reviewed' | 'date.reminder' | 'season.started'
     | 'prize-pool.reminder' | 'shop.return-requested' | 'shop.return-reviewed'
     | 'looster.witness-requested' | 'looster.witness-reviewed' | 'placement.changed' | 'discord.invited'
-    | 'game.submitted' | 'game.reviewed' | 'game-night.reminder'
+    | 'game.submitted' | 'game.reviewed' | 'game-night.reminder' | 'game-night.registered'
     | 'wantlist.gained' | 'cross-trade.created' | 'cross-trade.updated' | 'play.open-lobby'
   title: string
   message: string
@@ -38,11 +39,21 @@ export interface AppNotification {
   players?: string[]
 }
 
+/**
+ * What changed for everyone, so open pages load it again (server/plugins/notifications watches
+ * the collections): games, paper games waiting for approval, the league's settings and dates,
+ * game night proposals.
+ */
+export const LEAGUE_TOPICS = ['games', 'pending-games', 'settings', 'game-nights'] as const
+export type LeagueTopic = typeof LEAGUE_TOPICS[number]
+
 export type RealtimeEvent =
   | { version: 1, type: 'connection.ready' | 'connection.pong' }
   | { version: 1, type: 'notification.created', data: AppNotification }
   /** A player's cardpool changed (trade, import, looster …): open views of it reload. */
   | { version: 1, type: 'cardpool.changed', data: { playerKey: string } }
+  /** Games, pending games, league settings or game nights changed: open views reload them (LEAGUE_TOPICS). */
+  | { version: 1, type: 'league.changed', data: { topic: LeagueTopic } }
   /** Who is connected right now: sent on connecting and whenever it changes. */
   | { version: 1, type: 'players.online', data: { playerKeys: string[] } }
   /** A chat message, to both players: the sender's copy is the receipt. */

@@ -86,7 +86,6 @@
 <script setup lang="ts">
 import type { CardMenuItem } from '~/utils/cardpool'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
-import type { DiscordSettings } from '~/utils/discord'
 
 const route = useRoute()
 const { user } = useAuth()
@@ -164,19 +163,8 @@ function onOutsidePointer(event: PointerEvent) {
 // ── Right-click menu of a player ─────────────────────────────────────────────
 
 const { openChat } = useChat()
-// The Play lobby shows these at the top of the page (GamesPlayLobby).
-const { notice } = useReadyPod()
-
 const menu = reactive({ player: '', x: 0, y: 0 })
-/** The league's Discord link; undefined until it was looked up. */
-const discordUrl = ref<string>()
-
 const menuItems = computed<CardMenuItem[]>(() => [
-  {
-    key: 'discord', label: 'Invite to Discord', icon: '✦',
-    disabled: discordUrl.value === '',
-    hint: discordUrl.value === '' ? 'No admin has set a Discord link yet' : undefined,
-  },
   {
     key: 'chat', label: 'Chat', icon: '❝',
     hint: menu.player && presenceOf(menu.player) === 'offline' ? 'Offline: messages cannot arrive now' : undefined,
@@ -185,8 +173,6 @@ const menuItems = computed<CardMenuItem[]>(() => [
 
 function openMenu(player: string, event: MouseEvent) {
   Object.assign(menu, { player, x: event.clientX, y: event.clientY })
-  // Looked up every time: an admin may have changed it.
-  $fetch<DiscordSettings>('/api/discord').then(({ url }) => (discordUrl.value = url)).catch(() => {})
 }
 
 function closeMenu() {
@@ -196,17 +182,6 @@ function closeMenu() {
 
 function onMenuSelect(key: string) {
   if (key === 'chat') openChat(menu.player)
-  else if (key === 'discord') void inviteToDiscord(menu.player)
-}
-
-async function inviteToDiscord(player: string) {
-  notice.value = ''
-  try {
-    await $fetch(`/api/players/${encodeURIComponent(player)}/discord-invite`, { method: 'POST' })
-    notice.value = `${displayName(player)} got a missive with the Discord link.`
-  } catch (error: any) {
-    notice.value = `Could not invite ${displayName(player)}. ${error?.data?.statusMessage ?? 'Try again.'}`
-  }
 }
 
 onMounted(() => document.addEventListener('pointerdown', onOutsidePointer))
