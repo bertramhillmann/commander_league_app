@@ -1,0 +1,159 @@
+import { isLandCard, type PlayZone } from '../../utils/play'
+import type { PlayTable } from './playTable'
+
+// What the online table counts for each player during a game, saved with the result
+// (server/models/Game.ts, players[].playStats) for the records on /statistics (utils/tableStats).
+// Players never see it at the table. Counting stops once the game is over.
+
+export type PlayerTally = {
+  /** Turns the player took, and the play time they spent on them (see TableStats.playedMs). */
+  turnsTaken: number
+  turnMs: number
+  longestTurnMs: number
+  /** Life lost and gained over the game, commander damage included; biggestHit: most life lost in one change. */
+  lifeLost: number
+  lifeGained: number
+  biggestHit: number
+  lowestLife: number
+  /** Cards moved from hand or command zone onto the stack or battlefield: lands apart from the rest. */
+  spellsCast: number
+  landsPlayed: number
+  /** Tokens and token copies put onto the battlefield. */
+  tokensCreated: number
+  /** Cards looked at by scry and surveil. */
+  cardsLooked: number
+  /** Library searches, fetching a basic land included. */
+  searches: number
+  /** Times one of the player's commanders left the battlefield for another zone. */
+  commanderRemovals: number
+}
+
+export type TallyState = {
+  /** Counting began mid-game (a table running when this was added): nothing is saved from it. */
+  partial?: boolean
+  players: Record<string, PlayerTally>
+  /** Each player's life as last seen, to tell what changed. */
+  life: Record<string, number>
+  /** Whose turn it is, and the play time it began at. */
+  turn?: { key: string, since: number }
+}
+
+type Seat = PlayTable['players'][number]
+
+/** What an action is about to change, taken before it is applied. */
+export type ActionBefore = { zones: Map<string, PlayZone>, library: number, searching: boolean }
+
+function emptyTally(life: number): PlayerTally {
+  return {
+    turnsTaken: 0, turnMs: 0, longestTurnMs: 0, lifeLost: 0, lifeGained: 0, biggestHit: 0, lowestLife: life,
+    spellsCast: 0, landsPlayed: 0, tokensCreated: 0, cardsLooked: 0, searches: 0, commanderRemovals: 0,
+  }
+}
+
+/** The table's tally, begun now if it has none; a table already under way counts as partial. */
+export function tallyState(table: PlayTable): TallyState {
+  const stats = table.stats!
+  return stats.tally ??= {
+    ...(stats.partial || table.turnNumber > 1 ? { partial: true } : {}),
+    players: {},
+    life: Object.fromEntries(table.players.map(player => [player.key, player.life])),
+  }
+}
+
+function tallyOf(state: TallyState, key: string, life = 40) {
+  return state.players[key] ??= emptyTally(life)
+}
+
+/**
+ * After every change to a running table: life lost and gained since the last look, and the
+ * turn clock. A turn ends when play passes to another player or the game is over.
+ */
+export function tallyChanges(table: PlayTable, running: boolean) {
+  const state = tallyState(table)
+  const playedMs = table.stats!.playedMs
+  for (const player of table.players) {
+    const before = state.life[player.key]
+    state.life[player.key] = player.life
+    const tally = tallyOf(state, player.key, before ?? player.life)
+    if (!running || before === undefined) continue
+    const delta = player.life - before
+    if (delta < 0) {
+      tally.lifeLost += -delta
+      tally.biggestHit = Math.max(tally.biggestHit, -delta)
+    } else if (delta > 0) {
+      tally.lifeGained += delta
+    }
+    tally.lowestLife = Math.min(tally.lowestLife, player.life)
+  }
+
+  const current = running ? table.players[table.turnIndex]?.key : undefined
+  if (state.turn?.key === current) return
+  if (state.turn) {
+    const tally = tallyOf(state, state.turn.key)
+    const ms = Math.max(0, playedMs - state.turn.since)
+    tally.turnsTaken++
+    tally.turnMs += ms
+    tally.longestTurnMs = Math.max(tally.longestTurnMs, ms)
+  }
+  state.turn = current ? { key: current, since: playedMs } : undefined
+}
+
+/** A commander left the battlefield for another zone (its clock moved on, see trackStats). */
+export function tallyCommanderRemoval(table: PlayTable, ownerKey: string) {
+  tallyOf(tallyState(table), ownerKey).commanderRemovals++
+}
+
+/** Where the cards an action names are now, and the actor's library, before it is applied. */
+export function beforeAction(table: PlayTable, seat: Seat, payload: unknown): ActionBefore {
+  const action = (payload ?? {}) as Record<string, unknown>
+  const ids = action.type === 'moveMany' && Array.isArray(action.cards)
+    ? action.cards.map(entry => (entry as { id?: unknown } | null)?.id)
+    : [action.id]
+  const zones = new Map<string, PlayZone>()
+  for (const id of ids) {
+    const card = typeof id === 'string' ? table.cards.get(id) : undefined
+    if (card) zones.set(card.id, card.zone)
+  }
+  return { zones, library: seat.library.length, searching: seat.searching }
+}
+
+/** Counts an action that was applied to a running table, by the player who took it. */
+export function tallyAction(table: PlayTable, seat: Seat, payload: unknown, before: ActionBefore) {
+  const action = (payload ?? {}) as Record<string, unknown>
+  const tally = tallyOf(tallyState(table), seat.key, seat.life)
+  switch (action.type) {
+    case 'look':
+      tally.cardsLooked += Math.min(typeof action.count === 'number' ? action.count : 0, before.library)
+      return
+    case 'search':
+      if (!before.searching) tally.searches++
+      return
+    case 'fetchBasic':
+      tally.searches++
+      return
+    case 'token':
+      tally.tokensCreated++
+      return
+    case 'clone':
+      if (action.zone !== 'stack') tally.tokensCreated++
+      return
+    case 'move':
+    case 'moveMany':
+      for (const [id, from] of before.zones) {
+        const card = table.cards.get(id)
+        if (!card || (from !== 'hand' && from !== 'command')) continue
+        if (card.zone !== 'stack' && card.zone !== 'battlefield') continue
+        if (isLandCard(card)) tally.landsPlayed++
+        else tally.spellsCast++
+      }
+  }
+}
+
+/** A player's tally as saved with the game: nothing when counting began mid-game. */
+export function finalTally(table: PlayTable, key: string): Partial<PlayerTally> & { mulligans?: number } {
+  const seat = table.players.find(player => player.key === key)
+  const state = table.stats?.tally
+  if (!state || state.partial || table.stats?.partial) return {}
+  const tally = state.players[key] ?? emptyTally(seat?.life ?? 40)
+  return { ...tally, mulligans: seat?.mulligans ?? 0 }
+}
