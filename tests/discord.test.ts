@@ -229,9 +229,12 @@ test('absolute deadlines and sanitized embeds',() => {
 test('voice controls show one destination and only render personal setup on request',async () => {
   const { descriptor } = parse(readFileSync('components/games/DiscordVoice.vue','utf8'))
   const render = compile(descriptor.template!.content)
-  const show = (seated: boolean,voice: object) => renderToString(createSSRApp({ render, data: () => ({ seated,voice }) }))
+  const show = (seated: boolean,voice: object,appUrl = '') => renderToString(createSSRApp({ render, data: () => ({ seated,voice,appUrl }) }))
   const url = 'https://discord.com/channels/1/30'
   assert.match(await show(true,{ url }),/channels\/1\/30.*Join voice/)
+  assert.doesNotMatch(await show(true,{ url }),/discord:|in browser/)
+  // Desktop: the button opens the app, the web client stays one click away.
+  assert.match(await show(true,{ url },'discord://-/channels/1/30'),/href="discord:\/\/-\/channels\/1\/30"[^>]*>Join voice.*href="https:\/\/discord.com\/channels\/1\/30".*in browser/)
   assert.match(await show(false,{ url }),/channels\/1\/30.*Listen on Discord/)
   assert.match(await show(true,{ account:true }),/account#discord/)
   assert.doesNotMatch(await show(false,{ pending:true }),/href/)
