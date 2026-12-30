@@ -373,11 +373,11 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
     border-top: 1px solid rgba($color-accent, 0.14);
   }
 
+  // The title on its own line and the note beneath it, so neither has to wrap beside the other
+  // in a narrow column.
   h3 {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: $spacing-2;
+    display: grid;
+    gap: 3px;
     color: $color-accent;
     @include ui-label(0.62rem);
 

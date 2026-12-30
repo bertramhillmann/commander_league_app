@@ -14,6 +14,8 @@ const props = defineProps<{
   you: string
   // Your own tile beside the hand: larger, with the lock only you can see.
   big?: boolean
+  // A tile on the life board: the big tile's keys and medallions, a size smaller, filling its cell.
+  board?: boolean
 }>()
 // inspect: the commander under the pointer (null once it leaves), for the Alt preview.
 const emit = defineEmits<{ life: [delta: number], damage: [commander: string, delta: number], lock: [locked: boolean], inspect: [commander: Threat | null] }>()
@@ -66,7 +68,8 @@ function damageStep(commander: string, sign: 1 | -1) {
       'life-tile--current': current,
       'life-tile--out': player.conceded,
       'life-tile--dead': danger >= 1,
-      'life-tile--big': big,
+      'life-tile--big': big || board,
+      'life-tile--board': board,
       'life-tile--many': threats.length > 5,
       'life-tile--locked': locked && !own,
     }"
@@ -78,7 +81,7 @@ function damageStep(commander: string, sign: 1 | -1) {
       <strong :key="player.life" :class="moved && `life-tile__total--${moved}`">{{ player.life }}</strong>
       <button type="button" :aria-label="`Add life to ${displayName(player.name)} (Shift: 5)`" :title="`+1 · Shift +5${lockedNote}`" :disabled="disabled" @click="lifeStep(1, $event)"><svg class="life-tile__sign" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6h8M6 2v8" /></svg></button>
       <button
-        v-if="own && big" type="button" class="life-tile__lock" :class="{ 'life-tile__lock--on': locked }"
+        v-if="own && (big || board)" type="button" class="life-tile__lock" :class="{ 'life-tile__lock--on': locked }"
         :aria-pressed="locked" :disabled="!canPlay"
         :aria-label="locked ? 'Unlock your life total' : 'Lock your life total'"
         :title="locked ? 'Locked: only you can change your life and commander damage. Click to unlock.' : 'Lock your life and commander damage so only you can change them'"
@@ -568,6 +571,36 @@ function damageStep(commander: string, sign: 1 | -1) {
 
 @keyframes life-down {
   40% { transform: translateY(3px) scale(0.92); }
+}
+
+// On the life board: one cell of a grid, a size below your own tile beside the hand. After the
+// big tile's rules (and their media queries), which it would otherwise follow.
+.life-tile.life-tile--board {
+  --chip: 30px;
+  gap: 5px;
+  width: 100%;
+  padding: 6px 8px 8px;
+
+  .life-tile__life {
+    gap: 6px;
+
+    strong { min-width: 3.6rem; font-size: 2.1rem; }
+
+    button:not(.life-tile__lock) { width: 28px; height: 28px; font-size: 1.2rem; }
+  }
+
+  .life-tile__cmd {
+    gap: 5px;
+    padding-top: 6px;
+  }
+
+  .cmd-chip__value {
+    min-width: 17px;
+    font-size: 0.66rem;
+    line-height: 13px;
+  }
+
+  &.life-tile--many { --chip: 26px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

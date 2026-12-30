@@ -10,7 +10,7 @@ const props = defineProps<{
   current: boolean
   // Seats in the upper row keep their name plate on the outer (top) edge.
   top?: boolean
-  // Your own seat shows no name plate: your name and life sit beside your hand.
+  // Your own seat shows no name plate: your name sits beside your hand.
   headless?: boolean
   // Seats across the table: their battlefield is turned to face yours, so their front row is nearest you.
   mirrored?: boolean
@@ -81,12 +81,15 @@ function cancelHold() {
   clearTimeout(holdTimer)
   holding.value = undefined
 }
-function clickPileCard(card: TableCard, event: MouseEvent) {
+// A click on an opponent's graveyard opens the whole graveyard; right-click still gives the
+// card's menu. Your own piles and the command zone open the card's menu.
+function clickPileCard(card: TableCard, event: MouseEvent, zone: PlayZone) {
   if (held) {
     held = false
     return
   }
-  emit('menu', card, event)
+  if (zone === 'graveyard' && !mine.value) emit('view', zone, props.player.key)
+  else emit('menu', card, event)
 }
 onBeforeUnmount(cancelHold)
 
@@ -301,8 +304,9 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
       </Transition>
     </div>
 
-    <!-- One narrow column beside the battlefield: the player's name and life on top (not on your
-         own seat, whose life sits beside your hand), then command zone, library, graveyard, exile. -->
+    <!-- One narrow column beside the battlefield: the player's name on top (not on your own seat,
+         whose name sits beside your hand), then command zone, library, graveyard, exile. Every
+         life total is on the table's life board. -->
     <div class="seat__dock">
     <div v-if="!headless" class="seat__badge">
       <div
@@ -318,16 +322,13 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
       <span v-if="mine" class="seat__tag seat__tag--you">You</span>
       <span v-if="player.conceded" class="seat__tag">Conceded</span>
       <span v-else-if="player.online === false" class="seat__tag seat__tag--offline" title="This player's table is closed. They can rejoin from Play.">Disconnected</span>
-      <!-- The table fills in this player's life and commander damage, under the name. -->
-      <slot name="life" />
     </div>
     <!-- Their hand lies on the battlefield beside the command zone. -->
     <div v-if="!headless" class="seat__hand" :data-hand="player.key" data-zone="hand" :title="`${player.handCount} card(s) in hand`">
       <span class="seat__hand-backs" :class="{ 'seat__hand-backs--sleeved': sleeve }" aria-hidden="true">
         <i v-for="(style, n) in handBacks" :key="n" :style="style"><GamesPlaySleeve :sleeve="sleeve" /></i>
       </span>
-      <span class="seat__stat-label">Hand</span>
-      <strong>{{ player.handCount }}</strong>
+      <span class="seat__hand-count"><strong>{{ player.handCount }}</strong> <span class="seat__stat-label">Hand</span></span>
     </div>
     <div class="seat__zones">
       <section
@@ -350,7 +351,7 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
             :class="{ 'table-card--dragging': draggingId === card.id || lifted?.has(card.id) }"
             :style="{ '--z': pile.shown.length - index }"
             :tokens="canPlay && pile.zone === 'command' && canHandle(card, you) ? tokensOf?.(card) : undefined"
-            @contextmenu.prevent.stop="emit('menu', card, $event)" @click.stop="clickPileCard(card, $event)"
+            @contextmenu.prevent.stop="emit('menu', card, $event)" @click.stop="clickPileCard(card, $event, pile.zone)"
             @mouseenter="emit('hover', card)" @mouseleave="emit('hover', null); cancelHold()"
             @pointerdown="startHold($event, pile.zone)" @pointerup="cancelHold" @pointercancel="cancelHold"
             @dragstart="cancelHold(); emit('drag', card, $event)" @token="emit('token', card, $event)"
@@ -511,7 +512,7 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
 
 // ── Name, life and hand ─────────────────────────────────────────────────────
 
-// Over the zone column: name, any tag, then the life tile, on the cloth without a bar.
+// Over the zone column: name and any tag, on the cloth without a bar.
 .seat__badge {
   grid-row: 1;
   display: flex;
@@ -522,23 +523,26 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   padding: 4px 4px 2px;
 }
 
-// Portrait and name: the target of the right-click menu.
+// Portrait and name: the target of the right-click menu. The name is never cut short: centred
+// while it fits the column, and once it is wider it reaches out over the battlefield beside it.
 .seat__player {
+  align-self: flex-end;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 4px;
-  min-width: 0;
+  width: max-content;
+  min-width: 100%;
+
+  .seat--zones-left & { align-self: flex-start; }
 
   h2 {
-    min-width: 0;
+    flex: none;
     margin: 0;
-    overflow: hidden;
     color: $color-accent-light;
     font-size: 0.8rem;
     line-height: 1.2;
     white-space: nowrap;
-    text-overflow: ellipsis;
     text-shadow: 0 0 3px rgba(0, 0, 0, 0.95), 0 1px 2px rgba(0, 0, 0, 0.9);
   }
 }
@@ -578,16 +582,17 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   position: absolute;
   top: calc(4px + var(--card-w) * 0.7);
   right: 100%;
+  // The backs on top, the count and label centred beneath them.
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 5px;
+  gap: 3px;
   padding: 0 4px;
   text-shadow: 0 0 3px rgba(0, 0, 0, 0.95), 0 1px 2px rgba(0, 0, 0, 0.9);
 
   .seat--zones-left & {
     right: auto;
     left: 100%;
-    flex-direction: row-reverse;
   }
 
   strong {
@@ -598,10 +603,17 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   }
 }
 
+.seat__hand-count {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  line-height: 1;
+}
+
 .seat__hand-backs {
   display: flex;
   align-items: flex-end;
-  // Room for the outer backs to tilt without reaching into the label beside them.
+  // Room for the outer backs to tilt without reaching past the column's edge.
   padding: 0 4px;
 
   i {
@@ -843,12 +855,12 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   // battlefield. The cards keep 8px of cloth on either side. Where the seat is too short for
   // four piles that large, they shrink to what fits (the reserve is the labels and the name
   // plate).
-  --dock-reserve: 204px;
+  --dock-reserve: 150px;
   --card-w: clamp(26px, max(9cqh, min(9cqh + 16px, (100cqh - var(--dock-reserve)) / 5.6)), 70px);
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr);
-  // Wide enough for the life tile and its commander chips above the piles.
+  // At least as wide as a short name plate; a longer name reaches over the battlefield.
   width: max(calc(var(--card-w) + 16px), 100px);
   min-height: 0;
   background: var(--felt-dim);

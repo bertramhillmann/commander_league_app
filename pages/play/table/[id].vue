@@ -786,17 +786,12 @@ function toBottom(card: TableCard) {
 }
 
 const peekCount = ref(1)
-const millCount = ref(3)
 const lookMode = ref<'scry' | 'surveil' | ''>('')
 const cardCount = (value: unknown) => Math.min(100, Math.max(1, Math.floor(Number(value)) || 1))
 
 function look(mode: 'scry' | 'surveil') {
   lookMode.value = mode
   act({ type: 'look', count: cardCount(peekCount.value), mode })
-}
-
-function mill() {
-  act({ type: 'mill', count: cardCount(millCount.value) })
 }
 
 // Scry offers top or bottom, surveil top or graveyard; cards dropped in by hand get all three.
@@ -1982,6 +1977,21 @@ const pile = computed(() => {
   }
 })
 
+// The life board folds up to its title bar, on your screen only. Kept for every game in this browser.
+const LIFE_BOARD_KEY = 'lcl-life-board-folded'
+const lifeBoardFolded = ref(false)
+onMounted(() => {
+  lifeBoardFolded.value = localStorage.getItem(LIFE_BOARD_KEY) === '1'
+})
+watch(lifeBoardFolded, (folded) => {
+  try {
+    if (folded) localStorage.setItem(LIFE_BOARD_KEY, '1')
+    else localStorage.removeItem(LIFE_BOARD_KEY)
+  } catch {
+    // Storage blocked: it stays folded until the page reloads.
+  }
+})
+
 // The card size in the pile panel (library, graveyard, exile), like the cardpool's slider.
 // Kept for every game in this browser; a double-click on the slider puts it back.
 const PILE_SCALE_KEY = 'lcl-pile-scale'
@@ -2596,7 +2606,7 @@ onBeforeUnmount(() => {
         >
           <div class="seat-grid" :style="{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`, '--play-ratio': playRatio || undefined }">
             <!-- Upper row first, then the lower one with your own seat. Seats across the table are
-                 mirrored so their front row faces yours. Your own life sits beside your hand. -->
+                 mirrored so their front row faces yours. Every life total is on the life board. -->
             <template v-for="(row, rowIndex) in [upper, lower]" :key="rowIndex">
               <div v-if="row.length" class="seat-row">
                 <GamesPlaySeat
@@ -2608,15 +2618,7 @@ onBeforeUnmount(() => {
                   @menu="openMenu" @hover="hover" @drag="startDrag" @drop="drop" @view="viewFromSeat" @drag-top="startTopDrag" @library-menu="openLibraryMenu" @select-pile="selectPile" @player-menu="openPlayerMenu"
                   @token="createTokenFrom" @area-edit="editArea" @area-delete="act({ type: 'areaDelete', id: $event })"
                   @area-move="(id, x, y) => act({ type: 'areaMove', id, x, y })"
-                >
-                  <template #life>
-                    <GamesPlayLifeTile
-                      :player="player" :threats="threats(player)" :current="state.turn === player.key" :can-play="canPlay" :you="you"
-                      @life="changeLife(player, $event)" @damage="(commander, delta) => changeDamage(player, commander, delta)"
-                      @inspect="chipCard = $event ?? undefined"
-                    />
-                  </template>
-                </GamesPlaySeat>
+                />
               </div>
             </template>
           </div>
@@ -2650,6 +2652,46 @@ onBeforeUnmount(() => {
             >
           </form>
         </section>
+
+        <!-- Every life total and commander damage, laid out like the seats. Each player puts it
+             where they like on their own screen; it folds up to its title bar but never closes. -->
+        <section
+          v-draggable-panel.inside="'life'" class="life-board" :class="{ 'life-board--folded': lifeBoardFolded }"
+          aria-label="Life totals" @click.stop
+        >
+          <header>
+            <h2>Life</h2>
+            <ol v-if="lifeBoardFolded" class="life-board__mini">
+              <li
+                v-for="player in [...upper, ...lower]" :key="player.key"
+                :class="{ 'life-board__mini--turn': state.turn === player.key, 'life-board__mini--out': player.conceded }"
+                :title="player.key === you ? 'You' : displayName(player.name)"
+              >{{ player.life }}</li>
+            </ol>
+            <button
+              type="button" class="life-board__fold" :aria-expanded="!lifeBoardFolded"
+              :aria-label="lifeBoardFolded ? 'Unfold the life board' : 'Fold the life board'"
+              :title="lifeBoardFolded ? 'Unfold' : 'Fold up'" @click="lifeBoardFolded = !lifeBoardFolded"
+            >{{ lifeBoardFolded ? '+' : '−' }}</button>
+          </header>
+          <div v-if="!lifeBoardFolded" class="life-board__rows">
+            <template v-for="(row, rowIndex) in [upper, lower]" :key="rowIndex">
+              <div v-if="row.length" class="life-board__row">
+                <div
+                  v-for="player in row" :key="player.key" class="life-board__seat"
+                  :class="{ 'life-board__seat--you': player.key === you, 'life-board__seat--turn': state.turn === player.key }"
+                >
+                  <span class="life-board__name">{{ player.key === you ? 'You' : displayName(player.name) }}</span>
+                  <GamesPlayLifeTile
+                    board :player="player" :threats="threats(player)" :current="state.turn === player.key" :can-play="canPlay" :you="you"
+                    @life="changeLife(player, $event)" @damage="(commander, delta) => changeDamage(player, commander, delta)"
+                    @lock="act({ type: 'lockLife', locked: $event })" @inspect="chipCard = $event ?? undefined"
+                  />
+                </div>
+              </div>
+            </template>
+          </div>
+        </section>
       </div>
 
       <section v-if="!spectating" class="hand-dock" aria-label="Your hand" @dragover.prevent @drop.prevent.stop="drop($event, 'hand', you)">
@@ -2677,8 +2719,8 @@ onBeforeUnmount(() => {
           </span>
         </div>
 
-        <!-- Your name, life and commander damage, left of the fan. -->
-        <section v-if="self" class="self-panel" aria-label="Your life" @click.stop>
+        <!-- Your portrait and name, left of the fan. Your life is on the life board. -->
+        <section v-if="self" class="self-panel" aria-label="You" @click.stop>
           <header class="self-panel__head">
             <div class="self-panel__crest" :class="{ 'self-panel__crest--turn': yourTurn && !self.conceded }">
               <PlayersPlayerPortrait class="self-panel__portrait" :data-emote-anchor="self.key" :name="self.name" :size="88" alt="" :tone="yourTurn ? 'gold' : 'default'" :muted="self.conceded" />
@@ -2721,11 +2763,6 @@ onBeforeUnmount(() => {
               <p :title="selfCommanderLine">{{ selfCommanderLine }}</p>
             </div>
           </header>
-          <GamesPlayLifeTile
-            big :player="self" :threats="threats(self)" :current="yourTurn" :can-play="canPlay" :you="you"
-            @life="changeLife(self, $event)" @damage="(commander, delta) => changeDamage(self!, commander, delta)"
-            @lock="act({ type: 'lockLife', locked: $event })" @inspect="chipCard = $event ?? undefined"
-          />
         </section>
 
         <!-- The fan stays centred in the middle column and squeezes together rather than grow out of it. -->
@@ -2783,7 +2820,9 @@ onBeforeUnmount(() => {
             <button type="button" :disabled="!canPlay || !self?.libraryCount || state.bottomRemaining > 0" @click="look('scry')">Scry</button>
             <button type="button" :disabled="!canPlay || !self?.libraryCount || state.bottomRemaining > 0" @click="look('surveil')">Surveil</button>
           </header>
-          <!-- Only the controls sit in the row; the cards being looked at rise above them. -->
+          <!-- Where there is room beside Pass turn the zone reaches up to the top of the hand and the
+               cards lie in it; otherwise only the controls sit in the row and the cards rise above them. -->
+          <div class="look-zone__body">
           <div v-if="looking.length" class="look-zone__cards">
             <small v-if="looking.length > 1" class="look-zone__hint">Top card first</small>
             <div v-for="card in looking" :key="card.id" class="look-zone__slot">
@@ -2799,6 +2838,8 @@ onBeforeUnmount(() => {
               </div>
             </div>
           </div>
+          <p v-else class="look-zone__empty">Scry, surveil or drop cards here</p>
+          </div>
         </section>
 
         <div class="hand-bar">
@@ -2812,10 +2853,6 @@ onBeforeUnmount(() => {
           <button type="button" :disabled="!canPlay || !self?.libraryCount || state.bottomRemaining > 0" @click="act({ type: 'draw' })">Draw</button>
           <button type="button" :disabled="!canPlay" @click="library ? closePile() : view('library', you)">{{ library ? 'Close library' : 'Search library' }}</button>
           <button type="button" :disabled="!canPlay" @click="act({ type: 'shuffle' })">Shuffle</button>
-          <span class="hand-bar__mill">
-            <button type="button" :disabled="!canPlay || !self?.libraryCount || state.bottomRemaining > 0" @click="mill">Mill</button>
-            <input v-model.number="millCount" type="number" min="1" max="100" aria-label="How many cards to mill">
-          </span>
           <button type="button" :disabled="!canPlay" :aria-expanded="tokenOpen" @click.stop="toggleToken">Create token</button>
           <button
             type="button" :disabled="!canPlay" :aria-pressed="nodeMode" :class="{ 'hand-bar__toggle--on': nodeMode }"
@@ -3975,6 +4012,99 @@ kbd {
   font-size: 0.65rem;
 }
 
+// ── Life board ──────────────────────────────────────────────────────────────
+
+// Centred on the board by its auto margins until the player drags it somewhere else.
+.life-board {
+  position: absolute;
+  z-index: 19;
+  inset: 0;
+  display: grid;
+  gap: 6px;
+  width: fit-content;
+  max-width: calc(100% - 24px);
+  height: fit-content;
+  margin: auto;
+  padding: 6px 10px 10px;
+  @include table-glass;
+
+  header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    cursor: var(--cursor-grab, grab);
+  }
+
+  h2 {
+    margin-right: auto;
+    color: $color-accent;
+    @include ui-label(0.62rem);
+  }
+
+  &--folded { padding-bottom: 6px; }
+}
+
+.commander-table .life-board__fold {
+  min-width: 24px;
+  min-height: 22px;
+  padding: 0 6px;
+  font-size: 0.9rem;
+  letter-spacing: 0;
+}
+
+// Folded: the totals in a line, in seat order, the player on turn in gold.
+.life-board__mini {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    color: $color-text;
+    font-family: $font-family-ui;
+    font-size: 0.85rem;
+    font-weight: $font-weight-bold;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .life-board__mini--turn { color: $color-accent-light; }
+  .life-board__mini--out { color: $color-text-muted; text-decoration: line-through; }
+}
+
+// Rows and cells as on the board, split by a thin gilt cross.
+.life-board__row {
+  display: flex;
+
+  & + & { border-top: 1px solid rgba($color-accent, 0.18); }
+}
+
+.life-board__seat {
+  flex: 1 1 12.5rem;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px;
+
+  & + & { border-left: 1px solid rgba($color-accent, 0.18); }
+
+  > .life-tile { max-width: 13rem; }
+}
+
+.life-board__name {
+  max-width: 100%;
+  overflow: hidden;
+  color: $color-text-muted;
+  @include ui-label(0.58rem);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  .life-board__seat--you & { color: $color-text; }
+  .life-board__seat--turn & { color: $color-accent-light; }
+}
+
 // ── Hand: a fan of cards with the controls beneath it ───────────────────────
 
 // Three columns. Your name and life fill the left one down to the foot of the screen, beside
@@ -4459,7 +4589,8 @@ kbd {
   grid-area: look;
   justify-self: end;
   position: relative;
-  --card-w: calc(clamp(66px, min(6.4vw, 10vh), 118px) * 0.8);
+  --look-card-w: calc(clamp(66px, min(6.4vw, 10vh), 118px) * 0.8);
+  --card-w: var(--look-card-w);
   min-width: 0;
   max-width: 100%;
   padding: 3px 6px 3px 8px;
@@ -4508,6 +4639,56 @@ kbd {
   background: rgba(10, 9, 8, 0.94);
   border: 1px solid rgba($color-accent, 0.6);
   box-shadow: 0 14px 30px -10px rgba(0, 0, 0, 0.95), 0 0 20px -6px rgba($color-accent, 0.4);
+}
+
+// Only part of the layout on wide screens, below.
+.look-zone__body { display: contents; }
+.look-zone__empty { display: none; }
+
+// Wide screens: the column has room for Pass turn and a tall zone beside it. The zone reaches
+// up to the top of the hand, its controls at the foot, and the cards lie in it, as large as
+// its height allows. Its width never covers Pass turn (about 13rem on the left).
+@media (min-width: 1900px) {
+  .look-zone {
+    grid-row: 1 / 3;
+    align-self: stretch;
+    display: flex;
+    flex-direction: column-reverse;
+    gap: 6px;
+    width: min(560px, calc(100% - 13rem));
+    min-width: max-content;
+  }
+
+  // Sized by the zone, never by its cards: they scroll sideways once the row is full.
+  .look-zone__body {
+    display: flex;
+    flex: 1 1 0;
+    min-height: 0;
+    container-type: size;
+  }
+
+  .look-zone__cards {
+    --card-w: max(28px, min(var(--look-card-w), calc((100cqh - 40px) / 1.397)));
+    position: static;
+    flex: 1;
+    align-items: flex-end;
+    max-width: none;
+    padding: 18px 2px 2px;
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  .look-zone__empty {
+    display: grid;
+    flex: 1;
+    place-items: center;
+    margin: 0;
+    border: 1px dashed rgba($color-accent, 0.18);
+    color: $color-text-muted;
+    @include ui-label(0.55rem);
+    text-align: center;
+  }
 }
 
 .look-zone__slot {
@@ -4584,26 +4765,12 @@ kbd {
   box-shadow: 0 0 12px -4px rgba($color-accent, 0.7);
 }
 
-// Mill and its count read as one control.
-.commander-table .hand-bar__mill {
-  display: inline-flex;
-
-  button { border-right: 0; }
-
-  input {
-    width: 3.4rem;
-    padding: 2px 6px;
-  }
-}
-
-// Small screens: tighter hand controls, and a narrower name beside your life.
+// Small screens: tighter hand controls, and a narrower name beside the hand.
 @media (max-width: 1279px) {
   .commander-table .hand-bar button {
     padding: 4px 8px;
     letter-spacing: 0.08em;
   }
-
-  .commander-table .hand-bar__mill input { width: 2.8rem; }
 
   .self-panel__head { width: 7rem; }
 }
@@ -4862,8 +5029,20 @@ kbd {
   --card-w: 72px;
   left: 10px;
   top: 56px;
-  // Grows with larger cards, so at least four fit in a row.
+  // A column, so the cards take whatever room the panel has. Until the player sizes it by the
+  // grip in the lower right corner, it grows with larger cards: at least four in a row, as
+  // tall as they need up to the foot of the screen. A size set by the grip is kept.
+  display: flex;
+  flex-direction: column;
   width: min(max(420px, calc(var(--card-w) * 4 + 120px)), calc(100vw - 20px));
+  min-width: 300px;
+  min-height: 180px;
+  max-width: calc(100vw - 20px);
+  max-height: calc(100vh - 76px);
+  overflow: hidden;
+  resize: both;
+
+  > * { flex: none; }
 
   h2 span { color: $color-text-muted; }
 }
@@ -4960,11 +5139,15 @@ kbd {
 .pile-cards {
   display: flex;
   flex-wrap: wrap;
+  align-content: flex-start;
   gap: 8px 6px;
-  max-height: 58vh;
+  min-height: 0;
   padding: 2px;
   overflow: auto;
   list-style: none;
+
+  // Fills the panel below the search, however the player sized it.
+  .pile-panel > & { flex: 1 1 auto; }
 
   li {
     display: grid;

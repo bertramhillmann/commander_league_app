@@ -1,6 +1,6 @@
 import type { Directive } from 'vue'
 
-type PanelPlace = { left?: number, top?: number, height?: number }
+type PanelPlace = { left?: number, top?: number, height?: number, width?: number }
 
 const STORAGE_KEY = 'lcl-table-panels'
 let places: Record<string, PanelPlace> | undefined
@@ -76,14 +76,22 @@ export const vDraggablePanel: Directive<HTMLElement, string | undefined, 'inside
       return inside ? clampInside(left, top, rect) : { left: clampLeft(left, rect.width), top: clampTop(top) }
     }
     // A popup stretched between top and bottom keeps its height once it only has a top.
+    // getComputedStyle cannot tell: it gives a positioned element's bottom in pixels, never
+    // "auto". So let go of the bottom and see whether the height changes. Popups that only
+    // have a top keep growing with their content, e.g. larger cards in the pile popup.
     const keepHeight = () => {
-      if (inside) return
-      const style = getComputedStyle(element)
-      if (style.bottom !== 'auto' && style.top !== 'auto') element.style.height = `${element.getBoundingClientRect().height}px`
+      if (inside || element.style.height) return
+      const stretched = element.getBoundingClientRect().height
+      const bottom = element.style.bottom
+      element.style.bottom = 'auto'
+      const natural = element.getBoundingClientRect().height
+      element.style.bottom = bottom
+      if (Math.abs(natural - stretched) > 1) element.style.height = `${stretched}px`
     }
 
     const saved = key ? load()[key] : undefined
     if (saved?.height) element.style.height = `${Math.min(saved.height, window.innerHeight - 20)}px`
+    if (saved?.width) element.style.width = `${Math.min(saved.width, window.innerWidth - 20)}px`
     if (saved?.left !== undefined && saved.top !== undefined) {
       if (!saved.height) keepHeight()
       spot = { left: saved.left, top: saved.top }
@@ -139,9 +147,13 @@ export const vDraggablePanel: Directive<HTMLElement, string | undefined, 'inside
   },
   beforeUnmount(element, binding) {
     cleanups.get(element)?.()
-    // A popup the player resized (CSS resize writes an inline height) reopens at that height.
+    // A popup the player resized (CSS resize writes an inline height and width) reopens at that size.
     const key = binding.value
-    if (!key || !element.style.height || getComputedStyle(element).resize === 'none') return
-    save(key, { height: element.getBoundingClientRect().height })
+    if (!key || getComputedStyle(element).resize === 'none') return
+    const rect = element.getBoundingClientRect()
+    const size: PanelPlace = {}
+    if (element.style.height) size.height = rect.height
+    if (element.style.width) size.width = rect.width
+    if (size.height || size.width) save(key, size)
   },
 }
