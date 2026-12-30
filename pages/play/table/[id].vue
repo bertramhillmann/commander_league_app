@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {
-  AIMED_EMOTES, AREA_TEXT_MAX, CARD_BACK_IMAGE, MIN_RECORDED_PLAYERS, TABLE_FELTS, LIBRARY_TOP, PLAY_ZONES, PT_COUNTERS, boxOnArea, canHandle, clearAllOfBox, clearOfBox, formatCounter, isLandCard, landOrder, landSlots,
-  type CardToken, type CursorSpot, type FieldBox, type EmoteRequest, type LogPart, type PlayEvent, type PlayPlacement, type PlayZone, type TableAction, type TableArea, type TableCard,
+  AIMED_EMOTES, AREA_TEXT_MAX, CARD_BACK_IMAGE, MIN_RECORDED_PLAYERS, SNAP_GRIDS, TABLE_FELTS, LIBRARY_TOP, PLAY_ZONES, PT_COUNTERS, boxOnArea, canHandle, clearAllOfBox, clearOfBox, formatCounter, isLandCard, landOrder, landSlots,
+  type CardToken, type CursorSpot, type FieldBox, type EmoteRequest, type LogPart, type PlayEvent, type PlayPlacement, type PlayZone, type SnapGrid, type TableAction, type TableArea, type TableCard,
   type TableEmote, type TableEvent, type TableFelt, type TablePlayer, type TableSleeve, type TableView,
 } from '~/utils/play'
 import { fetchCardByName, getCardImageUrl } from '~/services/scryfallService'
@@ -424,6 +424,8 @@ const felt = ref<TableFelt>('green')
 const showMats = ref(true)
 // Cards across the table face their owners, upside down to you, as when you play in paper.
 const turnOpponents = ref(false)
+// The grid your own cards snap to when you move them, in parts of a card (0: none).
+const snapGrid = ref<SnapGrid>(0)
 // Sound effects: on unless you turn them off, at the volume you set.
 const sounds = ref(true)
 const soundVolume = ref(0.6)
@@ -439,6 +441,7 @@ onMounted(() => {
     if (TABLE_FELTS.includes(saved.felt)) felt.value = saved.felt
     if (typeof saved.showMats === 'boolean') showMats.value = saved.showMats
     if (typeof saved.turnOpponents === 'boolean') turnOpponents.value = saved.turnOpponents
+    if (SNAP_GRIDS.includes(saved.snapGrid)) snapGrid.value = saved.snapGrid
     if (typeof saved.sounds === 'boolean') sounds.value = saved.sounds
     if (typeof saved.soundVolume === 'number' && saved.soundVolume >= 0 && saved.soundVolume <= 1) soundVolume.value = saved.soundVolume
     if (typeof saved.music === 'boolean') music.value = saved.music
@@ -448,10 +451,10 @@ onMounted(() => {
     // Unreadable settings fall back to the defaults.
   }
 })
-watch([felt, showMats, turnOpponents, sounds, soundVolume, music, musicVolume, showEmotes], () => {
+watch([felt, showMats, turnOpponents, sounds, soundVolume, music, musicVolume, showEmotes, snapGrid], () => {
   localStorage.setItem(VIEW_KEY, JSON.stringify({
     felt: felt.value, showMats: showMats.value, turnOpponents: turnOpponents.value, sounds: sounds.value, soundVolume: soundVolume.value,
-    music: music.value, musicVolume: musicVolume.value, emotes: showEmotes.value,
+    music: music.value, musicVolume: musicVolume.value, emotes: showEmotes.value, snapGrid: snapGrid.value,
   }))
 })
 // Your own mat always shows; other players' only while you want to see them.
@@ -1932,6 +1935,10 @@ function dropCard(event: DragEvent, zone: PlayZone, player?: string) {
       ? bounds.bottom - (event.clientY + (1 - grab.y) * height)
       : event.clientY - bounds.top - grab.y * height) / bounds.height * 100
     const size = { w: width / bounds.width * 100, h: height / bounds.height * 100 }
+    // Your snap grid (Settings): the card's corner goes to the nearest point of it.
+    const step = snapGrid.value
+    const gx = step ? Math.round(x / (size.w * step)) * size.w * step : x
+    const gy = step ? Math.round(y / (size.h * step)) * size.h * step : y
     const life = lifeBoxOf(player ?? you.value)
     const anchor = group.length ? fieldPosition(card.id) : undefined
     // A selected graveyard or exile has no layout to keep: it fans out from where it was let go,
@@ -1939,7 +1946,7 @@ function dropCard(event: DragEvent, zone: PlayZone, player?: string) {
     if (group.length && !anchor) {
       const byId = new Map(cards.value.map(entry => [entry.id, entry]))
       const ids = [card.id, ...group.filter(id => id !== card.id)].filter(id => byId.get(id) && byId.get(id)!.zone !== 'battlefield')
-      moveCards(clearAllOfBox(fanOnField(ids, fitX(x), fitY(y), size), size, life), zone, { controller: player })
+      moveCards(clearAllOfBox(fanOnField(ids, fitX(gx), fitY(gy), size), size, life), zone, { controller: player })
       return
     }
     if (anchor) {
@@ -1947,7 +1954,7 @@ function dropCard(event: DragEvent, zone: PlayZone, player?: string) {
       const tapped = new Set(cards.value.filter(entry => entry.zone === 'battlefield' && entry.tapped).map(entry => entry.id))
       moveCards(clearAllOfBox(group.flatMap((id) => {
         const from = fieldPosition(id)
-        return from ? [{ id, x: fitX(from.x + x - anchor.x), y: fitY(from.y + y - anchor.y) }] : []
+        return from ? [{ id, x: fitX(from.x + gx - anchor.x), y: fitY(from.y + gy - anchor.y) }] : []
       }), size, life, id => tapped.has(id)), zone, { controller: player })
       return
     }
@@ -1957,7 +1964,7 @@ function dropCard(event: DragEvent, zone: PlayZone, player?: string) {
       return placeLand(card, seat.key, x, size)
     }
     // Let go over the life tile, it lands just clear of it.
-    const spot = clearOfBox({ x: fitX(x), y: fitY(y) }, size, life, card.zone === 'battlefield' && card.tapped)
+    const spot = clearOfBox({ x: fitX(gx), y: fitY(gy) }, size, life, card.zone === 'battlefield' && card.tapped)
     act({ type: 'move', id: card.id, zone, controller: player, x: spot.x, y: spot.y })
   } else {
     act({ type: 'move', zone, id: card.id, bottom: zone === 'library' && Boolean(state.value?.bottomRemaining) })
@@ -2600,7 +2607,7 @@ onBeforeUnmount(() => {
           </button>
           <div v-if="settingsOpen" class="table-settings__body">
             <GamesPlayTableSettings
-              v-model:felt="felt" v-model:showMats="showMats" v-model:turnOpponents="turnOpponents" v-model:sounds="sounds" v-model:soundVolume="soundVolume" v-model:music="music" v-model:musicVolume="musicVolume"
+              v-model:felt="felt" v-model:showMats="showMats" v-model:turnOpponents="turnOpponents" v-model:snapGrid="snapGrid" v-model:sounds="sounds" v-model:soundVolume="soundVolume" v-model:music="music" v-model:musicVolume="musicVolume"
               v-model:emotes="showEmotes" :turn-timer="turnTimer?.minutes ?? 0"
               :can-play="canPlay" :seated="!spectating" :turn-number="state.turnNumber"
               :events="state.events ?? []" :playmat="self?.playmat ?? ''" :tap-left="Boolean(self?.tapLeft)" :auto-lands="!self?.manualLands"

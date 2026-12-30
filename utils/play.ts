@@ -187,6 +187,12 @@ export const TABLE_FELTS = ['green', 'blue', 'slate', 'ember'] as const
 export type TableFelt = typeof TABLE_FELTS[number]
 export const TABLE_FELT_LABELS: Record<TableFelt, string> = { green: 'Green felt', blue: 'Blue felt', slate: 'Slate', ember: 'Ember' }
 
+// The grid a player's own cards snap to when they move them, in parts of a card: 0 puts a card
+// exactly where it is let go. Each player picks their own; the others see the cards where they land.
+export const SNAP_GRIDS = [0, 0.25, 0.5, 1] as const
+export type SnapGrid = typeof SNAP_GRIDS[number]
+export const SNAP_GRID_LABELS: Record<SnapGrid, string> = { 0: 'Off', 0.25: '¼ card', 0.5: '½ card', 1: '1 card' }
+
 export const PLAYMAT_MAX_LENGTH = 500
 export const MAX_DIE_SIDES = 1000
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { MAX_DIE_SIDES, PLAYMAT_MAX_LENGTH, SLEEVE_BORDERS, TABLE_FELTS, TABLE_FELT_LABELS, TURN_TIMER_MINUTES, normalizePlaymat, type SleeveBorder, type TableAction, type TableEvent, type TableFelt, type TableSleeve } from '~/utils/play'
+import { MAX_DIE_SIDES, PLAYMAT_MAX_LENGTH, SLEEVE_BORDERS, TABLE_FELTS, TABLE_FELT_LABELS, SNAP_GRIDS, SNAP_GRID_LABELS, type SnapGrid, TURN_TIMER_MINUTES, normalizePlaymat, type SleeveBorder, type TableAction, type TableEvent, type TableFelt, type TableSleeve } from '~/utils/play'
 
 const { withKnownDisplayNames } = usePlayerNames()
 
@@ -24,6 +24,7 @@ const felt = defineModel<TableFelt>('felt', { required: true })
 const showMats = defineModel<boolean>('showMats', { required: true })
 const turnOpponents = defineModel<boolean>('turnOpponents', { required: true })
 const emotes = defineModel<boolean>('emotes', { required: true })
+const snapGrid = defineModel<SnapGrid>('snapGrid', { required: true })
 const sounds = defineModel<boolean>('sounds', { required: true })
 const soundVolume = defineModel<number>('soundVolume', { required: true })
 const music = defineModel<boolean>('music', { required: true })
@@ -181,6 +182,17 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
           <input v-model="emotes" type="checkbox">
           <span>Show other players' emotes</span>
         </label>
+        <div class="settings__timer">
+          <span>Snap cards to a grid</span>
+          <div class="settings__felt settings__felt--grid" role="radiogroup" aria-label="Grid your cards snap to when you move them">
+            <button
+              v-for="step in SNAP_GRIDS" :key="step" type="button" role="radio"
+              class="settings__swatch settings__swatch--plain" :class="{ 'settings__swatch--on': snapGrid === step }"
+              :aria-checked="snapGrid === step" @click="snapGrid = step"
+            >{{ SNAP_GRID_LABELS[step] }}</button>
+          </div>
+          <small>Where your cards land when you move them</small>
+        </div>
         <div class="settings__sound">
           <label class="settings__check" title="A swoosh when cards are drawn, a riffle on shuffles and a chime when the turn changes">
             <input v-model="sounds" type="checkbox">
@@ -465,6 +477,7 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
 }
 
 .settings__felt--timer { grid-template-columns: repeat(3, 1fr); }
+.settings__felt--grid { grid-template-columns: repeat(4, 1fr); }
 
 .settings .settings__swatch.settings__swatch--plain {
   justify-content: center;

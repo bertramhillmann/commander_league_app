@@ -600,13 +600,16 @@ function damageStep(commander: string, sign: 1 | -1) {
 .life-tile.life-tile--board {
   --chip: 30px;
   gap: 5px;
-  width: 10.5rem;
+  // As wide as the keys and total, or the medallions, need: no empty room at the sides.
+  // Many commanders share 10.5rem, their medallions shrinking.
+  width: max-content;
+  max-width: 10.5rem;
   padding: 6px 8px 8px;
 
   .life-tile__life {
-    gap: 6px;
+    gap: 4px;
 
-    strong { min-width: 3.6rem; font-size: 2.1rem; }
+    strong { min-width: 2.4ch; font-size: 2.1rem; }
 
     button:not(.life-tile__lock) { width: 28px; height: 28px; font-size: 1.2rem; }
   }
