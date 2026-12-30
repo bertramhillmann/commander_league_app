@@ -9,6 +9,7 @@ import { commanderIdentityName } from '../../utils/deckLinks'
 import { normalizeGameComment } from '../../utils/gameComments'
 import { formatPlayerName } from '../../utils/playerNames'
 import { beforeAction, finalTally, tallyAction, tallyChanges, tallyCommanderRemoval, type PlayerTally, type TallyState } from './playTally'
+import { knownTokenFace } from './playTokens'
 
 export type TablePrefs = { playmat: string, tapLeft: boolean, manualLands: boolean, sleeve?: TableSleeve }
 export type ImportedCard = Pick<TableCard, 'name' | 'image' | 'backImage' | 'text' | 'typeLine' | 'tokens' | 'commander' | 'foil' | 'loyalty'> & { name: string }
@@ -397,6 +398,17 @@ function makeCard(owner: string, card: ImportedCard, zone: PlayZone): LiveCard {
   return { ...card, id: randomUUID(), owner, controller: owner, zone, tapped: false, faceDown: false, transformed: false }
 }
 
+// A planeswalker, card or token, enters the battlefield with its printed loyalty in loyalty counters.
+// A printed 0 (the Jace token, which the card making it puts counters on) still shows the loyalty
+// shield, at 0, ready to count up; an X loyalty is left to the player.
+function enterWithLoyalty(card: LiveCard) {
+  const loyalty = Number.parseInt(card.loyalty ?? '', 10)
+  if (card.zone === 'battlefield' && !card.faceDown && !card.transformed && loyalty >= 0
+    && /\bPlaneswalker\b/.test(card.typeLine?.split(' // ')[0] ?? '')) {
+    card.counters = [{ name: 'Loyalty', value: Math.min(999, loyalty) }]
+  }
+}
+
 function shuffle(cards: LiveCard[]) {
   for (let index = cards.length - 1; index > 0; index--) {
     const other = randomInt(index + 1)
@@ -763,15 +775,11 @@ function moveCard(table: PlayTable, actor: Seat, card: LiveCard, action: Record<
     card.pt = undefined
     // In the graveyard or exile a card starts over: no note from its time in play.
     if (zone === 'graveyard' || zone === 'exile') card.note = undefined
-    // A planeswalker enters with its printed loyalty in loyalty counters.
-    const loyalty = Number.parseInt(card.loyalty ?? '', 10)
-    if (zone === 'battlefield' && !card.faceDown && loyalty > 0 && /\bPlaneswalker\b/.test(card.typeLine?.split(' // ')[0] ?? '')) {
-      card.counters = [{ name: 'Loyalty', value: Math.min(999, loyalty) }]
-    }
   }
   // A card on the battlefield sits on the battlefield it was dropped on; its owner can still move it.
   card.controller = zone === 'battlefield' ? field?.key ?? actor.key : zone === 'stack' ? actor.key : owner.key
   card.zone = zone
+  if (!staysOnField) enterWithLoyalty(card)
   card.x = zone === 'battlefield' ? percent(action.x, FIELD_MAX_X) : undefined
   card.y = zone === 'battlefield' ? percent(action.y, FIELD_MAX_Y) : undefined
   // A token lives on the battlefield or the stack (a copied spell); anywhere else it is gone.
@@ -1142,9 +1150,15 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
       if (!name || tokenCount(table, seat) >= MAX_TOKENS) return false
       // Tokens a card makes come with their Scryfall art; the link is built here, never taken from the client.
       const image = typeof action.scryfallId === 'string' ? scryfallImage(action.scryfallId) : undefined
-      const token = makeCard(seat.key, { name, ...(image ? { image } : {}) }, 'battlefield')
+      // Its type line and loyalty were looked up by the socket before the action came here.
+      const face = image ? knownTokenFace(action.scryfallId) : undefined
+      const token = makeCard(seat.key, {
+        name, ...(image ? { image } : {}),
+        ...(face?.typeLine ? { typeLine: face.typeLine } : {}), ...(face?.loyalty ? { loyalty: face.loyalty } : {}),
+      }, 'battlefield')
       token.token = true
       token.note = typeof action.note === 'string' ? action.note.trim().slice(0, 500) : ''
+      enterWithLoyalty(token)
       placeNew(table, seat, token, percent(action.x, FIELD_MAX_X), percent(action.y, FIELD_MAX_Y))
       table.cards.set(token.id, token)
       addLog(table, seat, ['created a token: ', cardPart(token)])
@@ -1167,13 +1181,15 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
       // the stack, as a copied spell does.
       const source = table.cards.get(typeof action.id === 'string' ? action.id : '')
       if (!source || !visibleTo(source, seat.key) || tokenCount(table, seat) >= MAX_TOKENS) return false
-      const { name, image, backImage, text, typeLine, tokens, ability } = source
+      const { name, image, backImage, text, typeLine, tokens, ability, loyalty } = source
       const onStack = action.zone === 'stack'
-      const copy = makeCard(seat.key, { name, image, backImage, text, typeLine, tokens }, onStack ? 'stack' : 'battlefield')
+      const copy = makeCard(seat.key, { name, image, backImage, text, typeLine, tokens, loyalty }, onStack ? 'stack' : 'battlefield')
       copy.token = true
       copy.copy = true
       copy.transformed = Boolean(source.transformed && backImage)
       if (source.note) copy.note = source.note
+      // A copy of a planeswalker enters with the printed loyalty, not the counters on the original.
+      enterWithLoyalty(copy)
       if (onStack) {
         // A copied trigger is still a trigger; it cannot be made onto the battlefield.
         if (ability) copy.ability = true

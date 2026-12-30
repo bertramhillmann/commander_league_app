@@ -207,8 +207,8 @@ function noteTitle(event: PointerEvent) {
     outline-offset: 2px;
   }
 
-  &--tapped { transform: rotate(90deg) scale(0.87); }
-  &--tapped-left { transform: rotate(-90deg) scale(0.87); }
+  &--tapped { transform: rotate(90deg); }
+  &--tapped-left { transform: rotate(-90deg); }
 
   // A sleeved back has the square corners of the sleeve.
   &--sleeved { border-radius: 0; }
@@ -294,6 +294,7 @@ function noteTitle(event: PointerEvent) {
   font-weight: $font-weight-bold;
   line-height: 1;
   letter-spacing: 0.08em;
+  text-transform: uppercase;
   text-align: center;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9), 0 0 6px rgba(0, 0, 0, 0.6);
   pointer-events: none;

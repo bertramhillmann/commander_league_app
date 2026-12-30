@@ -4,6 +4,7 @@ import type { Peer } from 'crossws'
 import { normalizeDeckIdentityKey } from '../../utils/deckLinks'
 import { MAX_RECORDED_PLAYERS, MIN_RECORDED_PLAYERS, OPEN_LOBBY_SIZE, normalizeCursor, normalizeEmote, normalizePlaymat, normalizeSleeve, type LiveTable, type LobbyPod, type PlayEvent, type PlayPresence, type PodMember, type PodPick } from '../../utils/play'
 import { importPlayDecks } from '../utils/playDecks'
+import { lookupTokenFace } from '../utils/playTokens'
 import {
   applyTableAction, applyTablePrefs, createPlayTable, finishEndStep, isPlayTableRunning, notePlayActivity, openEndStep, proposeFinish,
   restartTurnClock, settleFinishVote, settleRestartVote, summarizePlayTable, syncTurnClock, updateEndStep, viewPlayTable, voteFinish, type PlayTable,
@@ -789,6 +790,10 @@ export default defineWebSocketHandler({
     }
     prune()
     if (!state.table) return await handlePod(state, payload)
+    // A token a card makes: whether it is a planeswalker, and its loyalty, are asked of Scryfall
+    // first. Before the table is taken up, which may change or close meanwhile.
+    const tokenAction = payload.type === 'action' ? payload.action as Record<string, unknown> | undefined : undefined
+    if (tokenAction?.type === 'token') await lookupTokenFace(tokenAction.scryfallId)
     const table = tables.get(state.table)
     if (!table) return peer.close(1008, 'Table unavailable')
     if (payload.type === 'ping') {

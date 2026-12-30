@@ -106,7 +106,7 @@
                         class="trade__exchange"
                         :class="{ 'trade__exchange--done': side.exchanged }"
                         :title="side.exchanged ? 'The cards were handed over or sent' : 'The cards still have to be handed over or sent'"
-                      >{{ side.exchanged ? 'Exchanged ✓' : 'Not exchanged' }}</span>
+                      >{{ side.exchanged ? 'Traded in Paper ✓' : 'Not exchanged' }}</span>
                     </p>
                     <p v-if="side.cards.length === 0 && !side.points" class="trade__side-empty">{{ side.empty }}</p>
                     <ul v-else class="trade__cards">
@@ -862,8 +862,8 @@ $faulty-color: #e0605a;
   letter-spacing: 0.1em;
 
   &--done {
-    border: 1px solid rgba(#8fbf73, 0.4);
-    color: #8fbf73;
+    border: 1px solid rgba(#6fa8d6, 0.4);
+    color: #6fa8d6;
   }
 }
 

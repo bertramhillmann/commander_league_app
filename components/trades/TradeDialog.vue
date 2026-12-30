@@ -68,7 +68,7 @@
                       v-if="side.exchanged !== undefined"
                       class="trade-side__exchange"
                       :class="{ 'trade-side__exchange--done': side.exchanged }"
-                    >{{ side.exchanged ? 'Exchanged ✓' : 'Not exchanged yet' }}</p>
+                    >{{ side.exchanged ? 'Traded in Paper ✓' : 'Not exchanged yet' }}</p>
                   </div>
                   <span class="trade-side__count">{{ side.cards.length + (side.points ? 1 : 0) }}</span>
                 </header>
@@ -1216,7 +1216,7 @@ $duel-bar-height: 52px;
   color: $color-accent;
 
   &--done {
-    color: #8fbf73;
+    color: #6fa8d6;
   }
 }
 

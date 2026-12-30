@@ -47,6 +47,19 @@ export async function findCardLoyalty(db, name) {
   return loyalty
 }
 
+// A token's type line and starting loyalty ('' for none), by its Scryfall id. Tokens are no
+// catalog cards (their names would turn up in card searches), so each is asked of Scryfall once
+// and remembered apart.
+export async function findTokenFace(db, id) {
+  const tokens = db.collection('scryfalltokens')
+  const known = await tokens.findOne({ _id: id }, { projection: { type_line: 1, loyalty: 1 } })
+  if (known) return { type_line: known.type_line, loyalty: known.loyalty }
+  const card = await upstream(db, '/cards/' + encodeURIComponent(id), undefined, true)
+  const face = { type_line: card?.type_line ?? '', loyalty: card ? loyaltyOf(card) ?? '' : '' }
+  if (card) await tokens.updateOne({ _id: id }, { $set: face }, { upsert: true })
+  return face
+}
+
 // The tokens a card makes. Catalog entries saved before tokens were kept are asked of
 // Scryfall once, and every printing of the card remembers the answer.
 export async function findCardTokens(db, name) {

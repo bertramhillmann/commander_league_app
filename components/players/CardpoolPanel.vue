@@ -1932,7 +1932,7 @@ const cardMenuItems = computed<CardMenuItem[]>(() => {
   const scryfall = scryfallMenuItem(entry)
   if (isOwner.value) {
     const own = ownCardMenuItems(entry)
-    if (!buildingDeck.value) return own
+    if (!buildingDeck.value) return [...newDeckMenuItems(entry), ...offerMenuItems(entry), ...own]
     const inDeck = buildingDeckCards.value.get(entry.id)
     const basic = isBasicLand(entry.name)
     const skin = skinMenuItem(entry)
@@ -1988,6 +1988,10 @@ function onCardMenuSelect(action: string) {
     onComboAction(action, entry)
   } else if (action === 'trade') {
     void requestTrade(entry)
+  } else if (action === 'new-deck') {
+    startDeckWith(entry)
+  } else if (action.startsWith(OFFER_ACTION)) {
+    void offerToWanter(entry, action.slice(OFFER_ACTION.length))
   } else if (action === 'want' || action === 'unwant') {
     void toggleWanted(entry, action === 'want')
   } else if (action === 'confirm-legality') {
@@ -2078,7 +2082,7 @@ function backToTrade() {
 }
 
 /** Own cards in open trades: card key → the players they would go to. */
-const { openTrades } = useOpenTrades()
+const { openTrades, refreshOpenCount } = useOpenTrades()
 const myTradeCards = computed(() => {
   const result = new Map<string, string[]>()
   if (!isOwner.value) return result
@@ -2179,6 +2183,54 @@ watch([() => cardpoolChange.value.seq, tradeRevision, () => props.data], () => {
   wantedByOthersReload = setTimeout(() => void loadWantedByOthers(), 300)
 })
 onBeforeUnmount(() => clearTimeout(wantedByOthersReload))
+
+// Offering a wanted card: it goes into the open trade with that player (or a new
+// one), and the trade opens.
+const OFFER_ACTION = 'offer:'
+const offeringKey = ref<string | null>(null)
+
+/** With the filter on: one "Offer to …" per player who wants the card. */
+function offerMenuItems(entry: CardpoolEntry): CardMenuItem[] {
+  if (!wantedFilterActive.value || entry.unlimited || entry.quantity < 1) return []
+  const inTradeWith = new Set((myTradeCards.value.get(cardNameKey(entry.name)) ?? []).map(normalizeDeckIdentityKey))
+  return wantedByFor(entry).map((player) => {
+    const key = normalizeDeckIdentityKey(player)
+    if (inTradeWith.has(key)) {
+      return { key: OFFER_ACTION + player, label: `Open trade with ${player}`, icon: '⇄', hint: 'Already offered there' }
+    }
+    const hasTrade = openTrades.value.some((trade) => trade.status === 'open'
+      && [trade.owner, trade.requester].some((name) => normalizeDeckIdentityKey(name) === key))
+    return {
+      key: OFFER_ACTION + player,
+      label: `Offer to ${player}`,
+      icon: '⇄',
+      hint: hasTrade ? 'Adds it to your open trade with them' : 'Opens a trade with them',
+      disabled: offeringKey.value !== null,
+    }
+  })
+}
+
+async function offerToWanter(entry: CardpoolEntry, player: string) {
+  if (offeringKey.value) return
+  offeringKey.value = entry.id
+  try {
+    const result = await $fetch<{ created: boolean, added: string[], skipped: string[], trade: TradeRecord }>('/api/trades/offer', {
+      method: 'POST',
+      body: { to: player, cardNames: [entry.name] },
+    })
+    void refreshOpenCount()
+    openTrade(result.trade.id)
+    if (result.added.length) {
+      showToast(result.created
+        ? `Offered ${entry.name} to ${player} in a new trade.`
+        : `Offered ${entry.name} to ${player} in your open trade with them.`)
+    }
+  } catch (error: any) {
+    showToast(error?.data?.statusMessage ?? 'Could not offer this card.')
+  } finally {
+    offeringKey.value = null
+  }
+}
 
 function openWantlist() {
   selectedKey.value = null
@@ -2317,6 +2369,36 @@ function startNewDeck() {
   selectedKey.value = null
   query.value = ''
   scrollToTop()
+}
+
+/** With the Commander filter on: build a deck led by this card. */
+function newDeckMenuItems(entry: CardpoolEntry): CardMenuItem[] {
+  if (cardType.value !== 'Commander' || !entry.canBeCommander || building.value || selectedDeck.value || wantlistOpen.value) return []
+  return [{
+    key: 'new-deck',
+    label: 'Build a deck with it',
+    icon: '✦',
+    hint: entry.banned ? 'Banned in Commander' : 'Starts deck building',
+    disabled: entry.banned,
+  }]
+}
+
+/**
+ * Straight into deck building with this commander. The commander dialog still
+ * asks when it already leads a deck, or when it can have a partner.
+ */
+function startDeckWith(entry: CardpoolEntry) {
+  if (entry.banned) return
+  // The Commander filter would hide every other card while building.
+  clearFilters()
+  building.value = { step: 'commander', picks: [entry.id], returnKey: selectedKey.value }
+  selectedKey.value = null
+  if (existingDecksForPicks.value.length || partnerOptions.value.length) {
+    scrollToTop()
+    openCommanderDialog()
+    return
+  }
+  createDeckFromPicks()
 }
 
 function startEditing(key: string) {

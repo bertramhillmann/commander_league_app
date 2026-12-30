@@ -1696,8 +1696,8 @@ function placeLand(card: TableCard, player: string, x: number, size: { w: number
 const SORT_KINDS = ['creature', 'planeswalker', 'battle', 'enchantment', 'artifact', 'other', 'land'] as const
 type SortKind = typeof SORT_KINDS[number]
 const SORT_BANDS: readonly SortKind[][] = [['creature'], ['planeswalker', 'battle', 'enchantment', 'artifact', 'other'], ['land']]
-// How wide a tapped card lies, against its upright width: turned a quarter and scaled to 0.87.
-const TAPPED_SPAN = 1.397 * 0.87
+// How wide a tapped card lies, against its upright width: turned a quarter, so its height.
+const TAPPED_SPAN = 1.397
 // Tokens made by name have no type line: they count as creatures, but for these artifacts.
 const ARTIFACT_TOKENS = new Set(['treasure', 'clue', 'food', 'blood', 'map', 'powerstone', 'gold', 'junk', 'shard', 'incubator', 'lander', 'mutagen'])
 
@@ -1870,9 +1870,9 @@ function sortField() {
   if (!size || !seat || !canPlay.value) return
   const autoLands = !seat.manualLands
   const avoid = lifeBoxOf(player)
-  // Your snap grid (Settings), with its gap the same few pixels across and down as when you drop
-  // a card: size.h is 1.397 card widths in pixels, as a share of the area's height.
-  const grid = snapGrid.value ? { step: snapGrid.value, gapX: size.w * SNAP_GAP, gapY: size.h * SNAP_GAP / 1.397 } : undefined
+  // Your snap grid (Settings), with the same gaps as when you drop a card: size.h is 1.397 card
+  // widths in pixels, as a share of the area's height.
+  const grid = snapGrid.value ? { step: snapGrid.value, gapX: size.w * SNAP_GAP_X, gapY: size.h * SNAP_GAP / 1.397 } : undefined
   const field = cards.value.filter(card => card.zone === 'battlefield' && card.controller === player && mine(card))
   const picked = field.filter(card => selected.value.has(card.id))
   const sorting = selected.value.size ? picked : field
@@ -2202,10 +2202,10 @@ function dropCard(event: DragEvent, zone: PlayZone, player?: string) {
       : event.clientY - bounds.top - grab.y * height) / bounds.height * 100
     const size = { w: width / bounds.width * 100, h: height / bounds.height * 100 }
     // Your snap grid (Settings): the card's corner goes to the nearest point of it. The grid
-    // keeps a small gap between cards and from the edges: the same few pixels across and down.
+    // keeps a gap between cards and from the edges: room for a tapped card across, a few pixels down.
     const step = snapGrid.value
-    const gapX = size.w * SNAP_GAP
-    const gapY = gapX * bounds.width / bounds.height
+    const gapX = size.w * SNAP_GAP_X
+    const gapY = size.w * SNAP_GAP * bounds.width / bounds.height
     const gx = step ? onGrid(x, size.w, gapX, step) : x
     const gy = step ? onGrid(y, size.h, gapY, step) : y
     const life = lifeBoxOf(player ?? you.value)
@@ -2242,8 +2242,11 @@ function dropCard(event: DragEvent, zone: PlayZone, player?: string) {
   }
 }
 
-// The gap a snap grid keeps between cards and from the play area's edges, in card widths.
+// The gap a snap grid keeps between cards and from the play area's edges, in card widths: down,
+// a few pixels; across, half of what a tapped card sticks out past an upright one, so a tapped
+// card between two upright neighbours (or by the edge) just touches them.
 const SNAP_GAP = 0.06
+const SNAP_GAP_X = (1.397 - 1) / 2
 
 // The nearest grid point to a card's corner along one side of the play area, in percent: one gap
 // in from the edge, then every card plus gap (or the chosen part of that), never so far that the

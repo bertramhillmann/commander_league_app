@@ -496,7 +496,7 @@ export function landOrder<T extends Pick<TableCard, 'x'>>(lands: T[]) {
 // height in percent of the play area's width and height; bottom is the room left below the row,
 // in percent of the height. The row is centred along the near edge; neighbours leave room to tap without touching, and move closer as the row grows, so
 // every land still fits, overlapping once tapped.
-const TAPPED_WIDTH = 1.397 * 0.87
+const TAPPED_WIDTH = 1.397
 export function landSlots(count: number, w: number, h: number, bottom = 2) {
   const tapped = w * TAPPED_WIDTH
   const step = count > 1 ? Math.max(w * 0.1, Math.min(tapped + w * 0.12, (98 - tapped) / (count - 1))) : 0
@@ -526,11 +526,11 @@ export function boxOnArea(box: DOMRect, area: DOMRect, mirrored: boolean, margin
 }
 
 // The ground a card covers, in percent of the play area, from its x and y and the size of an
-// upright card there: a tapped card lies on its side around its centre, a little smaller.
+// upright card there: a tapped card lies on its side around its centre.
 function cardFootprint(spot: { x: number, y: number }, size: { w: number, h: number }, tapped?: boolean) {
   if (!tapped) return { x0: spot.x, y0: spot.y, x1: spot.x + size.w, y1: spot.y + size.h }
   const w = size.w * TAPPED_WIDTH
-  const h = size.h * 0.87 / 1.397
+  const h = size.h / 1.397
   const cx = spot.x + size.w / 2
   const cy = spot.y + size.h / 2
   return { x0: cx - w / 2, y0: cy - h / 2, x1: cx + w / 2, y1: cy + h / 2 }
