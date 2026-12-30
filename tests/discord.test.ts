@@ -127,6 +127,8 @@ test('spectators, Judge, technical support and bot remain separate',() => {
   assert.equal(p.effective(['4'],arena) & transmit,transmit)
   assert.equal(p.effective(['9'],arena),-1n)
   assert.throws(() => p.voice({ ...arena,permission_overwrites:[...arena.permission_overwrites,ow('3',transmit)] }))
+  // Discord usually grants the bot through its managed integration role, not its user.
+  p.voice({ ...arena,permission_overwrites:[arena.permission_overwrites[0]!,arena.permission_overwrites[1]!,ow('8',transmit | 16n | 1049600n)] })
   assert.throws(() => p.badge([{ ...arena,permission_overwrites:[ow('3',1024n)] }]))
   assert.equal(p.badge([arena]).id,'3')
 })
