@@ -2,7 +2,7 @@
 import { buildMatchmakingPlayerOptions } from '~/utils/gameMatchMaking'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { formatPlayerName } from '~/utils/playerNames'
-import type { PodPick } from '~/utils/play'
+import { OPEN_LOBBY_SIZE, formatLobbyOpen, type PodPick } from '~/utils/play'
 import { PRESENCE_LABELS, type PlayerPresence } from '~/composables/usePlayerPresence'
 
 const { displayName } = usePlayerNames()
@@ -24,7 +24,13 @@ const { user, isAdmin } = useAuth()
 const {
   you, active, pod, pods: lobbyPods, joining, table, tables: liveTables, error: readyError, notice: readyNotice, locallyReady, connected,
   canLaunch, isHost, self, canInvite, canWithdraw, waitingTarget, invite, uninvite, join, openLobby, toggleReady, act, deleteTable,
+  openOpenLobby, opening, lobbyOpenedAt,
 } = useReadyPod()
+const now = useLobbyClock()
+const openFor = (id: string) => {
+  const openedAt = lobbyOpenedAt(id)
+  return openedAt === undefined ? '' : formatLobbyOpen(Math.max(0, now.value - openedAt))
+}
 const { presenceOf, isReachable } = usePlayerPresence()
 
 const portraitModules = import.meta.glob('../../assets/img/*.webp', { eager: true, import: 'default' }) as Record<string, string>
@@ -127,7 +133,7 @@ const selectedPlayers = computed(() => {
     ? (pod.value?.members ?? []).filter(member => member.key !== you.value).map(member => optionName(member.key, member.name))
     : []
   const pending = picks.value.filter(name => !isMine(name) && !podMember(name))
-  return [...(self ? [self.name] : []), ...members, ...pending].slice(0, 5)
+  return [...(self ? [self.name] : []), ...members, ...pending].slice(0, pod.value?.capacity ?? 5)
 })
 
 // Picks follow the player cards' names; players who are no longer listed drop out.
@@ -143,7 +149,7 @@ watch(pod, (current, previous) => {
   else if (previous?.members.some(member => member.key === you.value && member.accepted)) picks.value = []
 })
 
-const canAddMorePlayers = computed(() => selectedPlayers.value.length < 5)
+const canAddMorePlayers = computed(() => selectedPlayers.value.length < (pod.value?.capacity ?? 5))
 const pendingInvites = computed(() => selectedPlayers.value.filter(name => !isMine(name) && !podMember(name)))
 
 // Pod members you cannot take out: yourself, and players someone else invited or who accepted.
@@ -239,18 +245,19 @@ function isReady(name: string) {
       <div class="mm__title-block">
         <h2 class="mm__title">Play</h2>
       </div>
-      <span class="mm__counter">{{ selectedPlayers.length }}<span class="mm__counter-max">/5</span></span>
+      <span class="mm__counter">{{ selectedPlayers.length }}<span class="mm__counter-max">/{{ pod?.capacity ?? 5 }}</span></span>
     </div>
     <header v-else class="mm__section-head mm__counter-row">
       <h2 class="mm__section-title">Choose your pod</h2>
-      <span class="mm__counter" :aria-label="`${pod?.members.length ?? selectedPlayers.length} of 5 players`">
-        {{ pod?.members.length ?? selectedPlayers.length }}<span class="mm__counter-max">/5</span>
+      <span class="mm__counter" :aria-label="`${pod?.members.length ?? selectedPlayers.length} of ${pod?.capacity ?? 5} players`">
+        {{ pod?.members.length ?? selectedPlayers.length }}<span class="mm__counter-max">/{{ pod?.capacity ?? 5 }}</span>
       </span>
     </header>
 
     <div v-if="allowCreate && (pod || table || readyError || readyNotice)" class="mm__create">
       <template v-if="pod">
-        <h2>{{ self?.accepted ? 'Your pod' : 'Pod invitation' }}</h2>
+        <h2>{{ !self?.accepted ? 'Pod invitation' : pod.open ? 'Your open lobby' : 'Your pod' }}</h2>
+        <p v-if="pod.open && lobbyOpenedAt(pod.id) !== undefined" class="mm__lobby-time">Lobby open {{ openFor(pod.id) }}</p>
         <ul class="mm__placement-grid">
           <li v-for="member in pod.members" :key="member.key" class="mm__placement-row">
             <span class="mm__placement-player">{{ displayName(member.name) }}</span>
@@ -275,7 +282,7 @@ function isReady(name: string) {
           <button type="button" class="mm__create-btn" :disabled="!canLaunch" @click="act('launch')">
             {{ pod.starting ? 'Loading decks…' : 'Create Game' }}
           </button>
-          <button type="button" class="mm__ghost-btn" @click="act('leave')">{{ isHost ? 'Cancel pod' : 'Leave pod' }}</button>
+          <button type="button" class="mm__ghost-btn" @click="act('leave')">{{ pod.open ? (isHost ? 'Close lobby' : 'Leave lobby') : (isHost ? 'Cancel pod' : 'Leave pod') }}</button>
         </div>
         <p class="mm__create-msg">Open Lobby opens the lobby window, where you choose your commander and then ready up.</p>
       </template>
@@ -284,13 +291,22 @@ function isReady(name: string) {
       <a v-if="table" :href="`/play/table/${table}`" target="_blank" rel="noopener" class="mm__table-link">Open your latest table ↗</a>
     </div>
 
+    <div v-if="allowCreate && !pod && canInvite" class="mm__create">
+      <button type="button" class="mm__invite-btn" :disabled="!connected || opening" @click="openOpenLobby()">
+        <UIPlayEmbers :speed="2" :max="30" />
+        <span class="mm__invite-label">{{ opening ? 'Opening…' : 'Open a lobby' }}</span>
+      </button>
+      <p class="mm__create-msg">Anyone can join, up to {{ OPEN_LOBBY_SIZE }} players. Players who allow it are notified.</p>
+    </div>
+
     <section v-if="allowCreate && openPods.length" class="mm__open" aria-label="Open pods">
       <header class="mm__section-head">
         <h2 class="mm__section-title">Open pods <span class="mm__section-count">{{ openPods.length }}</span></h2>
       </header>
       <ul class="mm__open-list">
         <li v-for="entry in openPods" :key="entry.id" class="mm__create mm__open-pod">
-          <h3 class="mm__open-title">{{ entry.hostName }}'s pod <span class="mm__open-count">{{ entry.members.length }}/5</span></h3>
+          <h3 class="mm__open-title">{{ entry.hostName }}'s {{ entry.open ? 'open lobby' : 'pod' }} <span class="mm__open-count">{{ entry.members.length }}/{{ entry.capacity }}</span></h3>
+          <p v-if="entry.open && lobbyOpenedAt(entry.id) !== undefined" class="mm__lobby-time">Lobby open {{ openFor(entry.id) }}</p>
           <ul class="mm__placement-grid">
             <li v-for="member in entry.members" :key="member.key" class="mm__placement-row mm__placement-row--brief">
               <span class="mm__placement-player">{{ displayName(member.name) }}</span>
@@ -302,9 +318,9 @@ function isReady(name: string) {
             :disabled="!connected || Boolean(joining)" @click="join(entry.id)"
           >
             <UIPlayEmbers :speed="2" :max="30" />
-            <span class="mm__invite-label">{{ joining === entry.id ? 'Joining…' : 'Join pod' }}</span>
+            <span class="mm__invite-label">{{ joining === entry.id ? 'Joining…' : entry.open ? 'Join lobby' : 'Join pod' }}</span>
           </button>
-          <p v-else class="mm__create-msg">{{ entry.members.length >= 5 ? 'This pod is full.' : 'The game is starting.' }}</p>
+          <p v-else class="mm__create-msg">{{ entry.members.length >= entry.capacity ? (entry.open ? 'This lobby is full.' : 'This pod is full.'): 'The game is starting.' }}</p>
         </li>
       </ul>
       <p class="mm__create-msg">Join a pod to choose your commander in the lobby window, then ready up with the others.</p>
@@ -978,6 +994,12 @@ function isReady(name: string) {
 
   &__open-count {
     color: $color-text-muted;
+  }
+
+  &__lobby-time {
+    color: $color-text-muted;
+    font-size: $font-size-xs;
+    font-variant-numeric: tabular-nums;
   }
 
   &__placement-row--brief {

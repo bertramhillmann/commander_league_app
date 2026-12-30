@@ -3,6 +3,7 @@
        so visitors of the public pages (introduction, rules, login) never download it. -->
   <UINotifications />
   <TradesTradeDialog />
+  <TradesCrossTradeDialog />
   <ClientOnly>
     <!-- Admins: an open admin task, e.g. from "@tasks" in a chat (useAdminPopup). -->
     <LazyAdminPopup v-if="isAdmin" />

@@ -85,7 +85,7 @@ export function describePaperHalf(half: StoredTrade): PaperHalf {
   const cards: TradeCard[] = fromRequester ? half.offeredCards : half.requestedCards
   return {
     giver: fromRequester ? half.requester : half.owner,
-    cards: cards.map(({ name, printing }) => ({ name, ...(printing ? { printing } : {}) })),
+    cards: cards.map(({ name, printing, foil }) => ({ name, ...(printing ? { printing } : {}), ...(foil ? { foil: true } : {}) })),
   }
 }
 

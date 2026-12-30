@@ -14,8 +14,9 @@ const MAX_COPIES = 250
  * later would bring its copy back, as with traded looster cards).
  */
 function removalOrder(card: CardpoolCardRecord) {
-  if (card.irregular) return 0
-  return card.purchaseId ? 2 : 1
+  const kind = card.irregular ? 0 : card.purchaseId ? 2 : 1
+  // Lowest priority: non-foil copies before foil ones.
+  return kind * 2 + (card.foil ? 1 : 0)
 }
 
 /**

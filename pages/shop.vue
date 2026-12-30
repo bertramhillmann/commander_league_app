@@ -750,7 +750,9 @@
                       ? 'Changes are saved to the purchase history right away.'
                       : form.witness
                         ? `The Looster is pending until ${displayName(form.witness)} confirms it: its cards join the cardpool then.`
-                        : 'The Looster appears in the history and can be picked as a card source in the cardpool.' }}
+                        : formSetPullValue
+                          ? `Ø pull value of ${formSetPullValue.set} Loosters: ${formatValueCents(formSetPullValue.averageCents)} (${formSetPullValue.opened} opened, Cardmarket trend prices)`
+                          : 'The Looster appears in the history and can be picked as a card source in the cardpool.' }}
                   </p>
                   <div class="shop-dialog__buttons">
                     <button type="button" class="shop-button shop-button--quiet" @click="closePurchaseModal">Cancel</button>
@@ -840,6 +842,7 @@ import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { relativeDay } from '~/utils/leagueTimeline'
 import { awaitsWitness } from '~/utils/loosterWitness'
 import { cardNameKey, type CardpoolResponse } from '~/utils/cardpool'
+import { formatValueCents } from '~/utils/cardValue'
 
 const { displayName } = usePlayerNames()
 
@@ -1432,7 +1435,22 @@ function resetShopCardTilt(event: PointerEvent) {
   frame.querySelector<HTMLElement>('.shop-card__glow')?.style.removeProperty('background-image')
 }
 
+// Average pull value per set (upper-case code), for sets opened often enough (api/shop/looster-values).
+const loosterSetValues = ref<Record<string, { averageCents: number, opened: number }>>({})
+
+async function loadLoosterSetValues() {
+  const response = await $fetch<{ sets: Record<string, { averageCents: number, opened: number }> }>('/api/shop/looster-values').catch(() => null)
+  if (response) loosterSetValues.value = response.sets
+}
+
+const formSetPullValue = computed(() => {
+  const set = form.set.trim().toUpperCase()
+  const value = set ? loosterSetValues.value[set] : undefined
+  return value ? { set, ...value } : null
+})
+
 function openPurchaseModal() {
+  void loadLoosterSetValues()
   successMessage.value = ''
   errorMessage.value = ''
   if (isAdmin.value && form.playerName === currentPlayerName.value) {

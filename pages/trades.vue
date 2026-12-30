@@ -6,6 +6,23 @@
     <p v-else-if="error" class="trades__note trades__note--error">Could not load your trades.</p>
 
     <template v-else>
+      <!-- Cross trades (@resolve-wants): several players in one trade. -->
+      <section v-if="crossTrades.length" class="trades__section" aria-labelledby="trades-cross">
+        <header class="trades__section-head">
+          <h2 id="trades-cross" class="trades__section-title">
+            Cross trades
+            <span class="trades__section-count">{{ crossTrades.length }}</span>
+          </h2>
+        </header>
+        <ol class="trades__list">
+          <li v-for="cross in crossTrades" :key="cross.id" class="trades__cross">
+            <p class="trades__cross-players">{{ cross.participants.map((player) => (isMe(player.name) ? 'You' : displayName(player.name))).join(' · ') }}</p>
+            <span class="trade__status" :class="`trade__status--${crossStatus(cross).tone}`">{{ crossStatus(cross).label }}</span>
+            <button type="button" class="trade__open" @click="openCrossTrade(cross.id!)">Open</button>
+          </li>
+        </ol>
+      </section>
+
       <section v-for="section in sections" :key="section.key" class="trades__section" :aria-labelledby="`trades-${section.key}`">
         <header class="trades__section-head">
           <h2 :id="`trades-${section.key}`" class="trades__section-title">
@@ -102,14 +119,17 @@
                         @mousemove="movePreview"
                         @mouseleave="preview.url = ''"
                       >
-                        <img
-                          v-if="cardImage(card, 'small')"
-                          :src="cardImage(card, 'small')!"
-                          :alt="card.name"
-                          loading="lazy"
-                          class="trade__card-img"
-                        />
-                        <span v-else class="trade__card-img trade__card-img--plate">{{ card.name }}</span>
+                        <span class="trade__card-art">
+                          <img
+                            v-if="cardImage(card, 'small')"
+                            :src="cardImage(card, 'small')!"
+                            :alt="card.name"
+                            loading="lazy"
+                            class="trade__card-img"
+                          />
+                          <span v-else class="trade__card-img trade__card-img--plate">{{ card.name }}</span>
+                          <UIFoilSheen v-if="card.foil" />
+                        </span>
                         <span class="trade__card-name">{{ card.name }}</span>
                       </li>
                     </ul>
@@ -153,13 +173,14 @@
     </template>
 
     <Teleport to="body">
-      <img
+      <div
         v-if="preview.url"
-        :src="preview.url"
-        alt=""
         class="trades-preview"
         :style="{ left: `${preview.x}px`, top: `${preview.y}px` }"
-      />
+      >
+        <img :src="preview.url" alt="" class="trades-preview__img" />
+        <UIFoilSheen v-if="preview.foil" />
+      </div>
     </Teleport>
   </div>
 </template>
@@ -174,6 +195,7 @@ import {
 } from '~/services/scryfallService'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { formatPlayerName } from '~/utils/playerNames'
+import type { CrossTradeRecord } from '~/utils/crossTrades'
 import { cardsExchanged, paperTradeLabel, type TradeCard, type TradeRecord } from '~/utils/cardpool'
 
 const { displayName } = usePlayerNames()
@@ -206,7 +228,33 @@ watch(lastChanged, (changed) => {
 // /trades?trade=<id> opens that trade.
 onMounted(() => {
   if (typeof route.query.trade === 'string' && route.query.trade) openTrade(route.query.trade)
+  if (typeof route.query.crossTrade === 'string' && route.query.crossTrade) void openCrossTrade(route.query.crossTrade)
 })
+
+// ── Cross trades ─────────────────────────────────────────────────────────────
+
+const { revision: crossRevision, list: listCrossTrades, open: openCrossTradeById } = useCrossTrade()
+const crossTrades = ref<CrossTradeRecord[]>([])
+
+async function loadCrossTrades() {
+  crossTrades.value = (await listCrossTrades().catch(() => crossTrades.value)).filter((cross) => cross.id)
+}
+onMounted(() => void loadCrossTrades())
+watch(crossRevision, () => void loadCrossTrades())
+
+async function openCrossTrade(id: string) {
+  await openCrossTradeById(id).catch(() => {})
+}
+
+function crossStatus(cross: CrossTradeRecord) {
+  if (cross.status === 'closed') {
+    return cross.outcome === 'completed' ? { label: 'Completed', tone: 'done' } : { label: 'Cancelled', tone: 'closed' }
+  }
+  const mine = cross.participants.find((player) => sameName(player.name, myName.value))
+  if (mine && !mine.confirmed) return { label: 'Your turn', tone: 'turn' }
+  const waiting = cross.participants.filter((player) => !player.confirmed).length
+  return { label: waiting ? `Waiting for ${waiting}` : 'Confirmed', tone: 'open' }
+}
 
 // ── Another player's past trades (finished trades are public) ────────────────
 
@@ -498,7 +546,7 @@ function cardImage(card: TradeCard, size: 'small' | 'normal') {
 }
 
 // Hover: the card, bigger, beside the cursor.
-const preview = reactive({ url: '', x: 0, y: 0 })
+const preview = reactive({ url: '', foil: false, x: 0, y: 0 })
 const PREVIEW_WIDTH = 260
 const PREVIEW_HEIGHT = Math.round(PREVIEW_WIDTH * 88 / 63)
 
@@ -510,6 +558,7 @@ function movePreview(event: MouseEvent) {
 
 function showPreview(card: TradeCard, event: MouseEvent) {
   preview.url = cardImage(card, 'normal') ?? ''
+  preview.foil = Boolean(card.foil)
   movePreview(event)
 }
 
@@ -650,6 +699,25 @@ $faulty-color: #e0605a;
   // The diamond in the status's colour: green for a completed trade, ash for a cancelled one.
   &--done   { --timeline-tone: #8fbf73; }
   &--closed { --timeline-tone: #{$color-text-muted}; }
+}
+
+.trades__cross {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $spacing-2 $spacing-3;
+  padding: $spacing-3 $spacing-4;
+  border: 1px solid $border-color;
+  border-left: 3px solid rgba($color-accent, 0.7);
+  background: #0b0908;
+}
+
+.trades__cross-players {
+  flex: 1 1 14rem;
+  min-width: 0;
+  font-family: $font-family-ui;
+  font-weight: $font-weight-semibold;
+  color: $color-text;
 }
 
 // ── One trade ────────────────────────────────────────────────────────────────
@@ -824,7 +892,15 @@ $faulty-color: #e0605a;
   }
 }
 
+.trade__card-art {
+  position: relative;
+  display: block;
+  width: 92px;
+  border-radius: 4.5% / 3.2%;
+}
+
 .trade__card-img {
+  display: block;
   width: 92px;
   aspect-ratio: 63 / 88;
   border-radius: 4.5% / 3.2%;
@@ -941,6 +1017,13 @@ $faulty-color: #e0605a;
   border-radius: 13px;
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.6);
   pointer-events: none;
+
+  &__img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+  }
 }
 
 @media (max-width: $breakpoint-md) {

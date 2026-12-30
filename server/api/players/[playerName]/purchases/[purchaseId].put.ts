@@ -5,6 +5,7 @@ import { loosterCardPrinting, syncPurchaseCards } from '../../../../utils/cardpo
 import { getPlayerSession, isAdminUser } from '../../../../utils/playerAuth'
 import { flattenPlayerPurchases, normalizeCardPrintings, normalizeEuroPrice, parseCardListInput, parsePurchaseDate } from '../../../../utils/purchases'
 import { assertStandardSet, standardSetsOnly } from '../../../../utils/standardSetRestriction'
+import { saveLoosterPullValue } from '../../../../utils/loosterValues'
 import { formatPlayerName } from '~/utils/playerNames'
 import { isLoosterPending } from '~/utils/loosterWitness'
 
@@ -85,6 +86,7 @@ export default defineEventHandler(async (event) => {
   if (!isLoosterPending(saved ?? {})) {
     await syncPurchaseCards(playerName, purchaseId, cards, (name) => loosterCardPrinting(name, cardPrintings, set))
   }
+  await saveLoosterPullValue(purchaseId)
 
   return {
     ok: true,

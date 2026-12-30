@@ -28,7 +28,7 @@ export default defineEventHandler(async (event) => {
     const name = typeof card?.name === 'string' ? card.name.trim() : ''
     if (!name || name.length > 200) return []
     const printing = normalizePrinting(card.printing)
-    return [{ name, ...(printing ? { printing } : {}) }]
+    return [{ name, ...(printing ? { printing } : {}), ...(card.foil === true ? { foil: true } : {}) }]
   })
   if (!cards.length) {
     throw createError({ statusCode: 400, statusMessage: 'No cards were scanned' })

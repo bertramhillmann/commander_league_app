@@ -30,6 +30,8 @@ const CardpoolCardSchema = new Schema(
     source: { type: String },
     // Irregular copy waiting for an admin's confirmation: kept out of decks.
     irregular: { type: Boolean },
+    // Foil copy, chosen by the owner.
+    foil: { type: Boolean },
     purchaseId: { type: String },
     claimed: { type: Boolean },
   },

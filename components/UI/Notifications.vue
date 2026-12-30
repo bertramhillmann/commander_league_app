@@ -41,7 +41,11 @@
             <time class="notice__time" :datetime="item.createdAt">{{ timeAgo(item.createdAt) }}</time>
           </p>
           <p class="notice__message">{{ withDisplayNames(item.message, item.players) }}</p>
-          <button v-if="item.tradeId" type="button" class="notice__open" @click="openTrade(item.tradeId)">
+          <button v-if="item.tradeId && isCrossTrade(item)" type="button" class="notice__open" @click.stop="openCrossTrade(item.tradeId)">
+            <UITradeCardsIcon />
+            Open cross trade
+          </button>
+          <button v-else-if="item.tradeId" type="button" class="notice__open" @click="openTrade(item.tradeId)">
             <UITradeCardsIcon />
             Open trade
           </button>
@@ -79,6 +83,17 @@ const MAX_SHOWN = 5
 
 const { notifications, dismiss } = useRealtimeNotifications()
 const { openTrade } = useTradeDialog()
+const crossTrade = useCrossTrade()
+/** Cross trade missives carry the cross trade's id as their tradeId. */
+const isCrossTrade = (item: AppNotification) => item.type.startsWith('cross-trade.')
+async function openCrossTrade(id: string) {
+  error.value = ''
+  try {
+    await crossTrade.open(id)
+  } catch {
+    error.value = 'Could not open this cross trade. Please try again.'
+  }
+}
 const error = ref('')
 // Shared: the chat window makes room for the collapsed panel.
 const collapsed = useState('missives:collapsed', () => false)
@@ -112,11 +127,13 @@ function tone(item: AppNotification) {
   if (item.type === 'announcement' || item.type === 'season.started') return 'announcement'
   if (item.type === 'admin.log' || item.type === 'shop.return-requested' || item.type === 'game.submitted') return 'admin'
   if (item.type === 'shop.return-reviewed') return /denied/i.test(item.title) ? 'muted' : 'done'
-  if (item.type === 'date.reminder' || item.type === 'prize-pool.reminder') return 'date'
+  if (item.type === 'date.reminder' || item.type === 'prize-pool.reminder' || item.type === 'game-night.reminder') return 'date'
   if (item.type === 'cardpool.reviewed' || item.type === 'game.reviewed') return /declined/i.test(item.title) ? 'muted' : 'done'
   if (item.type === 'looster.witness-requested') return 'admin'
   if (item.type === 'looster.witness-reviewed') return /declined/i.test(item.title) ? 'muted' : 'done'
   if (item.type === 'placement.changed') return /climbed/i.test(item.title) ? 'done' : 'muted'
+  if (item.type === 'wantlist.gained') return 'done'
+  if (item.type === 'play.open-lobby') return 'announcement'
   if (/completed/i.test(item.title)) return 'done'
   if (/cancelled|taken out|withdrawn/i.test(item.title)) return 'muted'
   return 'trade'
@@ -127,6 +144,7 @@ function icon(item: AppNotification) {
   if (item.type === 'season.started') return '⚑'
   if (item.type === 'date.reminder') return / missing: /.test(item.message) ? '!' : '✦'
   if (item.type === 'prize-pool.reminder') return '€'
+  if (item.type === 'game-night.reminder') return '⚄'
   if (item.type === 'admin.log') return /removed/i.test(item.title) ? '−' : '!'
   if (item.type === 'shop.return-requested') return '↩'
   if (item.type === 'shop.return-reviewed') return /denied/i.test(item.title) ? '×' : '↩'
@@ -136,6 +154,8 @@ function icon(item: AppNotification) {
   if (item.type === 'looster.witness-reviewed') return /declined/i.test(item.title) ? '×' : '✓'
   if (item.type === 'placement.changed') return /climbed/i.test(item.title) ? '▲' : '▼'
   if (item.type === 'discord.invited') return '✦'
+  if (item.type === 'wantlist.gained') return '★'
+  if (item.type === 'play.open-lobby') return '⚔\uFE0E'
   if (/comment/i.test(item.title)) return '❝'
   if (/completed|confirmed|accepted/i.test(item.title)) return '✓'
   return '⇄'

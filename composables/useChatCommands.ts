@@ -5,6 +5,12 @@ import { lastGameGroups, rankGroups, versusGroups } from '~/utils/chatRecord'
 import { cardNameKey } from '~/utils/cardpool'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { FBLTHP, FBLTHP_REFUSALS } from '~/utils/fblthp'
+import { parseGameNightCommand, registeredText } from '~/utils/gameNights'
+import { isLeagueOver } from '~/composables/usePlayerColorCoverage'
+import { buildGameStakes, type GameStakes } from '~/utils/league/stakes'
+import { formatDay } from '~/utils/leagueTimeline'
+import { getPlacementLabel } from '~/utils/placements'
+import { MAX_RECORDED_PLAYERS, MIN_RECORDED_PLAYERS } from '~/utils/play'
 import { TICKET_CATEGORY_LABELS, type TicketRecord } from '~/utils/tickets'
 import type { WantlistResponse } from '~/utils/wantlist'
 
@@ -20,7 +26,11 @@ export function useChatCommands() {
   const { offerQuickTrade } = useQuickTrade()
   const { startQuickGame } = useQuickGame()
   const wantlist = useWantlist()
-  const { init, loaded, games, gameRecords, standings } = useLeagueState()
+  const crossTrade = useCrossTrade()
+  const gameNights = useGameNights()
+  const { init, loaded, games, gameRecords, standings, players, commanders, isDormant } = useLeagueState()
+  const { rawSettings, settings } = useLeagueSettings()
+  const tablePod = useTablePod()
 
   /** The groups of a private answer to a command in the chat with `other` (internal name). */
   async function answer(name: ParsedChatCommand['name'], other: string): Promise<Omit<ChatNote, 'command'>> {
@@ -87,9 +97,36 @@ export function useChatCommands() {
           ? { title: `You against ${shown}`, groups: versusGroups(me, other, shown, games.value, gameRecords.value), empty: `You and ${shown} have not played together yet.` }
           : { title: 'You two', groups: rankGroups([me, other], standings.value), empty: 'Neither of you is in the standings yet.' }
       }
+      case 'stakes':
+        return await stakesAnswer()
       default:
-        return { title: 'Commands', groups: helpGroups(isAdmin.value) }
+        return { title: 'Commands', groups: helpGroups(isAdmin.value, Boolean(tablePod.value)) }
     }
+  }
+
+  /** The answer to @stakes: every place you could finish this table's game, and what it does to your MMR and rank. */
+  async function stakesAnswer(): Promise<Omit<ChatNote, 'command'>> {
+    const title = 'What is at stake'
+    const pod = tablePod.value
+    if (!pod) return { title, groups: [], empty: 'Sit down at a game table first.' }
+    if (pod.seats.length < MIN_RECORDED_PLAYERS || pod.seats.length > MAX_RECORDED_PLAYERS) {
+      return { title, groups: [], empty: `Nothing: only games of ${MIN_RECORDED_PLAYERS} to ${MAX_RECORDED_PLAYERS} players go into the league.` }
+    }
+    await init()
+    if (!loaded.value) throw new Error('The standings could not be loaded')
+    if (isLeagueOver(settings.value)) return { title, groups: [], empty: 'Nothing: the league is over.' }
+    const stakes = await buildGameStakes({
+      you: pod.you,
+      seats: pod.seats,
+      games: games.value,
+      gameRecords: gameRecords.value,
+      players: players.value,
+      commanders: commanders.value,
+      settings: rawSettings.value,
+      isDormant,
+    })
+    if (!stakes) return { title, groups: [], empty: 'You have no seat at this table.' }
+    return { title, groups: stakeGroups(stakes) }
   }
 
   /** Puts a card on the player's wantlist, and tells who has it. */
@@ -144,6 +181,23 @@ export function useChatCommands() {
           const offer = await offerQuickTrade(other, text)
           return { done: offer.sent, error: offer.error }
         }
+        case 'resolve-wants': {
+          // The best cross trade opens in its popup; without one, a note says why.
+          const result = await crossTrade.plan()
+          if (!result.plan) {
+            write({
+              command: name,
+              title: 'No cross trade found',
+              groups: [],
+              empty: !result.wanted
+                ? 'Your wantlist is empty. Put cards on it with @want: [Card].'
+                : !result.offered
+                  ? 'Nobody has a free copy of a card on your wantlist: cards in decks and Maybeboards stay with their players.'
+                  : `${result.offered} of your ${result.wanted} wanted cards are free with other players, but no loop of trades closes for them yet.`,
+            })
+          }
+          return { done: true }
+        }
         case 'deck': {
           const deck = bracketed(rest)
           if (!deck) return { done: false, error: 'Write it like this: @deck: [Commander]' }
@@ -161,6 +215,21 @@ export function useChatCommands() {
           if (!await post('/api/chat/remind', { to: other })) {
             write({ command: name, title: 'Trade reminder', groups: [], empty: `${displayName(other)} is offline and gets your reminder as a missive.` })
           }
+          return { done: true }
+        }
+        case 'date': {
+          const proposal = parseGameNightCommand(rest)
+          if ('error' in proposal) return { done: false, error: proposal.error }
+          const night = await gameNights.propose(proposal)
+          write({
+            command: name,
+            title: 'Game night proposed',
+            groups: [{
+              title: `${formatDay(night.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} · from ${night.from}`,
+              full: true,
+              entries: [{ text: `${night.title}\nNot an official event · ${registeredText(night.attendees.length)}`, path: '/dates' }],
+            }],
+          })
           return { done: true }
         }
         case 'ticket': {
@@ -196,4 +265,50 @@ export function useChatCommands() {
   }
 
   return { runChatCommand }
+}
+
+const signed = (value: number, digits = 0) => {
+  const text = value.toFixed(digits)
+  return Number(text) > 0 ? `+${text}` : Number(text) === 0 ? '±0' : text
+}
+const tierName = (tier: string) => tier.charAt(0).toUpperCase() + tier.slice(1)
+
+function stakeGroups(stakes: GameStakes): NoteGroup[] {
+  const now = stakes.rank ? `#${stakes.rank}` : 'unranked'
+  const rankMove = (rank: number) => {
+    if (!rank) return ''
+    if (!stakes.rank) return `enters at #${rank}`
+    if (rank === stakes.rank) return `stays #${rank}`
+    return `#${stakes.rank} → #${rank} (${rank < stakes.rank ? 'up' : 'down'} ${Math.abs(rank - stakes.rank)})`
+  }
+  return [
+    {
+      title: 'Now',
+      full: true,
+      entries: [{
+        player: stakes.you,
+        text: [
+          `${now} of ${stakes.totalPlayers}${stakes.rating !== null ? ` · rating ${stakes.rating.toFixed(2)}` : ''}`,
+          `${stakes.commander}: ${Math.round(stakes.mmr)} MMR (${tierName(stakes.tier)})`,
+        ].join('\n'),
+      }],
+    },
+    {
+      title: 'If you finish',
+      full: true,
+      entries: stakes.outcomes.map((outcome) => ({
+        text: [
+          `${getPlacementLabel(outcome.placement)} · ${signed(outcome.mmrDelta, 1)} MMR → ${Math.round(outcome.mmrAfter)}${outcome.tierAfter !== stakes.tier ? ` (${tierName(outcome.tierAfter)})` : ''}`,
+          [rankMove(outcome.rank), `rating ${outcome.rating.toFixed(2)}${stakes.rating !== null ? ` (${signed(outcome.rating - stakes.rating, 2)})` : ''}`].filter(Boolean).join(' · '),
+        ].join('\n'),
+      })),
+    },
+    {
+      title: 'The others, in the order assumed above',
+      entries: stakes.opponents.map((opponent) => ({
+        player: opponent.name,
+        text: `${opponent.commander}: ${Math.round(opponent.mmr)} MMR`,
+      })),
+    },
+  ]
 }

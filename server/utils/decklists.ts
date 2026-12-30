@@ -159,9 +159,10 @@ export function sanitizeDeckName(value: unknown) {
 
 /**
  * irregular: copies still waiting for an admin's confirmation.
+ * foil: copies the owner marked as foil (0 when none).
  * printings: every printing owned, when the copies are of several.
  */
-export type CardpoolCopies = { name: string, quantity: number, printing?: CardPrinting, printings?: CardPrinting[], unlimited?: boolean, irregular?: number, gameChanger?: boolean, banned?: boolean, comboPartners?: ComboPartner[] }
+export type CardpoolCopies = { name: string, quantity: number, foil: number, printing?: CardPrinting, printings?: CardPrinting[], unlimited?: boolean, irregular?: number, gameChanger?: boolean, banned?: boolean, comboPartners?: ComboPartner[] }
 
 /**
  * Copies per card name, with the printing of the first copy (stored cards may
@@ -172,9 +173,10 @@ export function countCardpoolCopies(cards: unknown) {
   const copies = new Map<string, CardpoolCopies>()
   for (const card of normalizeStoredCards(cards)) {
     const key = cardNameKey(card.name)
-    const entry = copies.get(key) ?? { name: card.name, quantity: 0, ...(card.printing ? { printing: card.printing } : {}) }
+    const entry = copies.get(key) ?? { name: card.name, quantity: 0, foil: 0, ...(card.printing ? { printing: card.printing } : {}) }
     entry.quantity += 1
     if (card.irregular) entry.irregular = (entry.irregular ?? 0) + 1
+    if (card.foil) entry.foil += 1
     if (card.printing) {
       const known = entry.printings ?? (entry.printing ? [entry.printing] : [])
       const isKnown = known.some((printing) => printing.id === card.printing!.id
@@ -186,7 +188,7 @@ export function countCardpoolCopies(cards: unknown) {
   for (const land of FREE_BASIC_LANDS) {
     const entry = copies.get(cardNameKey(land))
     if (entry) entry.unlimited = true
-    else copies.set(cardNameKey(land), { name: land, quantity: 0, unlimited: true })
+    else copies.set(cardNameKey(land), { name: land, quantity: 0, foil: 0, unlimited: true })
   }
   return copies
 }
@@ -335,6 +337,7 @@ export function publicCardpoolCards(copies: CardpoolCopies[], decks: CardpoolDec
       ...(!inDeck && cardUsage?.maybeboards.length && !card.unlimited ? { reserved: true } : {}),
       ...(card.unlimited ? { unlimited: true } : {}),
       ...(card.irregular ? { irregular: card.irregular } : {}),
+      ...(card.foil ? { foil: card.foil } : {}),
       ...(card.printing ? { printing: card.printing } : {}),
       // Public catalog data: everyone sees which cards are game changers or banned.
       ...(card.gameChanger ? { gameChanger: true } : {}),

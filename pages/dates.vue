@@ -10,6 +10,12 @@
 
     <DatesLeagueProgress class="dates-progress" />
 
+    <div class="dates-propose">
+      <button type="button" class="dates-propose__btn" @click="proposing = true">Propose a game night</button>
+      <p class="dates-propose__hint">Not an official event: pick a day and the time from which you can play, others can join you.</p>
+    </div>
+    <DatesGameNightDialog :open="proposing" @close="proposing = false" />
+
     <section v-if="timeline.length" class="dates-timeline" aria-label="Timeline">
       <DatesTimeline :entries="timeline" />
     </section>
@@ -39,7 +45,20 @@ const now = useLeagueClock()
 // The plain red-black backdrop of the dashboard instead of the grunge photo.
 useHead({ bodyAttrs: { class: 'backdrop-plain' } })
 
-const timeline = computed(() => buildLeagueTimeline(settings.value, now.value))
+const { nights, refresh: refreshNights } = useGameNights()
+const proposing = ref(false)
+
+const timeline = computed(() => buildLeagueTimeline(settings.value, now.value, nights.value))
+
+// Others register while the page is open: look again whenever it comes back into view.
+function refreshWhenVisible() {
+  if (document.visibilityState === 'visible') void refreshNights()
+}
+onMounted(() => {
+  void refreshNights()
+  document.addEventListener('visibilitychange', refreshWhenVisible)
+})
+onBeforeUnmount(() => document.removeEventListener('visibilitychange', refreshWhenVisible))
 const undated = computed(() => settings.value.dates.drafts
   .map((draft, index) => ({ draft, number: index + 1 }))
   .filter(({ draft }) => !draft.date))
@@ -49,6 +68,43 @@ const undated = computed(() => settings.value.dates.drafts
 // The bars keep to the timeline's column; nested to win over the component's own, wider width.
 .page--dates .dates-progress {
   width: min(100%, 56rem);
+}
+
+.dates-propose {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: $spacing-2 $spacing-4;
+  width: min(100%, 56rem);
+  margin: $spacing-6 auto 0;
+  text-align: center;
+
+  &__btn {
+    padding: 6px 14px;
+    border: 1px dashed rgba($color-secondary, 0.6);
+    border-radius: 0;
+    background: rgba(6, 10, 9, 0.82);
+    color: $color-secondary;
+    @include ui-label(0.66rem);
+    letter-spacing: 0.16em;
+    cursor: pointer;
+    transition: border-color $transition-fast, color $transition-fast;
+
+    &:hover,
+    &:focus-visible {
+      border-style: solid;
+      border-color: $color-secondary;
+      color: $color-text;
+      outline: none;
+    }
+  }
+
+  &__hint {
+    color: $color-text-muted;
+    font-size: $font-size-xs;
+    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.9);
+  }
 }
 
 .dates-timeline,

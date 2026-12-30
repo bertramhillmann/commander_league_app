@@ -9,7 +9,7 @@ const { displayName } = usePlayerNames()
 startPlayLobby()
 const {
   you, pod, pods, active, connected, canLaunch, locallyReady, error, notice, waitingTarget, invitation, isHost, joining, opening,
-  canInvite, canWithdraw, accept, decline, pick, toggleReady, act, invite, uninvite,
+  canInvite, canWithdraw, accept, decline, pick, toggleReady, act, invite, uninvite, lobbyOpenedAt,
 } = useReadyPod()
 const { isDormant, standings } = useLeagueState()
 const { presenceOf, isReachable } = usePlayerPresence()
@@ -75,6 +75,7 @@ onBeforeUnmount(() => clearTimeout(noticeTimer))
     :connected="connected" :can-launch="canLaunch" :locally-ready="locallyReady" :error="error"
     :commanders="commanders" :art="art" :decks-loading="decksLoading"
     :joining="Boolean(joining)" :opening="opening" :invitable="invitable" :withdrawable="withdrawable"
+    :opened-at="pod ? lobbyOpenedAt(pod.id) : undefined"
     @launch="act('launch')" @toggle-ready="toggleReady" @pick="pick" @leave="act('leave')"
     @invite="name => invite([name], '')" @uninvite="uninvite"
   />

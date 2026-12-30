@@ -3,7 +3,8 @@ import { Player } from '../../../models/Player'
 import { Settings } from '../../../models/Settings'
 import { buildPlayerLookup } from '../../../utils/playerData'
 import { getPlayerSession } from '../../../utils/playerAuth'
-import { pinCardpoolPrintings } from '../../../utils/cardpoolCards'
+import { loadCardpoolCards, pinCardpoolPrintings } from '../../../utils/cardpoolCards'
+import { cardpoolValueInCents } from '../../../utils/cardPrices'
 import { loadCardpoolWithDecks, publicCardpoolCards } from '../../../utils/decklists'
 import type { CardpoolResponse } from '~/utils/cardpool'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
@@ -39,8 +40,12 @@ export default defineEventHandler(async (event): Promise<CardpoolResponse> => {
 
   const { copies, decks } = await loadCardpoolWithDecks(playerNameKey)
   if (isOwner) {
-    const settingsDoc = await Settings.findOne({ key: 'league' }).select('standings').lean()
-    return { playerName, isOwner, cards: copies, decks, deckSlots: deckSlotCapacity(player?.purchases, settingsDoc) }
+    const [settingsDoc, valueCents] = await Promise.all([
+      Settings.findOne({ key: 'league' }).select('standings').lean(),
+      // Only the owner sees what their cardpool is worth; a price lookup failing costs only the figure.
+      loadCardpoolCards(playerNameKey).then(cardpoolValueInCents).catch(() => undefined),
+    ])
+    return { playerName, isOwner, cards: copies, decks, deckSlots: deckSlotCapacity(player?.purchases, settingsDoc), valueCents }
   }
   return { playerName, isOwner, cards: publicCardpoolCards(copies, decks) }
 })

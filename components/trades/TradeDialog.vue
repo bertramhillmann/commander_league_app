@@ -91,18 +91,22 @@
                     :key="`${card.name}-${index}`"
                     class="trade-card"
                     :data-preview-key="cardKey(card)"
+                    :data-preview-foil="card.foil ? 'true' : undefined"
                     tabindex="0"
-                    :aria-label="card.name"
+                    :aria-label="card.foil ? `${card.name} (foil)` : card.name"
                   >
-                    <img
-                      v-if="cardImage(cardKey(card), 'small')"
-                      :src="cardImage(cardKey(card), 'small')!"
-                      :alt="card.name"
-                      loading="lazy"
-                      class="trade-card__img"
-                    />
-                    <span v-else class="trade-card__img trade-card__img--plate">{{ card.name }}</span>
-                    <span class="trade-card__name">{{ card.name }}</span>
+                    <span class="trade-card__art">
+                      <img
+                        v-if="cardImage(cardKey(card), 'small')"
+                        :src="cardImage(cardKey(card), 'small')!"
+                        :alt="card.name"
+                        loading="lazy"
+                        class="trade-card__img"
+                      />
+                      <span v-else class="trade-card__img trade-card__img--plate">{{ card.name }}</span>
+                      <UIFoilSheen v-if="card.foil" />
+                    </span>
+                    <span class="trade-card__name">{{ card.name }}<span v-if="card.foil" class="trade-card__foil"> · foil</span></span>
                     <button
                       v-if="isOpen"
                       type="button"
@@ -151,6 +155,40 @@
                 </form>
               </section>
             </div>
+
+            <!-- Market value of both sides, no verdict. -->
+            <section v-if="priceStrip" class="trade-value" aria-label="Market value">
+              <div class="trade-value__figures" aria-live="polite">
+                <p class="trade-value__figure">
+                  <span class="trade-value__label">You give</span>
+                  <span class="trade-value__amount">{{ priceStrip.unpriced ? '…' : formatValueCents(priceStrip.give) }}</span>
+                </p>
+                <p class="trade-value__figure trade-value__figure--get">
+                  <span class="trade-value__label">You get</span>
+                  <span class="trade-value__amount">{{ priceStrip.unpriced ? '…' : formatValueCents(priceStrip.get) }}</span>
+                </p>
+              </div>
+              <div class="trade-value__bar" aria-hidden="true">
+                <span
+                  class="trade-value__segment trade-value__segment--give"
+                  :class="{ 'trade-value__segment--idle': !priceStrip.give && !priceStrip.get }"
+                  :style="{ flexGrow: priceStrip.give || priceStrip.get ? priceStrip.give : 1 }"
+                />
+                <span
+                  class="trade-value__segment trade-value__segment--get"
+                  :class="{ 'trade-value__segment--idle': !priceStrip.give && !priceStrip.get }"
+                  :style="{ flexGrow: priceStrip.give || priceStrip.get ? priceStrip.get : 1 }"
+                />
+              </div>
+              <p v-if="!priceStrip.unpriced" class="trade-value__difference">
+                <template v-if="priceStrip.difference > 0">Difference: +{{ formatValueCents(priceStrip.difference) }} for you</template>
+                <template v-else-if="priceStrip.difference < 0">Difference: {{ formatValueCents(-priceStrip.difference) }} for {{ themShown }}</template>
+                <template v-else>Difference: {{ formatValueCents(0) }}</template>
+              </p>
+              <p class="trade-value__note">
+                Cardmarket trend prices via Scryfall, foil cards at the foil price ·300 L-Points count as 4,50 €<template v-if="priceStrip.missing > 0"> · {{ priceStrip.missing }} {{ priceStrip.missing === 1 ? 'card' : 'cards' }} without a price</template>
+              </p>
+            </section>
 
             <!-- Handing the cards over: online, they only moved between cardpools. -->
             <footer v-if="exchangeHint" class="trade-dialog__actions">
@@ -287,13 +325,14 @@
       </div>
     </Transition>
 
-    <img
+    <div
       v-if="preview.url"
-      :src="preview.url"
-      alt=""
       class="trade-dialog-preview"
       :style="{ left: `${preview.x}px`, top: `${preview.y}px` }"
-    />
+    >
+      <img :src="preview.url" alt="" class="trade-dialog-preview__img" />
+      <UIFoilSheen v-if="preview.foil" />
+    </div>
   </Teleport>
 </template>
 
@@ -308,6 +347,7 @@ import {
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { formatLoosterPoints, roundLoosterPoints } from '~/utils/loosterPoints'
 import { formatPlayerName } from '~/utils/playerNames'
+import { formatValueCents, lPointsInCents } from '~/utils/cardValue'
 import {
   cardsExchanged,
   splitCardReferences,
@@ -483,6 +523,81 @@ const sides = computed(() => {
       empty: current.paper ? 'Nothing handed over.' : `${themShown.value} has not picked any of your cards yet. Suggest some in the talk below, or add L-Points.`,
     },
   ]
+})
+
+// ── Market value ─────────────────────────────────────────────────────────────
+
+const priceKey = (card: TradeCard) => `${card.name.toLowerCase()}|${card.printing?.id ?? ''}|${card.printing?.set ?? ''}${card.foil ? '|foil' : ''}`
+/** Price in cents per card key; null when unknown. */
+const prices = ref<Map<string, number | null>>(new Map())
+const pricesLoading = ref(false)
+const sideCardKeys = computed(() => sides.value.flatMap((side) => side.cards.map(priceKey)))
+
+watch(openTradeId, () => {
+  prices.value = new Map()
+  pricesLoading.value = false
+})
+
+watch(
+  () => sideCardKeys.value.join('\n'),
+  async () => {
+    const tradeId = openTradeId.value
+    const wanted = new Map<string, TradeCard>()
+    for (const side of sides.value) {
+      for (const card of side.cards) {
+        const key = priceKey(card)
+        if (!prices.value.has(key) && !wanted.has(key)) wanted.set(key, card)
+      }
+    }
+    if (!wanted.size) return
+    const keys = [...wanted.keys()]
+    pricesLoading.value = true
+    try {
+      const response = await $fetch<{ prices: Array<number | null> }>('/api/card-catalog/prices', {
+        method: 'POST',
+        body: {
+          cards: keys.map((key) => {
+            const card = wanted.get(key)!
+            return { name: card.name, printing: card.printing ? { id: card.printing.id, set: card.printing.set } : undefined, ...(card.foil ? { foil: true } : {}) }
+          }),
+        },
+      })
+      if (openTradeId.value !== tradeId) return
+      const next = new Map(prices.value)
+      keys.forEach((key, index) => next.set(key, response.prices[index] ?? null))
+      prices.value = next
+    } catch {
+      // No prices, no strip figures: leave them out.
+    } finally {
+      if (openTradeId.value === tradeId) pricesLoading.value = false
+    }
+  },
+  { immediate: true },
+)
+
+const priceStrip = computed(() => {
+  if (sides.value.every((side) => !side.cards.length && !side.points)) return null
+  let missing = 0
+  const total = (side: (typeof sides.value)[number]) => {
+    let cents = lPointsInCents(side.points || 0)
+    for (const card of side.cards) {
+      const price = prices.value.get(priceKey(card))
+      if (price === null || price === undefined) missing += 1
+      else cents += price
+    }
+    return cents
+  }
+  const get = total(sides.value.find((side) => !side.mine)!)
+  const give = total(sides.value.find((side) => side.mine)!)
+  const cardCount = sides.value.reduce((sum, side) => sum + side.cards.length, 0)
+  return {
+    give,
+    get,
+    difference: get - give,
+    missing: pricesLoading.value ? 0 : missing,
+    loading: pricesLoading.value,
+    unpriced: pricesLoading.value && missing === cardCount && cardCount > 0,
+  }
 })
 
 const statusText = computed(() => {
@@ -732,7 +847,7 @@ watch(trade, async (current) => {
   cardData.value = next
 })
 
-const preview = reactive({ url: '', x: 0, y: 0 })
+const preview = reactive({ url: '', foil: false, x: 0, y: 0 })
 const PREVIEW_WIDTH = 260
 const PREVIEW_HEIGHT = Math.round(PREVIEW_WIDTH * 88 / 63)
 
@@ -746,6 +861,7 @@ function onPreviewOver(event: MouseEvent | FocusEvent) {
   const target = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-preview-key]')
   const url = target ? cardImage(target.dataset.previewKey ?? '', 'normal') : null
   preview.url = url ?? ''
+  preview.foil = target?.dataset.previewFoil === 'true'
   if (!url || !target) return
   if (event instanceof MouseEvent) {
     placePreview(event.clientX, event.clientY)
@@ -1234,7 +1350,18 @@ $duel-bar-height: 52px;
   }
 }
 
+.trade-card__art {
+  position: relative;
+  display: block;
+  border-radius: 4.5% / 3.2%;
+}
+
+.trade-card__foil {
+  color: $color-text-muted;
+}
+
 .trade-card__img {
+  display: block;
   width: 100%;
   aspect-ratio: 63 / 88;
   border-radius: 4.5% / 3.2%;
@@ -1608,6 +1735,13 @@ $comment-avatar-reach: 8px; // how far the turned square pokes out of its box
   border-radius: 13px;
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.6);
   pointer-events: none;
+
+  &__img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+  }
 }
 
 // ── Motion ───────────────────────────────────────────────────────────────────
@@ -1670,6 +1804,101 @@ $comment-avatar-reach: 8px; // how far the turned square pokes out of its box
 
   .trade-comment {
     max-width: 100%;
+  }
+}
+
+// ── Market value strip ───────────────────────────────────────────────────────
+
+.trade-value {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-2;
+  margin-top: $spacing-4;
+  padding: $spacing-3 0;
+  border-top: 1px solid rgba($color-accent, 0.18);
+  border-bottom: 1px solid rgba($color-accent, 0.18);
+
+  &__figures {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: $spacing-2 $spacing-4;
+  }
+
+  &__figure {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+
+    &--get {
+      align-items: flex-end;
+      text-align: right;
+    }
+  }
+
+  &__label {
+    @include ui-label($font-size-sm);
+    letter-spacing: 0.14em;
+    color: $color-text-muted;
+  }
+
+  &__amount {
+    font-family: $font-family-ornament;
+    font-size: $font-size-xl;
+    font-weight: normal;
+    color: $color-text;
+
+    .trade-value__figure--get & {
+      color: $color-accent;
+    }
+  }
+
+  &__bar {
+    display: flex;
+    height: 4px;
+    gap: 2px;
+  }
+
+  &__segment {
+    min-width: 2px;
+    transition: flex-grow 0.3s ease;
+
+    &--give {
+      background: rgba($color-text-muted, 0.55);
+    }
+
+    &--get {
+      background: $color-accent;
+    }
+
+    &--idle {
+      opacity: 0.25;
+    }
+  }
+
+  &__difference {
+    margin: 0;
+    font-family: $font-family-ui;
+    font-size: $font-size-sm;
+    color: $color-text;
+  }
+
+  &__note {
+    margin: 0;
+    font-size: $font-size-xs;
+    color: $color-text-muted;
+  }
+}
+
+@media (max-width: 480px) {
+  .trade-value__figures {
+    flex-direction: column;
+  }
+
+  .trade-value__figure--get {
+    align-items: flex-start;
+    text-align: left;
   }
 }
 </style>

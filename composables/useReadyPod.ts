@@ -24,6 +24,8 @@ const lobby = {
   connected: ref(false),
   // Where the waiting tab's content is teleported to.
   waitingTarget: shallowRef<HTMLElement>(),
+  // When each open lobby in sight was opened, on this device's clock (from the server's openFor).
+  openedAt: ref<Record<string, number>>({}),
 }
 let sendToLobby: (payload: object) => boolean = () => false
 let waiting: Window | null = null
@@ -104,6 +106,31 @@ function openForHost() {
   reportPresence()
 }
 
+// Anchors each open lobby's age to this device's clock once, the first time it is seen, so a
+// wrong clock here does not skew the timer and later messages do not make it jump.
+function noteOpenLobbies(entries: Array<{ id: string, openFor?: number } | null>) {
+  const known = lobby.openedAt.value
+  const next: Record<string, number> = {}
+  for (const entry of entries) {
+    if (entry?.openFor === undefined) continue
+    next[entry.id] = known[entry.id] ?? Date.now() - entry.openFor
+  }
+  const changed = Object.keys(next).length !== Object.keys(known).length || Object.keys(next).some(id => known[id] !== next[id])
+  if (changed) lobby.openedAt.value = next
+}
+
+// Waits for the pod you asked for: if none came (refused, or the connection is gone), the
+// lobby window it opened closes again.
+function awaitOwnPod() {
+  clearTimeout(openingTimer)
+  openingTimer = setTimeout(() => {
+    if (!lobby.opening.value) return
+    lobby.opening.value = false
+    closeWaiting()
+    lobby.notice.value = lobby.error.value || 'The lobby could not be opened. Please try again.'
+  }, 5000)
+}
+
 export function startPlayLobby() {
   // Server messages name players by internal name.
   const { displayName, withKnownDisplayNames } = usePlayerNames()
@@ -117,6 +144,7 @@ export function startPlayLobby() {
       lobby.active.value = []
       lobby.playing.value = []
       lobby.tables.value = []
+      lobby.openedAt.value = {}
       lobby.locallyReady.value = false
     },
     receive(event) {
@@ -127,6 +155,7 @@ export function startPlayLobby() {
           lobby.locallyReady.value = false
         }
         const before = lobby.pod.value
+        noteOpenLobbies([event.pod, ...(event.pods ?? [])])
         lobby.pod.value = event.pod
         lobby.pods.value = event.pods ?? []
         if (event.pod?.id === lobby.joining.value) lobby.joining.value = ''
@@ -224,14 +253,27 @@ export function useReadyPod() {
     if (!waiting) notice.value = 'The invitations are out, but your browser blocked the lobby window. Open it on the Play page.'
     reportPresence()
     // Every invitation was refused (or the connection is gone): there is no pod to wait for.
-    clearTimeout(openingTimer)
-    openingTimer = setTimeout(() => {
-      if (!lobby.opening.value) return
-      lobby.opening.value = false
-      closeWaiting()
-      notice.value = error.value || 'The lobby could not be opened. Please try again.'
-    }, 5000)
+    if (lobby.opening.value) awaitOwnPod()
   }
+
+  /**
+   * Opens an open lobby, without invitations: anyone can join it, up to OPEN_LOBBY_SIZE
+   * players, and players who allow it are told. You go straight into the lobby window.
+   * Straight from a click, like every openWaiting.
+   */
+  function openOpenLobby() {
+    if (pod.value || !connected.value) return
+    clearMessages()
+    lobby.opening.value = true
+    openWaiting()
+    sendToLobby({ type: 'open-lobby' })
+    if (!waiting) notice.value = 'Your lobby is open, but your browser blocked the lobby window. Open it on the Play page.'
+    reportPresence()
+    awaitOwnPod()
+  }
+
+  /** When this open lobby was opened, on this device's clock; undefined for a pod that is not open. */
+  const lobbyOpenedAt = (id: string): number | undefined => lobby.openedAt.value[id]
 
   function uninvite(name: string) {
     if (!pod.value) return
@@ -312,6 +354,6 @@ export function useReadyPod() {
 
   return {
     ...lobby, you, self, isHost, invitation, canLaunch, canInvite, canWithdraw,
-    invite, openLobbyWith, uninvite, accept, join, decline, pick, openLobby, toggleReady, act, openWaiting, deleteTable,
+    invite, openLobbyWith, openOpenLobby, lobbyOpenedAt, uninvite, accept, join, decline, pick, openLobby, toggleReady, act, openWaiting, deleteTable,
   }
 }

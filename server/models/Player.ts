@@ -14,6 +14,8 @@ export interface IPlayerPurchase {
   }[]
   date: Date
   priceEuro: number
+  /** Looster: its cards' market value in cents, saved whenever they change (see server/utils/loosterValues.ts). */
+  pullValueCents?: number
   /** The player asked to return it (see utils/shopReturns.ts). A confirmed return removes the purchase. */
   returnRequest?: IPurchaseReturnRequest | null
   /** A Looster another player has to confirm before its cards join the cardpool (see server/utils/loosterWitness.ts). */
@@ -111,6 +113,7 @@ const PlayerPurchaseSchema = new Schema<IPlayerPurchase>(
     },
     date: { type: Date, required: true, default: Date.now },
     priceEuro: { type: Number, required: true, default: 0 },
+    pullValueCents: { type: Number },
     returnRequest: {
       type: new Schema<IPurchaseReturnRequest>({
         status: { type: String, enum: ['pending', 'denied'], required: true },

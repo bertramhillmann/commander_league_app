@@ -71,8 +71,8 @@ export async function pushMissive(missive: INotification & { _id: Types.ObjectId
     data: { missiveId: id, missiveType: missive.type, ...(missive.tradeId ? { tradeId: missive.tradeId } : {}) },
     android: {
       priority: channel === PUSH_CHANNELS.quiet ? 'NORMAL' : 'HIGH',
-      // A phone that was off for longer does not get old news.
-      ttl: '86400s',
+      // A phone that was off for longer does not get old news; an open lobby is gone sooner.
+      ttl: missive.type === 'play.open-lobby' ? `${INVITATION_TTL_S}s` : '86400s',
       notification: { channel_id: channel, tag: id },
     },
   })

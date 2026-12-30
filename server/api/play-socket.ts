@@ -1,23 +1,24 @@
 import { randomUUID } from 'node:crypto'
 import type { Peer } from 'crossws'
 import { normalizeDeckIdentityKey } from '../../utils/deckLinks'
-import { MAX_RECORDED_PLAYERS, MIN_RECORDED_PLAYERS, normalizeCursor, normalizePlaymat, normalizeSleeve, type LiveTable, type LobbyPod, type PlayEvent, type PlayPresence, type PodMember, type PodPick } from '../../utils/play'
+import { MAX_RECORDED_PLAYERS, MIN_RECORDED_PLAYERS, OPEN_LOBBY_SIZE, normalizeCursor, normalizeEmote, normalizePlaymat, normalizeSleeve, type LiveTable, type LobbyPod, type PlayEvent, type PlayPresence, type PodMember, type PodPick } from '../../utils/play'
 import { importPlayDecks } from '../utils/playDecks'
 import {
   applyTableAction, applyTablePrefs, createPlayTable, finishEndStep, isPlayTableRunning, notePlayActivity, openEndStep, proposeFinish,
-  settleFinishVote, settleRestartVote, summarizePlayTable, updateEndStep, viewPlayTable, voteFinish, type PlayTable,
+  restartTurnClock, settleFinishVote, settleRestartVote, summarizePlayTable, syncTurnClock, updateEndStep, viewPlayTable, voteFinish, type PlayTable,
 } from '../utils/playTable'
 import { loadTablePrefs, saveManualLands, savePlaymat, saveSleeve, saveTapLeft, sleeveKey } from '../utils/playmats'
 import { authenticateRealtimeMessage, authorizeRealtime, clearRealtimeAuthTimer, hasRealtimeSession, isPlayerConnected, startRealtimeAuthTimer } from '../utils/realtime'
 import { isAdminUser } from '../utils/playerAuth'
 import { pushInvitation } from '../utils/push'
+import { notifyOpenLobby } from '../utils/openLobbyAlerts'
 import { checkFirstGameDeadline, firstGameDeadlineMessage } from '../utils/firstGameDeadline'
 import {
   CheckpointConflictError, PlayStateError, deletePlayCheckpoint, findRecordedPlayGame, insertPlayCheckpoint,
   listPlayCheckpoints, loadPlayCheckpoint, recordFinishedPlayTable, savedPlaySummary, savePlayCheckpoint, validatePlacements,
 } from '../utils/runningGameStates'
 
-type PlayPeer = PlayPresence & { peer: Peer, active: boolean, seenAt: number, table?: string, spectator?: boolean, admin: boolean, cursorAt?: number, cursorCount?: number, cursorShown?: boolean, cursorDragging?: boolean }
+type PlayPeer = PlayPresence & { peer: Peer, active: boolean, seenAt: number, table?: string, spectator?: boolean, admin: boolean, cursorAt?: number, cursorCount?: number, cursorShown?: boolean, cursorDragging?: boolean, emotedAt?: number[] }
 type Pod = {
   id: string
   host: string
@@ -28,6 +29,8 @@ type Pod = {
   committing?: boolean
   pendingTable?: PlayTable
   updatedAt: number
+  // An open lobby: opened without invitations, anyone may join, up to OPEN_LOBBY_SIZE players.
+  openedAt?: number
 }
 
 const peers = new Map<string, PlayPeer>()
@@ -46,6 +49,9 @@ const TABLE_TTL = 24 * 60 * 60_000
 const LISTED_IDLE = 3 * 60 * 60_000
 // Browsers send a cursor at most 20 times a second; past twice that, the rest of the second is dropped.
 const CURSOR_BUDGET = 40
+// Emotes are for a word in passing, not a stream: past this many in the window the rest are dropped.
+const EMOTE_BUDGET = 6
+const EMOTE_WINDOW = 10_000
 // Actions that change who is playing or reset the game: each is saved to MongoDB before anyone sees it.
 const CHECKPOINTED = new Set(['pass', 'concede', 'unconcede', 'restart', 'restartVote'])
 let lastPresence = ''
@@ -96,6 +102,11 @@ function isPlaying(key: string) {
   })
 }
 
+const capacityOf = (pod: Pod) => (pod.openedAt ? OPEN_LOBBY_SIZE : MAX_POD)
+const fullMessage = (pod: Pod) => (pod.openedAt ? `An open lobby holds at most ${OPEN_LOBBY_SIZE} players.` : 'A pod holds at most five players.')
+// What every view of a pod shows about it being open; openFor is sent fresh, the client anchors it.
+const openFields = (pod: Pod, now: number) => (pod.openedAt ? { open: true, openFor: now - pod.openedAt } : {})
+
 function publishPresence(joined?: PlayPeer) {
   const activePlayers = new Map<string, PlayPresence>()
   for (const state of peers.values()) {
@@ -107,10 +118,13 @@ function publishPresence(joined?: PlayPeer) {
     pod, [...pod.ready].filter(([, state]) => isActive(state)).map(([key]) => key),
   ]))
   // Everyone sees the other pods, to join one that is still choosing commanders.
+  const now = Date.now()
   const lobbyPods: LobbyPod[] = [...readyByPod.keys()].map(pod => ({
     id: pod.id, host: pod.host,
     members: [...pod.members.values()].map(({ key, name, accepted }) => ({ key, name, accepted })),
-    joinable: !pod.starting && pod.members.size < MAX_POD,
+    joinable: !pod.starting && pod.members.size < capacityOf(pod),
+    capacity: capacityOf(pod),
+    ...openFields(pod, now),
   }))
   const running = liveTables()
   const signature = JSON.stringify([
@@ -124,7 +138,12 @@ function publishPresence(joined?: PlayPeer) {
     const pod = pods.get(state.key)
     send(state.peer, {
       type: 'presence', active, playing,
-      pod: pod ? { id: pod.id, host: pod.host, members: [...pod.members.values()], starting: pod.starting, ready: readyByPod.get(pod) ?? [] } : null,
+      pod: pod
+        ? {
+            id: pod.id, host: pod.host, members: [...pod.members.values()], starting: pod.starting, ready: readyByPod.get(pod) ?? [],
+            capacity: capacityOf(pod), ...openFields(pod, now),
+          }
+        : null,
       pods: lobbyPods.filter(entry => entry.id !== pod?.id),
       recent: recentTable.get(state.key),
       // Everyone sees the listed games; players also see their own unlisted ones.
@@ -176,7 +195,8 @@ function isOnline(key: string) {
 function prune() {
   const now = Date.now()
   for (const pod of new Set(pods.values())) {
-    if (!pod.starting && now - pod.updatedAt > POD_TTL) removePod(pod)
+    // An open lobby waits as long as its host keeps the app or the lobby window open.
+    if (!pod.starting && now - pod.updatedAt > POD_TTL && !(pod.openedAt && isOnline(pod.host))) removePod(pod)
   }
   for (const [id, table] of tables) {
     if (now - table.updatedAt <= TABLE_TTL || pendingWrites.has(id) || audienceOf(table).online.size) continue
@@ -218,6 +238,28 @@ function relayCursor(state: PlayPeer, table: PlayTable, payload: Record<string, 
   }
 }
 
+// Emotes go to everyone at the table, the sender too, and are gone after that: never stored or logged.
+function relayEmote(state: PlayPeer, table: PlayTable, payload: Record<string, unknown>) {
+  const request = normalizeEmote(payload, state.key, table.players.map(player => player.key), Boolean(state.spectator))
+  if (!request) return
+  const now = Date.now()
+  const recent = (state.emotedAt ?? []).filter(at => now - at < EMOTE_WINDOW)
+  state.emotedAt = recent
+  if (recent.length >= EMOTE_BUDGET) return
+  recent.push(now)
+  const frame = JSON.stringify({
+    type: 'emote', id: randomUUID(), by: state.key, name: state.name, ...(state.spectator ? { spectator: true } : {}), ...request,
+  } satisfies PlayEvent)
+  for (const other of peers.values()) {
+    if (other.table !== table.id) continue
+    try {
+      if (hasRealtimeSession(other.peer)) other.peer.send(frame)
+    } catch {
+      other.peer.close()
+    }
+  }
+}
+
 function hideCursor(state: PlayPeer) {
   if (!state.cursorShown || !state.table) return
   state.cursorShown = false
@@ -227,6 +269,7 @@ function hideCursor(state: PlayPeer) {
 }
 
 function broadcastTable(table: PlayTable) {
+  syncTurnClock(table)
   const audience = audienceOf(table)
   for (const state of peers.values()) {
     if (state.table === table.id) send(state.peer, { type: 'table', state: viewPlayTable(table, state.key, audience) })
@@ -494,7 +537,7 @@ async function handlePod(state: PlayPeer, payload: Record<string, unknown>) {
     const online = isOnline(target)
     if (!online && isPlaying(target)) return fail(`${name} is in a game right now.`)
     if (!online && !isPlayerConnected(target)) return fail(`${name} is not online right now.`)
-    if (pod && pod.members.size >= MAX_POD) return fail('A pod holds at most five players.')
+    if (pod && pod.members.size >= capacityOf(pod)) return fail(fullMessage(pod))
     const lobby = pod ?? openPod(state, commanderFrom(payload.commander))
     lobby.members.set(target, { key: target, name, commander: '', accepted: false, invitedBy: key })
     lobby.pendingTable = undefined
@@ -504,12 +547,24 @@ async function handlePod(state: PlayPeer, payload: Record<string, unknown>) {
     if (!online) void pushInvitation(target, state.name).catch(error => console.warn('[Push] Could not send an invitation', (error as Error)?.message))
     return
   }
+  if (payload.type === 'open-lobby') {
+    // Opened without invitations: anyone can join until it is full or the game starts.
+    if (pod) return fail(pod.members.get(key)?.accepted ? 'Leave your pod before you open a lobby.' : 'Answer the game invitation you have first.')
+    if (isPlaying(key)) return fail('Finish your running game before you open a lobby.')
+    const lobby = openPod(state, '')
+    lobby.openedAt = lobby.updatedAt
+    publishPresence()
+    // Who is in a pod or at a table now has no use for the news.
+    const busy = new Set([...pods.keys(), ...[...peers.values()].map(entry => entry.key).filter(isPlaying)])
+    void notifyOpenLobby({ key, name: state.name }, lobby.id, busy)
+    return
+  }
   if (payload.type === 'join') {
     // An open pod takes anyone until its game starts: they join accepted and choose a commander.
     const target = [...new Set(pods.values())].find(entry => entry.id === payload.id)
     if (pod) return fail(pod === target ? 'You are already in this pod.' : 'Leave your pod before you join another.')
     if (!target || target.starting || target.committing) return fail('That pod is no longer open.')
-    if (target.members.size >= MAX_POD) return fail('That pod is full.')
+    if (target.members.size >= capacityOf(target)) return fail(target.openedAt ? 'That lobby is full.' : 'That pod is full.')
     target.members.set(key, { key, name: state.name, commander: '', accepted: true })
     target.pendingTable = undefined
     target.updatedAt = Date.now()
@@ -665,6 +720,8 @@ async function admit(peer: Peer) {
     if (!room) return peer.close(1008, 'Table unavailable')
     room.updatedAt = Date.now()
     if (!spectator) recentTable.set(key, room.id)
+    // Back at a table nobody had open: the time it stood empty is not part of anyone's turn.
+    if (!spectator && ![...audienceOf(room).online].some(other => other !== key)) restartTurnClock(room)
     // Everyone at the table sees who came back or who is watching now.
     broadcastTable(room)
     publishPresence()
@@ -716,6 +773,11 @@ export default defineWebSocketHandler({
     if (payload.type === 'cursor') {
       const room = state.table ? tables.get(state.table) : undefined
       if (room) relayCursor(state, room, payload)
+      return
+    }
+    if (payload.type === 'emote') {
+      const room = state.table ? tables.get(state.table) : undefined
+      if (room) relayEmote(state, room, payload)
       return
     }
     prune()

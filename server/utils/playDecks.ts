@@ -119,6 +119,7 @@ export async function importPlayDecks(picks: PodPick[]) {
           : { name: card.name, id: poolCard.printing?.id, setCode: poolCard.printing?.set },
         commander: isCommanderCard(card.name, commanderName),
         quantity: deckCardQuantity(card),
+        foil: poolCard.foil,
       }
     })
     if (!entries.some(entry => entry.commander) || !entries.some(entry => !entry.commander)) {
@@ -140,9 +141,11 @@ export async function importPlayDecks(picks: PodPick[]) {
     const cards: ImportedCard[] = deck.entries.flatMap(entry => {
       const card = (catalog.cards[index] ?? catalog.cards[index + identifiers.length]) as ScryfallCard | null
       index++
-      return Array.from({ length: entry.commander ? 1 : entry.quantity }, () => ({
+      return Array.from({ length: entry.commander ? 1 : entry.quantity }, (_, copy) => ({
         name: entry.identifier.name,
         commander: entry.commander,
+        // The first copies are the owner's foil ones.
+        ...(copy < entry.foil ? { foil: true } : {}),
         image: card?.image_uris?.normal ?? card?.card_faces?.[0]?.image_uris?.normal,
         backImage: card?.card_faces?.[1]?.image_uris?.normal,
         text: card?.oracle_text,

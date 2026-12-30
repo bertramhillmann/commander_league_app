@@ -1,14 +1,16 @@
 import { randomInt, randomUUID } from 'node:crypto'
 import {
-  AREA_TEXT_MAX, END_STEP_MS, LIBRARY_TOP, MAX_AREAS, MAX_DIE_SIDES, PLAY_ZONES, canHandle, isBasicLandCard, scryfallImage,
+  AREA_TEXT_MAX, END_STEP_MS, LIBRARY_TOP, MAX_AREAS, MAX_DIE_SIDES, PLAY_ZONES, TURN_TIMER_MINUTES, canHandle, isBasicLandCard, scryfallImage,
   type EndStep, type FinishVote, type LiveTable, type LogPart, type PlayPlacement, type PlayZone, type RestartVote, type TableArea, type TableCard,
   type TableEvent, type TableLogEntry, type TablePlayer, type TableSleeve, type TableView,
 } from '../../utils/play'
+import { commanderIdentityName } from '../../utils/deckLinks'
 import { normalizeGameComment } from '../../utils/gameComments'
 import { formatPlayerName } from '../../utils/playerNames'
+import { beforeAction, finalTally, tallyAction, tallyChanges, tallyCommanderRemoval, type PlayerTally, type TallyState } from './playTally'
 
 export type TablePrefs = { playmat: string, tapLeft: boolean, manualLands: boolean, sleeve?: TableSleeve }
-export type ImportedCard = Pick<TableCard, 'name' | 'image' | 'backImage' | 'text' | 'typeLine' | 'tokens' | 'commander'> & { name: string }
+export type ImportedCard = Pick<TableCard, 'name' | 'image' | 'backImage' | 'text' | 'typeLine' | 'tokens' | 'commander' | 'foil'> & { name: string }
 export type LiveCard = TableCard & { name: string }
 type Seat = Omit<TablePlayer, 'handCount' | 'libraryCount'> & {
   commanderName: string
@@ -51,6 +53,8 @@ export type TableStats = {
   drawn: Record<string, number>
   // By commander card id.
   commanders: Record<string, CommanderClock>
+  // Turns, life, spells and more per player (server/utils/playTally). Older tables have none.
+  tally?: TallyState
 }
 
 export type PlayTable = {
@@ -82,6 +86,10 @@ export type PlayTable = {
   reveals?: HandReveal[]
   // Hand cards marked by a player the hand was shown to: card id → that player's key.
   marks?: Record<string, string>
+  // The turn timer's limit in minutes; none: the table plays without one.
+  turnTimer?: number
+  // When the current turn began, for the turn timer: the turn it belongs to, by player and number.
+  turnClock?: { key: string, turn: number, at: number }
 }
 type HandReveal = { by: string, to: string, cards: string[] }
 
@@ -280,9 +288,11 @@ function trackStats(table: PlayTable, now = Date.now()) {
     const zone = running && owner && !owner.conceded ? card.zone : null
     const clock = stats.commanders[card.id] ??= { zone, since: stats.playedMs, ms: {} }
     if (clock.zone) clock.ms[clock.zone] = (clock.ms[clock.zone] ?? 0) + Math.max(0, stats.playedMs - clock.since)
+    if (clock.zone === 'battlefield' && zone && zone !== 'battlefield') tallyCommanderRemoval(table, card.owner)
     clock.zone = zone
     clock.since = stats.playedMs
   }
+  tallyChanges(table, running)
 }
 
 function countDraw(table: PlayTable, seat: Seat) {
@@ -298,6 +308,8 @@ export type CommanderGameStats = {
   // Commander damage on each player's counters at the end, by player key.
   damageTo: Array<{ key: string, amount: number }>
   damageDealt: number
+  // Times it was cast, as its commander tax counter stood at the end.
+  casts: number
 }
 export type PlayerGameStats = {
   cardsDrawn: number | null
@@ -305,7 +317,7 @@ export type PlayerGameStats = {
   // 1 for the player who took the first turn, then on around the table; null if unknown.
   turnOrder: number | null
   commanders: CommanderGameStats[]
-}
+} & Partial<PlayerTally> & { mulligans?: number }
 
 // The game's statistics as they stand at the end. The game ends when one player was left in
 // it, or otherwise with the last action anyone took. Reads the table without changing it.
@@ -334,8 +346,12 @@ export function finalPlayStats(table: PlayTable, now = Date.now()) {
       const damageTo = table.players.flatMap(player => (player.damage[commander.id] ?? 0) > 0
         ? [{ key: player.key, amount: player.damage[commander.id]! }]
         : [])
-      return { name: commander.name, zoneMs, damageTo, damageDealt: damageTo.reduce((sum, entry) => sum + entry.amount, 0) }
+      return {
+        name: commander.name, zoneMs, damageTo, damageDealt: damageTo.reduce((sum, entry) => sum + entry.amount, 0),
+        casts: card?.casts ?? 0,
+      }
     }),
+    ...finalTally(table, seat.key),
   }]))
   return {
     game: {
@@ -600,7 +616,8 @@ export function viewPlayTable(
     kept: seat?.kept ?? true,
     players: table.players.map(player => ({
       key: player.key, name: shown(player.name), life: player.life, damage: player.damage,
-      commanders: player.commanders, mulligans: player.mulligans, conceded: player.conceded,
+      commanders: player.commanders, commanderName: commanderIdentityName(player.commanderName),
+      mulligans: player.mulligans, conceded: player.conceded,
       online: audience.online.has(player.key),
       playmat: player.playmat,
       tapLeft: player.tapLeft,
@@ -632,7 +649,25 @@ export function viewPlayTable(
     ...(revealed.length ? { revealed } : {}),
     ...(shownTo.length ? { shownTo } : {}),
     ...(Object.keys(marks).length ? { marks } : {}),
+    ...(table.turnTimer && table.turnClock ? { turnTimer: { minutes: table.turnTimer, elapsedMs: Math.max(0, Date.now() - table.turnClock.at) } } : {}),
   }
+}
+
+// ── Turn clock ──────────────────────────────────────────────────────────────
+
+// Starts the clock whenever the turn has moved on: passed, conceded away, rolled for, restarted.
+// Called before the table is shown, so every way the turn changes is caught in one place.
+export function syncTurnClock(table: PlayTable, now = Date.now()) {
+  const key = table.players[table.turnIndex]?.key
+  if (!key) return
+  const clock = table.turnClock
+  if (clock?.key !== key || clock.turn !== table.turnNumber) table.turnClock = { key, turn: table.turnNumber, at: now }
+}
+
+// The current turn counts again from now: the table was empty, or the timer was just turned on.
+export function restartTurnClock(table: PlayTable, now = Date.now()) {
+  table.turnClock = undefined
+  syncTurnClock(table, now)
 }
 
 // A game is still running while at least two players are in it.
@@ -812,10 +847,14 @@ export function finishEndStep(table: PlayTable) {
 
 // online: the players who have the table open right now, for the restart vote.
 export function applyTableAction(table: PlayTable, actorKey: string, payload: unknown, online = new Set<string>()): boolean {
+  const seat = table.players.find(player => player.key === actorKey)
+  const before = seat && beforeAction(table, seat, payload)
   const applied = applyAction(table, actorKey, payload, online)
   if (applied) {
     tidyReveals(table)
     trackStats(table)
+    // Counted for the game's statistics while it runs (server/utils/playTally).
+    if (seat && before && table.stats?.endedAt === undefined) tallyAction(table, seat, payload, before)
   }
   return applied
 }
@@ -1061,6 +1100,16 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
       const rest = reveals.filter(reveal => reveal.by !== action.by || reveal.to !== action.to || (seat.key !== reveal.by && seat.key !== reveal.to))
       if (rest.length === reveals.length) return false
       table.reveals = rest
+      return true
+    }
+    case 'turnTimer': {
+      const minutes = action.minutes
+      if (minutes !== 0 && !TURN_TIMER_MINUTES.includes(minutes as typeof TURN_TIMER_MINUTES[number])) return false
+      if ((table.turnTimer ?? 0) === minutes) return false
+      // Turned on mid-turn, the clock starts now rather than holding the turn to time already spent.
+      if (!table.turnTimer) restartTurnClock(table)
+      table.turnTimer = (minutes as number) || undefined
+      logEvent(table, seat, minutes ? `set a turn timer of ${minutes} minutes` : 'turned the turn timer off')
       return true
     }
     case 'markHandCard': {

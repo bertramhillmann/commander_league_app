@@ -47,7 +47,8 @@ export default defineEventHandler(async (event) => {
   const cards = tradable
     .map((name) => owned.get(cardNameKey(name)))
     .filter((card): card is NonNullable<typeof card> => Boolean(card))
-    .map((card) => ({ name: card.name, ...(card.printing ? { printing: card.printing } : {}) }))
+    // Foil only when every copy the holder has is foil (else the non-foil copy moves first).
+    .map((card) => ({ name: card.name, ...(card.printing ? { printing: card.printing } : {}), ...(card.quantity > 0 && card.foil >= card.quantity ? { foil: true } : {}) }))
   if (cards.length === 0) {
     throw createError({ statusCode: 404, statusMessage: `${holder.name} does not own ${tradable.length === 1 ? 'this card' : 'these cards'}` })
   }

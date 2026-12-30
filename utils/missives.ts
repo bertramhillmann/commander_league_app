@@ -9,12 +9,16 @@ export const MISSIVE_PAGES: Partial<Record<MissiveType, { path: string, label: s
   'shop.return-reviewed': { path: '/shop?view=history', label: 'Open shop history' },
   'date.reminder': { path: '/dates', label: 'Open dates' },
   'season.started': { path: '/dates', label: 'Open dates' },
+  'game-night.reminder': { path: '/dates', label: 'Open events' },
   'prize-pool.reminder': { path: '/statistics', label: 'Open prize pool' },
   'looster.witness-requested': { path: '/shop', label: 'Open the shop to confirm' },
   'looster.witness-reviewed': { path: '/shop?view=history', label: 'Open shop history' },
   'placement.changed': { path: '/statistics', label: 'Open standings' },
   'game.submitted': { path: '/gameList', label: 'Review the game' },
   'game.reviewed': { path: '/gameList', label: 'Open games' },
+  // The wantlist is a view inside the cardpool page (no URL of its own).
+  'wantlist.gained': { path: '/cardpool', label: 'Open your cardpool' },
+  'play.open-lobby': { path: '/play', label: 'Open Play' },
 }
 
 /** Where a notification about a pod invitation leads. */
@@ -24,8 +28,10 @@ export const PLAY_PATH = '/play'
 export const PUSH_CATEGORIES = [
   // Pods are not a missive: sent by server/utils/push pushInvitation, the only thing browsers get as well.
   { id: 'invitations', label: 'Invitations', hint: 'Someone invites you to a pod while you are away, or to the Discord server', byDefault: true },
+  // Unlike invitations, a missive, and only for players who turn it on: it goes to everyone.
+  { id: 'openLobbies', label: 'Open lobbies', hint: 'Someone opens a lobby that anyone can join', byDefault: false },
   { id: 'trades', label: 'Trades', hint: 'Requests, offers, comments and confirmations', byDefault: true },
-  { id: 'events', label: 'Events', hint: 'Drafts, sealed events, season starts and ends', byDefault: true },
+  { id: 'events', label: 'Events', hint: 'Drafts, sealed events, season starts and ends, game nights you registered for', byDefault: true },
   { id: 'placement', label: 'Placement changes', hint: 'You move up or down in the standings', byDefault: true },
   { id: 'admin', label: 'Admin notes', hint: 'Announcements and decisions about your cards, returns and paper games', byDefault: true },
   { id: 'loosters', label: 'Looster witnesses', hint: 'You are asked as a witness, or yours has answered', byDefault: true },
@@ -42,6 +48,7 @@ export const PUSH_CATEGORY_OF: Record<MissiveType, PushCategory> = {
   'trade.updated': 'trades',
   'date.reminder': 'events',
   'season.started': 'events',
+  'game-night.reminder': 'events',
   'placement.changed': 'placement',
   'discord.invited': 'invitations',
   announcement: 'admin',
@@ -54,6 +61,10 @@ export const PUSH_CATEGORY_OF: Record<MissiveType, PushCategory> = {
   'shop.return-requested': 'adminWork',
   'game.submitted': 'adminWork',
   'game.reviewed': 'admin',
+  'wantlist.gained': 'trades',
+  'cross-trade.created': 'trades',
+  'cross-trade.updated': 'trades',
+  'play.open-lobby': 'openLobbies',
 }
 
 /** The stored choices, with the default for every category the player has not touched. */
@@ -66,11 +77,13 @@ export function resolvePushPreferences(stored: Partial<Record<string, unknown>> 
 
 /**
  * Android notification channels, created by the app (composables/usePushNotifications).
- * Reminders are written soon after midnight, so theirs makes no sound.
+ * Reminders are written soon after midnight, so theirs makes no sound; the game night
+ * reminder comes at 11:00 and sounds like any missive.
  */
 export const PUSH_CHANNELS = { default: 'missives', quiet: 'reminders' } as const
 
 export function pushChannelOf(type: MissiveType) {
+  if (type === 'game-night.reminder') return PUSH_CHANNELS.default
   const category = PUSH_CATEGORY_OF[type]
   return category === 'events' || category === 'prizePool' ? PUSH_CHANNELS.quiet : PUSH_CHANNELS.default
 }

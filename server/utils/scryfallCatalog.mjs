@@ -59,19 +59,44 @@ export async function initializeCatalog(db) {
   )
   await db.collection('scryfalljobs').createIndex({ nextAt: 1 })
   await db.collection('scryfallprintings').createIndex({ nextAt: 1 })
+  // Entries saved before prices were kept: the next cycle downloads the bulk file again.
+  if (await db.collection('scryfallcards').findOne({}) && !await db.collection('scryfallcards').findOne({ prices: { $exists: true } })) {
+    await db.collection('scryfallstate').updateOne({ _id: 'bulk' }, { $set: { nextAt: new Date() } }, { upsert: true })
+  }
 }
 
 export async function lookupCards(db, identifiers) {
+  const byKey = await matchCatalog(db, identifiers)
+  return identifiers.map(item => byKey.get(cardKey(item))?.card ?? null)
+}
+
+/**
+ * Each card's euro price (Cardmarket's trend, as Scryfall has it from the daily bulk file),
+ * found as lookupCards finds the card: the printing by id, else by set and name, else the
+ * preferred printing of the name. The non-foil price, the foil one for foil-only printings;
+ * an identifier with `foil: true` gets the foil price instead (the non-foil one when there is
+ * no foil price). null where the catalog has no price.
+ */
+export async function lookupCardPrices(db, identifiers) {
+  const byKey = await matchCatalog(db, identifiers)
+  return identifiers.map(item => {
+    const prices = byKey.get(cardKey(item))?.prices
+    return item.foil ? prices?.eur_foil ?? prices?.eur ?? null : prices?.eur ?? prices?.eur_foil ?? null
+  })
+}
+
+async function matchCatalog(db, identifiers) {
   const catalog = db.collection('scryfallcards')
   const ids = identifiers.flatMap(item => item.id ? [normalize(item.id)] : [])
   const names = [...new Set(identifiers.flatMap(item => item.id ? [] : [normalize(item.name)]))]
-  if (!identifiers.length) return []
+  if (!identifiers.length) return new Map()
   const keys = [...new Set(identifiers.map(cardKey))]
   const matches = await catalog.aggregate([
     { $match: { $or: [{ _id: { $in: ids } }, { names: { $in: names } }] } },
     { $sort: { preferred: -1, released: -1, _id: 1 } },
     { $project: {
       card: 1,
+      prices: 1,
       keys: { $concatArrays: [
         [{ $concat: ['id:', '$_id'] }],
         { $map: { input: '$names', as: 'name', in: { $concat: [':', '$$name'] } } },
@@ -80,10 +105,9 @@ export async function lookupCards(db, identifiers) {
     } },
     { $unwind: '$keys' },
     { $match: { keys: { $in: keys } } },
-    { $group: { _id: '$keys', card: { $first: '$card' } } },
+    { $group: { _id: '$keys', card: { $first: '$card' }, prices: { $first: '$prices' } } },
   ]).toArray()
-  const byKey = new Map(matches.map(result => [result._id, result.card]))
-  return identifiers.map(item => byKey.get(cardKey(item)) ?? null)
+  return new Map(matches.map(result => [result._id, { card: result.card, prices: result.prices }]))
 }
 
 export async function queueMissingCards(db, identifiers, cards) {
@@ -260,6 +284,12 @@ export async function setCoverArt(db, code) {
   }
 }
 
+// Scryfall gives prices as strings; a missing or broken one is null.
+const euro = value => {
+  const price = Number(value ?? Number.NaN)
+  return Number.isFinite(price) && price >= 0 ? price : null
+}
+
 async function saveCards(db, records) {
   if (!records.length) return
   await db.collection('scryfallcards').bulkWrite(records.map(card => ({
@@ -267,6 +297,7 @@ async function saveCards(db, records) {
       filter: { _id: card.id },
       update: { $set: {
         card: compactCard(card),
+        prices: { eur: euro(card.prices?.eur), eur_foil: euro(card.prices?.eur_foil) },
         names: cardNames(card),
         released: card.released_at ?? '',
         playable: isPlayablePrinting(card),

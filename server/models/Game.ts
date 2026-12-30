@@ -11,6 +11,8 @@ export interface IGameCommanderStats {
   /** Commander damage it had dealt by the end, per player hit. */
   damageTo: { player: string, amount: number }[]
   damageDealt: number
+  /** Times it was cast (its commander tax counter at the end); games recorded before it have none. */
+  casts?: number | null
 }
 
 export interface IGamePlayerPlayStats {
@@ -23,6 +25,28 @@ export interface IGamePlayerPlayStats {
    */
   turnOrder?: number | null
   commanders: IGameCommanderStats[]
+  // Counted by the table while the game ran (server/utils/playTally). Games recorded before it,
+  // and games whose counting began mid-game, have none.
+  mulligans?: number | null
+  /** Turns taken, and the play time spent on them in total and on the longest one. */
+  turnsTaken?: number | null
+  turnMs?: number | null
+  longestTurnMs?: number | null
+  /** Life lost and gained, commander damage included; biggestHit: most life lost in one change. */
+  lifeLost?: number | null
+  lifeGained?: number | null
+  biggestHit?: number | null
+  lowestLife?: number | null
+  /** Cards put from hand or command zone onto the stack or battlefield, lands apart. */
+  spellsCast?: number | null
+  landsPlayed?: number | null
+  tokensCreated?: number | null
+  /** Cards looked at by scry and surveil. */
+  cardsLooked?: number | null
+  /** Library searches, fetching a basic land included. */
+  searches?: number | null
+  /** Times one of the player's commanders left the battlefield. */
+  commanderRemovals?: number | null
 }
 
 export interface IGamePlayStats {
@@ -93,9 +117,16 @@ const CommanderStatsSchema = new Schema<IGameCommanderStats>(
       default: [],
     },
     damageDealt: { type: Number, default: 0 },
+    casts: { type: Number, default: null },
   },
   { _id: false }
 )
+
+// The table's per-player counts (see IGamePlayerPlayStats); null for games without them.
+const TALLY_FIELDS = [
+  'mulligans', 'turnsTaken', 'turnMs', 'longestTurnMs', 'lifeLost', 'lifeGained', 'biggestHit', 'lowestLife',
+  'spellsCast', 'landsPlayed', 'tokensCreated', 'cardsLooked', 'searches', 'commanderRemovals',
+] as const
 
 const PlayerPlayStatsSchema = new Schema<IGamePlayerPlayStats>(
   {
@@ -103,6 +134,7 @@ const PlayerPlayStatsSchema = new Schema<IGamePlayerPlayStats>(
     graveyardSize: { type: Number, default: 0 },
     turnOrder: { type: Number, default: null },
     commanders: { type: [CommanderStatsSchema], default: [] },
+    ...Object.fromEntries(TALLY_FIELDS.map(field => [field, { type: Number, default: null }])),
   },
   { _id: false }
 )

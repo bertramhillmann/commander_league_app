@@ -19,6 +19,8 @@
     :title="title"
     :aria-selected="selected || undefined"
     :aria-disabled="blocked || undefined"
+    @pointermove="onFoilMove"
+    @pointerleave="onFoilLeave"
   >
     <!-- Copies: darker cards fanned out behind the face -->
     <span
@@ -45,6 +47,7 @@
         <span v-if="entry.typeLine" class="card-tile__type">{{ entry.typeLine }}</span>
         <span v-else-if="entry.missing" class="card-tile__type">Not found on Scryfall</span>
       </div>
+      <UIFoilSheen v-if="entry.foil && entry.imageUrl" tilted />
 
       <span v-if="label" class="card-tile__label">{{ label }}</span>
       <span v-if="selected" class="card-tile__check" aria-hidden="true">✓</span>
@@ -118,6 +121,11 @@ const props = withDefaults(defineProps<{
   deckCards: undefined,
 })
 
+// A foil card turns a little towards the mouse (the face, so the tile's layout stays put).
+const foilTilt = useFoilTilt({ tilt: true, target: '.card-tile__face' })
+const onFoilMove = (event: PointerEvent) => { if (props.entry.foil && !props.blocked) foilTilt.onPointerMove(event) }
+const onFoilLeave = (event: PointerEvent) => { if (props.entry.foil) foilTilt.onPointerLeave(event) }
+
 // Two layers at most: enough to read as a stack, the badge carries the number.
 const stackDepth = computed(() => {
   if (!props.showQuantity) return 0
@@ -163,12 +171,9 @@ $slot-color: #c79bff;
   box-shadow: 0 6px 14px -8px rgba(0, 0, 0, 0.9);
   transition: outline-color $transition-fast, box-shadow $transition-fast;
 
-  .card-tile--foil &::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(125deg, transparent 30%, rgba(255, 255, 255, 0.14) 45%, transparent 60%);
-    pointer-events: none;
+  // The tilt turns the face; it eases back when the mouse leaves.
+  .card-tile--foil & {
+    transition: outline-color $transition-fast, box-shadow $transition-fast, transform 200ms ease-out;
   }
 
   .card-tile--in-deck & {

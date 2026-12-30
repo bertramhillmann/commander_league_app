@@ -69,6 +69,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: string], submit: [] }>()
 const MAX_OPTIONS = 6
 
 const { user, isAdmin } = useAuth()
+const tablePod = useTablePod()
 const { cardpoolChange } = useRealtimeNotifications()
 
 const listId = `${useId()}-options`
@@ -181,7 +182,7 @@ const options = computed<Option[]>(() => {
       .map((player) => ({ value: player.displayName, label: player.displayName }))
   }
   if (current.side === 'commands') {
-    return chatCommands(isAdmin.value)
+    return chatCommands(isAdmin.value, Boolean(tablePod.value))
       .filter((command) => command.name.startsWith(current.query))
       // The one written in full first: "@ticket" before "@tickets".
       .sort((left, right) => Number(right.name === current.query) - Number(left.name === current.query))

@@ -588,6 +588,9 @@
       </div>
     </section>
 
+    <!-- Records from the online table; shown once the league has 10 table games (utils/tableStats). -->
+    <StatisticsTableStatCards :viewer="loggedInPlayerName" @open-game="openGameModal" />
+
     <CommandersTopCommander v-if="showHighlights" @open-game="openGameModal" />
 
     <section v-if="showHighlights && commanderMmrChartData.series.length > 0" class="dashboard__perf-section">

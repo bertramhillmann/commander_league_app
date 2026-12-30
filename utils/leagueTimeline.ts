@@ -1,3 +1,4 @@
+import type { GameNight } from '~/utils/gameNights'
 import { draftKindLabel, type DraftEvent, type FreeDate } from '~/utils/leagueEvents'
 import {
   buildLeagueSeasonRanges,
@@ -173,12 +174,14 @@ export type TimelineEntry = TimelineEntryBase & (
   | { kind: 'free', event: FreeDate }
   /** The last day new players can play their first counting game; `hint`: how long they have. */
   | { kind: 'deadline', title: string, hint: string }
+  /** A game night a player proposed: not an official event (utils/gameNights). */
+  | { kind: 'game-night', night: GameNight }
 )
 
-const KIND_ORDER: Record<TimelineEntry['kind'], number> = { start: 0, today: 1, draft: 2, free: 3, deadline: 4, end: 5 }
+const KIND_ORDER: Record<TimelineEntry['kind'], number> = { start: 0, today: 1, draft: 2, free: 3, 'game-night': 4, deadline: 5, end: 6 }
 
 /** Every dated entry in order, with today between them. Undated drafts are left out. */
-export function buildLeagueTimeline(settings: CalendarSettings, now: number): TimelineEntry[] {
+export function buildLeagueTimeline(settings: CalendarSettings, now: number, gameNights: readonly GameNight[] = []): TimelineEntry[] {
   const today = dayOf(now)
   const base = (id: string, date: string, lastDay = date): TimelineEntryBase => ({
     id,
@@ -217,6 +220,9 @@ export function buildLeagueTimeline(settings: CalendarSettings, now: number): Ti
   settings.dates.freeDates.forEach((event, index) => {
     entries.push({ ...base(`free-${event.id || index}`, event.date, event.endDate || event.date), kind: 'free', event })
   })
+  for (const night of gameNights) {
+    entries.push({ ...base(`game-night-${night.id}`, night.date), kind: 'game-night', night })
+  }
   const until = settings.joining?.firstGameUntil
   if (until) {
     entries.push({ ...base('first-game-until', until), kind: 'deadline', title: 'Last day for new players', hint: joinWindowText(settings, now) })

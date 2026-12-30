@@ -41,7 +41,8 @@ export async function resolveQuickTradeCards(player: { name: string, nameKey: st
     if (count > card.quantity) {
       throw createError({ statusCode: 409, statusMessage: `${isMe ? 'You only have' : `${player.name} only has`} ${card.quantity}× ${card.name}` })
     }
-    return { name: card.name, ...(card.printing ? { printing: card.printing } : {}) }
+    // Foil only when every copy the player has is foil (else the non-foil copy moves first).
+    return { name: card.name, ...(card.printing ? { printing: card.printing } : {}), ...(card.foil >= card.quantity ? { foil: true } : {}) }
   })
 }
 

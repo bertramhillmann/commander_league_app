@@ -9,6 +9,7 @@ import { normalizeEuroPrice, parsePurchaseDate, validateAndCanonicalizeOptionalC
 import { formatPlayerName } from '~/utils/playerNames'
 import { assertStandardSet } from '../../utils/standardSetRestriction'
 import { resolveLoosterCost } from '../../utils/loosterCost'
+import { saveLoosterPullValue } from '../../utils/loosterValues'
 
 type PurchaseImportEntry = {
   player?: string
@@ -101,6 +102,7 @@ export default defineEventHandler(async (event) => {
 
     if (cards.length > 0) {
       await syncPurchaseCards(playerName, purchaseId.toString(), cards, (name) => loosterCardPrinting(name, [], set))
+      await saveLoosterPullValue(purchaseId)
     }
 
     importedCount += 1

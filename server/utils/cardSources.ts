@@ -1,9 +1,11 @@
+import { saveLoosterPullValue } from './loosterValues'
 import mongoose from 'mongoose'
 import { Player } from '../models/Player'
 import { Settings } from '../models/Settings'
 import { cardCatalogDatabase, enqueueCardNames } from './cardCatalog'
 import { mutateCardpool, pinCardpoolPrintings } from './cardpoolCards'
 import { ensurePlayerExists, formatCardName } from './playerData'
+import { notifyWantedCardsGained } from './wantlistAlerts'
 import { countLogCards, recordAdminLog } from './adminLog'
 import { assertNotDraftLocked, assertStandardSet, loadDraftLockedSets, standardSetsOnly } from './standardSetRestriction'
 import { chosenDisplay, loadStarterSettings } from './starterDisplay'
@@ -211,6 +213,7 @@ async function addAllowedCards(playerName: string, cards: SourcedCard[], choice:
         { _id: player._id, 'purchases._id': choice.purchaseId },
         { $push: { 'purchases.$.cards': { $each: names }, 'purchases.$.cardPrintings': { $each: printings } } },
       )
+      if (choice.purchaseId) await saveLoosterPullValue(choice.purchaseId)
     }
   }
 
@@ -226,7 +229,7 @@ async function addAllowedCards(playerName: string, cards: SourcedCard[], choice:
       ...(choice.kind === 'looster' ? { purchaseId: choice.purchaseId } : {}),
     })))
     try {
-      await mutateCardpool(player, (current) => {
+      const { gained } = await mutateCardpool(player, (current) => {
         if (!display) return [...current, ...records]
         // Room left in the display: copies past it are flagged for an admin.
         const room = Math.max(0, display.expectedCards - current.filter((card) => card.source === 'initial').length)
@@ -234,6 +237,8 @@ async function addAllowedCards(playerName: string, cards: SourcedCard[], choice:
         overshoot = next.slice(room)
         return [...current, ...next]
       })
+      const opened = choice.kind === 'initial' || choice.kind === 'draft' || choice.kind === 'looster'
+      void notifyWantedCardsGained(player, gained, opened ? 'opened' : 'added', new mongoose.Types.ObjectId().toString())
     } catch (error) {
       // The cards did not go in: the booster is not used up.
       if (eventSet) await giveBackEventSetBooster(player._id, eventSet.eventId)

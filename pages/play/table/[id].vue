@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import {
-  AREA_TEXT_MAX, CARD_BACK_IMAGE, MIN_RECORDED_PLAYERS, TABLE_FELTS, LIBRARY_TOP, PLAY_ZONES, PT_COUNTERS, canHandle, formatCounter, isLandCard, landOrder, landSlots,
-  type CardToken, type LogPart, type PlayEvent, type PlayPlacement, type PlayZone, type TableAction, type TableArea, type TableCard,
-  type TableEvent, type TableFelt, type TablePlayer, type TableSleeve, type TableView,
+  AIMED_EMOTES, AREA_TEXT_MAX, CARD_BACK_IMAGE, MIN_RECORDED_PLAYERS, TABLE_FELTS, LIBRARY_TOP, PLAY_ZONES, PT_COUNTERS, canHandle, formatCounter, isLandCard, landOrder, landSlots,
+  type CardToken, type CursorSpot, type EmoteRequest, type LogPart, type PlayEvent, type PlayPlacement, type PlayZone, type TableAction, type TableArea, type TableCard,
+  type TableEmote, type TableEvent, type TableFelt, type TablePlayer, type TableSleeve, type TableView,
 } from '~/utils/play'
 import { fetchCardByName, getCardImageUrl } from '~/services/scryfallService'
 import { vDraggablePanel } from '~/composables/useDraggablePanel'
@@ -40,6 +40,8 @@ const { connected, send } = usePlaySocket({
   receive(event) {
     if (event.type === 'cursor') {
       cursorLayer.value?.receive(event)
+    } else if (event.type === 'emote') {
+      receiveEmote(event)
     } else if (event.type === 'table') {
       // Passing first asks the others about the end step: nothing is being saved yet.
       if (state.value?.savedAt !== event.state.savedAt || event.state.endStep) savingTurn.value = false
@@ -81,6 +83,7 @@ const { connected, send } = usePlaySocket({
     // Whoever was pointing will point again once the table is back.
     cursorLayer.value?.clear()
     cursorShare.reset()
+    emoteLayer.value?.clear()
   },
 })
 
@@ -193,6 +196,20 @@ const savedTime = computed(() => state.value?.savedAt
   : '')
 // Watching without a seat: everything public is shown, nothing can be changed.
 const spectating = computed(() => Boolean(state.value?.spectator))
+// The chat's @stakes: what this game is worth to you.
+const tablePod = useTablePod()
+const podKey = computed(() => self.value && !spectating.value
+  ? JSON.stringify({
+      you: self.value.name,
+      seats: players.value.map(player => ({
+        name: player.name,
+        commander: player.commanderName || player.commanders.map(commander => commander.name).join(' / '),
+      })),
+    })
+  : '')
+// Only when the seats change, not with every life point.
+watch(podKey, key => { tablePod.value = key ? JSON.parse(key) : null }, { immediate: true })
+onBeforeUnmount(() => { tablePod.value = null })
 // Opponents in turn order, starting with the player after you, so they sit around the table as seated.
 const opponents = computed(() => {
   const seat = players.value.findIndex(player => player.key === you.value)
@@ -403,6 +420,8 @@ const soundVolume = ref(0.6)
 // The soundtrack, once there is one: on unless you turn it off, at its own volume.
 const music = ref(true)
 const musicVolume = ref(0.4)
+// The others' emotes and pings: shown unless you hide them.
+const showEmotes = ref(true)
 const VIEW_KEY = TABLE_VIEW_KEY
 onMounted(() => {
   try {
@@ -413,16 +432,17 @@ onMounted(() => {
     if (typeof saved.sounds === 'boolean') sounds.value = saved.sounds
     if (typeof saved.soundVolume === 'number' && saved.soundVolume >= 0 && saved.soundVolume <= 1) soundVolume.value = saved.soundVolume
     if (typeof saved.music === 'boolean') music.value = saved.music
+    if (typeof saved.emotes === 'boolean') showEmotes.value = saved.emotes
     if (typeof saved.musicVolume === 'number' && saved.musicVolume >= 0 && saved.musicVolume <= 1) musicVolume.value = saved.musicVolume
     if (Array.isArray(saved.expandedSeats)) expandedSeats.value = saved.expandedSeats.filter((key: unknown) => typeof key === 'string').slice(0, 50)
   } catch {
     // Unreadable settings fall back to the defaults.
   }
 })
-watch([felt, showMats, turnOpponents, expandedSeats, sounds, soundVolume, music, musicVolume], () => {
+watch([felt, showMats, turnOpponents, expandedSeats, sounds, soundVolume, music, musicVolume, showEmotes], () => {
   localStorage.setItem(VIEW_KEY, JSON.stringify({
     felt: felt.value, showMats: showMats.value, turnOpponents: turnOpponents.value, expandedSeats: expandedSeats.value, sounds: sounds.value, soundVolume: soundVolume.value,
-    music: music.value, musicVolume: musicVolume.value,
+    music: music.value, musicVolume: musicVolume.value, emotes: showEmotes.value,
   }))
 })
 function setCompact(player: TablePlayer, compact: boolean) {
@@ -1015,6 +1035,8 @@ function zoom(event: WheelEvent) {
 function startPan(event: PointerEvent) {
   const target = event.target as Element
   leftClick = undefined
+  // A middle click that does not drag pings the spot; a middle drag still pans.
+  middleClick = event.button === 1 ? { x: event.clientX, y: event.clientY, pointer: event.pointerId } : undefined
   // Drawing an area: left-drag on your own empty battlefield.
   if (event.button === 0 && nodeMode.value) {
     if (canPlay.value && target.closest('.seat--self .seat__field') && !target.closest('.table-card, button, input, select, textarea, a')) startNode(event)
@@ -1069,6 +1091,10 @@ function stopPan(event?: PointerEvent) {
   if (click && event?.type === 'pointerup' && still(click.x, click.y) && !(event.shiftKey || event.ctrlKey || event.metaKey)) clearSelection()
   // A right-drag that moved the board opens no menu where it ends.
   if (event && pan?.pointer === event.pointerId && event.button === 2 && !still(pan.startX, pan.startY)) blockNextMenu()
+  if (event?.type === 'pointerup' && event.button === 1 && middleClick?.pointer === event.pointerId && still(middleClick.x, middleClick.y)) {
+    ping(cursorShare.spotOf(event.clientX, event.clientY))
+  }
+  middleClick = undefined
   leftClick = undefined
   pan = undefined
   panning.value = false
@@ -2024,15 +2050,75 @@ function closeMenu() {
 
 const { openChat } = useChat()
 const { presenceOf } = usePlayerPresence()
-const playerMenu = reactive({ player: '', x: 0, y: 0 })
+const playerMenu = reactive({ player: '', key: '', x: 0, y: 0 })
 const playerMenuItems = computed<CardMenuItem[]>(() => [{
   key: 'chat', label: 'Chat', icon: '❝',
   hint: playerMenu.player && presenceOf(playerMenu.player) === 'offline' ? 'Offline: messages cannot arrive now' : undefined,
-}])
+}, ...(self.value && !spectating.value
+  ? Object.entries(AIMED_EMOTES)
+    // Hurrying someone only makes sense while it is their move.
+    .filter(([emote]) => emote !== 'hurry' || state.value?.turn === playerMenu.key)
+    .map(([emote, { icon, label }]) => ({ key: `emote:${emote}`, label, icon, disabled: !connected.value }))
+  : [])])
 
 function openPlayerMenu(player: TablePlayer, event: MouseEvent) {
   closeMenu()
-  Object.assign(playerMenu, { player: player.name, x: event.clientX, y: event.clientY })
+  emoteTrayOpen.value = false
+  Object.assign(playerMenu, { player: player.name, key: player.key, x: event.clientX, y: event.clientY })
+}
+
+function selectPlayerMenu(item: string) {
+  if (item === 'chat') return openChat(playerMenu.player)
+  const emote = item.startsWith('emote:') ? item.slice(6) : ''
+  if (Object.hasOwn(AIMED_EMOTES, emote)) sendEmote({ emote: emote as keyof typeof AIMED_EMOTES, to: playerMenu.key })
+}
+
+// ── Table extras: emotes and the turn timer ─────────────────────────────────
+
+// Reactions at your portrait, emotes aimed at another player, pings on the table and cheers
+// from spectators. They pass through the table and are gone: nothing is saved or logged.
+const emoteLayer = ref<{ receive: (event: TableEmote) => void, clear: () => void }>()
+const emoteTrayOpen = ref(false)
+// The server drops a flood anyway; this keeps a double click from sending twice.
+const EMOTE_GAP_MS = 400
+let emotedAt = 0
+const canEmote = computed(() => connected.value && Boolean(state.value && (spectating.value || self.value)))
+
+function sendEmote(request: EmoteRequest) {
+  if (!canEmote.value || Date.now() - emotedAt < EMOTE_GAP_MS) return
+  if (send({ type: 'emote', ...request })) emotedAt = Date.now()
+}
+
+function receiveEmote(event: TableEmote) {
+  // With the others' emotes hidden you still see your own, so you know they went out.
+  if (!showEmotes.value && event.by !== you.value) return
+  emoteLayer.value?.receive(event)
+  if (event.emote === 'wait') sound.emote('wait')
+  else if (event.emote === 'ping') sound.emote('ping')
+  // A tomato is heard when it lands, not when it is thrown.
+  else if (event.emote === 'tomato') setTimeout(() => sound.emote('splat'), 900)
+  else sound.emote('pop')
+}
+
+// A middle click, or P with the pointer over the table, points everyone at that spot.
+function ping(spot: CursorSpot | null) {
+  if (spot && self.value && !spectating.value) sendEmote({ emote: 'ping', spot })
+}
+let middleClick: { x: number, y: number, pointer: number } | undefined
+
+// The turn timer is a soft limit: your own turn running past it chimes once and makes Pass
+// turn call for attention until the turn moves on; the others may nudge you.
+const turnTimer = computed(() => state.value?.turnTimer)
+const overtime = ref(false)
+watch(() => `${state.value?.turnNumber}:${state.value?.turn}:${turnTimer.value?.minutes ?? 0}`, () => { overtime.value = false })
+const canNudge = computed(() => connected.value && Boolean(self.value && !self.value.conceded && !yourTurn.value))
+function onTimeUp() {
+  if (!yourTurn.value || spectating.value) return
+  overtime.value = true
+  sound.timeUp()
+}
+function nudge() {
+  if (state.value) sendEmote({ emote: 'hurry', to: state.value.turn })
 }
 
 // ── Library menu: right-click your library ──────────────────────────────────
@@ -2145,6 +2231,7 @@ function onKey(event: KeyboardEvent) {
   if (event.key === 'Escape') {
     closeMenu()
     settingsOpen.value = false
+    emoteTrayOpen.value = false
     tokenOpen.value = false
     nodeMode.value = false
     nodeDraft.value = undefined
@@ -2169,7 +2256,9 @@ function onKey(event: KeyboardEvent) {
   if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || typing(event.target)) return
   const key = event.key.toLowerCase()
   const card = hovered.value
-  if (key === 'd') act({ type: 'draw' })
+  if (key === 'e' && canEmote.value) emoteTrayOpen.value = !emoteTrayOpen.value
+  else if (key === 'p') ping(cursorShare.current())
+  else if (key === 'd') act({ type: 'draw' })
   else if (key === 'u') act({ type: 'untap' })
   else if (key === '0') resetZoom()
   else if (key === 's' && event.shiftKey) sortField()
@@ -2311,7 +2400,7 @@ onBeforeUnmount(() => {
 <template>
   <main
     class="commander-table" :class="{ 'commander-table--settling': settling }"
-    @click="closeMenu(); settingsOpen = false" @dragend="endDrag(); cursorShare.now()"
+    @click="closeMenu(); settingsOpen = false; emoteTrayOpen = false" @dragend="endDrag(); cursorShare.now()"
   >
     <header class="table-bar">
       <NuxtLink to="/play" class="table-bar__back">‹ Play</NuxtLink>
@@ -2322,14 +2411,29 @@ onBeforeUnmount(() => {
         <strong>{{ displayName(turnPlayer?.name) }}</strong>
         <span v-if="yourTurn" class="table-bar__yours">Your turn</span>
       </div>
+      <GamesPlayTurnClock
+        v-if="state && turnTimer" :minutes="turnTimer.minutes" :elapsed-ms="turnTimer.elapsedMs" :turn-key="state.turn" :turn-number="state.turnNumber"
+        :yours="yourTurn && !spectating" :can-nudge="canNudge" :player-name="turnPlayer?.name ?? ''"
+        @nudge="nudge" @time-up="onTimeUp"
+      />
       <span v-if="spectating" class="table-bar__spectating">Spectating</span>
-      <span v-if="state?.spectators" class="table-bar__eyebrow">{{ state.spectators }} watching</span>
+      <span v-if="state?.spectators" class="table-bar__eyebrow" data-emote-spectators>{{ state.spectators }} watching</span>
 
       <p v-if="!connected && !gameOver && !deletedGame" class="table-status" role="status">Connecting to the table…</p>
       <p v-else-if="message && !finishOpen" class="table-status" role="status">{{ message }}</p>
       <span v-else-if="savedTime" class="table-bar__eyebrow">Saved {{ savedTime }}</span>
 
       <div v-if="state" class="table-bar__tools">
+        <!-- Spectators cheer from the stands; seated players have their button by their portrait. -->
+        <div v-if="spectating" class="emote-spot emote-spot--bar" @click.stop>
+          <button type="button" :aria-expanded="emoteTrayOpen" :disabled="!canEmote" title="Cheer (E)" @click="emoteTrayOpen = !emoteTrayOpen">
+            <span aria-hidden="true">☺</span>&nbsp;Cheer
+          </button>
+          <GamesPlayEmoteTray
+            v-if="emoteTrayOpen" class="emote-spot__tray" :players="players" :you="you" spectator :disabled="!canEmote"
+            @send="sendEmote" @close="emoteTrayOpen = false"
+          />
+        </div>
         <button
           type="button" class="stack-toggle" data-cursor-stack :class="{ 'stack-toggle--open': state.stackOpen, 'stack-toggle--busy': stack.length }"
           :aria-pressed="Boolean(state.stackOpen)" :disabled="!canPlay || stackLocked"
@@ -2353,7 +2457,8 @@ onBeforeUnmount(() => {
             <p>Click a graveyard, exile or your library to list it in order</p>
             <p>Click or right-click a card for actions</p>
             <p>Right-click your hand (or <kbd>⋯</kbd> beside it) to discard at random or show it to a player</p>
-            <p>Right-click another player's name or portrait to chat with them · <kbd>Enter</kbd> opens the chat</p>
+            <p>Right-click another player's name or portrait to chat with them or aim an emote at them · <kbd>Enter</kbd> opens the chat</p>
+            <p><kbd>E</kbd> emotes, then <kbd>1</kbd>–<kbd>9</kbd> · <kbd>P</kbd> or middle-click pings the spot under your pointer for everyone</p>
             <p>Drag cards between zones and seats · drag within your hand to reorder it</p>
             <p>Drag your library to move its top card · right-click it to shuffle, scry, surveil or search for a basic land</p>
             <p><kbd>Ctrl</kbd>+<kbd>C</kbd> copy the hovered card · <kbd>Ctrl</kbd>+<kbd>V</kbd> put a copy on your battlefield</p>
@@ -2374,6 +2479,7 @@ onBeforeUnmount(() => {
           <div v-if="settingsOpen" class="table-settings__body">
             <GamesPlayTableSettings
               v-model:felt="felt" v-model:showMats="showMats" v-model:turnOpponents="turnOpponents" v-model:sounds="sounds" v-model:soundVolume="soundVolume" v-model:music="music" v-model:musicVolume="musicVolume"
+              v-model:emotes="showEmotes" :turn-timer="turnTimer?.minutes ?? 0"
               :can-play="canPlay" :seated="!spectating" :turn-number="state.turnNumber"
               :events="state.events ?? []" :playmat="self?.playmat ?? ''" :tap-left="Boolean(self?.tapLeft)" :auto-lands="!self?.manualLands"
               :sleeve="self?.sleeve" :commander="(self?.commanders ?? []).map(commander => commander.name).join(' / ')"
@@ -2517,11 +2623,21 @@ onBeforeUnmount(() => {
         <section v-if="self" class="self-panel" aria-label="Your life" @click.stop>
           <header class="self-panel__head">
             <div class="self-panel__crest" :class="{ 'self-panel__crest--turn': yourTurn && !self.conceded }">
-              <PlayersPlayerPortrait class="self-panel__portrait" :name="self.name" :size="88" alt="" :tone="yourTurn ? 'gold' : 'default'" :muted="self.conceded" />
+              <PlayersPlayerPortrait class="self-panel__portrait" :data-emote-anchor="self.key" :name="self.name" :size="88" alt="" :tone="yourTurn ? 'gold' : 'default'" :muted="self.conceded" />
               <!-- One tag across the portrait's foot: what matters most right now. -->
               <span v-if="self.conceded" class="self-panel__tag">Conceded</span>
               <span v-else-if="yourTurn" class="self-panel__tag self-panel__tag--turn">On turn</span>
               <span v-else class="self-panel__tag self-panel__tag--you">You</span>
+              <div class="emote-spot emote-spot--self">
+                <button
+                  type="button" class="emote-spot__toggle" :class="{ 'emote-spot__toggle--open': emoteTrayOpen }" :aria-expanded="emoteTrayOpen"
+                  :disabled="!canEmote" aria-label="Emotes" title="Emotes (E)" @click="emoteTrayOpen = !emoteTrayOpen"
+                >☺</button>
+                <GamesPlayEmoteTray
+                  v-if="emoteTrayOpen" class="emote-spot__tray" :players="players" :you="you" :spectator="false" :disabled="!canEmote"
+                  @send="sendEmote" @close="emoteTrayOpen = false"
+                />
+              </div>
             </div>
             <div class="self-panel__who">
               <h2>{{ displayName(self.name) }}</h2>
@@ -2568,7 +2684,7 @@ onBeforeUnmount(() => {
         <!-- Its own column right of the fan, so however many cards you hold it stays in place. -->
         <div class="pass-dock">
           <button
-            type="button" class="pass-turn" :class="{ 'pass-turn--active': yourTurn && canPlay }"
+            type="button" class="pass-turn" :class="{ 'pass-turn--active': yourTurn && canPlay, 'pass-turn--overtime': overtime && yourTurn && canPlay }"
             :disabled="!canPlay || !yourTurn || endStep?.open" @click.stop="act({ type: 'pass' })"
           >
             <span class="pass-turn__label">{{ passLabel }}</span>
@@ -2797,6 +2913,7 @@ onBeforeUnmount(() => {
         ref="cursorLayer" :players="players" :you="you" :cards="allVisibleCards" :viewport="viewport"
         @lifted="remoteLifted = $event"
       />
+      <GamesPlayEmotes ref="emoteLayer" :players="players" :you="you" :viewport="viewport" />
 
       <GamesPlayIntro
         v-if="introFighters" :fighters="introFighters" :volume="introVolume" :prime="sound.prime" :stage="sound.stage"
@@ -3029,6 +3146,7 @@ onBeforeUnmount(() => {
       <figure v-if="preview" class="card-preview" :style="previewStyle">
         <img v-if="previewImage" :src="previewImage" :alt="preview.name">
         <figcaption v-else>{{ preview.name }}<p>{{ preview.text || fallbackText || preview.note }}</p></figcaption>
+        <UIFoilSheen v-if="previewImage && preview.foil" class="card-preview__sheen" />
       </figure>
     </template>
     <!-- In here, not in app.vue, so it stays under the table's popups. -->
@@ -3036,7 +3154,7 @@ onBeforeUnmount(() => {
       <UIChatWindow place="table-chat" />
       <PlayersCardpoolContextMenu
         :open="Boolean(playerMenu.player)" :title="displayName(playerMenu.player)" :items="playerMenuItems"
-        :x="playerMenu.x" :y="playerMenu.y" @select="openChat(playerMenu.player)" @close="playerMenu.player = ''"
+        :x="playerMenu.x" :y="playerMenu.y" @select="selectPlayerMenu" @close="playerMenu.player = ''"
       />
     </ClientOnly>
   </main>
@@ -3876,8 +3994,70 @@ kbd {
   50% { box-shadow: 0 0 28px 2px rgba($color-accent, 0.7), 0 8px 18px -8px rgba(0, 0, 0, 0.9); }
 }
 
+// Past the turn timer: the glow turns to a slow ember pulse.
+.commander-table button.pass-turn.pass-turn--active.pass-turn--overtime {
+  animation: pass-overtime 1.4s ease-in-out infinite;
+}
+
+@keyframes pass-overtime {
+  0%, 100% { box-shadow: 0 0 14px -2px rgba(#e5533d, 0.5), 0 8px 18px -8px rgba(0, 0, 0, 0.9); }
+  50% { box-shadow: 0 0 30px 4px rgba(#e5533d, 0.8), 0 8px 18px -8px rgba(0, 0, 0, 0.9); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .commander-table button.pass-turn.pass-turn--active { animation: none; }
+}
+
+// ── Emotes ──────────────────────────────────────────────────────────────────
+
+// Where the emote button sits; the tray opens from it.
+.emote-spot {
+  position: relative;
+}
+
+// A small round button on the corner of your portrait.
+.emote-spot--self {
+  position: absolute;
+  top: -4px;
+  right: -6px;
+  z-index: 2;
+}
+
+.commander-table button.emote-spot__toggle {
+  width: 26px;
+  height: 26px;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid rgba($color-accent, 0.55);
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #2a241a, #0b0a08);
+  color: $color-accent-light;
+  font-size: 0.95rem;
+  line-height: 1;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+  transition: transform $transition-base, border-color $transition-base;
+
+  &:hover:not(:disabled), &--open {
+    transform: scale(1.12);
+    border-color: $color-accent;
+  }
+}
+
+.emote-spot__tray {
+  position: absolute;
+  z-index: 40;
+}
+
+// Over your portrait, opening upwards and to the right of it.
+.emote-spot--self .emote-spot__tray {
+  bottom: calc(100% + 8px);
+  left: -12px;
+}
+
+// Under the top bar's button, opening downwards.
+.emote-spot--bar .emote-spot__tray {
+  top: calc(100% + 8px);
+  right: 0;
 }
 
 // Floats just above the hand while cards are selected.
@@ -4894,6 +5074,10 @@ kbd {
   img {
     display: block;
     width: 100%;
+    border-radius: 4.5%;
+  }
+
+  &__sheen {
     border-radius: 4.5%;
   }
 

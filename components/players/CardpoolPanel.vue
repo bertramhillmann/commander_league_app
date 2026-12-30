@@ -838,6 +838,7 @@ import {
   type ScryfallCard,
   type ScryfallCardIdentifier,
 } from '~/services/scryfallService'
+import { formatValueCents } from '~/utils/cardValue'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import type { WantlistResponse } from '~/utils/wantlist'
 import type { ExternalDeckCheck, ExternalDeckResult } from '~/utils/cardSourceOptions'
@@ -985,6 +986,8 @@ const scryfallCards = shallowRef(new Map<string, ScryfallCard | null>())
 const cardDataProgress = ref<{ loaded: number, total: number } | null>(null)
 /** Printings switched in this visit, until the cardpool is loaded again. */
 const printingOverrides = ref(new Map<string, CardPrinting>())
+/** Foil copy counts changed in this visit, until the cardpool is loaded again. */
+const foilOverrides = ref(new Map<string, number>())
 let cardDataRequest = 0
 
 /** Exact printing when its Scryfall id is known, else its set, else the catalog's default. */
@@ -996,6 +999,7 @@ function cardIdentifier(name: string, printing?: CardPrinting): ScryfallCardIden
 
 watch(() => props.data?.cards, async (cards) => {
   printingOverrides.value = new Map()
+  foilOverrides.value = new Map()
   if (!import.meta.client || !cards?.length) return
   const request = ++cardDataRequest
   cardDataProgress.value = { loaded: 0, total: cards.length }
@@ -1045,10 +1049,13 @@ function catalogFields(scryfall: ScryfallCard | null | undefined) {
 function toEntry(card: CardpoolResponse['cards'][number]): CardpoolEntry {
   const key = cardNameKey(card.name)
   const scryfall = scryfallCards.value.get(key)
+  const foilCopies = foilOverrides.value.get(key) ?? card.foil ?? 0
   return {
     id: key,
     name: card.name,
     quantity: card.quantity,
+    foil: foilCopies > 0,
+    foilCopies,
     reserved: card.reserved,
     inDeck: card.inDeck,
     unlimited: card.unlimited,
@@ -1469,6 +1476,8 @@ const summaryItems = computed(() => {
     { label: 'Copies', value: summary.copies },
     { label: 'Sets', value: summary.sets },
     ...(isOwner.value ? [{ label: 'In decks', value: allEntries.value.filter((entry) => usage.value.get(entry.id)?.decks.length).length }] : []),
+    // Only the owner gets the value (Cardmarket trend prices), never another player's pool.
+    ...(isOwner.value && typeof props.data?.valueCents === 'number' ? [{ label: 'Value', value: formatValueCents(props.data.valueCents) }] : []),
   ]
 })
 
@@ -1784,7 +1793,53 @@ function ownCardMenuItems(entry: CardpoolEntry): CardMenuItem[] {
   const remove: CardMenuItem | null = entry.unlimited || entry.quantity < 1
     ? null
     : { key: 'remove', label: 'Remove from cardpool…', icon: '🗑', hint: 'Admins are informed' }
-  return [...legalityMenuItems(entry), printing, ...(rename ? [rename] : []), scryfallMenuItem(entry), ...(remove ? [remove] : [])]
+  return [...legalityMenuItems(entry), printing, ...foilMenuItems(entry), ...(rename ? [rename] : []), scryfallMenuItem(entry), ...(remove ? [remove] : [])]
+}
+
+/** Foil is per copy: one copy is marked or unmarked at a time. Free basic lands have no copies to mark. */
+function foilMenuItems(entry: CardpoolEntry): CardMenuItem[] {
+  if (entry.unlimited || isChecklistEntry(entry) || entry.quantity < 1) return []
+  const foil = entry.foilCopies ?? 0
+  const several = entry.quantity > 1
+  const items: CardMenuItem[] = []
+  if (entry.quantity - foil > 0) {
+    items.push({
+      key: 'foil-on',
+      label: several ? 'Mark a copy as foil' : 'Mark as foil',
+      icon: '❖',
+      hint: several ? `${foil} of ${entry.quantity} foil` : undefined,
+      disabled: foilBusyKey.value !== null || entry.missing,
+    })
+  }
+  if (foil > 0) {
+    items.push({
+      key: 'foil-off',
+      label: several ? 'Remove foil from a copy' : 'Remove foil',
+      icon: '❖',
+      hint: several ? `${foil} of ${entry.quantity} foil` : undefined,
+      disabled: foilBusyKey.value !== null,
+    })
+  }
+  return items
+}
+
+const foilBusyKey = ref<string | null>(null)
+
+async function setFoil(entry: CardpoolEntry, foil: boolean) {
+  if (foilBusyKey.value) return
+  foilBusyKey.value = entry.id
+  try {
+    const result = await $fetch<{ foil: number }>(`/api/players/${encodeURIComponent(props.playerName)}/cardpool/foil`, {
+      method: 'PUT',
+      body: { cardName: entry.name, foil },
+    })
+    foilOverrides.value = new Map(foilOverrides.value).set(entry.id, result.foil)
+    showToast(foil ? `${entry.name} is foil now.` : `${entry.name} lost its foil.`)
+  } catch (error: any) {
+    showToast(error?.data?.statusMessage ?? 'Could not change the foil.')
+  } finally {
+    foilBusyKey.value = null
+  }
 }
 
 /** Irregular copies: admins confirm them; their owner sees that they wait. */
@@ -1818,6 +1873,8 @@ function onOwnCardAction(action: string, entry: CardpoolEntry) {
   } else if (action === 'printing') {
     printingPicker.key = entry.id
     printingPicker.error = ''
+  } else if (action === 'foil-on' || action === 'foil-off') {
+    void setFoil(entry, action === 'foil-on')
   } else if (action === 'rename') {
     openRename(entry)
   } else if (action === 'remove') {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { MAX_DIE_SIDES, PLAYMAT_MAX_LENGTH, SLEEVE_BORDERS, TABLE_FELTS, TABLE_FELT_LABELS, normalizePlaymat, type SleeveBorder, type TableAction, type TableEvent, type TableFelt, type TableSleeve } from '~/utils/play'
+import { MAX_DIE_SIDES, PLAYMAT_MAX_LENGTH, SLEEVE_BORDERS, TABLE_FELTS, TABLE_FELT_LABELS, TURN_TIMER_MINUTES, normalizePlaymat, type SleeveBorder, type TableAction, type TableEvent, type TableFelt, type TableSleeve } from '~/utils/play'
 
 const { withKnownDisplayNames } = usePlayerNames()
 
@@ -17,10 +17,13 @@ const props = defineProps<{
   // The sleeve on your card backs, saved for the commander you play here (named by commander).
   sleeve?: TableSleeve
   commander: string
+  // The table's turn limit in minutes; 0 is off.
+  turnTimer: number
 }>()
 const felt = defineModel<TableFelt>('felt', { required: true })
 const showMats = defineModel<boolean>('showMats', { required: true })
 const turnOpponents = defineModel<boolean>('turnOpponents', { required: true })
+const emotes = defineModel<boolean>('emotes', { required: true })
 const sounds = defineModel<boolean>('sounds', { required: true })
 const soundVolume = defineModel<number>('soundVolume', { required: true })
 const music = defineModel<boolean>('music', { required: true })
@@ -111,6 +114,18 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
           </button>
         </span>
       </form>
+      <div class="settings__timer">
+        <span>Turn timer</span>
+        <div class="settings__felt settings__felt--timer" role="radiogroup" aria-label="Time limit per turn">
+          <button
+            v-for="minutes in [0, ...TURN_TIMER_MINUTES]" :key="minutes" type="button" role="radio"
+            class="settings__swatch settings__swatch--plain" :class="{ 'settings__swatch--on': turnTimer === minutes }"
+            :aria-checked="turnTimer === minutes" :disabled="!canPlay"
+            @click="turnTimer !== minutes && emit('act', { type: 'turnTimer', minutes })"
+          >{{ minutes ? `${minutes} min` : 'Off' }}</button>
+        </div>
+        <small>Everyone at the table · the clock turns red, nothing passes by itself</small>
+      </div>
       <ol v-if="recent.length" class="settings__log" aria-label="Recent rolls">
         <li v-for="event in recent" :key="event.id">
           <time>{{ timeFormat.format(event.at) }}</time>
@@ -137,6 +152,10 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
       <label class="settings__check" title="Cards across the table face the players who own them, upside down to you, as when you play in paper">
         <input v-model="turnOpponents" type="checkbox">
         <span>Opponents' cards face them</span>
+      </label>
+      <label class="settings__check" title="Reactions, aimed emotes and pings from the others at the table">
+        <input v-model="emotes" type="checkbox">
+        <span>Show other players' emotes</span>
       </label>
       <div class="settings__sound">
         <label class="settings__check" title="A swoosh when cards are drawn, a riffle on shuffles and a chime when the turn changes">
@@ -374,6 +393,28 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 6px;
+}
+
+.settings__timer {
+  display: grid;
+  gap: 4px;
+
+  > span {
+    @include ui-label(0.52rem);
+    color: $color-text-muted;
+  }
+
+  small {
+    color: $color-text-muted;
+    font-size: 0.68rem;
+  }
+}
+
+.settings__felt--timer { grid-template-columns: repeat(3, 1fr); }
+
+.settings .settings__swatch.settings__swatch--plain {
+  justify-content: center;
+  min-height: 28px;
 }
 
 .settings .settings__swatch {

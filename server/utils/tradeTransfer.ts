@@ -81,7 +81,10 @@ function moveCards(giver: TradeSideState, receiver: TradeSideState, cards: Trade
       throw new TradeTransferError(`${giver.name} does not own ${card.name} any more`)
     }
     // Confirmed copies go first; an irregular copy stays irregular with its new owner.
-    const ordered = [...copies.filter((entry) => !entry.irregular), ...copies.filter((entry) => entry.irregular)]
+    // Copies of the foil kind the trade names come first (all of them when none match).
+    const sameFoil = copies.filter((entry) => Boolean(entry.foil) === Boolean(card.foil))
+    const candidates = sameFoil.length ? sameFoil : copies
+    const ordered = [...candidates.filter((entry) => !entry.irregular), ...candidates.filter((entry) => entry.irregular)]
     const pick = ordered.find((entry) => samePrinting(entry, card.printing) && !entry.purchaseId)
       ?? ordered.find((entry) => samePrinting(entry, card.printing))
       ?? ordered.find((entry) => !entry.purchaseId)
@@ -93,6 +96,7 @@ function moveCards(giver: TradeSideState, receiver: TradeSideState, cards: Trade
       name: pick.name,
       ...(printing ? { printing } : {}),
       ...(pick.irregular ? { source: 'irregular' as const, irregular: true } : {}),
+      ...(pick.foil ? { foil: true } : {}),
     })
 
     if (copies.length === 1) {
@@ -117,7 +121,7 @@ export function planPaperTransfer(giver: TradeSideState, receiver: TradeSideStat
   const before = receiver.cards.length
   const changedDecks = [...moveCards(giver, receiver, cards)]
   const moved: TradeCard[] = receiver.cards.slice(before)
-    .map(({ name, printing }) => ({ name, ...(printing ? { printing } : {}) }))
+    .map(({ name, printing, foil }) => ({ name, ...(printing ? { printing } : {}), ...(foil ? { foil: true } : {}) }))
   return { changedDecks, moved }
 }
 

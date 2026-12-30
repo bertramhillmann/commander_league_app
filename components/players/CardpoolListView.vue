@@ -73,6 +73,7 @@
             <span class="card-list__qty">{{ quantityLabel(row) }}</span>
             <span class="card-list__name">
               {{ row.entry.name }}
+              <span v-if="row.entry.foil" class="card-list__foil" title="Foil">✦</span>
               <span v-if="row.decor?.label" class="card-list__flag">{{ row.decor.label }}</span>
               <span
                 v-if="row.decor?.slotMark"
@@ -657,6 +658,16 @@ $preview-width: 230px;
   flex: 1 1 auto;
   min-width: 0;
   color: $color-text;
+}
+
+// Foil card: a small glyph in a rainbow text fill.
+.card-list__foil {
+  margin-left: 4px;
+  background: linear-gradient(120deg, #ff7eb6, #ffd36e, #7effb2, #6fc3ff, #c79bff);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  font-size: 0.8em;
 }
 
 .card-list__flag {

@@ -37,12 +37,19 @@ export type PlayPresence = { key: string, name: string }
 // Everyone invited to the pod, or who joined it. Each player accepts, then picks their own commander.
 // invitedBy: the member who sent the invitation; a player who joined on their own has none.
 export type PodMember = { key: string, name: string, commander: string, accepted: boolean, invitedBy?: string }
+/** An open lobby: opened without invitations, anyone may join it, up to this many players. */
+export const OPEN_LOBBY_SIZE = 4
+// open: an open lobby. openFor: how long it had been open, in ms, when the server sent this
+// (the client anchors it to its own clock: useReadyPod lobbyOpenedAt). capacity: most players it holds.
 export type ReadyPod = {
   id: string
   host: string
   members: PodMember[]
   ready: string[]
   starting: boolean
+  capacity: number
+  open?: boolean
+  openFor?: number
 }
 // Someone else's pod, as everyone in the lobby sees it. joinable: not starting yet and not full.
 export type LobbyPod = {
@@ -50,6 +57,15 @@ export type LobbyPod = {
   host: string
   members: Array<{ key: string, name: string, accepted: boolean }>
   joinable: boolean
+  capacity: number
+  open?: boolean
+  openFor?: number
+}
+
+/** "mm:ss" for how long a lobby has been open; minutes go past 59. */
+export function formatLobbyOpen(ms: number) {
+  const seconds = Math.max(0, Math.floor(ms / 1000))
+  return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
 }
 
 // A token a card can make, as Scryfall lists it among the card's related parts.
@@ -76,6 +92,8 @@ export type TableCard = {
   typeLine?: string
   tokens?: CardToken[]
   commander?: boolean
+  // A foil copy from the owner's cardpool. Not shown while the card is face down.
+  foil?: boolean
   token?: boolean
   // An entry put on the stack by name, like "Death trigger #1": it only exists on the stack
   // and is gone once it leaves it. Always a token too.
@@ -97,6 +115,8 @@ export type TablePlayer = {
   key: string
   name: string
   commanders: TableCommander[]
+  // The commander the league records for this seat (a second "Atraxa (2)" deck plays Atraxa).
+  commanderName?: string
   life: number
   damage: Record<string, number>
   handCount: number
@@ -251,6 +271,9 @@ export type TableView = {
   // Marked hand cards you can see, your own and those shown to you: card id → key of the
   // player who marked it. Marks go when the card leaves the hand, and with the round.
   marks?: Record<string, string>
+  // Only while the table plays with a turn timer: its limit, and how long the current turn has
+  // run as of this message.
+  turnTimer?: { minutes: number, elapsedMs: number }
 }
 
 export type TableAction =
@@ -291,6 +314,8 @@ export type TableAction =
   | { type: 'endReveal', by: string, to: string }
   // Mark a card in a hand shown to you, or take the mark off again.
   | { type: 'markHandCard', id: string }
+  // Sets the table's turn timer, in minutes; 0 turns it off.
+  | { type: 'turnTimer', minutes: number }
 
 export type PlayEvent =
   | { type: 'pong' }
@@ -304,6 +329,7 @@ export type PlayEvent =
   | { type: 'error', message: string }
   | { type: 'notice', message: string }
   | { type: 'cursor', player: string, spot: CursorSpot | null, drag?: CursorDrag }
+  | TableEmote
 
 // ── Live cursors ────────────────────────────────────────────────────────────
 // Every player lays the seats out differently and has their own zoom, so a cursor travels
@@ -349,6 +375,65 @@ export function normalizeCursor(value: Record<string, unknown>, seats: readonly 
   if (gx === undefined || gy === undefined) return { spot }
   const id = typeof drag.id === 'string' && drag.id.length <= 80 ? drag.id : undefined
   return { spot, drag: id ? { id, gx, gy } : { gx, gy } }
+}
+
+// ── Table extras: the turn timer and emotes ─────────────────────────────────
+
+// A soft limit: the clock turns red and the others may nudge, but nothing passes by itself.
+export const TURN_TIMER_MINUTES = [2, 3, 5, 8, 10] as const
+
+// Quick reactions, shown for a few seconds at the sender's portrait. Never stored or logged.
+export const TABLE_EMOTES = {
+  nice: { icon: '👍', label: 'Nice play' },
+  haha: { icon: '😂', label: 'Haha' },
+  wow: { icon: '😱', label: 'No way!' },
+  think: { icon: '🤔', label: 'Thinking…' },
+  // Louder than the rest: everyone hears it and it shakes, so nobody plays on past it.
+  wait: { icon: '✋', label: 'Wait! I respond' },
+  sorry: { icon: '🙏', label: 'Sorry!' },
+  rip: { icon: '💀', label: 'RIP' },
+  salt: { icon: '🧂', label: 'Salty' },
+  gg: { icon: '🏆', label: 'Good game' },
+} as const
+// Aimed at another seated player: they fly from the sender's seat to the target's.
+export const AIMED_EMOTES = {
+  deal: { icon: '🤝', label: 'Deal?' },
+  coming: { icon: '⚔️', label: "I'm coming for you" },
+  eyes: { icon: '👀', label: 'Watching you' },
+  tomato: { icon: '🍅', label: 'Throw a tomato' },
+  hurry: { icon: '⏳', label: 'Your move…' },
+} as const
+// What spectators may send: they cheer from the stands, they do not take part.
+export const SPECTATOR_EMOTES = ['nice', 'haha', 'wow', 'rip', 'salt', 'gg'] as const satisfies ReadonlyArray<TableEmoteId>
+export type TableEmoteId = keyof typeof TABLE_EMOTES
+export type AimedEmoteId = keyof typeof AIMED_EMOTES
+// ping marks a spot on the table for everyone, like pointing at it across a real one.
+export type EmoteId = TableEmoteId | AimedEmoteId | 'ping'
+export type EmoteRequest = { emote: EmoteId, to?: string, spot?: CursorSpot }
+// by: the sender's key; name: shown for spectators, who have no seat to show it at.
+export type TableEmote = { type: 'emote', id: string, by: string, name: string, spectator?: boolean } & EmoteRequest
+
+export function emoteInfo(emote: EmoteId): { icon: string, label: string } {
+  if (emote === 'ping') return { icon: '📍', label: 'Look here' }
+  return emote in TABLE_EMOTES ? TABLE_EMOTES[emote as TableEmoteId] : AIMED_EMOTES[emote as AimedEmoteId]
+}
+
+// An emote message from a browser, checked against who sends it; undefined if it is not allowed.
+export function normalizeEmote(value: Record<string, unknown>, sender: string, seats: readonly string[], spectator: boolean): EmoteRequest | undefined {
+  const emote = value.emote
+  if (typeof emote !== 'string') return undefined
+  if (spectator) return (SPECTATOR_EMOTES as readonly string[]).includes(emote) ? { emote: emote as TableEmoteId } : undefined
+  if (Object.hasOwn(TABLE_EMOTES, emote)) return { emote: emote as TableEmoteId }
+  if (Object.hasOwn(AIMED_EMOTES, emote)) {
+    const to = value.to
+    if (typeof to !== 'string' || to === sender || !seats.includes(to)) return undefined
+    return { emote: emote as AimedEmoteId, to }
+  }
+  if (emote === 'ping') {
+    const spot = normalizeCursor({ spot: value.spot }, seats)?.spot
+    return spot ? { emote, spot } : undefined
+  }
+  return undefined
 }
 
 // eliminatedBy is the key of the player who knocked this one out, if anyone did.

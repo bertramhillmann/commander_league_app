@@ -2,6 +2,7 @@ import { Cardpool } from '../models/Cardpool'
 import { cardCatalogDatabase, enqueueCardNames } from './cardCatalog'
 import { requestCards } from './scryfallCatalog.mjs'
 import { ensurePlayerExists, formatCardName } from './playerData'
+import { notifyWantedCardsGained } from './wantlistAlerts'
 import { CARD_SOURCES, cardNameKey, type CardPrinting, type CardpoolCardRecord, type CardSource } from '~/utils/cardpool'
 import type { LoosterCardPrinting } from '~/utils/loosterPurchases'
 
@@ -33,6 +34,7 @@ export function normalizeStoredCards(cards: unknown): CardpoolCardRecord[] {
       ...(printing ? { printing } : {}),
       ...(source ? { source } : {}),
       ...(card.irregular === true ? { irregular: true } : {}),
+      ...(card.foil === true ? { foil: true } : {}),
       ...(purchaseId ? { purchaseId } : {}),
       ...(purchaseId && card.claimed === true ? { claimed: true } : {}),
     }]
@@ -44,23 +46,41 @@ export async function loadCardpoolCards(playerNameKey: string) {
   return normalizeStoredCards(pool?.cards)
 }
 
+/** Names (each once) of the cards that have more copies in `next` than in `current`. */
+function gainedCardNames(current: CardpoolCardRecord[], next: CardpoolCardRecord[]) {
+  const copies = (cards: CardpoolCardRecord[]) => {
+    const counts = new Map<string, { name: string, count: number }>()
+    for (const card of cards) {
+      const key = cardNameKey(card.name)
+      const entry = counts.get(key)
+      if (entry) entry.count++
+      else counts.set(key, { name: card.name, count: 1 })
+    }
+    return counts
+  }
+  const before = copies(current)
+  return [...copies(next)].filter(([key, entry]) => entry.count > (before.get(key)?.count ?? 0)).map(([, entry]) => entry.name)
+}
+
 /**
  * Read, change, write: the revision check makes a concurrent write retry with
  * fresh data instead of being overwritten. `change` returns null for "no change".
+ * Returns the names of the cards that gained copies in the write that went through.
  */
 export async function mutateCardpool(
   player: { name: string, nameKey: string },
   change: (cards: CardpoolCardRecord[]) => CardpoolCardRecord[] | null,
-) {
+): Promise<{ gained: string[] }> {
   for (let attempt = 0; attempt < MAX_WRITE_ATTEMPTS; attempt++) {
     const pool = await Cardpool.findOne({ playerNameKey: player.nameKey }).select('cards revision').lean()
-    const next = change(normalizeStoredCards(pool?.cards))
-    if (!next) return
+    const current = normalizeStoredCards(pool?.cards)
+    const next = change(current)
+    if (!next) return { gained: [] }
 
     if (!pool) {
       try {
         await Cardpool.create({ playerName: player.name, playerNameKey: player.nameKey, cards: next, revision: 1 })
-        return
+        return { gained: gainedCardNames(current, next) }
       } catch (error: any) {
         if (error?.code === 11000) continue // created meanwhile: retry against it
         throw error
@@ -71,7 +91,7 @@ export async function mutateCardpool(
       { _id: pool._id, revision: pool.revision ?? null },
       { $set: { cards: next, playerName: player.name }, $inc: { revision: 1 } },
     )
-    if (result.matchedCount === 1) return
+    if (result.matchedCount === 1) return { gained: gainedCardNames(current, next) }
   }
   throw createError({ statusCode: 409, statusMessage: 'The cardpool changed meanwhile, please try again' })
 }
@@ -123,7 +143,8 @@ export async function syncPurchaseCards(
   const player = await ensurePlayerExists(playerName)
   const cardNames = names.map(formatCardName).filter(Boolean)
 
-  await mutateCardpool(player, (cards) => applyPurchaseCards(cards, purchaseId, cardNames, printingFor))
+  const { gained } = await mutateCardpool(player, (cards) => applyPurchaseCards(cards, purchaseId, cardNames, printingFor))
+  void notifyWantedCardsGained(player, gained, 'opened', `${purchaseId}:${gained.map(cardNameKey).sort().join('|')}`)
   if (cardNames.length) await queueCardData(cardNames)
 }
 
@@ -134,7 +155,8 @@ export async function syncPurchaseCards(
 export async function addShopCard(playerName: string, purchaseId: string, cardName: string) {
   const player = await ensurePlayerExists(playerName)
   const name = formatCardName(cardName)
-  await mutateCardpool(player, (cards) => [...cards, { name, purchaseId, source: 'shop' }])
+  const { gained } = await mutateCardpool(player, (cards) => [...cards, { name, purchaseId, source: 'shop' }])
+  void notifyWantedCardsGained(player, gained, 'bought', purchaseId)
   await queueCardData([name])
 }
 

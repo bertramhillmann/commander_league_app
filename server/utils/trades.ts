@@ -41,7 +41,7 @@ export function visibleTradesFilter(playerKey: string) {
 }
 
 function formatTradeCards(cards: TradeCard[] | undefined) {
-  return (cards ?? []).map(({ name, printing }) => ({ name, ...(printing ? { printing } : {}) }))
+  return (cards ?? []).map(({ name, printing, foil }) => ({ name, ...(printing ? { printing } : {}), ...(foil ? { foil: true } : {}) }))
 }
 
 export function formatTrade(trade: StoredTrade): TradeRecord {
@@ -127,7 +127,7 @@ export function requireOpenTrade(trade: { status?: string }) {
 
 // ── Settling: moving the cards ───────────────────────────────────────────────
 
-async function loadSide(name: string, nameKey: string, session: ClientSession | null) {
+export async function loadSide(name: string, nameKey: string, session: ClientSession | null) {
   const [pool, decks] = await Promise.all([
     Cardpool.findOne({ playerNameKey: nameKey }).select('cards revision').session(session).lean(),
     Decklist.find({ playerNameKey: nameKey })
@@ -168,7 +168,7 @@ export async function tradeDeckImpact(
   return deckRemovalImpact(state, giver.cards)
 }
 
-async function savePool(
+export async function savePool(
   player: { name: string, nameKey: string },
   pool: { _id: unknown, revision?: number } | null,
   cards: CardpoolCardRecord[],
@@ -186,7 +186,7 @@ async function savePool(
   if (result.matchedCount !== 1) throw new TradeTransferError('A cardpool changed meanwhile, please confirm again')
 }
 
-async function saveDecks(decks: DeckState[], session: ClientSession) {
+export async function saveDecks(decks: DeckState[], session: ClientSession) {
   for (const deck of decks) {
     await Decklist.updateOne({ _id: deck._id }, { $set: { cards: deck.cards, commander: deck.commander } }, { session })
   }
@@ -269,7 +269,7 @@ export async function sendPaperTrade(
 }
 
 /** Refuses L-Points a player does not have (any more). */
-async function assertPointsCovered(
+export async function assertPointsCovered(
   player: { name: string, nameKey: string },
   points: number,
   earned: Map<string, number>,

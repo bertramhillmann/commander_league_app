@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { MIN_RECORDED_PLAYERS, type PlayPresence, type ReadyPod } from '~/utils/play'
+import { MIN_RECORDED_PLAYERS, OPEN_LOBBY_SIZE, formatLobbyOpen, type PlayPresence, type ReadyPod } from '~/utils/play'
 
 const { displayName } = usePlayerNames()
 
@@ -25,6 +25,8 @@ const props = defineProps<{
   invitable: Array<PlayPresence & { away: boolean }>
   // Members whose invitation, or place, you can take back.
   withdrawable: string[]
+  // Epoch ms (this device's clock) the open lobby was opened; undefined when this is not an open lobby.
+  openedAt?: number
 }>()
 const emit = defineEmits<{
   launch: [], toggleReady: [], pick: [commander: string], leave: [], invite: [name: string], uninvite: [name: string]
@@ -58,7 +60,12 @@ const seats = computed(() => (props.pod?.members ?? []).map((member) => {
 }))
 // A pod too small for the league still plays; its result is never recorded.
 const unrecorded = computed(() => seats.value.length > 1 && seats.value.length < MIN_RECORDED_PLAYERS)
-const full = computed(() => seats.value.length >= 5)
+const full = computed(() => seats.value.length >= (props.pod?.capacity ?? 5))
+// Ticks on this window's own timer, so it keeps counting while the main tab is in the background.
+const now = useLobbyClock(() => props.target?.ownerDocument.defaultView)
+const lobbyOpenFor = computed(() => props.pod?.open && props.openedAt !== undefined
+  ? formatLobbyOpen(Math.max(0, now.value - props.openedAt))
+  : '')
 // Someone left: anyone in the pod can ask another player in, until the game starts.
 const showInvites = computed(() => Boolean(self.value?.accepted && props.pod && !props.pod.starting && (props.invitable.length || full.value)))
 const readyCount = computed(() => seats.value.filter(seat => seat.ready).length)
@@ -83,6 +90,9 @@ const status = computed(() => {
   if (!props.pod) return props.opening ? 'Opening your lobby…' : props.joining ? 'Joining the pod…' : 'This invitation has ended.'
   if (props.pod.starting) return 'Importing cardpool decks and opening the table…'
   if (props.canLaunch) return 'Everyone is ready. Click Start Game to open the table for the whole pod.'
+  if (props.pod.open && seats.value.length === 1) {
+    return `Your lobby is open. Anyone can join, up to ${OPEN_LOBBY_SIZE} players: choose your commander while you wait.`
+  }
   if (seats.value.some(seat => seat.state === 'invited')) return 'Waiting for invited players to accept.'
   return 'Waiting for every player to choose a commander and ready up.'
 })
@@ -95,8 +105,9 @@ const status = computed(() => {
       <UIFirestormBackground />
     </div>
     <main class="ready" :class="{ 'ready--busy': busy, 'ready--go': canLaunch }">
-      <p class="ready__eyebrow">Commander table</p>
+      <p class="ready__eyebrow">{{ pod?.open ? 'Open lobby' : 'Commander table' }}</p>
       <h1 class="ready__title">{{ self && !locallyReady ? 'Choose your commander' : 'Ready check' }}</h1>
+      <p v-if="lobbyOpenFor" class="ready__open-time" aria-live="off">Lobby open {{ lobbyOpenFor }}</p>
 
       <!-- Your own pick comes first; Ready / Unready is the main button at the bottom. -->
       <section v-if="self" class="ready__pick" aria-label="Your commander">
@@ -151,7 +162,7 @@ const status = computed(() => {
 
       <section v-if="showInvites" class="ready__invite" aria-labelledby="ready-invite-title">
         <h2 id="ready-invite-title" class="ready__invite-title">Invite a player</h2>
-        <p v-if="full" class="ready__hint">The pod is full.</p>
+        <p v-if="full" class="ready__hint">{{ pod?.open ? 'The lobby is full.' : 'The pod is full.' }}</p>
         <ul v-else class="ready__invite-list">
           <li v-for="player in invitable" :key="player.key">
             <button type="button" class="ready__mini ready__mini--invite" :disabled="locked" @click="emit('invite', player.name)">
@@ -173,7 +184,7 @@ const status = computed(() => {
           <span class="ready__btn-label">{{ main.label }}</span>
         </button>
         <button type="button" class="ready__btn" :disabled="locked" @click="emit('leave')">
-          {{ isHost ? 'Cancel pod' : 'Leave pod' }}
+          {{ pod.open ? (isHost ? 'Close lobby' : 'Leave lobby') : (isHost ? 'Cancel pod' : 'Leave pod') }}
         </button>
       </div>
     </main>
@@ -218,6 +229,13 @@ const status = computed(() => {
   margin-top: $spacing-1;
   font-size: $font-size-2xl;
   letter-spacing: 0.12em;
+}
+
+.ready__open-time {
+  margin-top: $spacing-1;
+  color: $color-accent-light;
+  @include ui-label(0.72rem);
+  font-variant-numeric: tabular-nums;
 }
 
 // ── Commander picker ────────────────────────────────────────────────────────

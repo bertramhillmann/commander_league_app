@@ -36,6 +36,7 @@ const tokenButtons = computed(() => props.card.faceDown ? [] : [...new Map((prop
       <strong>{{ card.name }}</strong>
       <small v-if="card.note">{{ card.note }}</small>
     </span>
+    <UIFoilSheen v-if="card.foil && !card.faceDown && face" class="table-card__sheen" />
     <span v-if="card.faceDown && card.name" class="table-card__peek">{{ card.name }}</span>
     <span v-if="card.commander" class="table-card__commander" title="Commander" />
     <span v-if="card.commander && card.casts" class="table-card__tax" :title="`Commander tax: ${card.casts * 2} more mana`">+{{ card.casts * 2 }}</span>
@@ -109,6 +110,8 @@ const tokenButtons = computed(() => props.card.faceDown ? [] : [...new Map((prop
   height: 100%;
   object-fit: cover;
 }
+
+// The foil sheen (UIFoilSheen) only shimmers: the button is dragged and turned, so no pointer tracking.
 
 // Tokens and cards without art: a gilt-framed name plate.
 .table-card__plate {

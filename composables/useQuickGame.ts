@@ -53,8 +53,9 @@ export function useQuickGame() {
     // All of them or none: a lobby without someone you asked for is not the one you wanted.
     const refused = invited.map(refusal).filter(Boolean)
     if (refused.length) return `${refused.join('. ')}.`
-    if ((pod.value?.members.length ?? 1) + invited.length > MAX_RECORDED_PLAYERS) {
-      return `A pod holds at most ${MAX_RECORDED_PLAYERS} players, you included`
+    const capacity = pod.value?.capacity ?? MAX_RECORDED_PLAYERS
+    if ((pod.value?.members.length ?? 1) + invited.length > capacity) {
+      return `${pod.value?.open ? 'An open lobby' : 'A pod'} holds at most ${capacity} players, you included`
     }
     openLobbyWith(invited)
     return ''

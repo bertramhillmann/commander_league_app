@@ -54,6 +54,8 @@ export interface CardpoolCardRecord {
    * cannot go into a deck. Confirming removes the flag (the source stays).
    */
   irregular?: boolean
+  /** The owner marked this copy as foil. */
+  foil?: boolean
   purchaseId?: string
   /**
    * The copy was in the pool before its purchase was tracked, so it may have
@@ -77,6 +79,8 @@ export interface CardpoolEntry {
   manaValue?: number
   rarity?: CardpoolRarity
   foil?: boolean
+  /** How many of the copies are foil (foil: at least one). */
+  foilCopies?: number
   imageUrl?: string
   acquiredAt?: string
   /** Shown to other players: the card sits on one of the owner's Maybeboards. */
@@ -599,6 +603,8 @@ export interface CardpoolResponse {
     unlimited?: boolean
     /** Copies waiting for an admin's confirmation. */
     irregular?: number
+    /** How many of the copies are foil. */
+    foil?: number
     printing?: CardPrinting
     /** Owner only: every printing owned, when the copies are of several. */
     printings?: CardPrinting[]
@@ -612,6 +618,8 @@ export interface CardpoolResponse {
   decks?: CardpoolDeck[]
   /** Owner only: game changers and 2-card combos each deck may hold (one, plus those bought in the shop). */
   deckSlots?: number
+  /** Owner only: the cardpool's market value in cents (see server/utils/cardPrices). */
+  valueCents?: number
 }
 
 /** Every active player's cardpool as other players see it, for the all-players Cardpool page. */
@@ -620,6 +628,8 @@ export interface CardpoolOverviewResponse {
     playerName: string
     cards: CardpoolResponse['cards']
   }>
+  /** Market value in cents of all these players' cardpools together (see server/utils/cardPrices). */
+  valueCents?: number
 }
 
 /**
@@ -1149,10 +1159,23 @@ export function deckRuleData(card: { type_line?: string, oracle_text?: string, c
   } satisfies DeckCardData
 }
 
+/** One reason a deck is faulty. */
+export interface DeckProblem {
+  kind: 'commander' | 'singleton' | 'identity' | 'banned' | 'pending' | 'slots' | 'size'
+  /** The same sentence as in issues. */
+  text: string
+  /** The cards behind it, where it names some. */
+  cards?: string[]
+}
+
 export interface DeckValidation {
   valid: boolean
   /** Human-readable problems, most important first. */
   issues: string[]
+  /** The same problems with their kind and cards, e.g. for the builder's "why faulty" tip. */
+  problems: DeckProblem[]
+  /** Game changer / combo slots: taken (one card or a 2-card combo each) against the deck's allowance. */
+  slots: { used: number, allowed: number, taken: string[][] }
   /** Cards besides the commanders (basic lands with their quantity); Maybeboard excluded. */
   mainCount: number
   /** The cards the deck needs besides its commanders: 99, or 98 next to two commanders. */
@@ -1177,7 +1200,8 @@ export function validateDeck(
   cardData: Map<string, DeckCardData>,
   slots = 1,
 ): DeckValidation {
-  const issues: string[] = []
+  const problems: DeckProblem[] = []
+  const flag = (kind: DeckProblem['kind'], text: string, cards?: string[]) => problems.push({ kind, text, ...(cards?.length ? { cards } : {}) })
   const faultyCards = new Map<string, string>()
   const commanders: string[] = []
   const playing: DeckCard[] = []
@@ -1205,11 +1229,11 @@ export function validateDeck(
       || canPairCommanders({ name: left, pairing: leftData.pairing }, { name: right, pairing: rightData.pairing })
   }
   if (commanders.length === 0) {
-    issues.push('No commander set')
+    flag('commander', 'No commander set')
   } else if (commanders.length > 1 && !paired) {
-    issues.push(commanders.length === 2
+    flag('commander', commanders.length === 2
       ? `${commanders[0]} and ${commanders[1]} can't be commanders together`
-      : `At most two commanders allowed (${commanders.length} set)`)
+      : `At most two commanders allowed (${commanders.length} set)`, commanders)
     const keep = commanders.find((name) => cardNameKey(name) === chosen)
       ?? commanders.find((name) => isCommanderCard(name, deckCommanderName(deck)))
       ?? commanders[0]
@@ -1222,7 +1246,7 @@ export function validateDeck(
     const data = dataOf(name)
     // A Background (or the Doctor's companion's Doctor) only leads next to its partner.
     if (data?.typeLine && !data.canBeCommander && !(paired && data.pairing?.is)) {
-      issues.push(`${name} can't be a commander`)
+      flag('commander', `${name} can't be a commander`, [name])
       faultyCards.set(cardNameKey(name), 'Not a legal commander')
     }
   }
@@ -1231,50 +1255,60 @@ export function validateDeck(
   // Singleton (basic lands excepted)
   const duplicates = playing.filter((card) => !isBasicLand(card.name) && (card.quantity ?? 1) > 1)
   for (const card of duplicates) faultyCards.set(cardNameKey(card.name), 'Only one copy allowed')
-  if (duplicates.length) issues.push(`${duplicates.length} card${duplicates.length === 1 ? '' : 's'} with more than one copy`)
+  if (duplicates.length) flag('singleton', `${duplicates.length} card${duplicates.length === 1 ? '' : 's'} with more than one copy`, duplicates.map((card) => card.name))
 
   // Colour identity: the commanders' together, once all of them are known.
   const identities = activeCommanders.map((name) => dataOf(name)?.colorIdentity)
   const identity = identities.length && identities.every(Boolean) ? identities.flatMap((colors) => colors!) : undefined
   if (identity) {
-    let outside = 0
+    const outside: string[] = []
     for (const card of playing) {
       const colors = cardData.get(cardNameKey(card.name))?.colorIdentity
       if (!colors || colors.every((color) => identity.includes(color))) continue
-      outside++
+      outside.push(card.name)
       faultyCards.set(cardNameKey(card.name), 'Outside colour identity')
     }
-    if (outside) issues.push(`${outside} card${outside === 1 ? '' : 's'} outside ${commanderLabel}'s colour identity`)
+    if (outside.length) flag('identity', `${outside.length} card${outside.length === 1 ? '' : 's'} outside ${commanderLabel}'s colour identity`, outside)
   }
 
   // The season's ban list, commanders included.
   const banned = [...commanders, ...playing.map((card) => card.name)].filter((name) => cardData.get(cardNameKey(name))?.banned)
   for (const name of banned) faultyCards.set(cardNameKey(name), 'Banned in Commander')
-  if (banned.length) issues.push(banned.length === 1 ? `${banned[0]} is banned` : `${banned.length} banned cards: ${banned.join(', ')}`)
+  if (banned.length) flag('banned', banned.length === 1 ? `${banned[0]} is banned` : `${banned.length} banned cards: ${banned.join(', ')}`, banned)
 
   // Pending cards (irregular and Event-Set ones, commanders included) wait for an admin before they may be played.
-  let irregular = 0
+  const pending: string[] = []
   for (const card of [...playing, ...commanders.map((name) => ({ name }))]) {
     const data = cardData.get(cardNameKey(card.name))
     if (!data || !isIrregularCard(data)) continue
-    irregular++
+    pending.push(card.name)
     faultyCards.set(cardNameKey(card.name), 'Pending: waiting for an admin to confirm it')
   }
-  if (irregular) issues.push(`${irregular} pending card${irregular === 1 ? '' : 's'} waiting for an admin's confirmation`)
+  if (pending.length) flag('pending', `${pending.length} pending card${pending.length === 1 ? '' : 's'} waiting for an admin's confirmation`, pending)
 
   // Game changers (the commander included) and combos: as many as the deck has slots.
   const slotUse = deckSlotUse(deck, cardData)
   if (slotUse.used > slots) {
-    issues.push(`${slotUse.used} game changers / combos, ${slots} slot${slots === 1 ? '' : 's'}: ${slotUse.taken.join(', ')}`)
+    flag('slots', `${slotUse.used} game changers / combos, ${slots} slot${slots === 1 ? '' : 's'}: ${slotUse.taken.join(', ')}`)
   }
 
   // Size: 100 cards with the commanders, so 98 beside a pair.
   const mainCount = playing.reduce((sum, card) => sum + deckCardQuantity(card), 0)
   const mainSize = commanderDeckMainSize(activeCommanders.length)
-  if (mainCount < mainSize) issues.push(`${mainCount} of ${mainSize} cards`)
-  else if (mainCount > mainSize) issues.push(`${mainCount} cards, ${mainSize} allowed`)
+  if (mainCount < mainSize) flag('size', `${mainCount} of ${mainSize} cards`)
+  else if (mainCount > mainSize) flag('size', `${mainCount} cards, ${mainSize} allowed`)
 
-  return { valid: issues.length === 0, issues, mainCount, mainSize, commanders, faultyCards, complete }
+  return {
+    valid: problems.length === 0,
+    issues: problems.map((problem) => problem.text),
+    problems,
+    slots: { used: slotUse.used, allowed: slots, taken: slotUse.slots },
+    mainCount,
+    mainSize,
+    commanders,
+    faultyCards,
+    complete,
+  }
 }
 
 // ── Trades ───────────────────────────────────────────────────────────────────
@@ -1284,6 +1318,8 @@ export type TradeStatus = 'open' | 'closed'
 export interface TradeCard {
   name: string
   printing?: CardPrinting
+  /** A foil copy: the giver's foil copy goes first (see moveCards). */
+  foil?: boolean
 }
 
 /** How a closed trade ended. Older closed trades have none. */

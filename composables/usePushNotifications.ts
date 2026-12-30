@@ -166,6 +166,7 @@ export function usePushNotifications() {
 export async function startPushNotifications() {
   const { user } = useAuth()
   const { openTrade } = useTradeDialog()
+  const crossTrade = useCrossTrade()
   const { dismiss } = useRealtimeNotifications()
   const router = useRouter()
   const { access } = usePushNotifications()
@@ -189,6 +190,11 @@ export async function startPushNotifications() {
   await PushNotifications.addListener('pushNotificationActionPerformed', ({ notification }) => {
     const { missiveId, missiveType, tradeId, page: invitationPage } = (notification.data ?? {}) as Record<string, string | undefined>
     if (!user.value) return
+    // Cross trade missives carry the cross trade's id as their tradeId.
+    if (tradeId && missiveType?.startsWith('cross-trade.')) {
+      void crossTrade.open(tradeId).catch(() => {})
+      return
+    }
     if (tradeId) {
       openTrade(tradeId)
       return

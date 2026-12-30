@@ -31,6 +31,7 @@ const QuickTradeCardSchema = new Schema(
   {
     name: { type: String, required: true },
     printing: { type: CardPrintingSchema, default: undefined },
+    foil: { type: Boolean },
   },
   { _id: false },
 )

@@ -52,6 +52,7 @@ function showSystemNotification(item: AppNotification, text: (value: string) => 
 export function startRealtimeNotifications() {
   const { user } = useAuth()
   const { notifications, tradeRevision, loosterRevision, cardpoolChange, onlinePlayers } = useRealtimeNotifications()
+  const { revision: crossTradeRevision } = useCrossTrade()
   const { displayName, setDisplayName, withDisplayNames } = usePlayerNames()
 
   // Pings need sound already allowed in this tab: any click or key press here allows it.
@@ -78,6 +79,7 @@ export function startRealtimeNotifications() {
       const incoming = items.filter(item => !known.has(item.id))
       if (incoming.some(item => item.type.startsWith('trade.'))) tradeRevision.value++
       if (incoming.some(item => item.type.startsWith('looster.'))) loosterRevision.value++
+      if (incoming.some(item => item.type.startsWith('cross-trade.'))) crossTradeRevision.value++
       if (isNews) {
         // Admin log entries are for admins at work; they stay quiet.
         for (const item of incoming.filter(item => item.type !== 'admin.log').reverse()) {

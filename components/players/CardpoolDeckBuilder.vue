@@ -55,8 +55,38 @@
         </span>
         <span
           class="builder__badge"
-          :title="validation?.issues.join('\n') || 'Legal commander deck'"
+          :title="validation?.valid ? 'Legal commander deck' : undefined"
         >{{ validation?.valid ? 'Legal' : 'Faulty' }}</span>
+        <!-- Why it is faulty, when the count alone doesn't say (game changers, combos, colours, bans …). -->
+        <button
+          v-if="hiddenProblems.length"
+          type="button"
+          class="builder__why"
+          aria-label="Why this deck is faulty"
+          aria-describedby="builder-why-tip"
+        >i</button>
+        <div v-if="hiddenProblems.length" id="builder-why-tip" class="builder__why-tip" role="tooltip">
+          <p class="builder__why-title">Why it's faulty</p>
+          <ul class="builder__why-list">
+            <li v-for="problem in validation!.problems" :key="problem.kind + problem.text" class="builder__why-item">
+              <template v-if="problem.kind === 'slots'">
+                <span class="builder__why-text">
+                  {{ validation!.slots.used }} game changers / combos, but only {{ validation!.slots.allowed }}
+                  slot{{ validation!.slots.allowed === 1 ? '' : 's' }}
+                </span>
+                <span v-for="(slot, index) in validation!.slots.taken" :key="index" class="builder__why-card">
+                  <span class="builder__why-kind">{{ slot.length > 1 ? 'Combo' : 'GC' }}</span>{{ slot.join(' + ') }}
+                </span>
+                <span class="builder__why-hint">Remove some, or buy more slots in the shop.</span>
+              </template>
+              <template v-else>
+                <span class="builder__why-text">{{ problem.kind === 'banned' && problem.cards && problem.cards.length > 1 ? `${problem.cards.length} banned cards` : problem.text }}</span>
+                <span v-for="name in shownCards(problem)" :key="name" class="builder__why-card">{{ name }}</span>
+                <span v-if="(problem.cards?.length ?? 0) > MAX_TIP_CARDS" class="builder__why-hint">and {{ problem.cards!.length - MAX_TIP_CARDS }} more</span>
+              </template>
+            </li>
+          </ul>
+        </div>
       </div>
 
       <!-- Add by name: cards of the cardpool within the commander's colours. -->
@@ -179,6 +209,7 @@ import {
   type CardpoolColor,
   type CardpoolDeck,
   type CardpoolEntry,
+  type DeckProblem,
   type DeckSlotMark,
   type DeckValidation,
 } from '~/utils/cardpool'
@@ -241,6 +272,18 @@ const saveLabel = computed(() => {
 })
 
 const deckCards = computed(() => new Map((props.deck?.cards ?? []).map((card) => [cardNameKey(card.name), card])))
+
+// ── Why faulty: the problems the card count doesn't already show ────────────
+
+const MAX_TIP_CARDS = 6
+
+/** Problems besides the deck size; the info icon shows only when there are some (its tip then lists all). */
+const hiddenProblems = computed<DeckProblem[]>(() =>
+  props.validation?.valid ? [] : (props.validation?.problems ?? []).filter((problem) => problem.kind !== 'size'))
+
+function shownCards(problem: DeckProblem) {
+  return (problem.cards ?? []).slice(0, MAX_TIP_CARDS)
+}
 
 // ── Cards grouped by type, sorted by colour then mana value (by default) ────
 
@@ -568,9 +611,147 @@ $slot-color: #c79bff;
       font-size: $font-size-base;
     }
 
+    // Faulty: a full red plate with a slow pulse and a sheen passing over it, hard to miss.
     &--faulty {
-      border-color: rgba($faulty-color, 0.35);
+      position: relative;
+      border-color: rgba($faulty-color, 0.9);
+      background:
+        linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.12) 50%, transparent 65%) -150% 0 / 250% 100% no-repeat,
+        linear-gradient(180deg, #8c2620, #5e1612);
+      color: rgba(255, 255, 255, 0.78);
+      animation: faulty-pulse 2.4s ease-in-out infinite, faulty-sheen 4.8s ease-in-out infinite;
+
+      strong {
+        color: #fff;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        animation: none;
+      }
     }
+  }
+
+  &__why {
+    display: inline-grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: 1px solid rgba(255, 255, 255, 0.7);
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.3);
+    color: #fff;
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: 0.72rem;
+    font-style: italic;
+    font-weight: $font-weight-semibold;
+    line-height: 1;
+    cursor: help;
+    transition: background-color 0.12s, border-color 0.12s;
+
+    &:hover,
+    &:focus-visible {
+      border-color: #fff;
+      background: rgba(0, 0, 0, 0.55);
+      outline: none;
+    }
+  }
+
+  // The tip: under the status row, as wide as it, while the icon is hovered or focused (a tap focuses it).
+  &__why-tip {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: -1px;
+    right: -1px;
+    z-index: 30;
+    padding: $spacing-2 $spacing-3;
+    border: 1px solid rgba($faulty-color, 0.6);
+    border-top: 2px solid $faulty-color;
+    background: linear-gradient(180deg, #15100e, #0b0908);
+    box-shadow: 0 18px 36px -12px rgba(0, 0, 0, 0.95);
+    color: $color-text;
+    font-size: $font-size-xs;
+    line-height: 1.4;
+    pointer-events: none;
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(-4px);
+    transition: opacity 140ms ease, transform 140ms ease, visibility 140ms;
+
+    .builder__why:focus + & {
+      opacity: 1;
+      visibility: visible;
+      transform: none;
+    }
+
+    @media (hover: hover) {
+      .builder__why:hover + & {
+        opacity: 1;
+        visibility: visible;
+        transform: none;
+        transition-delay: 80ms;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
+    }
+  }
+
+  &__why-title {
+    margin: 0 0 6px;
+    @include ui-label(0.6rem);
+    letter-spacing: 0.18em;
+    color: $faulty-color;
+  }
+
+  &__why-list {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  &__why-item {
+    display: grid;
+    gap: 2px;
+  }
+
+  &__why-text {
+    color: $color-text;
+    font-weight: $font-weight-semibold;
+
+    &::before {
+      content: '•';
+      margin-right: 6px;
+      color: $faulty-color;
+    }
+  }
+
+  &__why-card {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    padding-left: 14px;
+    color: $color-text-muted;
+  }
+
+  &__why-kind {
+    flex: none;
+    padding: 0 5px;
+    border: 1px solid rgba($slot-color, 0.55);
+    border-radius: $border-radius-full;
+    color: $slot-color;
+    font-size: 0.58rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  &__why-hint {
+    padding-left: 14px;
+    color: $color-text-muted;
+    font-style: italic;
   }
 
   &__identity {
@@ -590,9 +771,11 @@ $slot-color: #c79bff;
       color: $color-success;
     }
 
+    // On the red plate: dark with white text, so it still reads.
     .builder__status--faulty & {
-      background: rgba($faulty-color, 0.16);
-      color: $faulty-color;
+      background: rgba(0, 0, 0, 0.4);
+      color: #fff;
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
     }
   }
 
@@ -870,6 +1053,26 @@ $slot-color: #c79bff;
   }
   70% {
     box-shadow: inset 0 0 12px rgba(#fff4d6, 0.6), 0 0 18px rgba($color-accent-light, 0.55);
+  }
+}
+
+// The faulty status: its glow swells and settles; a sheen crosses it now and then.
+@keyframes faulty-pulse {
+  0%, 100% {
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08), 0 0 6px rgba($faulty-color, 0.35);
+  }
+  50% {
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), 0 0 16px rgba($faulty-color, 0.7);
+  }
+}
+
+@keyframes faulty-sheen {
+  // Past the left edge at 250%, past the right edge at -150% (the layer is wider than the box).
+  0%, 55% {
+    background-position: 250% 0, 0 0;
+  }
+  100% {
+    background-position: -150% 0, 0 0;
   }
 }
 </style>

@@ -15,7 +15,6 @@ const props = defineProps<{
 // lie, and land without gliding, since everyone just watched them travel.
 const emit = defineEmits<{ lifted: [ids: ReadonlySet<string>] }>()
 
-const COLORS = ['#4fc3f7', '#ff8a65', '#9ccc65', '#ba68c8', '#ffd54f', '#f06292']
 // How quickly a cursor catches up with the latest position, in ms; updates arrive every 50 ms.
 const SMOOTHING = 45
 // A pointer that has not moved for this long fades, and later disappears.
@@ -43,7 +42,7 @@ const shown = computed(() => drawn.value.flatMap(({ key, dragId, dragging }) => 
   return [{
     key,
     name: player.name,
-    color: COLORS[index % COLORS.length],
+    color: PLAYER_COLORS[index % PLAYER_COLORS.length],
     // A hidden card shows its back, in its owner's sleeve: the dragging player's when it is unknown.
     ghost: dragging
       ? { image: face || undefined, name: open?.name, back: !face && !open?.name, sleeve: sleeveOf(card?.owner ?? key) }
@@ -91,36 +90,6 @@ function clear() {
 
 defineExpose({ receive, clear })
 
-// Where a spot is on your screen right now, with your zoom, and how big a card is drawn there.
-function locate(spot: CursorSpot) {
-  const viewport = props.viewport
-  if (!viewport) return undefined
-  const seat = spot.seat ? viewport.querySelector(`[data-seat="${CSS.escape(spot.seat)}"]`) : undefined
-  if ('zone' in spot) {
-    const target = spot.zone === 'stack'
-      ? document.querySelector('.stack-rail') ?? document.querySelector('[data-cursor-stack]')
-      : seat?.querySelector(`[data-zone="${spot.zone}"]`)
-    const bounds = target?.getBoundingClientRect()
-    if (!bounds?.width) return undefined
-    const probe = viewport.querySelector('.seat__probe')?.getBoundingClientRect()
-    const width = (probe?.width || 63) * 0.8
-    return { x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2, width, height: width * 1.397, flip: false }
-  }
-  const area = seat?.querySelector<HTMLElement>('.seat__area')
-  const bounds = area?.getBoundingClientRect()
-  if (!area || !bounds?.width) return undefined
-  const flip = area.classList.contains('seat__area--mirrored')
-  const probe = area.querySelector('.seat__probe')?.getBoundingClientRect()
-  const width = probe?.width || 63
-  return {
-    x: bounds.left + spot.x / 100 * bounds.width,
-    y: flip ? bounds.bottom - spot.y / 100 * bounds.height : bounds.top + spot.y / 100 * bounds.height,
-    width,
-    height: probe?.height || width * 1.397,
-    flip,
-  }
-}
-
 let frame = 0
 let lastFrame = 0
 function start() {
@@ -136,7 +105,7 @@ function tick(time: number) {
   const now = Date.now()
   let changed = false
   // Every position is measured before any cursor moves, so the page lays out once a frame.
-  const placed: Array<{ remote: Remote, el: HTMLElement, spot: ReturnType<typeof locate> }> = []
+  const placed: Array<{ remote: Remote, el: HTMLElement, spot: ReturnType<typeof locateSpot> }> = []
   for (const [key, remote] of remotes) {
     if (now - remote.at > GONE) {
       remotes.delete(key)
@@ -145,7 +114,7 @@ function tick(time: number) {
       continue
     }
     const el = elements.get(key)
-    if (el) placed.push({ remote, el, spot: locate(remote.spot) })
+    if (el) placed.push({ remote, el, spot: locateSpot(props.viewport, remote.spot) })
   }
   for (const { remote, el, spot } of placed) {
     if (!spot) {

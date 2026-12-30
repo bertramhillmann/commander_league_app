@@ -184,6 +184,7 @@
 </template>
 
 <script setup lang="ts">
+import { formatValueCents } from '~/utils/cardValue'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { playerColorMap } from '~/utils/playerColors'
 import {
@@ -303,6 +304,7 @@ interface CardOwner {
   inDeck: boolean
   reserved: boolean
   irregular: number
+  foil: number
 }
 
 interface PoolCard {
@@ -330,6 +332,7 @@ const poolCards = computed(() => {
         inDeck: Boolean(card.inDeck),
         reserved: Boolean(card.reserved),
         irregular: card.irregular ?? 0,
+        foil: card.foil ?? 0,
       })
       cards.set(nameKey, entry)
     }
@@ -356,9 +359,12 @@ const shownPoolCards = computed(() => {
 })
 
 function poolEntry(card: PoolCard): CardpoolEntry {
+  const foilCopies = card.owners.reduce((sum, owner) => sum + owner.foil, 0)
   return toEntry({
     name: card.name,
     quantity: card.owners.reduce((sum, owner) => sum + owner.quantity, 0),
+    foil: foilCopies > 0,
+    foilCopies: foilCopies || undefined,
     inDeck: card.owners.some((owner) => owner.inDeck),
     reserved: card.owners.some((owner) => owner.reserved),
     irregular: card.owners.reduce((sum, owner) => sum + owner.irregular, 0) || undefined,
@@ -376,6 +382,10 @@ const summaryItems = computed(() => [
   { label: 'Unique', value: allEntries.value.length },
   { label: 'Copies', value: allEntries.value.reduce((sum, entry) => sum + entry.quantity, 0) },
   { label: 'In decks', value: allEntries.value.filter((entry) => entry.inDeck).length },
+  // All pools together, so only while no player is picked: one player's value is never shown.
+  ...(!selectedPlayers.value.size && typeof data.value?.valueCents === 'number'
+    ? [{ label: 'Total value', value: formatValueCents(data.value.valueCents) }]
+    : []),
 ])
 
 // ── Filters and views ────────────────────────────────────────────────────────

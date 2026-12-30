@@ -420,7 +420,41 @@ export function useTableSounds({ enabled, volume }: TableSoundSettings) {
     }
   }
 
-  return { draw, shuffle, turn, graveyard, wound, heal, summon, flick, zoom, tear, prime, stage }
+  // Emotes, kept small so a lively table does not get noisy: a soft blip for a reaction, two
+  // sharp notes for "Wait!", a wet thud for a tomato landing, and a dry tick for a ping.
+  // Emotes less than 150 ms apart sound once.
+  let lastEmote = -Infinity
+  function emote(kind: 'pop' | 'wait' | 'splat' | 'ping') {
+    const out = ready()
+    if (!out) return
+    const now = out.audio.currentTime
+    if (kind !== 'wait' && now - lastEmote < 0.15) return
+    lastEmote = now
+    if (kind === 'pop') {
+      tone(out, now, 880, 0.12, 0.08, 'sine', 1320)
+    } else if (kind === 'wait') {
+      for (const [index, frequency] of [523.25, 784].entries()) {
+        tone(out, now + index * 0.1, frequency, 0.18, 0.22, 'square')
+        tone(out, now + index * 0.1, frequency / 2, 0.18, 0.12, 'triangle')
+      }
+    } else if (kind === 'splat') {
+      tone(out, now, 180, 0.18, 0.2, 'sine', 70)
+      hiss(out, now, 0.25, 0.3, { type: 'lowpass', from: 1800, to: 300, q: 0.8 })
+    } else {
+      tone(out, now, 1567.98, 0.08, 0.07, 'triangle')
+      tone(out, now + 0.07, 2093, 0.1, 0.05, 'triangle')
+    }
+  }
+
+  // Your turn ran past the turn timer: three soft falling notes, a reminder rather than an alarm.
+  function timeUp() {
+    const out = ready()
+    if (!out) return
+    const now = out.audio.currentTime
+    ;[659.25, 587.33, 493.88].forEach((frequency, index) => tone(out, now + index * 0.16, frequency, 0.4, 0.14, 'triangle'))
+  }
+
+  return { draw, shuffle, turn, graveyard, wound, heal, summon, flick, zoom, tear, prime, stage, emote, timeUp }
 }
 
 export type IntroStage = NonNullable<ReturnType<ReturnType<typeof useTableSounds>['stage']>>

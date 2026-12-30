@@ -108,6 +108,15 @@ export function useCursorShare(options: {
     document.removeEventListener('visibilitychange', onVisibility)
   })
 
+  // Where a point on screen is on the shared table, for pinging it; null off the table.
+  function spotOf(x: number, y: number) {
+    return spotAt(x, y)?.spot ?? null
+  }
+  // Where your pointer is on the shared table right now.
+  function current() {
+    return pointer ? spotOf(pointer.x, pointer.y) : null
+  }
+
   // now() sends right away, for picking up or dropping a card.
-  return { now: flush, reset }
+  return { now: flush, reset, spotOf, current }
 }

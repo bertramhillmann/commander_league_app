@@ -32,6 +32,13 @@
           {{ formatDay(entry.date, { weekday: 'long', day: 'numeric', month: 'long' }) }} · {{ relativeDay(entry.days) }}
         </DatesDraftPlate>
 
+        <DatesGameNightCard
+          v-else-if="entry.kind === 'game-night'"
+          :night="entry.night"
+          :days="entry.days"
+          :past="entry.state === 'past'"
+        />
+
         <template v-else-if="entry.kind === 'deadline'">
           <h3 class="timeline__title">{{ entry.title }}</h3>
           <p class="timeline__note">
@@ -152,6 +159,14 @@ defineProps<{ entries: TimelineEntry[] }>()
     .timeline__entry--deadline & {
       border-color: $color-primary-light;
       box-shadow: 0 0 6px rgba($color-primary-light, 0.5);
+    }
+
+    // A player's game night proposal: a hollow jade circle, not a diamond, for it is no league event.
+    .timeline__entry--game-night & {
+      border: 1px dashed $color-secondary;
+      border-radius: 50%;
+      background: #0b0907;
+      transform: none;
     }
 
     .timeline__entry--today & {

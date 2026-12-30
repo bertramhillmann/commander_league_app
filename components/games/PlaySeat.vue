@@ -248,11 +248,11 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   >
     <header v-if="!headless" class="seat__head">
       <div
-        class="seat__player" :title="mine ? undefined : `Right-click to chat with ${displayName(player.name)}`"
+        class="seat__player" :title="mine ? undefined : `Right-click to chat with ${displayName(player.name)} or aim an emote at them`"
         @contextmenu.prevent.stop="!mine && emit('playerMenu', player, $event)"
       >
         <PlayersPlayerPortrait
-          class="seat__portrait" :name="player.name" :size="38" alt=""
+          class="seat__portrait" :data-emote-anchor="player.key" :name="player.name" :size="38" alt=""
           :tone="current ? 'gold' : 'default'" :muted="player.conceded || player.online === false"
         />
         <div class="seat__who">

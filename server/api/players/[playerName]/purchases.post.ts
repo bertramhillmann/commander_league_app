@@ -13,6 +13,7 @@ import { draftLockedSets, normalizeLeagueEvents } from '~/utils/leagueEvents'
 import { resolveLoosterCost } from '../../../utils/loosterCost'
 import { assertNoLoosterDebt } from '../../../utils/prizePoolDebt'
 import { notifyLoosterWitness, resolveLoosterWitness } from '../../../utils/loosterWitness'
+import { saveLoosterPullValue } from '../../../utils/loosterValues'
 import { formatPlayerName } from '~/utils/playerNames'
 import { getShopItemByType, getStartedSeasonCount, isOnceOnlyShopCard, isShopReleased, shopReleaseMoment } from '~/utils/shopOptions'
 
@@ -149,6 +150,7 @@ export default defineEventHandler(async (event) => {
   } else if (cards.length > 0) {
     await syncPurchaseCards(playerName, purchaseId.toString(), cards, (name) => loosterCardPrinting(name, cardPrintings, set))
   }
+  if (shopItem.purchaseType === 'looster' && cards.length > 0) await saveLoosterPullValue(purchaseId)
 
   const player = await Player.findOne({ name: playerName }).lean()
   const cardpool = player?.nameKey ? await loadCardpoolCards(player.nameKey) : []

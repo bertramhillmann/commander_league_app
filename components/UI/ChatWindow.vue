@@ -52,7 +52,7 @@
 
 <script setup lang="ts">
 import { vDraggablePanel } from '~/composables/useDraggablePanel'
-import { chatCommands, mistypedCommand, parseChatCommand } from '~/utils/chatCommands'
+import { mistypedCommand, parseChatCommand, unavailableCommand } from '~/utils/chatCommands'
 import type { NoteDecision } from '~/utils/chatNotes'
 import { splitCardReferences } from '~/utils/cardpool'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
@@ -116,6 +116,7 @@ const draft = computed({
 
 const { user, isAdmin } = useAuth()
 const { runChatCommand } = useChatCommands()
+const tablePod = useTablePod()
 const { refreshQuickTrades } = useQuickTrade()
 const { taggable } = useQuickGame()
 const { ensureRoster } = useGameComments()
@@ -124,7 +125,7 @@ watch(() => draft.value.trimStart().startsWith('@'), at => at && void ensureRost
 
 /** A command is on its way. */
 const busy = ref(false)
-const SEND_LABELS: Partial<Record<string, string>> = { trade: 'Offer', game: 'Play', deck: 'Share', want: 'Add', remind: 'Remind', ticket: 'File', announce: 'Announce' }
+const SEND_LABELS: Partial<Record<string, string>> = { 'resolve-wants': 'Find', trade: 'Offer', game: 'Play', deck: 'Share', want: 'Add', remind: 'Remind', ticket: 'File', announce: 'Announce' }
 const sendLabel = computed(() => {
   const command = parseChatCommand(draft.value)
   return command ? SEND_LABELS[command.name] ?? 'Show' : 'Send'
@@ -142,8 +143,9 @@ function run(text: string) {
     commandError.value = mistypedCommand(text, taggable.value, isAdmin.value)
     return Boolean(commandError.value)
   }
-  if (!chatCommands(isAdmin.value).some(({ name }) => name === command.name)) {
-    commandError.value = `@${command.name} is for admins`
+  const unavailable = unavailableCommand(command.name, isAdmin.value, Boolean(tablePod.value))
+  if (unavailable) {
+    commandError.value = unavailable
     return true
   }
   void runInChat(command, text)

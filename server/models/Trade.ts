@@ -84,6 +84,8 @@ export interface ITrade {
   silent?: boolean
   /** Seeded test data (scripts/seedDemoTrades.mjs); removable in one go. */
   demo?: boolean
+  /** One of the trades a completed cross trade split into (see models/CrossTrade). */
+  crossTradeId?: string
   createdAt?: Date
   updatedAt?: Date
 }
@@ -92,6 +94,7 @@ const TradeCardSchema = new Schema(
   {
     name: { type: String, required: true },
     printing: { type: CardPrintingSchema, default: undefined },
+    foil: { type: Boolean },
   },
   { _id: false },
 )
@@ -139,6 +142,7 @@ const TradeSchema = new Schema<ITrade>(
     ownerExchanged: { type: Boolean },
     silent: { type: Boolean },
     demo: { type: Boolean },
+    crossTradeId: { type: String },
   },
   { collection: 'trades', timestamps: true },
 )
