@@ -11,7 +11,7 @@ import { adapter, Failure } from '../server/discord/api'
 import { policy, transmit, type Channel } from '../server/discord/permissions'
 import { audience, event, identity, type Room } from '../server/discord/store'
 import { message, verifyLog } from '../server/discord/log'
-import { deadline, provision, remove } from '../server/discord/rooms'
+import { occupied, provision, remove } from '../server/discord/rooms'
 import { decision } from '../server/discord/roles'
 import { consent, joinIfAbsent } from '../server/discord/consent'
 import { statusDiagnostic } from '../server/discord/diagnostics'
@@ -219,9 +219,33 @@ for (const count of [2,3,4,5]) test(count + ' seats, retry and exact deletion',a
   assert.equal(await remove(client,r),'Voice Channel Deleted')
   assert.equal(deletes,1)
 })
-test('absolute deadlines and sanitized embeds',() => {
-  assert.equal(deadline(125,false),900125)
-  assert.equal(deadline(125,true),125)
+test('a closed room stays while any seated player is in its channel',async () => {
+  const r = { ...room(),channel:'30',seats:['11','12','13'] }
+  // Each seat: where Discord says they are, or the error it answers with.
+  const check = (voice: Record<string,{ channel_id?: string | null } | readonly [number,number]>) => {
+    const asked: string[] = []
+    return { asked, client: adapter(c,async (url) => {
+      const id = String(url).split('/voice-states/')[1]!
+      asked.push(id)
+      const v = voice[id]!
+      return Array.isArray(v) ? Response.json({ code:v[1] },{ status:v[0] }) : Response.json({ user_id:id,...v })
+    }) }
+  }
+  const away = { 11:[404,10065],12:[400,40032],13:[404,10007] } as const
+  const last = check({ ...away,13:{ channel_id:'30' } })
+  assert.equal(await occupied(last.client,r),true)
+  assert.deepEqual(last.asked,['11','12','13'])
+  assert.equal(await occupied(check({ ...away }).client,r),false)
+  assert.equal(await occupied(check({ ...away,11:{ channel_id:'99' },12:[403,50001] }).client,r),false)
+  assert.equal(await occupied(check({ ...away,12:{ channel_id:null } }).client,r),false)
+  await assert.rejects(occupied(check({ ...away,11:[500,0] }).client,r),/500/)
+  await assert.rejects(occupied(check({ ...away,11:[404,10004] }).client,r),/404/)
+  // A room whose channel was never made has nobody in it, and Discord is not asked.
+  const none = check({})
+  assert.equal(await occupied(none.client,{ ...r,channel:undefined }),false)
+  assert.deepEqual(none.asked,[])
+})
+test('sanitized embeds',() => {
   const payload = message(event('Match Finished','@everyone **Max** https://discord.gg/example a@example.com'))
   assert.deepEqual(payload.allowed_mentions.parse,[])
   assert.doesNotMatch(payload.embeds[0]!.description,/[@*:]/)

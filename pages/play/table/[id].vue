@@ -2424,7 +2424,6 @@ onBeforeUnmount(() => {
       <span v-else-if="savedTime" class="table-bar__eyebrow">Saved {{ savedTime }}</span>
 
       <div v-if="state" class="table-bar__tools">
-        <GamesDiscordVoice v-if="connected" :table="String(route.params.id)" :seated="!spectating" />
         <!-- Spectators cheer from the stands; seated players have their button by their portrait. -->
         <div v-if="spectating" class="emote-spot emote-spot--bar" @click.stop>
           <button type="button" :aria-expanded="emoteTrayOpen" :disabled="!canEmote" title="Cheer (E)" @click="emoteTrayOpen = !emoteTrayOpen">
@@ -2497,6 +2496,8 @@ onBeforeUnmount(() => {
           <button v-if="self?.conceded" type="button" class="tbtn--primary" :disabled="!connected" title="Come back into the game" @click="rejoin">Rejoin game</button>
           <button v-else type="button" class="tbtn--danger" :disabled="!canPlay" @click="concede">Concede</button>
         </template>
+        <!-- Voice sits last, at the bar's right edge, where it is easy to find. -->
+        <GamesDiscordVoice v-if="connected" :table="String(route.params.id)" :seated="!spectating" />
       </div>
     </header>
 
@@ -3359,6 +3360,27 @@ kbd {
   align-items: center;
   gap: $spacing-2;
   margin-left: auto;
+
+  // The wrapped controls (cheer, controls, settings) would otherwise sit on a text
+  // baseline inside their block wrappers and drift off the bare buttons' line.
+  > .emote-spot,
+  > .table-help,
+  > .table-settings {
+    display: flex;
+    align-items: center;
+  }
+
+  // One height for every control in the bar, whatever icon or count it carries.
+  // Only the bar's own controls: popups opened from it keep their own sizes.
+  > button,
+  > .emote-spot > button,
+  > .table-settings > button,
+  > .table-help > summary {
+    box-sizing: border-box;
+    height: 26px;
+    min-height: 26px;
+    line-height: 1;
+  }
 }
 
 // A popup closes with a plain square ✕.

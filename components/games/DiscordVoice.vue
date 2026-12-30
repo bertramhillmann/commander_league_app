@@ -36,7 +36,8 @@ onBeforeUnmount(() => { stopped = true; clearTimeout(timer) })
 <style scoped>
 .voice { color: #e9c57b; font-size: .85rem; line-height: 1.3; display: inline-block; padding: .35rem; }
 .voice-links { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem; }
-a.voice--web { font-size: .75rem; opacity: .8; }
+/* The browser fallback sits before the button, so the button itself ends the row. */
+a.voice--web { font-size: .75rem; opacity: .8; order: -1; }
 a.voice:hover, a.voice:focus-visible { text-decoration: underline; }
 
 /* An open voice channel calls out in Discord's own blurple and breathes until it is used. */
@@ -45,18 +46,25 @@ a.voice--live {
   background: #5865f2;
   border: 1px solid #7983f5;
   border-radius: 999px;
-  padding: .35rem .85rem;
+  /* The table bar's 26px, so the pill lines up with the controls beside it. */
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 26px;
+  padding: 0 .85rem;
+  font-size: .8rem;
+  line-height: 1;
   font-weight: 600;
   text-decoration: none;
   white-space: nowrap;
   box-shadow: 0 0 0 0 rgba(88, 101, 242, .65);
   animation: voice-call 2s ease-out infinite;
-  transition: background-color .15s ease, transform .15s ease;
+  transition: background-color .15s ease;
 }
 a.voice--live:hover, a.voice--live:focus-visible {
   background: #4752c4;
+  color: #fff;
   text-decoration: none;
-  transform: translateY(-1px);
 }
 a.voice--live:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 @keyframes voice-call {
@@ -66,6 +74,5 @@ a.voice--live:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 }
 @media (prefers-reduced-motion: reduce) {
   a.voice--live { animation: none; box-shadow: 0 0 .5rem rgba(88, 101, 242, .6); transition: none; }
-  a.voice--live:hover, a.voice--live:focus-visible { transform: none; }
 }
 </style>

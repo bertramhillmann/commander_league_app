@@ -38,7 +38,7 @@ npx --no-install jiti scripts/discord.ts inspect confirm
 npx --no-install jiti scripts/discord.ts cleanup confirm
 ```
 
-Zwischen Inspect und Cleanup mit echten Konten testen. Die technische Rolle einmal als Zuschauer und einmal am Tisch prüfen. Judge darf immer sprechen. Mit einem normalen Konto Account → Discord, Ablehnen, Beitreten, Regeln, Set dormant, Reactivate, freiwilligen Austritt und erneuten Beitritt prüfen. Spiel starten, spät verknüpfen, neu verbinden, pausieren und fortsetzen. Link und Log bei Spielende prüfen. Nach Neustart muss der Raum 15 Minuten nach Spielende verschwinden. Verwerfen räumt sofort auf. Papierergebnisse, Chat und Pod-Einladungen separat prüfen.
+Zwischen Inspect und Cleanup mit echten Konten testen. Die technische Rolle einmal als Zuschauer und einmal am Tisch prüfen. Judge darf immer sprechen. Mit einem normalen Konto Account → Discord, Ablehnen, Beitreten, Regeln, Set dormant, Reactivate, freiwilligen Austritt und erneuten Beitritt prüfen. Spiel starten, spät verknüpfen, neu verbinden, pausieren und fortsetzen. Link und Log bei Spielende prüfen. Nach Spielende (auch nach Verwerfen und nach einem Neustart) bleibt der Raum, solange noch ein Spieler vom Tisch darin ist, und verschwindet etwa 15 Sekunden, nachdem der letzte gegangen ist. War niemand vom Tisch drin, verschwindet er gleich bei Spielende. Papierergebnisse, Chat und Pod-Einladungen separat prüfen.
 
 ## Recovery
 

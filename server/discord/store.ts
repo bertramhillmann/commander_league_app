@@ -52,7 +52,6 @@ export interface Room extends Job {
   ready?: boolean
   published?: boolean
   closed?: number
-  cleanup?: number
   done?: boolean
   rehearsal?: boolean
 }

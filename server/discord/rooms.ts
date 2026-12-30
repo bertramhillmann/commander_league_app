@@ -5,7 +5,8 @@ import { db, now, event, free, lease, release, failure, type Room } from './stor
 
 const gold = 0xcda449
 const label = (id: string) => 'Table ' + id.slice(0,6)
-export const deadline = (at: number, discard: boolean) => at + (discard ? 0 : 900000)
+// After the game, how often the channel is checked for seated players still in it.
+export const recheck = 15000
 
 // Only launch inserts have an intent. No scan of historical results or channel names.
 export async function drain() {
@@ -20,10 +21,10 @@ export async function drain() {
     const room = await rooms.findOne({ _id })
     if (room && !room.closed) {
       const { at, discard, result } = terminal
-      const cleanup = deadline(at,discard)
-      const description = [label(_id),result,room.channel ? discard ? 'Cleanup requested' : 'Cleanup in 15 min' : ''].filter(Boolean).join(' · ')
+      const description = [label(_id),result,room.channel ? 'Voice closes when the last player leaves' : ''].filter(Boolean).join(' · ')
+      // The channel outlives the game: cleanup deletes it once no seated player is in it.
       await rooms.updateOne({ _id, closed: { $exists: false } }, {
-        $set: { closed: at, ready: false, due: cleanup, cleanup },
+        $set: { closed: at, ready: false, due: now() },
         $push: { events: event(discard ? 'Match Discarded' : 'Match Finished',description,gold,at) },
       })
     }
@@ -49,6 +50,25 @@ export async function remove(api: Api, room: Room) {
     if (e instanceof Failure && e.status === 404 && e.code === 10003) return 'Voice Channel Already Absent'
     throw e
   }
+}
+
+// Whether a seated player is still connected to the room's channel. Being elsewhere in voice
+// (a channel the bot cannot open answers 403), not in voice at all, or off the server does not
+// count. Discord documents both 10065 and 40032 for "not in voice". Anything else is thrown,
+// so the channel stays.
+export async function occupied(api: Api, room: Room) {
+  if (!room.channel) return false
+  for (const id of room.seats || []) {
+    check(snowflake(id),'Invalid seat')
+    try {
+      const state = await api.request(api.guild + '/voice-states/' + id)
+      if (state?.channel_id === room.channel) return true
+    } catch (e) {
+      if (e instanceof Failure && (e.status === 403 || [10007,10065,40032].includes(e.code))) continue
+      throw e
+    }
+  }
+  return false
 }
 
 export async function provision(api: Api, room: Room, seats: string[], guard: (creating?: boolean) => Promise<void>, save: (channel: string) => Promise<void>) {
@@ -99,8 +119,12 @@ export async function workRoom(cleanup: boolean) {
     check(config.app === app && config.guild === guild,'Installation changed')
     const api = adapter({ ...config, arena: room.arena, judge: room.judge })
     if (cleanup) {
-      check(room.cleanup && room.cleanup <= now(),'Cleanup not due')
       await api.application()
+      // Kept while any seated player talks on; empty, it goes. One nobody joined goes at once.
+      if (await occupied(api,room)) {
+        await rooms.updateOne(claim,{ $set: { due: now() + recheck, attempts: 0 }, $unset: { ...release, error: '' } })
+        return
+      }
       const title = await remove(api,room)
       await links.updateMany({ rooms: room._id },{ $pull: { rooms: room._id } })
       await rooms.updateOne(claim,{ $set: { done: true }, $unset: { ...release, error: '' },
@@ -130,7 +154,7 @@ export async function workRoom(cleanup: boolean) {
     await rooms.updateOne(cleanup ? claim : live,{ $unset: release, $set: { ...issue, ready: false, ...(rejected ? { creating: false } : {}) },
       ...(issue.attempts === 3 && !issue.error.startsWith('Waiting') ? { $push: { events: event('Discord Integration Error',label(room._id) + ' · Check Arena permissions and room status',0xcb4747) } } : {}) })
   } finally {
-    // A finish can race the last permission write. Keep its absolute cleanup deadline.
+    // A finish can race the last permission write. Keep the closed room's due time.
     await rooms.updateOne(claim,{ $unset: release })
   }
 }
