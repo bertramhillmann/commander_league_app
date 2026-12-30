@@ -149,6 +149,14 @@ watch(pod, (current, previous) => {
   else if (previous?.members.some(member => member.key === you.value && member.accepted)) picks.value = []
 })
 
+// An open lobby is opened from no pod, and not while an invitation waits for your answer.
+const canOpenLobby = computed(() => !pod.value && canInvite.value)
+// One short line beside the buttons; the buttons and the burning cards say the rest.
+const actionHint = computed(() => {
+  if (!connected.value) return 'Connecting to Play…'
+  if (pendingInvites.value.length) return ''
+  return canOpenLobby.value ? `Open a lobby anyone can join (up to ${OPEN_LOBBY_SIZE}), or pick players below to invite.` : ''
+})
 const canAddMorePlayers = computed(() => selectedPlayers.value.length < (pod.value?.capacity ?? 5))
 const pendingInvites = computed(() => selectedPlayers.value.filter(name => !isMine(name) && !podMember(name)))
 
@@ -268,13 +276,13 @@ function isReady(name: string) {
           </li>
         </ul>
         <div class="mm__create-actions">
-          <!-- Open Lobby is the next step until you are ready: it burns like Send invitation. -->
+          <!-- Entering the lobby window is the next step until you are ready: it burns like Send invitation. -->
           <button
             v-if="!locallyReady" type="button" class="mm__invite-btn"
             :disabled="!connected || pod.starting" @click="openLobby()"
           >
             <UIPlayEmbers :speed="2" :max="30" />
-            <span class="mm__invite-label">Open Lobby</span>
+            <span class="mm__invite-label">Enter lobby</span>
           </button>
           <button v-else type="button" class="mm__create-btn" :disabled="!connected || pod.starting" @click="toggleReady()">
             Unready
@@ -284,19 +292,10 @@ function isReady(name: string) {
           </button>
           <button type="button" class="mm__ghost-btn" @click="act('leave')">{{ pod.open ? (isHost ? 'Close lobby' : 'Leave lobby') : (isHost ? 'Cancel pod' : 'Leave pod') }}</button>
         </div>
-        <p class="mm__create-msg">Open Lobby opens the lobby window, where you choose your commander and then ready up.</p>
       </template>
       <p v-if="readyNotice" class="mm__create-msg" role="status">{{ readyNotice }}</p>
       <p v-if="readyError" class="mm__create-msg mm__create-msg--error" role="alert">{{ readyError }}</p>
       <a v-if="table" :href="`/play/table/${table}`" target="_blank" rel="noopener" class="mm__table-link">Open your latest table ↗</a>
-    </div>
-
-    <div v-if="allowCreate && !pod && canInvite" class="mm__create">
-      <button type="button" class="mm__invite-btn" :disabled="!connected || opening" @click="openOpenLobby()">
-        <UIPlayEmbers :speed="2" :max="30" />
-        <span class="mm__invite-label">{{ opening ? 'Opening…' : 'Open a lobby' }}</span>
-      </button>
-      <p class="mm__create-msg">Anyone can join, up to {{ OPEN_LOBBY_SIZE }} players. Players who allow it are notified.</p>
     </div>
 
     <section v-if="allowCreate && openPods.length" class="mm__open" aria-label="Open pods">
@@ -419,29 +418,35 @@ function isReady(name: string) {
 
     <template v-else>
       <p v-if="error" class="mm__notice">League ratings are unavailable. You can still start a table with your cardpool decks.</p>
-      <p v-if="deckError" class="mm__notice mm__notice--err" role="alert">Could not load cardpool decks.</p>
 
-      <!-- Above the cards, so sending the invitations never needs a scroll. -->
-      <div v-if="allowCreate && (selectedPlayers.length || deckError)" class="mm__create">
-        <p class="mm__create-msg" aria-live="polite">
-          {{ !connected ? 'Connecting to Play…'
-            : pendingInvites.length ? `${pendingInvites.join(', ')} selected. Send the invitations when your pod is complete.`
-            : selectedPlayers.length < 2 ? 'Select players who are online or away, then send the invitations. Each one accepts and picks their own commander.'
-            : 'Invitations sent. Ready up once everyone has accepted.' }}
-        </p>
-        <!-- Burns like the Play button in the top menu. -->
-        <button
-          v-if="pendingInvites.length" type="button" class="mm__invite-btn"
-          :disabled="!connected || Boolean(pod?.starting)" @click="sendInvitations"
-        >
-          <UIPlayEmbers :speed="2" :max="30" />
-          <span class="mm__invite-label">Send {{ pendingInvites.length === 1 ? 'invitation' : `${pendingInvites.length} invitations` }}</span>
-        </button>
-        <p v-if="missingDecks.length && !deckError" class="mm__create-msg mm__create-msg--warn">
-          <strong class="mm__deck-names">{{ missingDecks.join(', ') }}</strong>
-          {{ missingDecks.length === 1 ? 'needs' : 'need' }} a legal Cardpool deck. Faulty decks can't be picked.
-        </p>
-        <div v-if="missingDecks.length || deckError" class="mm__create-actions">
+      <!-- Above the cards, so starting a pod never needs a scroll. Both ways in sit side by side. -->
+      <div v-if="allowCreate && (canOpenLobby || pendingInvites.length || missingDecks.length || deckError)" class="mm__create mm__bar">
+        <div v-if="canOpenLobby || pendingInvites.length || actionHint" class="mm__bar-row">
+          <!-- Both burn like the Play button in the top menu. -->
+          <button
+            v-if="canOpenLobby" type="button" class="mm__invite-btn"
+            :disabled="!connected || opening" aria-describedby="mm-bar-hint" @click="openOpenLobby()"
+          >
+            <UIPlayEmbers :speed="2" :max="30" />
+            <span class="mm__invite-label">{{ opening ? 'Opening…' : 'Open a lobby' }}</span>
+          </button>
+          <button
+            v-if="pendingInvites.length" type="button" class="mm__invite-btn"
+            :disabled="!connected || Boolean(pod?.starting)" @click="sendInvitations"
+          >
+            <UIPlayEmbers :speed="2" :max="30" />
+            <span class="mm__invite-label">Send {{ pendingInvites.length === 1 ? 'invitation' : `${pendingInvites.length} invitations` }}</span>
+          </button>
+          <p id="mm-bar-hint" class="mm__create-msg mm__bar-hint" aria-live="polite">{{ actionHint }}</p>
+        </div>
+        <div v-if="missingDecks.length || deckError" class="mm__bar-row mm__bar-row--warn">
+          <p class="mm__create-msg mm__create-msg--warn" :role="deckError ? 'alert' : undefined">
+            <template v-if="deckError">Could not load cardpool decks.</template>
+            <template v-else>
+              <strong class="mm__deck-names">{{ missingDecks.join(', ') }}</strong>
+              {{ missingDecks.length === 1 ? 'needs' : 'need' }} a legal Cardpool deck.
+            </template>
+          </p>
           <NuxtLink v-if="needsOwnDeck && !deckError" :to="ownCardpool" class="mm__cardpool-btn">Open your Cardpool</NuxtLink>
           <button type="button" class="mm__ghost-btn" @click="refreshPlayDecks()">Refresh decks</button>
         </div>
@@ -582,12 +587,12 @@ function isReady(name: string) {
 
   // ── Player cards (after the /players podium) ───────────────────────────────
 
-  // The block of cards is centred; a partly filled last row starts at its left edge.
+  // The cards fill the content width, flush with the panels above; a partly filled last row
+  // starts at its left edge.
   &__picker {
     display: grid;
-    grid-template-columns: repeat(auto-fit, 224px);
-    justify-content: center;
-    gap: $spacing-6 $spacing-4;
+    grid-template-columns: repeat(auto-fill, minmax(232px, 1fr));
+    gap: $spacing-6;
     padding-top: $spacing-4; // room for embers rising off the top of a card
   }
 
@@ -949,6 +954,34 @@ function isReady(name: string) {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  // Open a lobby and Send invitation side by side, the hint beside them; wraps on narrow screens.
+  &__bar-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: $spacing-3 $spacing-4;
+
+    .mm__invite-btn { align-self: center; }
+
+    &--warn {
+      gap: $spacing-2 $spacing-3;
+
+      // The warning takes the room left of its buttons.
+      .mm__create-msg { flex: 1 1 16rem; }
+    }
+
+    & + &--warn {
+      padding-top: $spacing-3;
+      border-top: 1px solid $border-color;
+    }
+  }
+
+  &__bar-hint {
+    flex: 1 1 14rem;
+
+    &:empty { display: none; }
   }
 
   &__create-actions {
@@ -1443,6 +1476,24 @@ function isReady(name: string) {
 }
 
 @media (max-width: $breakpoint-sm) {
+  // Stacked full width, so the two ways in read as a pair.
+  .mm__bar-row .mm__invite-btn {
+    flex: 1 1 100%;
+    padding-inline: $spacing-4;
+  }
+
+  .mm__bar-row--warn {
+    align-items: stretch;
+  }
+
+  .mm__bar-row--warn .mm__cardpool-btn,
+  .mm__bar-row--warn .mm__ghost-btn {
+    flex: 1 1 0;
+    display: grid;
+    place-items: center;
+    text-align: center;
+  }
+
   .mm__picker {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: $spacing-3;

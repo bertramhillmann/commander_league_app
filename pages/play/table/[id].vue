@@ -2598,7 +2598,7 @@ onBeforeUnmount(() => {
         <div v-if="selectedCards.length" class="selection-bar" role="toolbar" aria-label="Selected cards" @click.stop>
           <strong>{{ selectedCards.length }} selected</strong>
           <template v-if="!pileSelected">
-            <button type="button" :disabled="!canPlay" @click="tapSelected()">{{ selectedCards.some(card => !card.tapped) ? 'Tap' : 'Untap' }} · T</button>
+            <button type="button" :disabled="!canPlay" @click="tapSelected()">{{ selectedCards.some(card => !card.tapped) ? 'Tap' : 'Untap' }}<span class="tkey">T</span></button>
             <span class="selection-bar__rule" aria-hidden="true" />
           </template>
           <button v-else type="button" :disabled="!canPlay" @click="selectionToField()">Battlefield</button>
@@ -2609,7 +2609,7 @@ onBeforeUnmount(() => {
           <button type="button" :disabled="!canPlay" @click="moveSelected('library', { bottom: true })">Library bottom</button>
           <button v-if="selectedCards.every(card => card.commander)" type="button" :disabled="!canPlay" @click="moveSelected('command')">Command zone</button>
           <span class="selection-bar__rule" aria-hidden="true" />
-          <button type="button" @click="clearSelection">Clear · Esc</button>
+          <button type="button" @click="clearSelection">Clear<span class="tkey">Esc</span></button>
         </div>
         <div v-else-if="shownTo.length" class="selection-bar shown-bar" role="status" @click.stop>
           <strong>Hand shown to</strong>
@@ -2740,7 +2740,7 @@ onBeforeUnmount(() => {
             type="button" :disabled="!canPlay" :aria-pressed="nodeMode" :class="{ 'hand-bar__toggle--on': nodeMode }"
             title="Draw a labelled area on your battlefield, such as '+1/+1 for creatures here'"
             @click.stop="nodeMode = !nodeMode; nodeForm = undefined"
-          >{{ nodeMode ? 'Drag on your battlefield… · Esc' : 'Create area' }}</button>
+          ><template v-if="nodeMode">Drag on your battlefield…<span class="tkey">Esc</span></template><template v-else>Create area</template></button>
           <span class="hand-bar__rule" aria-hidden="true" />
         </div>
       </section>
@@ -2921,19 +2921,21 @@ onBeforeUnmount(() => {
       />
 
       <!-- Someone ends their turn: a last chance to act before it passes. -->
-      <Transition name="turn-banner">
-        <div v-if="endStepAsking" class="end-step">
-          <section class="end-step__plate" role="alertdialog" aria-labelledby="end-step-title" aria-describedby="end-step-body" @click.stop>
-            <p id="end-step-title" class="end-step__who">{{ nameOfKey(endStep?.by ?? '') || 'A player' }} wants to end their turn</p>
-            <p id="end-step-body" class="end-step__ask">Do you want to play something in their <strong>End step</strong>?</p>
-            <div class="end-step__actions">
-              <button type="button" class="tbtn--danger" :disabled="!connected" @click="answerEndStep(true)">Yes, wait for me</button>
-              <button type="button" class="tbtn--primary" :disabled="!connected" @click="answerEndStep(false)">No, go on</button>
-            </div>
+      <Teleport to="body">
+        <Transition name="end-step">
+          <div v-if="endStepAsking" class="end-step" @click.stop @pointerdown.stop @contextmenu.prevent>
+            <section class="end-step__plate" role="alertdialog" aria-modal="true" aria-labelledby="end-step-title" aria-describedby="end-step-body">
+              <p id="end-step-title" class="end-step__who">{{ nameOfKey(endStep?.by ?? '') || 'A player' }} wants to end their turn</p>
+              <p id="end-step-body" class="end-step__ask">Do you want to play something in their <strong>End step</strong>?</p>
+              <div class="end-step__actions">
+                <button type="button" class="tbtn--danger" :disabled="!connected" @click="answerEndStep(true)">Yes, wait for me</button>
+                <button type="button" class="tbtn--primary" :disabled="!connected" @click="answerEndStep(false)">No, go on</button>
+              </div>
+            </section>
             <span class="end-step__time" :style="{ animationDuration: `${endStepLeftMs}ms` }" aria-hidden="true" />
-          </section>
-        </div>
-      </Transition>
+          </div>
+        </Transition>
+      </Teleport>
       <div v-if="youRespond || endStepHeld" class="vote-banner" role="status" @click.stop>
         <span v-if="youRespond">You are responding in {{ nameOfKey(endStep?.by ?? '') }}'s end step</span>
         <span v-else>{{ endStepResponders.join(', ') }} {{ endStepResponders.length === 1 ? 'responds' : 'respond' }} in the end step</span>
@@ -2977,13 +2979,13 @@ onBeforeUnmount(() => {
           </template>
         </div>
         <div v-if="canPlay" class="card-menu__actions">
-          <button v-if="menuCard.name" type="button" @click="copyCard(menuCard); closeMenu()">Copy · Ctrl+C</button>
+          <button v-if="menuCard.name" type="button" @click="copyCard(menuCard); closeMenu()">Copy<span class="tkey">Ctrl+C</span></button>
           <button
             v-if="clipboard" type="button" :aria-label="`Paste ${clipboard.name} on your battlefield`"
             @mouseenter="pasteHover = true" @mouseleave="pasteHover = false" @click="pasteCard(); closeMenu()"
-          >Paste · Ctrl+V</button>
+          >Paste<span class="tkey">Ctrl+V</span></button>
           <button v-if="menuCard.zone === 'hand' && menuCard.backImage" type="button" @click="toggleBack(menuCard)">
-            Show {{ handBack.has(menuCard.id) ? 'front' : 'back' }} · F
+            Show {{ handBack.has(menuCard.id) ? 'front' : 'back' }}<span class="tkey">F</span>
           </button>
         </div>
         <div v-if="canPlay && menuCard.zone === 'hand' && menuCard.owner === you" class="card-menu__actions card-menu__hand">
@@ -3005,10 +3007,10 @@ onBeforeUnmount(() => {
         </div>
         <template v-if="canPlay && mine(menuCard)">
           <div class="card-menu__actions">
-            <button v-if="menuCard.zone === 'battlefield'" type="button" @click="cardAction('tap')">{{ menuCard.tapped ? 'Untap' : 'Tap' }} · T</button>
-            <button v-if="['battlefield', 'exile', 'stack'].includes(menuCard.zone)" type="button" @click="cardAction('flip')">Flip {{ menuCard.faceDown ? 'up' : 'down' }} · F</button>
-            <button v-if="menuCard.backImage && !menuCard.faceDown && ['battlefield', 'stack'].includes(menuCard.zone)" type="button" @click="cardAction('transform')">Transform · Shift+F</button>
-            <button v-if="menuCard.token" type="button" class="tbtn--danger" @click="act({ type: 'delete', id: menuCard.id }); closeMenu()">{{ menuCard.ability ? 'Remove from the stack' : 'Delete token' }} · Del</button>
+            <button v-if="menuCard.zone === 'battlefield'" type="button" @click="cardAction('tap')">{{ menuCard.tapped ? 'Untap' : 'Tap' }}<span class="tkey">T</span></button>
+            <button v-if="['battlefield', 'exile', 'stack'].includes(menuCard.zone)" type="button" @click="cardAction('flip')">Flip {{ menuCard.faceDown ? 'up' : 'down' }}<span class="tkey">F</span></button>
+            <button v-if="menuCard.backImage && !menuCard.faceDown && ['battlefield', 'stack'].includes(menuCard.zone)" type="button" @click="cardAction('transform')">Transform<span class="tkey">Shift+F</span></button>
+            <button v-if="menuCard.token" type="button" class="tbtn--danger" @click="act({ type: 'delete', id: menuCard.id }); closeMenu()">{{ menuCard.ability ? 'Remove from the stack' : 'Delete token' }}<span class="tkey">Del</span></button>
             <button
               v-for="token in tokensOf(menuCard)" :key="token.id" type="button"
               @click="createTokenFrom(menuCard, token); closeMenu()"
@@ -3063,7 +3065,7 @@ onBeforeUnmount(() => {
           <button type="button" class="table-close" aria-label="Close" title="Close" @click="closeMenu">✕</button>
         </header>
         <div class="card-menu__actions">
-          <button type="button" :disabled="libraryBusy" @click="libraryAction(() => act({ type: 'draw' }))">Draw · D</button>
+          <button type="button" :disabled="libraryBusy" @click="libraryAction(() => act({ type: 'draw' }))">Draw<span class="tkey">D</span></button>
           <button type="button" @click="libraryAction(() => act({ type: 'shuffle' }))">Shuffle</button>
           <button type="button" @click="libraryAction(() => (library ? closePile() : view('library', you)))">{{ library ? 'Close library' : 'Search library' }}</button>
         </div>
@@ -3185,24 +3187,27 @@ onBeforeUnmount(() => {
 
 // ── Controls ────────────────────────────────────────────────────────────────
 
-.commander-table button:not(.table-card),
+:is(.commander-table, .end-step) button:not(.table-card),
 .commander-table summary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 28px;
-  padding: 4px 12px;
-  border: 1px solid rgba($color-accent, 0.28);
+  min-height: 24px;
+  padding: 3px 9px;
+  border: 1px solid rgba($color-accent, 0.34);
   border-radius: $border-radius-md;
-  background: linear-gradient(180deg, #17140f, #0b0a08);
+  // A lighter, faintly gilt fill with a top highlight, so a button stands off the dark panels.
+  background: linear-gradient(180deg, #2c261c, #1a1711);
+  box-shadow: inset 0 1px 0 rgba($color-accent-light, 0.1), 0 1px 2px rgba(0, 0, 0, 0.6);
   color: $color-text;
-  @include ui-label(0.64rem);
+  @include ui-label(0.6rem);
   white-space: nowrap;
   cursor: var(--cursor-pointer, pointer);
   transition: border-color $transition-fast, color $transition-fast, background $transition-fast;
 
   &:hover:not(:disabled) {
     border-color: $color-accent;
+    background: linear-gradient(180deg, #3a3122, #221d15);
     color: $color-accent-light;
   }
 
@@ -3212,17 +3217,34 @@ onBeforeUnmount(() => {
   }
 }
 
-.commander-table button.tbtn--primary {
+:is(.commander-table, .end-step) button.tbtn--primary {
   @include button-major(0.64rem, 0.16em);
 }
 
-.commander-table button.tbtn--danger {
-  background: transparent;
+// The keyboard shortcut after a button's label: lighter and quieter than the label itself.
+:is(.commander-table, .end-step) .tkey {
+  margin-left: 6px;
+  padding-left: 6px;
+  border-left: 1px solid rgba($color-accent, 0.22);
+  color: $color-text-muted;
+  font-weight: $font-weight-normal;
+  letter-spacing: 0.04em;
+  text-transform: none;
+}
+
+:is(.commander-table, .end-step) button.tbtn--danger {
+  background: rgba($color-danger, 0.08);
+  box-shadow: none;
   border-color: rgba($color-danger, 0.45);
   color: $color-danger;
 
+  .tkey {
+    border-left-color: rgba($color-danger, 0.3);
+    color: rgba($color-danger, 0.75);
+  }
+
   &:hover:not(:disabled) {
-    background: rgba($color-danger, 0.12);
+    background: rgba($color-danger, 0.16);
     border-color: $color-danger;
     color: $color-primary-light;
   }
@@ -3513,33 +3535,48 @@ kbd {
   box-shadow: 0 20px 60px -12px rgba(0, 0, 0, 0.95), 0 0 70px -10px rgba($color-accent, 0.8);
 }
 
-// The end-step question: like the turn banner, but it takes clicks. The table around it stays usable.
+// The end-step question takes the whole screen: everyone sees it, and the table waits behind it.
+// Teleported to the body, so it covers the chat and the floating panels too.
 .end-step {
   position: fixed;
-  z-index: 47;
+  z-index: 1500;
   inset: 0;
   display: grid;
   place-items: center;
-  pointer-events: none;
+  padding: $spacing-6 $spacing-4;
+  background:
+    radial-gradient(80% 60% at 50% 50%, rgba(60, 14, 10, 0.55), transparent 75%),
+    rgba(4, 3, 3, 0.88);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  color: $color-text;
+  font-family: $font-family-base;
+  text-align: center;
+  cursor: url('/cursors/gem-gold.svg') 2 2, default;
+  --cursor-pointer: url('/cursors/gem-blue.svg') 2 2, pointer;
+  --cursor-disabled: url('/cursors/gem-empty.svg') 2 2, not-allowed;
+  animation: end-step-flash 0.5s ease-in-out 3 alternate;
+
+  // A red frame along the screen edges.
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-block: 3px solid $color-primary-light;
+    pointer-events: none;
+  }
 }
 
 .end-step__plate {
-  position: relative;
   display: grid;
   justify-items: center;
-  gap: $spacing-3;
-  width: min(46rem, calc(100vw - 2rem));
-  padding: 28px 40px 30px;
-  border-block: 2px solid $color-primary-light;
-  background: radial-gradient(ellipse at center, rgba(30, 10, 8, 0.96), rgba(6, 5, 4, 0.94));
-  text-align: center;
-  pointer-events: auto;
-  animation: end-step-flash 0.5s ease-in-out 3 alternate;
+  gap: $spacing-6;
+  width: min(60rem, 100%);
 }
 
 .end-step__who {
   margin: 0;
-  @include ui-label(0.9rem);
+  @include ui-label(clamp(0.9rem, 1.6vw, 1.2rem));
   color: $color-text;
 }
 
@@ -3547,9 +3584,10 @@ kbd {
   margin: 0;
   color: $color-accent-light;
   font-family: $font-family-ui;
-  font-size: clamp(1.3rem, 2.8vw, 2.1rem);
+  font-size: clamp(1.8rem, 5vw, 3.6rem);
   font-weight: $font-weight-bold;
-  line-height: 1.25;
+  line-height: 1.2;
+  text-shadow: 0 0 24px rgba($color-accent, 0.35);
 
   strong {
     color: $color-primary-light;
@@ -3562,24 +3600,32 @@ kbd {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: $spacing-3;
+  gap: $spacing-4;
+  margin-top: $spacing-2;
+
+  // Weighs as much as the shared table button rules and comes later, so these sizes win.
+  .end-step & button {
+    min-height: 44px;
+    padding: 8px 28px;
+    font-size: 0.85rem;
+  }
 }
 
-// What is left of the time to answer.
+// What is left of the time to answer, along the bottom of the screen.
 .end-step__time {
   position: absolute;
   bottom: 0;
   left: 0;
   width: 100%;
-  height: 4px;
+  height: 6px;
   background: $color-accent;
   transform-origin: left;
   animation: end-step-time linear forwards;
 }
 
 @keyframes end-step-flash {
-  from { box-shadow: 0 20px 60px -12px rgba(0, 0, 0, 0.95), 0 0 20px -8px rgba($color-primary-light, 0.5); }
-  to { box-shadow: 0 20px 60px -12px rgba(0, 0, 0, 0.95), 0 0 90px 0 rgba($color-primary-light, 0.9); }
+  from { box-shadow: inset 0 0 40px -10px rgba($color-primary-light, 0.4); }
+  to { box-shadow: inset 0 0 160px 0 rgba($color-primary-light, 0.75); }
 }
 
 @keyframes end-step-time {
@@ -3587,8 +3633,14 @@ kbd {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .end-step__plate { animation: none; }
+  .end-step { animation: none; }
 }
+
+.end-step-enter-active,
+.end-step-leave-active { transition: opacity 0.25s ease; }
+
+.end-step-enter-from,
+.end-step-leave-to { opacity: 0; }
 
 .turn-banner-enter-active,
 .turn-banner-leave-active { transition: opacity 0.3s ease, transform 0.3s ease; }

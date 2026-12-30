@@ -12,3 +12,8 @@ export function lPointsInCents(points: number) {
 export function formatValueCents(cents: number) {
   return formatEuro(cents / 100)
 }
+
+/** A market value, which is only ever an estimate: "~12,34 €". */
+export function formatApproxCents(cents: number) {
+  return `~${formatValueCents(cents)}`
+}

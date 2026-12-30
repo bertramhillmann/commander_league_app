@@ -4,6 +4,7 @@ import { ShopReturn } from '../models/ShopReturn'
 import { Ticket } from '../models/Ticket'
 import { Trade } from '../models/Trade'
 import { normalizeStoredCards } from './cardpoolCards'
+import { crossTradeTasks } from './crossTrades'
 import { pendingLoostersFor } from './loosterWitness'
 import { formatTrade, visibleTradesFilter } from './trades'
 import { describeLogCards } from '~/utils/adminLog'
@@ -74,10 +75,11 @@ function declinedLoosterTask(purchase: LoosterPurchaseRecord): NoteEntry {
 }
 
 async function playerTasks(key: string): Promise<NoteGroup[]> {
-  const [unexchanged, open] = await Promise.all([
+  const [unexchanged, open, crossTrades] = await Promise.all([
     Trade.find({ status: 'closed', $or: [{ requesterKey: key, requesterExchanged: false }, { ownerKey: key, ownerExchanged: false }] })
       .sort({ closedAt: 1 }).lean(),
     Trade.find({ ...visibleTradesFilter(key), status: 'open' }).sort({ updatedAt: -1 }).lean(),
+    crossTradeTasks(key),
   ])
   const openTasks = open.map((trade) => openTradeTask(formatTrade(trade), key))
   return [
@@ -90,6 +92,7 @@ async function playerTasks(key: string): Promise<NoteGroup[]> {
     },
     // Those the other player has to answer come last.
     { title: 'Open trades', entries: [...openTasks.filter((task) => !task.waiting), ...openTasks.filter((task) => task.waiting)] },
+    { title: 'Open cross trades', entries: crossTrades },
   ]
 }
 

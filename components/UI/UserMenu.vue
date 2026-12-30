@@ -479,7 +479,7 @@ function statusOf(trade: TradeRecord) {
   color: $color-text-inverse;
   font-family: $font-family-ui;
   font-size: 0.66rem;
-  font-weight: $font-weight-normal;
+  font-weight: $font-weight-bold;
   letter-spacing: 0;
   line-height: 1;
 }

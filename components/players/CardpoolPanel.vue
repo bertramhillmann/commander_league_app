@@ -35,7 +35,7 @@
         <dl class="cardpool__summary">
           <div v-for="item in summaryItems" :key="item.label" class="cardpool__summary-item">
             <dt>{{ item.label }}</dt>
-            <dd>{{ item.value }}</dd>
+            <dd :class="{ 'is-accent': 'accent' in item }">{{ item.value }}</dd>
           </div>
         </dl>
       </header>
@@ -838,7 +838,7 @@ import {
   type ScryfallCard,
   type ScryfallCardIdentifier,
 } from '~/services/scryfallService'
-import { formatValueCents } from '~/utils/cardValue'
+import { formatApproxCents } from '~/utils/cardValue'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import type { WantlistResponse } from '~/utils/wantlist'
 import type { ExternalDeckCheck, ExternalDeckResult } from '~/utils/cardSourceOptions'
@@ -1477,7 +1477,7 @@ const summaryItems = computed(() => {
     { label: 'Sets', value: summary.sets },
     ...(isOwner.value ? [{ label: 'In decks', value: allEntries.value.filter((entry) => usage.value.get(entry.id)?.decks.length).length }] : []),
     // Only the owner gets the value (Cardmarket trend prices), never another player's pool.
-    ...(isOwner.value && typeof props.data?.valueCents === 'number' ? [{ label: 'Value', value: formatValueCents(props.data.valueCents) }] : []),
+    ...(isOwner.value && typeof props.data?.valueCents === 'number' ? [{ label: 'Value', value: formatApproxCents(props.data.valueCents), accent: true }] : []),
   ]
 })
 
@@ -3528,6 +3528,10 @@ $cardpool-half-max: 1040px;
       font-size: $font-size-lg;
       font-weight: $font-weight-semibold;
       color: $color-text;
+
+      &.is-accent {
+        color: $color-accent;
+      }
     }
   }
 

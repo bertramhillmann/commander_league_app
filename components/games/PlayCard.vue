@@ -12,6 +12,41 @@ const sleeveOf = useSleeveOf()
 const sleeve = computed(() => props.card.faceDown ? sleeveOf(props.card.owner) : undefined)
 // The same token can be listed more than once (one per printing); one button per name.
 const tokenButtons = computed(() => props.card.faceDown ? [] : [...new Map((props.tokens ?? []).map(token => [token.name, token])).values()].slice(0, 4))
+
+// A foil card's face turns a little towards the mouse and its sheen follows it: a gentler take on
+// useFoilTilt (the shop, the stat cards), small enough not to get in the way of play. Only the face
+// inside the button turns; the button's own transform taps, fans and drags the card. Mouse only,
+// not while a button is held, and nothing under prefers-reduced-motion.
+const foil = computed(() => props.card.foil && !props.card.faceDown && Boolean(face.value))
+const faceOf = (event: PointerEvent) => (event.currentTarget as HTMLElement).querySelector<HTMLElement>('.table-card__face')
+
+function tiltFoil(event: PointerEvent) {
+  if (!foil.value || event.pointerType !== 'mouse' || event.buttons) return
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const element = faceOf(event)
+  const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  if (!element || !bounds.width || !bounds.height) return
+  // The pointer from the centre, -0.5 to 0.5 on screen; a tapped card lies on its side, so turn
+  // that back into the card's own axes.
+  const sx = (event.clientX - bounds.left) / bounds.width - 0.5
+  const sy = (event.clientY - bounds.top) / bounds.height - 0.5
+  const turn = props.card.tapped ? (props.tapLeft ? -1 : 1) : 0
+  const x = turn ? sy * turn : sx
+  const y = turn ? -sx * turn : sy
+  // At most about 6° in a corner; the perspective scales with the card so small cards still show it.
+  const angle = Math.hypot(x, y) * 9
+  element.style.transform = `perspective(calc(var(--w) * 5)) rotate3d(${y}, ${-x}, 0, ${angle}deg)`
+  element.style.setProperty('--mx', `${(x + 0.5) * 100}%`)
+  element.style.setProperty('--my', `${(y + 0.5) * 100}%`)
+}
+
+function untiltFoil(event: PointerEvent) {
+  const element = faceOf(event)
+  if (!element) return
+  element.style.removeProperty('transform')
+  element.style.removeProperty('--mx')
+  element.style.removeProperty('--my')
+}
 </script>
 
 <template>
@@ -29,14 +64,20 @@ const tokenButtons = computed(() => props.card.faceDown ? [] : [...new Map((prop
     }"
     :draggable="movable"
     :aria-label="card.faceDown ? (card.name ? `Face down, ${card.name}` : 'Face-down card') : card.name"
+    @pointermove="tiltFoil"
+    @pointerleave="untiltFoil"
+    @pointerdown="untiltFoil"
+    @pointercancel="untiltFoil"
   >
     <GamesPlaySleeve v-if="card.faceDown" :sleeve="sleeve" />
-    <img v-else-if="face" class="table-card__art" :src="face" alt="" draggable="false">
+    <span v-else-if="face" class="table-card__face">
+      <img class="table-card__art" :src="face" alt="" draggable="false">
+      <UIFoilSheen v-if="card.foil" class="table-card__sheen" />
+    </span>
     <span v-else class="table-card__plate">
       <strong>{{ card.name }}</strong>
       <small v-if="card.note">{{ card.note }}</small>
     </span>
-    <UIFoilSheen v-if="card.foil && !card.faceDown && face" class="table-card__sheen" />
     <span v-if="card.faceDown && card.name" class="table-card__peek">{{ card.name }}</span>
     <span v-if="card.commander" class="table-card__commander" title="Commander" />
     <span v-if="card.commander && card.casts" class="table-card__tax" :title="`Commander tax: ${card.casts * 2} more mana`">+{{ card.casts * 2 }}</span>
@@ -102,7 +143,8 @@ const tokenButtons = computed(() => props.card.faceDown ? [] : [...new Map((prop
 }
 
 // Only the face turns, so a tapped card still turns the way its controller taps.
-.table-card--turned > :is(.table-card__art, .table-card__plate, .sleeve, .sleeve-plain) { transform: rotate(180deg); }
+.table-card--turned > :is(.table-card__plate, .sleeve, .sleeve-plain),
+.table-card--turned > .table-card__face > .table-card__art { transform: rotate(180deg); }
 
 .table-card__art {
   display: block;
@@ -111,7 +153,19 @@ const tokenButtons = computed(() => props.card.faceDown ? [] : [...new Map((prop
   object-fit: cover;
 }
 
-// The foil sheen (UIFoilSheen) only shimmers: the button is dragged and turned, so no pointer tracking.
+// The face holds the art and, on a foil card, its sheen (UIFoilSheen); tiltFoil turns it.
+.table-card__face {
+  position: absolute;
+  inset: 0;
+  display: block;
+  border-radius: inherit;
+  overflow: hidden;
+  transition: transform 150ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .table-card__face { transition: none; }
+}
 
 // Tokens and cards without art: a gilt-framed name plate.
 .table-card__plate {

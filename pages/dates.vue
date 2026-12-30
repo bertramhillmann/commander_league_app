@@ -11,7 +11,7 @@
     <DatesLeagueProgress class="dates-progress" />
 
     <div class="dates-propose">
-      <button type="button" class="dates-propose__btn" @click="proposing = true">Propose a game night</button>
+      <button type="button" class="dates-propose__btn" @click="proposing = true"><span aria-hidden="true">+</span> Propose a game night</button>
       <p class="dates-propose__hint">Not an official event: pick a day and the time from which you can play, others can join you.</p>
     </div>
     <DatesGameNightDialog :open="proposing" @close="proposing = false" />
@@ -80,23 +80,28 @@ const undated = computed(() => settings.value.dates.drafts
   margin: $spacing-6 auto 0;
   text-align: center;
 
+  // The app's major button (button-major) in jade: the players' own, not the league's red.
   &__btn {
-    padding: 6px 14px;
-    border: 1px dashed rgba($color-secondary, 0.6);
-    border-radius: 0;
-    background: rgba(6, 10, 9, 0.82);
-    color: $color-secondary;
-    @include ui-label(0.66rem);
-    letter-spacing: 0.16em;
-    cursor: pointer;
-    transition: border-color $transition-fast, color $transition-fast;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 14px;
+    @include button-major(0.7rem, 0.16em);
+    border-color: rgba($color-secondary, 0.45);
+    background: linear-gradient(180deg, #0f4a37, #072a1f);
+    color: #b9f3dc;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 8px 22px -10px rgba($color-secondary, 0.55);
 
-    &:hover,
+    span {
+      font-size: 1rem;
+      line-height: 1;
+    }
+
+    &:hover:not(:disabled),
     &:focus-visible {
-      border-style: solid;
-      border-color: $color-secondary;
-      color: $color-text;
-      outline: none;
+      border-color: rgba($color-secondary, 0.8);
+      color: #e4fff4;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 10px 26px -8px rgba($color-secondary, 0.7);
     }
   }
 

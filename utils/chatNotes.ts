@@ -21,6 +21,8 @@ export interface NoteEntry {
   waiting?: boolean
   /** Opens this trade … */
   tradeId?: string
+  /** … or this cross trade … */
+  crossTradeId?: string
   /** … or this admin task, in the admin popup … */
   adminTask?: AdminTask
   /** … or this page … */

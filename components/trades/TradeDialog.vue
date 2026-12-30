@@ -159,13 +159,12 @@
             <!-- Market value of both sides, no verdict. -->
             <section v-if="priceStrip" class="trade-value" aria-label="Market value">
               <div class="trade-value__figures" aria-live="polite">
-                <p class="trade-value__figure">
-                  <span class="trade-value__label">You give</span>
-                  <span class="trade-value__amount">{{ priceStrip.unpriced ? '…' : formatValueCents(priceStrip.give) }}</span>
+                <!-- Left what you give, right what you get, as the bar below. -->
+                <p class="trade-value__figure" :aria-label="priceStrip.unpriced ? undefined : `You give ${formatApproxCents(priceStrip.give)}`">
+                  <span class="trade-value__amount">{{ priceStrip.unpriced ? '…' : formatApproxCents(priceStrip.give) }}</span>
                 </p>
-                <p class="trade-value__figure trade-value__figure--get">
-                  <span class="trade-value__label">You get</span>
-                  <span class="trade-value__amount">{{ priceStrip.unpriced ? '…' : formatValueCents(priceStrip.get) }}</span>
+                <p class="trade-value__figure trade-value__figure--get" :aria-label="priceStrip.unpriced ? undefined : `You get ${formatApproxCents(priceStrip.get)}`">
+                  <span class="trade-value__amount">{{ priceStrip.unpriced ? '…' : formatApproxCents(priceStrip.get) }}</span>
                 </p>
               </div>
               <div class="trade-value__bar" aria-hidden="true">
@@ -181,9 +180,9 @@
                 />
               </div>
               <p v-if="!priceStrip.unpriced" class="trade-value__difference">
-                <template v-if="priceStrip.difference > 0">Difference: +{{ formatValueCents(priceStrip.difference) }} for you</template>
-                <template v-else-if="priceStrip.difference < 0">Difference: {{ formatValueCents(-priceStrip.difference) }} for {{ themShown }}</template>
-                <template v-else>Difference: {{ formatValueCents(0) }}</template>
+                <template v-if="priceStrip.difference > 0">Difference: {{ formatApproxCents(priceStrip.difference) }} for you</template>
+                <template v-else-if="priceStrip.difference < 0">Difference: {{ formatApproxCents(-priceStrip.difference) }} for {{ themShown }}</template>
+                <template v-else>Difference: {{ formatApproxCents(0) }}</template>
               </p>
               <p class="trade-value__note">
                 Cardmarket trend prices via Scryfall, foil cards at the foil price ·300 L-Points count as 4,50 €<template v-if="priceStrip.missing > 0"> · {{ priceStrip.missing }} {{ priceStrip.missing === 1 ? 'card' : 'cards' }} without a price</template>
@@ -347,7 +346,7 @@ import {
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { formatLoosterPoints, roundLoosterPoints } from '~/utils/loosterPoints'
 import { formatPlayerName } from '~/utils/playerNames'
-import { formatValueCents, lPointsInCents } from '~/utils/cardValue'
+import { formatApproxCents, lPointsInCents } from '~/utils/cardValue'
 import {
   cardsExchanged,
   splitCardReferences,
@@ -1835,12 +1834,6 @@ $comment-avatar-reach: 8px; // how far the turned square pokes out of its box
       align-items: flex-end;
       text-align: right;
     }
-  }
-
-  &__label {
-    @include ui-label($font-size-sm);
-    letter-spacing: 0.14em;
-    color: $color-text-muted;
   }
 
   &__amount {

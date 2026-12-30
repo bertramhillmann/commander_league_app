@@ -8,6 +8,7 @@
       alt=""
       @error="($event.target as HTMLImageElement).style.visibility = 'hidden'"
     />
+    <span class="draft-plate__seal" title="Organised by the league">✦ League event</span>
     <div class="draft-plate__text">
       <p class="draft-plate__eyebrow">{{ draftKindLabel(draft.kind) }} {{ number }} of {{ MAX_DRAFT_EVENTS }}</p>
       <h3 class="draft-plate__title">{{ draft.setName || draft.set.toUpperCase() || 'Set to be announced' }}</h3>
@@ -30,7 +31,7 @@ defineProps<{ draft: DraftEvent, number: number }>()
   align-items: flex-end;
   aspect-ratio: 5 / 2;
   overflow: hidden;
-  border: 1px solid rgba($color-accent, 0.4);
+  border: 1px solid rgba($color-accent, 0.75);
   background:
     radial-gradient(80% 120% at 85% 20%, rgba($color-primary, 0.28), transparent 70%),
     linear-gradient(160deg, #1a1512, #080707);
@@ -69,6 +70,20 @@ defineProps<{ draft: DraftEvent, number: number }>()
     // Scryfall's set symbols are black: light them up on the dark plate.
     filter: invert(0.85) sepia(0.6) saturate(2) hue-rotate(5deg);
     opacity: 0.5;
+  }
+
+  // Sanctioned by the league: a gilt seal in the corner, which player proposals never carry.
+  &__seal {
+    position: absolute;
+    top: 0;
+    right: $spacing-4;
+    z-index: 2;
+    padding: 4px 10px 5px;
+    background: linear-gradient(180deg, $color-accent-light, $color-accent);
+    color: $color-text-inverse;
+    box-shadow: 0 6px 14px -6px rgba(0, 0, 0, 0.9);
+    @include ui-label(0.6rem);
+    letter-spacing: 0.18em;
   }
 
   &__text {

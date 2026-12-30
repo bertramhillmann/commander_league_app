@@ -16,6 +16,7 @@ import { assertPointsCovered, describeCards, describePoints, loadSide, saveDecks
 import { deckRemovalImpact, planTradeTransfer, TradeTransferError } from './tradeTransfer'
 import { removeReceivedFromWantlist } from './wantlist'
 import { buildCardDeckUsage, cardNameKey, isTradableCard, type CardpoolCardRecord, type TradeCard } from '~/utils/cardpool'
+import type { NoteEntry } from '~/utils/chatNotes'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { roundLoosterPoints } from '~/utils/loosterPoints'
 import {
@@ -209,6 +210,27 @@ function describeShare(trade: StoredCrossTrade, record: CrossTradeRecord, key: s
     points > 0 ? `you get ${describePoints(points)}` : points < 0 ? `you pay ${describePoints(-points)}` : '',
   ].filter(Boolean).join(', ')
 }
+
+/** The open cross trades of a player, as @tasks lists them: theirs to confirm first. */
+export async function crossTradeTasks(key: string): Promise<NoteEntry[]> {
+  const open = await CrossTrade.find({ 'participants.nameKey': key, status: 'open' }).sort({ updatedAt: -1 }).lean()
+  const tasks = open.map((trade) => {
+    const record = formatCrossTrade(trade)
+    const others = trade.participants.filter((participant) => participant.nameKey !== key).map((participant) => participant.name)
+    const confirmed = trade.participants.find((participant) => participant.nameKey === key)?.confirmed ?? false
+    const missing = trade.participants.filter((participant) => !participant.confirmed).length
+    const state = confirmed ? `waiting for ${missing} more` : missing === 1 ? 'everyone else confirmed, your turn' : 'not confirmed yet'
+    return {
+      text: `With ${describeNames(others)}: ${describeShare(trade, record, key) || 'nothing for you'}: ${state}`,
+      players: others,
+      crossTradeId: record.id!,
+      ...(confirmed ? { waiting: true } : {}),
+    }
+  })
+  return [...tasks.filter((task) => !task.waiting), ...tasks.filter((task) => task.waiting)]
+}
+
+const describeNames = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`)
 
 /** Tells every player of the cross trade but `actor` what happened. Never throws. */
 export async function notifyCrossTrade(trade: StoredCrossTrade, kind: CrossTradeEventKind, actor: { name: string, nameKey: string }) {

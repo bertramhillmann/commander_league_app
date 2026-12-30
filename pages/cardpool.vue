@@ -18,7 +18,7 @@
           <dl class="pool__summary">
             <div v-for="item in summaryItems" :key="item.label" class="pool__summary-item">
               <dt>{{ item.label }}</dt>
-              <dd>{{ item.value }}</dd>
+              <dd :class="{ 'is-accent': 'accent' in item }">{{ item.value }}</dd>
             </div>
           </dl>
         </header>
@@ -184,7 +184,7 @@
 </template>
 
 <script setup lang="ts">
-import { formatValueCents } from '~/utils/cardValue'
+import { formatApproxCents } from '~/utils/cardValue'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { playerColorMap } from '~/utils/playerColors'
 import {
@@ -384,7 +384,7 @@ const summaryItems = computed(() => [
   { label: 'In decks', value: allEntries.value.filter((entry) => entry.inDeck).length },
   // All pools together, so only while no player is picked: one player's value is never shown.
   ...(!selectedPlayers.value.size && typeof data.value?.valueCents === 'number'
-    ? [{ label: 'Total value', value: formatValueCents(data.value.valueCents) }]
+    ? [{ label: 'Total value', value: formatApproxCents(data.value.valueCents), accent: true }]
     : []),
 ])
 
@@ -674,6 +674,10 @@ $sticky-top: calc(#{$menu-bottom} + #{$spacing-3});
       font-size: $font-size-lg;
       font-weight: $font-weight-semibold;
       color: $color-text;
+
+      &.is-accent {
+        color: $color-accent;
+      }
     }
   }
 

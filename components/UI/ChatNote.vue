@@ -70,6 +70,7 @@ const MAX_SHOWN = 5
 
 const { displayName, withDisplayNames } = usePlayerNames()
 const { openTrade } = useTradeDialog()
+const { open: openCrossTrade } = useCrossTrade()
 const { openAdminTask } = useAdminPopup()
 const { decide } = useChatDecisions()
 const route = useRoute()
@@ -80,7 +81,7 @@ const linkOf = (entry: NoteEntry) => (entry.path
   : undefined)
 
 /** Opens or writes something here, instead of leading to a page. */
-const isButton = (entry: NoteEntry) => Boolean(entry.tradeId || entry.adminTask || entry.insert)
+const isButton = (entry: NoteEntry) => Boolean(entry.tradeId || entry.crossTradeId || entry.adminTask || entry.insert)
 
 const timeFormat = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' })
 
@@ -92,6 +93,10 @@ const shown = (group: NoteGroup) => (group.full || expanded.value.includes(group
 
 function onEntry(entry: NoteEntry) {
   if (entry.tradeId) openTrade(entry.tradeId)
+  else if (entry.crossTradeId) {
+    error.value = ''
+    openCrossTrade(entry.crossTradeId).catch(() => { error.value = 'Could not open this cross trade. Please try again.' })
+  }
   else if (entry.adminTask) openAdminTask(entry.adminTask)
   else if (entry.insert) emit('insert', entry.insert)
 }

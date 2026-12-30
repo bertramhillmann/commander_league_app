@@ -49,7 +49,10 @@
         </template>
 
         <template v-else>
-          <h3 class="timeline__title">{{ entry.event.title }}</h3>
+          <h3 class="timeline__title">
+            <span class="timeline__seal">League event</span>
+            {{ entry.event.title }}
+          </h3>
           <p class="timeline__note">
             <template v-if="entry.event.endDate">{{ formatDayRange(entry.event.date, entry.event.endDate) }}</template>
             <span class="timeline__relative">{{ entry.state === 'today' ? 'today' : relativeDay(entry.days) }}</span>
@@ -161,11 +164,14 @@ defineProps<{ entries: TimelineEntry[] }>()
       box-shadow: 0 0 6px rgba($color-primary-light, 0.5);
     }
 
-    // A player's game night proposal: a hollow jade circle, not a diamond, for it is no league event.
+    // A player's game night proposal: a small jade dot, not a diamond, for it is no league event.
     .timeline__entry--game-night & {
-      border: 1px dashed $color-secondary;
+      width: 8px;
+      height: 8px;
+      margin-top: 0.7rem;
+      border-color: rgba($color-secondary, 0.8);
       border-radius: 50%;
-      background: #0b0907;
+      background: rgba($color-secondary, 0.35);
       transform: none;
     }
 
@@ -192,6 +198,7 @@ defineProps<{ entries: TimelineEntry[] }>()
       box-shadow:
         0 30px 60px -20px rgba(0, 0, 0, 0.95),
         0 0 70px -10px rgba($color-primary, 0.35),
+        0 0 28px -6px rgba($color-accent, 0.35),
         inset 0 0 0 3px rgba(10, 9, 8, 0.9),
         inset 0 0 0 4px rgba($color-accent, 0.12);
     }
@@ -237,6 +244,26 @@ defineProps<{ entries: TimelineEntry[] }>()
   }
 
   &__relative { color: $color-accent-dark; }
+
+  // Organised by the league: the gilt seal the draft plates carry too (DatesDraftPlate).
+  &__seal {
+    display: inline-block;
+    margin-right: $spacing-2;
+    padding: 3px 7px;
+    line-height: 1.2;
+    vertical-align: 0.3em;
+    background: linear-gradient(180deg, $color-accent-light, $color-accent);
+    color: $color-text-inverse;
+    text-shadow: none;
+    @include ui-label(0.56rem);
+    letter-spacing: 0.16em;
+  }
+
+  // Game nights are the players' own: their day stays in the background.
+  &__entry--game-night &__day {
+    font-size: $font-size-base;
+    color: $color-text-muted;
+  }
 
   &__text {
     max-width: 40rem;
