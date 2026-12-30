@@ -761,6 +761,8 @@ function moveCard(table: PlayTable, actor: Seat, card: LiveCard, action: Record<
     card.transformed = false
     card.counters = undefined
     card.pt = undefined
+    // In the graveyard or exile a card starts over: no note from its time in play.
+    if (zone === 'graveyard' || zone === 'exile') card.note = undefined
     // A planeswalker enters with its printed loyalty in loyalty counters.
     const loyalty = Number.parseInt(card.loyalty ?? '', 10)
     if (zone === 'battlefield' && !card.faceDown && loyalty > 0 && /\bPlaneswalker\b/.test(card.typeLine?.split(' // ')[0] ?? '')) {
@@ -1169,6 +1171,7 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
       const onStack = action.zone === 'stack'
       const copy = makeCard(seat.key, { name, image, backImage, text, typeLine, tokens }, onStack ? 'stack' : 'battlefield')
       copy.token = true
+      copy.copy = true
       copy.transformed = Boolean(source.transformed && backImage)
       if (source.note) copy.note = source.note
       if (onStack) {

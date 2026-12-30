@@ -131,6 +131,7 @@ function noteTitle(event: PointerEvent) {
     <span v-else-if="face" class="table-card__face">
       <img class="table-card__art" :src="face" alt="" draggable="false">
       <UIFoilSheen v-if="card.foil" class="table-card__sheen" />
+      <span v-if="card.copy" class="table-card__copy">copy</span>
     </span>
     <span v-else class="table-card__plate">
       <strong>{{ card.name }}</strong>
@@ -277,6 +278,25 @@ function noteTitle(event: PointerEvent) {
     color: $color-text-muted;
     overflow-wrap: anywhere;
   }
+}
+
+// A copied card says so across its art, in plain white letters; the shadow only keeps them
+// readable on pale art.
+.table-card__copy {
+  position: absolute;
+  top: 30%;
+  left: 0;
+  right: 0;
+  transform: translateY(-50%);
+  color: #fff;
+  font-family: $font-family-ui;
+  font-size: max(9px, calc(var(--w) * 0.17));
+  font-weight: $font-weight-bold;
+  line-height: 1;
+  letter-spacing: 0.08em;
+  text-align: center;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9), 0 0 6px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
 }
 
 // Your own face-down cards show their name on a strip across the back.

@@ -169,7 +169,8 @@ const cards = computed(() => {
     }
     moved.push({
       ...card, zone: move.zone, controller: move.controller ?? card.owner, x: move.x, y: move.y,
-      tapped: false, faceDown: move.faceDown, transformed: false, counters: undefined,
+      tapped: false, faceDown: move.faceDown, transformed: false, counters: undefined, pt: undefined,
+      ...(move.zone === 'graveyard' || move.zone === 'exile' ? { note: undefined } : {}),
     })
   }
   for (const card of list) {
@@ -249,8 +250,10 @@ function zoneSide(row: unknown[], index: number) {
 }
 // Each life tile keeps to the side of its battlefield nearest the middle of the table: a seat
 // left of the middle has it on its right, one right of it on its left, and one in the middle
-// (alone in its row, or the centre of three) has it centred.
+// (alone in its row, or the centre of three) has it centred. With two players both tiles keep
+// to the left border instead, out of the way of the battlefield's middle.
 function lifeSide(row: unknown[], index: number) {
+  if (players.value.length === 2) return 'left'
   const middle = (row.length - 1) / 2
   return index < middle ? 'right' : index > middle ? 'left' : 'center'
 }
@@ -3066,7 +3069,7 @@ onBeforeUnmount(() => {
           <div class="seat-grid" :style="{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`, '--play-ratio': playRatio || undefined }">
             <!-- Upper row first, then the lower one with your own seat. Seats across the table are
                  mirrored so their front row faces yours. Each life total lies in its own seat's
-                 corner nearest the middle of the table. -->
+                 corner nearest the middle of the table; with two players, at the left border. -->
             <template v-for="(row, rowIndex) in [upper, lower]" :key="rowIndex">
               <div v-if="row.length" class="seat-row">
                 <GamesPlaySeat
@@ -3091,7 +3094,7 @@ onBeforeUnmount(() => {
             </template>
             <!-- Where the seats meet: folds every life tile down to its bare total, on your screen only. -->
             <button
-              type="button" class="life-toggle" :aria-expanded="!lifeBoardFolded"
+              type="button" class="life-toggle" :class="{ 'life-toggle--left': players.length === 2 }" :aria-expanded="!lifeBoardFolded"
               :aria-label="lifeBoardFolded ? 'Show the full life tiles' : 'Fold the life tiles to their totals'"
               :title="lifeBoardFolded ? 'Show life and commander damage' : 'Only the life totals'"
               @click.stop="lifeBoardFolded = !lifeBoardFolded"
@@ -4664,6 +4667,12 @@ kbd {
   letter-spacing: 0;
   line-height: 1;
   box-shadow: 0 0 0 3px rgba(8, 7, 6, 0.85), 0 2px 6px rgba(0, 0, 0, 0.8);
+
+  // Two players: beside the life tiles at the left border.
+  &.life-toggle--left {
+    left: 14px;
+    transform: translateY(-50%);
+  }
 }
 
 // ── Hand: a fan of cards with the controls beneath it ───────────────────────

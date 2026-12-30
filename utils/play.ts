@@ -101,6 +101,8 @@ export type TableCard = {
   // An entry put on the stack by name, like "Death trigger #1": it only exists on the stack
   // and is gone once it leaves it. Always a token too.
   ability?: boolean
+  // Made by copying another card (Ctrl+V, "Copy onto the stack"). Always a token too.
+  copy?: boolean
   // Times this commander was cast from the command zone; its tax is 2 per cast.
   casts?: number
   tapped: boolean

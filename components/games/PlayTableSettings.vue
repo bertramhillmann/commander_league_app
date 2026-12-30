@@ -508,10 +508,14 @@ async function restart() {
 .settings__felt--timer { grid-template-columns: repeat(3, 1fr); }
 .settings__felt--grid { grid-template-columns: repeat(4, 1fr); }
 
-// A small drawing of three cards in each stack style, before its name.
-.settings .settings__swatch.settings__stack { gap: 8px; }
+// A small drawing of three cards in each stack style, at the left edge of the button before its
+// name. Its cards are scoped under the swatch so the felt swatches' round dots don't restyle them.
+.settings .settings__swatch.settings__swatch--plain.settings__stack {
+  justify-content: flex-start;
+  gap: 8px;
+}
 
-.settings__pile {
+.settings .settings__swatch .settings__pile {
   position: relative;
   flex: none;
   width: 16px;
@@ -526,6 +530,7 @@ async function restart() {
     border: 1px solid currentColor;
     border-radius: 1.5px;
     background: #17140f;
+    box-shadow: none;
     opacity: 0.85;
   }
 
