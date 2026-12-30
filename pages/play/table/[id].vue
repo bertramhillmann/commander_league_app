@@ -216,11 +216,18 @@ const opponents = computed(() => {
   if (seat < 0) return players.value
   return [...players.value.slice(seat + 1), ...players.value.slice(0, seat)]
 })
+// Turn order runs clockwise around the board: your seat (or the first player's, when watching)
+// sits bottom right, the players after it continue leftwards along the lower row, then go up
+// to the upper row and across it from left to right.
+const clockwise = computed(() => self.value ? [self.value, ...opponents.value] : players.value)
 // Up to three players your own seat keeps the lower row to itself, the full width of the board.
-const upper = computed(() => opponents.value.slice(0, self.value && players.value.length <= 3
-  ? opponents.value.length
-  : Math.ceil(opponents.value.length / 2)))
-const lower = computed(() => [...opponents.value.slice(upper.value.length), ...(self.value ? [self.value] : [])])
+const lowerCount = computed(() => {
+  const count = players.value.length
+  if (!self.value) return Math.floor(count / 2)
+  return count <= 3 ? 1 : count - Math.ceil((count - 1) / 2)
+})
+const lower = computed(() => clockwise.value.slice(0, lowerCount.value).reverse())
+const upper = computed(() => clockwise.value.slice(lowerCount.value))
 // Cards you took off the top of your library to scry or surveil, top card first.
 const looking = computed(() => cards.value.filter(card => card.zone === 'look'))
 // Until you keep, and while a mulligan still owes cards to the bottom, your hand is
@@ -1975,11 +1982,37 @@ const pile = computed(() => {
   }
 })
 
+// The card size in the pile panel (library, graveyard, exile), like the cardpool's slider.
+// Kept for every game in this browser; a double-click on the slider puts it back.
+const PILE_SCALE_KEY = 'lcl-pile-scale'
+const PILE_SCALE_MIN = 0.6
+const PILE_SCALE_MAX = 2.4
+const PILE_CARD_W = 72
+const pileScale = ref(1)
+onMounted(() => {
+  const saved = Number(localStorage.getItem(PILE_SCALE_KEY))
+  if (saved >= PILE_SCALE_MIN && saved <= PILE_SCALE_MAX) pileScale.value = saved
+})
+watch(pileScale, (scale) => {
+  try {
+    if (scale === 1) localStorage.removeItem(PILE_SCALE_KEY)
+    else localStorage.setItem(PILE_SCALE_KEY, String(scale))
+  } catch {
+    // Storage blocked: the size still holds until the page reloads.
+  }
+})
+
+// The filter searches the whole card: name, type line and rules text. Every word has to be
+// somewhere on it, so "draw card" finds "draw a card".
 const pileCards = computed(() => {
-  const filter = libraryFilter.value.trim().toLowerCase()
+  const words = libraryFilter.value.trim().toLowerCase().split(/\s+/).filter(Boolean)
   return (pile.value?.cards ?? [])
     .map((card, index) => ({ card, position: index + 1 }))
-    .filter(({ card }) => !filter || card.name?.toLowerCase().includes(filter))
+    .filter(({ card }) => {
+      if (!words.length) return true
+      const haystack = [card.name, card.typeLine, card.text].filter(Boolean).join('\n').toLowerCase()
+      return words.every(word => haystack.includes(word))
+    })
 })
 
 // Alt-inspect shows the card beside the pointer, flipping sides near the window edges;
@@ -2156,7 +2189,7 @@ function openLibraryMenu(event: MouseEvent) {
   if (!canPlay.value) return
   closeMenu()
   libraryMenu.value = {
-    x: Math.max(8, Math.min(event.clientX, window.innerWidth - 284)),
+    x: Math.max(8, Math.min(event.clientX, window.innerWidth - 328)),
     y: Math.max(8, Math.min(event.clientY, window.innerHeight - 420)),
   }
 }
@@ -2871,12 +2904,29 @@ onBeforeUnmount(() => {
         <button type="button" :disabled="!connected" @click="voteFinish(false)">{{ finishVote.by === you ? 'Withdraw' : 'Reject result' }}</button>
       </div>
 
-      <aside v-if="pile" v-draggable-panel="'pile'" class="table-panel pile-panel" :aria-label="pile.title" @click.stop>
+      <aside
+        v-if="pile" v-draggable-panel="'pile'" class="table-panel pile-panel" :aria-label="pile.title"
+        :style="{ '--card-w': `${Math.round(PILE_CARD_W * pileScale)}px` }" @click.stop
+      >
         <header>
           <h2>{{ pile.title }} <span>{{ pile.cards.length }}</span></h2>
           <button type="button" class="table-close" aria-label="Close" title="Close" @click="closePile">✕</button>
         </header>
-        <input v-model="libraryFilter" :aria-label="`Filter ${pile.title.toLowerCase()} by card name`" placeholder="Find a card by name">
+        <div class="pile-panel__tools">
+          <input v-model="libraryFilter" :aria-label="`Search ${pile.title.toLowerCase()} by card name, type or text`" placeholder="Search name, type or text">
+          <label class="pile-card-size" title="Card size (double-click to reset)" @dblclick="pileScale = 1">
+            <svg viewBox="0 0 20 20" aria-hidden="true" class="pile-card-size__icon pile-card-size__icon--small">
+              <rect x="6.5" y="5" width="7" height="10" rx="1" fill="none" stroke="currentColor" stroke-width="1.5" />
+            </svg>
+            <input
+              v-model.number="pileScale" type="range" class="pile-card-size__range" aria-label="Card size"
+              :min="PILE_SCALE_MIN" :max="PILE_SCALE_MAX" step="0.05"
+            >
+            <svg viewBox="0 0 20 20" aria-hidden="true" class="pile-card-size__icon">
+              <rect x="4" y="1.5" width="12" height="17" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5" />
+            </svg>
+          </label>
+        </div>
         <p class="pile-panel__order">Top card first</p>
         <ol class="pile-cards">
           <li v-for="{ card, position } in pileCards" :key="card.id">
@@ -2984,7 +3034,7 @@ onBeforeUnmount(() => {
           </div>
         </Transition>
       </Teleport>
-      <div v-if="youRespond || endStepHeld" class="vote-banner" role="status" @click.stop>
+      <div v-if="youRespond || endStepHeld" class="vote-banner vote-banner--centre" role="status" @click.stop>
         <span v-if="youRespond">You are responding in {{ nameOfKey(endStep?.by ?? '') }}'s end step</span>
         <span v-else>{{ endStepResponders.join(', ') }} {{ endStepResponders.length === 1 ? 'responds' : 'respond' }} in the end step</span>
         <button v-if="youRespond" type="button" :disabled="!connected" @click="answerEndStep(false)">Done, go on</button>
@@ -3119,15 +3169,15 @@ onBeforeUnmount(() => {
         </div>
         <form class="card-menu__actions library-menu__look" @submit.prevent="libraryAction(() => look('scry'))">
           <input v-model.number="peekCount" type="number" min="1" max="100" aria-label="How many cards to scry, surveil or mill">
-          <button type="submit" :disabled="libraryBusy">Scry</button>
-          <button type="button" :disabled="libraryBusy" @click="libraryAction(() => look('surveil'))">Surveil</button>
-          <button type="button" :disabled="libraryBusy" @click="libraryAction(() => act({ type: 'mill', count: cardCount(peekCount) }))">Mill</button>
+          <button type="submit" class="library-menu__scry" :disabled="libraryBusy">Scry</button>
+          <button type="button" class="library-menu__surveil" :disabled="libraryBusy" @click="libraryAction(() => look('surveil'))">Surveil</button>
+          <button type="button" class="library-menu__mill" :disabled="libraryBusy" @click="libraryAction(() => act({ type: 'mill', count: cardCount(peekCount) }))">Mill</button>
         </form>
         <details open>
           <summary>Search for a basic land</summary>
           <p v-if="!libraryBasics.length" class="library-menu__empty">No basic lands left in your library.</p>
           <div v-for="basic in libraryBasics" :key="basic.name" class="card-menu__counter library-menu__basic">
-            <span :title="`Search your library for a basic ${basic.name}, then shuffle`">Basic Land: {{ basic.name }} <small>×{{ basic.count }}</small></span>
+            <span :title="`Search your library for a basic ${basic.name}, then shuffle`">{{ basic.name }} <small>×{{ basic.count }}</small></span>
             <button type="button" :disabled="libraryBusy" :aria-label="`Put a ${basic.name} from your library into your hand, then shuffle`" @click="fetchBasic(basic.name, 'hand')">Hand</button>
             <button type="button" :disabled="libraryBusy" :aria-label="`Put a ${basic.name} from your library onto the battlefield, then shuffle`" @click="fetchBasic(basic.name, 'battlefield')">Battlefield</button>
           </div>
@@ -3828,7 +3878,8 @@ kbd {
   transform-origin: 0 0;
   display: grid;
   grid-auto-rows: minmax(0, 1fr);
-  gap: 6px;
+  // Thin seams between the seats: the battlefields get the space.
+  gap: 3px;
   min-width: 0;
   min-height: 0;
 }
@@ -3837,7 +3888,7 @@ kbd {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
-  gap: 6px;
+  gap: 3px;
   min-height: 0;
 }
 
@@ -4777,6 +4828,12 @@ kbd {
   font-size: $font-size-sm;
 }
 
+// The end-step banner sits in the middle of the battlefields, where the players look.
+.vote-banner--centre {
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+
 // ── Floating panels ─────────────────────────────────────────────────────────
 
 .table-panel {
@@ -4805,9 +4862,94 @@ kbd {
   --card-w: 72px;
   left: 10px;
   top: 56px;
-  width: min(420px, calc(100vw - 20px));
+  // Grows with larger cards, so at least four fit in a row.
+  width: min(max(420px, calc(var(--card-w) * 4 + 120px)), calc(100vw - 20px));
 
   h2 span { color: $color-text-muted; }
+}
+
+.pile-panel__tools {
+  display: flex;
+  align-items: center;
+  gap: $spacing-2;
+
+  > input {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+// The card size slider, as in the cardpool: a gilt diamond on a thin line.
+.pile-card-size {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  height: 31px;
+  padding: 0 10px;
+  border: 1px solid rgba($color-accent, 0.3);
+  background: rgba(3, 3, 3, 0.85);
+  color: $color-text-muted;
+  cursor: var(--cursor-pointer, pointer);
+
+  &:hover,
+  &:focus-within { color: $color-accent; }
+
+  &__icon {
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+
+    &--small {
+      width: 13px;
+      height: 13px;
+    }
+  }
+
+  &__range {
+    width: 96px;
+    height: 16px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: var(--cursor-pointer, pointer);
+    appearance: none;
+
+    &:focus { outline: none; }
+
+    &::-webkit-slider-runnable-track {
+      height: 2px;
+      background: rgba($color-accent, 0.35);
+    }
+
+    &::-moz-range-track {
+      height: 2px;
+      background: rgba($color-accent, 0.35);
+    }
+
+    &::-webkit-slider-thumb {
+      width: 10px;
+      height: 10px;
+      margin-top: -4px;
+      border: 0;
+      background: $color-accent;
+      transform: rotate(45deg);
+      appearance: none;
+    }
+
+    &::-moz-range-thumb {
+      width: 10px;
+      height: 10px;
+      border: 0;
+      border-radius: 0;
+      background: $color-accent;
+      transform: rotate(45deg);
+    }
+
+    &:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px rgba($color-accent, 0.3); }
+    &:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px rgba($color-accent, 0.3); }
+  }
 }
 
 .pile-panel__order {
@@ -5094,6 +5236,9 @@ kbd {
 }
 
 .library-menu {
+  // Wide enough for the count, Scry, Surveil and Mill in one row.
+  width: min(320px, calc(100vw - 16px));
+
   header h2 span {
     color: $color-text-muted;
     font-size: $font-size-sm;
@@ -5193,10 +5338,34 @@ kbd {
   }
 }
 
-.library-menu__look input {
-  flex: 0 0 3.4rem;
-  width: 3.4rem;
+.library-menu__look {
+  flex-wrap: nowrap;
+
+  input {
+    flex: 0 0 3.4rem;
+    width: 3.4rem;
+  }
+
+  button { flex: 1; }
 }
+
+// Scry, surveil and mill each have their own tint, so they are told apart at a glance.
+@mixin library-look-tint($tint) {
+  border-color: rgba($tint, 0.5);
+  background: linear-gradient(180deg, rgba($tint, 0.22), rgba($tint, 0.08));
+  box-shadow: inset 0 1px 0 rgba($tint, 0.18), 0 1px 2px rgba(0, 0, 0, 0.6);
+  color: $tint;
+
+  &:hover:not(:disabled) {
+    border-color: $tint;
+    background: linear-gradient(180deg, rgba($tint, 0.34), rgba($tint, 0.14));
+    color: $color-text;
+  }
+}
+
+:is(.commander-table, .end-step) button.library-menu__scry { @include library-look-tint($color-info); }
+:is(.commander-table, .end-step) button.library-menu__surveil { @include library-look-tint($color-arcane-light); }
+:is(.commander-table, .end-step) button.library-menu__mill { @include library-look-tint($color-primary-light); }
 
 .library-menu__basic span {
   overflow-wrap: anywhere;

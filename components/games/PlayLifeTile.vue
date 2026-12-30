@@ -127,13 +127,16 @@ function damageStep(commander: string, sign: 1 | -1) {
   --glow: #{rgba($color-accent, 0)};
   --edge: #{$color-accent};
   --rim: color-mix(in srgb, var(--edge) var(--cool), #ff4a32);
-  --chip: 24px;
+  // An opponent's tile sits at the top of their narrow zone column: the total over a row of
+  // commander chips, four to a row.
+  --chip: 19px;
   position: relative;
   flex: none;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 6px;
-  padding: 2px 6px;
+  gap: 3px;
+  padding: 3px 4px;
   border: 1px solid transparent;
   cursor: var(--cursor-default, default);
   // A thin edge, brighter at the corners, over dark smoked glass; both run red with --danger.
@@ -375,10 +378,13 @@ function damageStep(commander: string, sign: 1 | -1) {
 // One round chip per opposing commander, its art behind the damage it has dealt.
 .life-tile__cmd {
   display: flex;
-  gap: 3px;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
   margin: 0;
-  padding: 0 0 0 6px;
-  border-left: 1px solid rgba($color-accent, 0.14);
+  padding: 3px 0 0;
+  border-top: 1px solid rgba($color-accent, 0.14);
   list-style: none;
 }
 
@@ -466,7 +472,7 @@ function damageStep(commander: string, sign: 1 | -1) {
 .cmd-chip__value {
   position: relative;
   font-family: $font-family-ui;
-  font-size: calc(var(--chip) * 0.33);
+  font-size: max(9px, calc(var(--chip) * 0.33));
   font-weight: $font-weight-bold;
   font-variant-numeric: tabular-nums;
   text-shadow: 0 1px 2px #000, 0 0 6px #000;

@@ -244,39 +244,6 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
     class="seat" :data-seat="player.key"
     :class="{ 'seat--top': top, 'seat--headless': headless, 'seat--zones-left': zones === 'left', 'seat--current': current, 'seat--out': player.conceded, 'seat--self': mine, 'seat--blue': felt === 'blue', 'seat--slate': felt === 'slate', 'seat--ember': felt === 'ember' }"
   >
-    <header v-if="!headless" class="seat__head">
-      <div
-        class="seat__player" :title="mine ? undefined : `Right-click to chat with ${displayName(player.name)} or aim an emote at them`"
-        @contextmenu.prevent.stop="!mine && emit('playerMenu', player, $event)"
-      >
-        <PlayersPlayerPortrait
-          class="seat__portrait" :data-emote-anchor="player.key" :name="player.name" :size="38" alt=""
-          :tone="current ? 'gold' : 'default'" :muted="player.conceded || player.online === false"
-        />
-        <div class="seat__who">
-          <h2>
-            {{ displayName(player.name) }}
-            <span v-if="mine" class="seat__tag seat__tag--you">You</span>
-            <span v-if="player.conceded" class="seat__tag">Conceded</span>
-            <span v-else-if="player.online === false" class="seat__tag seat__tag--offline" title="This player's table is closed. They can rejoin from Play.">Disconnected</span>
-            <span v-else-if="current" class="seat__tag seat__tag--turn">On turn</span>
-          </h2>
-          <p>{{ commanderLine }}</p>
-        </div>
-      </div>
-
-      <!-- The table fills in this player's life and commander damage, right beside the name. -->
-      <slot name="life" />
-
-      <div class="seat__hand" :data-hand="player.key" data-zone="hand" :title="`${player.handCount} card(s) in hand`">
-        <span class="seat__hand-backs" :class="{ 'seat__hand-backs--sleeved': sleeve }" aria-hidden="true">
-          <i v-for="(style, n) in handBacks" :key="n" :style="style"><GamesPlaySleeve :sleeve="sleeve" /></i>
-        </span>
-        <span class="seat__stat-label">Hand</span>
-        <strong>{{ player.handCount }}</strong>
-      </div>
-    </header>
-
     <!-- The cloth (or mat) lies under the battlefield and the zone column alike, so the piles sit
          on the table; only the battlefield takes cards dropped on it. -->
     <div class="seat__felt" aria-hidden="true">
@@ -334,8 +301,34 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
       </Transition>
     </div>
 
-    <!-- One narrow column beside the battlefield: command zone, library, graveyard, exile. -->
+    <!-- One narrow column beside the battlefield: the player's name and life on top (not on your
+         own seat, whose life sits beside your hand), then command zone, library, graveyard, exile. -->
     <div class="seat__dock">
+    <div v-if="!headless" class="seat__badge">
+      <div
+        class="seat__player" :title="mine ? commanderLine : `${commanderLine}\nRight-click to chat with ${displayName(player.name)} or aim an emote at them`"
+        @contextmenu.prevent.stop="!mine && emit('playerMenu', player, $event)"
+      >
+        <PlayersPlayerPortrait
+          class="seat__portrait" :data-emote-anchor="player.key" :name="player.name" :size="22" alt=""
+          :tone="current ? 'gold' : 'default'" :muted="player.conceded || player.online === false"
+        />
+        <h2>{{ displayName(player.name) }}</h2>
+      </div>
+      <span v-if="mine" class="seat__tag seat__tag--you">You</span>
+      <span v-if="player.conceded" class="seat__tag">Conceded</span>
+      <span v-else-if="player.online === false" class="seat__tag seat__tag--offline" title="This player's table is closed. They can rejoin from Play.">Disconnected</span>
+      <!-- The table fills in this player's life and commander damage, under the name. -->
+      <slot name="life" />
+    </div>
+    <!-- Their hand lies on the battlefield beside the command zone. -->
+    <div v-if="!headless" class="seat__hand" :data-hand="player.key" data-zone="hand" :title="`${player.handCount} card(s) in hand`">
+      <span class="seat__hand-backs" :class="{ 'seat__hand-backs--sleeved': sleeve }" aria-hidden="true">
+        <i v-for="(style, n) in handBacks" :key="n" :style="style"><GamesPlaySleeve :sleeve="sleeve" /></i>
+      </span>
+      <span class="seat__stat-label">Hand</span>
+      <strong>{{ player.handCount }}</strong>
+    </div>
     <div class="seat__zones">
       <section
         v-for="pile in piles" :key="pile.zone" class="zone" :data-zone="pile.zone"
@@ -410,45 +403,31 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   container: seat / size;
   position: relative;
   display: grid;
-  grid-template-areas: 'field zones' 'head head';
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-areas: 'field zones';
+  grid-template-rows: minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr) auto;
-  // No gap between battlefield and zones: one cloth runs under both.
-  gap: 6px 0;
+  // No gap between battlefield and zones: one cloth runs under both. A thin frame between seats.
+  gap: 0;
   min-width: 0;
   min-height: 0;
-  padding: 6px;
+  padding: 2px;
   // Matte green felt: a soft centre light, fine grain and a dark rim. The other cloths
   // below swap these; custom properties take Sass values only through #{}.
   --felt:
     url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.1  0 0 0 0 0.16  0 0 0 0 0.12  0 0 0 0.35 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"),
     radial-gradient(ellipse at 50% 50%, #34503f, #263b2f 62%, #1c2c23);
   --felt-shadow: inset 0 0 36px rgba(0, 0, 0, 0.55), inset 0 0 0 1px #{rgba($color-accent, 0.08)};
-  // The felt outside the play area is dimmed by this much; the zone column shares it.
-  --felt-dim: rgba(0, 0, 0, 0.22);
+  // The felt outside the play area is dimmed by this much, the zone column too: just enough to
+  // tell them from the play area.
+  --felt-dim: rgba(0, 0, 0, 0.07);
   background: linear-gradient(180deg, rgba(16, 14, 12, 0.92), rgba(8, 7, 6, 0.94));
   border: 1px solid rgba($color-accent, 0.16);
   box-shadow: inset 0 0 0 3px rgba(8, 7, 6, 0.9), inset 0 0 0 4px rgba($color-accent, 0.06);
   transition: border-color $transition-base, box-shadow $transition-base, opacity $transition-base;
 
-  &--top {
-    grid-template-areas: 'head head' 'field zones';
-    grid-template-rows: auto minmax(0, 1fr);
-  }
-
   &--zones-left {
-    grid-template-areas: 'zones field' 'head head';
+    grid-template-areas: 'zones field';
     grid-template-columns: auto minmax(0, 1fr);
-  }
-
-  &--top.seat--zones-left { grid-template-areas: 'head head' 'zones field'; }
-
-  // Your own seat: no name plate, the battlefield takes the whole height.
-  &.seat--headless {
-    grid-template-areas: 'field zones';
-    grid-template-rows: minmax(0, 1fr);
-
-    &.seat--zones-left { grid-template-areas: 'zones field'; }
   }
 
   // On turn: a blood-red frame, like the "Play a game" button. Every 5s a tongue of fire
@@ -530,62 +509,49 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   }
 }
 
-// ── Name plate ──────────────────────────────────────────────────────────────
+// ── Name, life and hand ─────────────────────────────────────────────────────
 
-.seat__head {
-  grid-area: head;
+// Over the zone column: name, any tag, then the life tile, on the cloth without a bar.
+.seat__badge {
+  grid-row: 1;
   display: flex;
-  align-items: center;
-  gap: $spacing-3;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
   min-width: 0;
-  padding: 2px 4px;
+  padding: 4px 4px 2px;
 }
 
 // Portrait and name: the target of the right-click menu.
 .seat__player {
   display: flex;
-  flex: 0 1 auto;
   align-items: center;
-  gap: $spacing-3;
+  justify-content: center;
+  gap: 4px;
   min-width: 0;
-}
-
-.seat__portrait {
-  margin-right: -4px;
-}
-
-.seat__who {
-  flex: 0 1 auto;
-  min-width: 0;
-  // A long name or a row of tags gives way before the life strip beside it.
-  overflow: hidden;
 
   h2 {
-    display: flex;
-    align-items: center;
-    gap: $spacing-2;
-    margin: 0;
-    font-size: 0.95rem;
-    color: $color-accent-light;
-    white-space: nowrap;
-  }
-
-  p {
+    min-width: 0;
     margin: 0;
     overflow: hidden;
-    color: $color-text-muted;
-    font-size: $font-size-xs;
-    line-height: 1.3;
+    color: $color-accent-light;
+    font-size: 0.8rem;
+    line-height: 1.2;
     white-space: nowrap;
     text-overflow: ellipsis;
+    text-shadow: 0 0 3px rgba(0, 0, 0, 0.95), 0 1px 2px rgba(0, 0, 0, 0.9);
   }
 }
 
+.seat__portrait { flex: none; }
+
 .seat__tag {
-  padding: 1px 6px;
+  align-self: center;
+  padding: 0 5px;
   border: 1px solid rgba($color-text-muted, 0.4);
+  background: rgba(0, 0, 0, 0.35);
   color: $color-text-muted;
-  @include ui-label(0.58rem);
+  @include ui-label(0.5rem);
 
   &--you {
     border-color: rgba($color-primary-light, 0.6);
@@ -597,12 +563,6 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
     border-color: rgba($color-primary-light, 0.55);
     color: $color-primary-light;
   }
-
-  &--turn {
-    border-color: rgba($color-accent, 0.7);
-    background: rgba($color-accent, 0.12);
-    color: $color-accent-light;
-  }
 }
 
 .seat__stat-label {
@@ -610,11 +570,25 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   color: $color-text-muted;
 }
 
+// Beside the command zone, lying over the battlefield's edge. Placed in the piles' row of the
+// column, so it lines up with the command card whatever the height of the name above.
 .seat__hand {
-  margin-left: auto;
+  grid-row: 2;
+  grid-column: 1;
+  position: absolute;
+  top: calc(4px + var(--card-w) * 0.7);
+  right: 100%;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  padding: 0 4px;
+  text-shadow: 0 0 3px rgba(0, 0, 0, 0.95), 0 1px 2px rgba(0, 0, 0, 0.9);
+
+  .seat--zones-left & {
+    right: auto;
+    left: 100%;
+    flex-direction: row-reverse;
+  }
 
   strong {
     font-family: $font-family-ui;
@@ -869,14 +843,22 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   // battlefield. The cards keep 8px of cloth on either side. Where the seat is too short for
   // four piles that large, they shrink to what fits (the reserve is the labels and the name
   // plate).
-  --dock-reserve: 164px;
+  --dock-reserve: 204px;
   --card-w: clamp(26px, max(9cqh, min(9cqh + 16px, (100cqh - var(--dock-reserve)) / 5.6)), 70px);
-  width: calc(var(--card-w) + 16px);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  // Wide enough for the life tile and its commander chips above the piles.
+  width: max(calc(var(--card-w) + 16px), 100px);
   min-height: 0;
   background: var(--felt-dim);
 }
 
-.seat--headless .seat__dock { --dock-reserve: 114px; }
+// Your own seat has no name or life in its column.
+.seat--headless .seat__dock {
+  --dock-reserve: 106px;
+  width: calc(var(--card-w) + 16px);
+}
 
 .seat__field { isolation: isolate; }
 
@@ -937,6 +919,8 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
 
 // The piles fill the column, command zone over library, each showing only its top card.
 .seat__zones {
+  grid-row: 2;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   align-items: stretch;

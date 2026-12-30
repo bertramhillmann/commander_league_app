@@ -68,26 +68,36 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     </div>
 
     <section v-if="!spectator" class="emotes__aimed" aria-label="At a player">
-      <h3>At a player</h3>
-      <div v-if="!picking" class="emotes__row" role="menu" aria-label="Emotes aimed at a player">
-        <button
-          v-for="id in aimedIds" :key="id" type="button" role="menuitem"
-          class="emotes__aim" :disabled="disabled || !targets.length"
-          :title="targets.length ? AIMED_EMOTES[id].label : 'No other player to aim at'" :aria-label="AIMED_EMOTES[id].label"
-          @click="sendAimed(id)"
-        >
-          <span aria-hidden="true">{{ AIMED_EMOTES[id].icon }}</span>
-          <small>{{ AIMED_EMOTES[id].label }}</small>
-        </button>
-      </div>
-      <div v-else class="emotes__pick" role="group" :aria-label="`Who gets ${AIMED_EMOTES[picking].label}`">
-        <span class="emotes__pick-label"><span aria-hidden="true">{{ AIMED_EMOTES[picking].icon }}</span> to…</span>
-        <button
-          v-for="player in targets" :key="player.key" type="button"
-          class="emotes__chip" :disabled="disabled" @click="send({ emote: picking, to: player.key })"
-        >{{ displayName(player.name) }}</button>
-        <button type="button" class="emotes__chip emotes__chip--back" title="Pick another emote" @click="picking = null">Back</button>
-      </div>
+      <template v-if="!picking">
+        <h3>At a player</h3>
+        <div class="emotes__list" role="menu" aria-label="Emotes aimed at a player">
+          <button
+            v-for="id in aimedIds" :key="id" type="button" role="menuitem"
+            class="emotes__row" :disabled="disabled || !targets.length"
+            :title="targets.length ? AIMED_EMOTES[id].label : 'No other player to aim at'" :aria-label="AIMED_EMOTES[id].label"
+            @click="sendAimed(id)"
+          >
+            <span class="emotes__row-icon" aria-hidden="true">{{ AIMED_EMOTES[id].icon }}</span>
+            <span class="emotes__row-label">{{ AIMED_EMOTES[id].label }}</span>
+          </button>
+        </div>
+      </template>
+      <template v-else>
+        <div class="emotes__pick-head">
+          <button type="button" class="emotes__back" title="Pick another emote" aria-label="Back to the emotes" @click="picking = null">‹</button>
+          <span class="emotes__row-icon" aria-hidden="true">{{ AIMED_EMOTES[picking].icon }}</span>
+          <h3>{{ AIMED_EMOTES[picking].label }} <span>to whom?</span></h3>
+        </div>
+        <div class="emotes__list" role="menu" :aria-label="`Who gets ${AIMED_EMOTES[picking].label}`">
+          <button
+            v-for="player in targets" :key="player.key" type="button" role="menuitem"
+            class="emotes__row emotes__row--player" :disabled="disabled" @click="send({ emote: picking, to: player.key })"
+          >
+            <span class="emotes__row-label">{{ displayName(player.name) }}</span>
+            <small v-if="player.commanderName || player.commanders[0]?.name">{{ player.commanderName || player.commanders[0]?.name }}</small>
+          </button>
+        </div>
+      </template>
     </section>
 
     <p class="emotes__hint">Middle-click the table or press P to ping a spot</p>
@@ -108,18 +118,20 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   backdrop-filter: blur(14px) saturate(1.3);
   box-shadow: inset 0 1px 0 rgba(255, 240, 210, 0.08), 0 16px 36px -12px rgba(0, 0, 0, 0.95);
 
+  // Menu rows, not boxes: a faint gilt wash and frame only under the pointer.
   button {
-    border: 1px solid rgba($color-accent, 0.2);
-    background: linear-gradient(180deg, #17140f, #0b0a08);
+    border: 1px solid transparent;
+    background: none;
     color: $color-text;
     font: inherit;
     cursor: var(--cursor-pointer, pointer);
-    transition: border-color $transition-fast, color $transition-fast;
+    transition: border-color $transition-fast, color $transition-fast, background $transition-fast;
 
     &:hover:not(:disabled),
     &:focus-visible {
       outline: none;
-      border-color: $color-accent;
+      border-color: rgba($color-accent, 0.3);
+      background: rgba($color-accent, 0.08);
       color: $color-accent-light;
     }
 
@@ -210,49 +222,84 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   }
 }
 
+// Two even columns of rows, the same for the emotes and for the players to aim them at.
+.emotes__list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 4px;
+}
+
 .emotes__row {
   display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-.emotes__aim {
-  display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 3px 8px;
+  gap: 8px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 4px 8px;
   border-radius: $border-radius-md;
-  font-size: 0.95rem;
+  text-align: left;
 
-  small {
-    color: inherit;
-    font-size: 0.68rem;
+  &--player {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 0;
+
+    small {
+      max-width: 100%;
+      overflow: hidden;
+      color: $color-text-muted;
+      font-size: 0.62rem;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
   }
 }
 
-.emotes__pick {
+.emotes__row-icon {
+  flex: 0 0 1.3rem;
+  font-size: 1.05rem;
+  line-height: 1;
+  text-align: center;
+}
+
+.emotes__row-label {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 0.76rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.emotes__pick-head {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
-}
+  gap: 6px;
 
-.emotes__pick-label {
-  color: $color-text-muted;
-  font-size: $font-size-sm;
-}
+  h3 {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 
-.emotes__chip {
-  min-height: 26px;
-  padding: 2px 10px;
-  border-radius: 999px;
-  font-size: $font-size-sm;
-
-  &--back {
-    margin-left: auto;
-    color: $color-text-muted;
-    font-size: 0.68rem;
+    span {
+      color: $color-text-muted;
+      letter-spacing: 0.08em;
+    }
   }
+}
+
+.emotes__back {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 24px;
+  height: 24px;
+  padding: 0 0 2px;
+  border-radius: $border-radius-md;
+  color: $color-text-muted;
+  font-size: 1.1rem;
+  line-height: 1;
+
+  .emotes & { border-color: rgba($color-accent, 0.22); }
 }
 
 .emotes__hint {

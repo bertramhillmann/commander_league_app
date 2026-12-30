@@ -285,7 +285,7 @@ $online-color: #8fbf73;
   flex-direction: column;
   width: min(21rem, calc(100vw - 2rem));
   height: min(26rem, calc(100vh - 7rem));
-  border: 1px solid rgba($color-accent, 0.3);
+  border: 1px solid rgba($color-accent, 0.05);
   background:
     radial-gradient(120% 60% at 50% 0%, rgba($color-accent, 0.04), transparent 65%),
     linear-gradient(180deg, rgba(8, 7, 6, 0.74), rgba(3, 3, 3, 0.82));

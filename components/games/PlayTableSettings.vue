@@ -90,168 +90,210 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
 </script>
 
 <template>
-  <div class="settings">
-    <section v-if="seated" class="settings__group" aria-label="Table">
-      <h3>Table</h3>
-      <div class="settings__row">
-        <button type="button" :disabled="!canPlay" title="Shuffle the seating order for everyone" @click="emit('act', { type: 'shuffleSeats' })">Randomize seating</button>
-        <button
-          type="button" :disabled="!canPlay || turnNumber !== 1"
-          :title="turnNumber === 1 ? 'Pick a random player to take the first turn' : 'Only during the first round'"
-          @click="emit('act', { type: 'rollStart' })"
-        >Roll starting player</button>
-        <button type="button" class="tbtn--danger" :disabled="!canPlay" title="Ask everyone to reset and start again from the opening hands" @click="restart">Restart game</button>
-      </div>
-      <form class="settings__row settings__die" @submit.prevent="emit('act', { type: 'roll', sides: dieSides })">
-        <label>
-          <span>Die sides</span>
-          <input v-model.number="sides" type="number" min="2" :max="MAX_DIE_SIDES" aria-label="Number of sides on the die">
-        </label>
-        <button type="submit" class="tbtn--primary" :disabled="!canPlay">Roll d{{ dieSides }}</button>
-        <span class="settings__presets">
-          <button v-for="preset in [2, 6, 20]" :key="preset" type="button" :disabled="!canPlay" :title="preset === 2 ? 'Flip a coin' : `Roll a d${preset}`" @click="emit('act', { type: 'roll', sides: preset })">
-            {{ preset === 2 ? 'Coin' : `d${preset}` }}
-          </button>
-        </span>
-      </form>
-      <div class="settings__timer">
-        <span>Turn timer</span>
-        <div class="settings__felt settings__felt--timer" role="radiogroup" aria-label="Time limit per turn">
+  <div class="settings" :class="{ 'settings--solo': !seated }">
+    <div v-if="seated" class="settings__col">
+      <section class="settings__group" aria-label="Table">
+        <h3>Table</h3>
+        <div class="settings__row">
+          <button type="button" :disabled="!canPlay" title="Shuffle the seating order for everyone" @click="emit('act', { type: 'shuffleSeats' })">Randomize seating</button>
           <button
-            v-for="minutes in [0, ...TURN_TIMER_MINUTES]" :key="minutes" type="button" role="radio"
-            class="settings__swatch settings__swatch--plain" :class="{ 'settings__swatch--on': turnTimer === minutes }"
-            :aria-checked="turnTimer === minutes" :disabled="!canPlay"
-            @click="turnTimer !== minutes && emit('act', { type: 'turnTimer', minutes })"
-          >{{ minutes ? `${minutes} min` : 'Off' }}</button>
+            type="button" :disabled="!canPlay || turnNumber !== 1"
+            :title="turnNumber === 1 ? 'Pick a random player to take the first turn' : 'Only during the first round'"
+            @click="emit('act', { type: 'rollStart' })"
+          >Roll starting player</button>
+          <button type="button" class="tbtn--danger" :disabled="!canPlay" title="Ask everyone to reset and start again from the opening hands" @click="restart">Restart game</button>
         </div>
-        <small>Everyone at the table · the clock turns red, nothing passes by itself</small>
-      </div>
-      <ol v-if="recent.length" class="settings__log" aria-label="Recent rolls">
-        <li v-for="event in recent" :key="event.id">
-          <time>{{ timeFormat.format(event.at) }}</time>
-          <span><strong>{{ withKnownDisplayNames(event.by) }}</strong> {{ withKnownDisplayNames(event.text) }}</span>
-        </li>
-      </ol>
-    </section>
-
-    <section class="settings__group" aria-label="Your view">
-      <h3>Your view <small>Only you see these</small></h3>
-      <div class="settings__felt" role="radiogroup" aria-label="Battlefield style">
-        <button
-          v-for="option in TABLE_FELTS" :key="option" type="button" role="radio"
-          class="settings__swatch" :class="[`settings__swatch--${option}`, { 'settings__swatch--on': felt === option }]"
-          :aria-checked="felt === option" @click="felt = option"
-        >
-          <i aria-hidden="true" />{{ TABLE_FELT_LABELS[option] }}
-        </button>
-      </div>
-      <label class="settings__check">
-        <input v-model="showMats" type="checkbox">
-        <span>Show other players' playing mats</span>
-      </label>
-      <label class="settings__check" title="Cards across the table face the players who own them, upside down to you, as when you play in paper">
-        <input v-model="turnOpponents" type="checkbox">
-        <span>Opponents' cards face them</span>
-      </label>
-      <label class="settings__check" title="Reactions, aimed emotes and pings from the others at the table">
-        <input v-model="emotes" type="checkbox">
-        <span>Show other players' emotes</span>
-      </label>
-      <div class="settings__sound">
-        <label class="settings__check" title="A swoosh when cards are drawn, a riffle on shuffles and a chime when the turn changes">
-          <input v-model="sounds" type="checkbox">
-          <span>Sound effects</span>
-        </label>
-        <input
-          type="range" min="0" max="1" step="0.05" :value="soundVolume" :disabled="!sounds" aria-label="Sound volume"
-          @change="soundVolume = Number(($event.target as HTMLInputElement).value)"
-        >
-      </div>
-      <div class="settings__sound">
-        <label class="settings__check" title="Background music at the table (coming soon)">
-          <input v-model="music" type="checkbox">
-          <span>Soundtrack <small>coming soon</small></span>
-        </label>
-        <input
-          type="range" min="0" max="1" step="0.05" :value="musicVolume" :disabled="!music" aria-label="Soundtrack volume"
-          @change="musicVolume = Number(($event.target as HTMLInputElement).value)"
-        >
-      </div>
-    </section>
-
-    <section v-if="seated" class="settings__group" aria-label="Tap direction">
-      <h3>Tap direction <small>Saved to your profile · everyone sees it</small></h3>
-      <div class="settings__felt" role="radiogroup" aria-label="Which way your cards turn when tapped">
-        <button
-          v-for="left in [false, true]" :key="String(left)" type="button" role="radio"
-          class="settings__swatch" :class="{ 'settings__swatch--on': tapLeft === left }"
-          :aria-checked="tapLeft === left" @click="tapLeft !== left && emit('tap', left)"
-        >
-          <span class="settings__tap" :class="{ 'settings__tap--left': left }" aria-hidden="true" />{{ left ? 'Left −90°' : 'Right 90°' }}
-        </button>
-      </div>
-    </section>
-
-    <section v-if="seated" class="settings__group" aria-label="Lands">
-      <h3>Lands <small>Saved to your profile · everyone sees it</small></h3>
-      <label class="settings__check" title="Your lands line up along the bottom of your battlefield. Drag one to change their order.">
-        <input type="checkbox" :checked="autoLands" @change="emit('lands', ($event.target as HTMLInputElement).checked)">
-        <span>Auto place lands</span>
-      </label>
-    </section>
-
-    <form v-if="seated" class="settings__group" aria-label="Your playing mat" @submit.prevent="matValid && emit('playmat', normalizePlaymat(matInput) ?? '')">
-      <h3>Your playing mat <small>Everyone at the table sees it</small></h3>
-      <input v-model="matInput" type="url" :maxlength="PLAYMAT_MAX_LENGTH" placeholder="https://… image link" aria-label="Playing mat image link">
-      <figure v-if="matPreview" class="settings__preview">
-        <img v-if="!previewFailed" :src="matPreview" alt="Playing mat preview" referrerpolicy="no-referrer" @error="previewFailed = true">
-        <figcaption v-else>This link does not load as an image.</figcaption>
-      </figure>
-      <p v-if="!matValid" class="settings__warn">Use an http or https link to an image.</p>
-      <div class="settings__row">
-        <button type="submit" class="tbtn--primary" :disabled="!matValid || !matChanged">Save mat</button>
-        <button v-if="playmat" type="button" @click="matInput = ''; emit('playmat', '')">Remove mat</button>
-      </div>
-    </form>
-
-    <form v-if="seated && commander" class="settings__group" aria-label="Your card sleeves" @submit.prevent="saveSleeve">
-      <h3>Card sleeves <small>Only for {{ commander }} · everyone sees them</small></h3>
-      <input v-model="sleeveInput" type="url" :maxlength="PLAYMAT_MAX_LENGTH" placeholder="https://… sleeve art link" aria-label="Card sleeve image link">
-      <div v-if="sleevePreview" class="settings__sleeve">
-        <span class="settings__sleeve-card">
-          <GamesPlaySleeve v-if="!sleevePreviewFailed" :sleeve="sleevePreview" standalone @error="sleevePreviewFailed = true" />
-          <em v-else>This link does not load as an image.</em>
-        </span>
-        <div class="settings__sleeve-border">
-          <span>Border</span>
-          <div class="settings__row" role="radiogroup" aria-label="Sleeve border colour">
-            <button
-              v-for="option in SLEEVE_BORDERS" :key="option" type="button" role="radio"
-              class="settings__swatch" :class="[`settings__swatch--${option}`, { 'settings__swatch--on': sleeveBorder === option }]"
-              :aria-checked="sleeveBorder === option" @click="sleeveBorder = option"
-            >
-              <i aria-hidden="true" />{{ option === 'black' ? 'Black' : 'White' }}
+        <form class="settings__row settings__die" @submit.prevent="emit('act', { type: 'roll', sides: dieSides })">
+          <label>
+            <span>Die sides</span>
+            <input v-model.number="sides" type="number" min="2" :max="MAX_DIE_SIDES" aria-label="Number of sides on the die">
+          </label>
+          <button type="submit" class="tbtn--primary" :disabled="!canPlay">Roll d{{ dieSides }}</button>
+          <span class="settings__presets">
+            <button v-for="preset in [2, 6, 20]" :key="preset" type="button" :disabled="!canPlay" :title="preset === 2 ? 'Flip a coin' : `Roll a d${preset}`" @click="emit('act', { type: 'roll', sides: preset })">
+              {{ preset === 2 ? 'Coin' : `d${preset}` }}
             </button>
+          </span>
+        </form>
+        <div class="settings__timer">
+          <span>Turn timer</span>
+          <div class="settings__felt settings__felt--timer" role="radiogroup" aria-label="Time limit per turn">
+            <button
+              v-for="minutes in [0, ...TURN_TIMER_MINUTES]" :key="minutes" type="button" role="radio"
+              class="settings__swatch settings__swatch--plain" :class="{ 'settings__swatch--on': turnTimer === minutes }"
+              :aria-checked="turnTimer === minutes" :disabled="!canPlay"
+              @click="turnTimer !== minutes && emit('act', { type: 'turnTimer', minutes })"
+            >{{ minutes ? `${minutes} min` : 'Off' }}</button>
           </div>
-          <small v-if="sleeveDetection === 'checking'">Reading the art…</small>
-          <small v-else-if="sleeveDetection === 'auto'">Picked to match the art.</small>
-          <small v-else-if="sleeveDetection === 'manual'">This image can't be read here: pick the border that suits it.</small>
+          <small>Everyone at the table · the clock turns red, nothing passes by itself</small>
         </div>
-      </div>
-      <p v-if="!sleeveValid" class="settings__warn">Use an http or https link to an image.</p>
-      <div class="settings__row">
-        <button type="submit" class="tbtn--primary" :disabled="!sleeveValid || !sleeveChanged">Save sleeves</button>
-        <button v-if="sleeve" type="button" @click="sleeveInput = ''; emit('sleeve', null)">Remove sleeves</button>
-      </div>
-    </form>
+        <ol v-if="recent.length" class="settings__log" aria-label="Recent rolls">
+          <li v-for="event in recent" :key="event.id">
+            <time>{{ timeFormat.format(event.at) }}</time>
+            <span><strong>{{ withKnownDisplayNames(event.by) }}</strong> {{ withKnownDisplayNames(event.text) }}</span>
+          </li>
+        </ol>
+      </section>
+
+      <section class="settings__group" aria-label="Tap direction">
+        <h3>Tap direction <small>Saved to your profile · everyone sees it</small></h3>
+        <div class="settings__felt" role="radiogroup" aria-label="Which way your cards turn when tapped">
+          <button
+            v-for="left in [false, true]" :key="String(left)" type="button" role="radio"
+            class="settings__swatch" :class="{ 'settings__swatch--on': tapLeft === left }"
+            :aria-checked="tapLeft === left" @click="tapLeft !== left && emit('tap', left)"
+          >
+            <span class="settings__tap" :class="{ 'settings__tap--left': left }" aria-hidden="true" />{{ left ? 'Left −90°' : 'Right 90°' }}
+          </button>
+        </div>
+      </section>
+
+      <section class="settings__group" aria-label="Lands">
+        <h3>Lands <small>Saved to your profile · everyone sees it</small></h3>
+        <label class="settings__check" title="Your lands line up along the bottom of your battlefield. Drag one to change their order.">
+          <input type="checkbox" :checked="autoLands" @change="emit('lands', ($event.target as HTMLInputElement).checked)">
+          <span>Auto place lands</span>
+        </label>
+      </section>
+    </div>
+
+    <div class="settings__col">
+      <section class="settings__group" aria-label="Your view">
+        <h3>Your view <small>Only you see these</small></h3>
+        <div class="settings__felt" role="radiogroup" aria-label="Battlefield style">
+          <button
+            v-for="option in TABLE_FELTS" :key="option" type="button" role="radio"
+            class="settings__swatch" :class="[`settings__swatch--${option}`, { 'settings__swatch--on': felt === option }]"
+            :aria-checked="felt === option" @click="felt = option"
+          >
+            <i aria-hidden="true" />{{ TABLE_FELT_LABELS[option] }}
+          </button>
+        </div>
+        <label class="settings__check">
+          <input v-model="showMats" type="checkbox">
+          <span>Show other players' playing mats</span>
+        </label>
+        <label class="settings__check" title="Cards across the table face the players who own them, upside down to you, as when you play in paper">
+          <input v-model="turnOpponents" type="checkbox">
+          <span>Opponents' cards face them</span>
+        </label>
+        <label class="settings__check" title="Reactions, aimed emotes and pings from the others at the table">
+          <input v-model="emotes" type="checkbox">
+          <span>Show other players' emotes</span>
+        </label>
+        <div class="settings__sound">
+          <label class="settings__check" title="A swoosh when cards are drawn, a riffle on shuffles and a chime when the turn changes">
+            <input v-model="sounds" type="checkbox">
+            <span>Sound effects</span>
+          </label>
+          <input
+            type="range" min="0" max="1" step="0.05" :value="soundVolume" :disabled="!sounds" aria-label="Sound volume"
+            @change="soundVolume = Number(($event.target as HTMLInputElement).value)"
+          >
+        </div>
+        <div class="settings__sound">
+          <label class="settings__check" title="Background music at the table (coming soon)">
+            <input v-model="music" type="checkbox">
+            <span>Soundtrack <small>coming soon</small></span>
+          </label>
+          <input
+            type="range" min="0" max="1" step="0.05" :value="musicVolume" :disabled="!music" aria-label="Soundtrack volume"
+            @change="musicVolume = Number(($event.target as HTMLInputElement).value)"
+          >
+        </div>
+      </section>
+
+    </div>
+
+    <div v-if="seated" class="settings__col">
+      <form class="settings__group" aria-label="Your playing mat" @submit.prevent="matValid && emit('playmat', normalizePlaymat(matInput) ?? '')">
+        <h3>Your playing mat <small>Everyone at the table sees it</small></h3>
+        <input v-model="matInput" type="url" :maxlength="PLAYMAT_MAX_LENGTH" placeholder="https://… image link" aria-label="Playing mat image link">
+        <figure v-if="matPreview" class="settings__preview">
+          <img v-if="!previewFailed" :src="matPreview" alt="Playing mat preview" referrerpolicy="no-referrer" @error="previewFailed = true">
+          <figcaption v-else>This link does not load as an image.</figcaption>
+        </figure>
+        <p v-if="!matValid" class="settings__warn">Use an http or https link to an image.</p>
+        <div class="settings__row">
+          <button type="submit" class="tbtn--primary" :disabled="!matValid || !matChanged">Save mat</button>
+          <button v-if="playmat" type="button" @click="matInput = ''; emit('playmat', '')">Remove mat</button>
+        </div>
+      </form>
+
+      <form v-if="seated && commander" class="settings__group" aria-label="Your card sleeves" @submit.prevent="saveSleeve">
+        <h3>Card sleeves <small>Only for {{ commander }} · everyone sees them</small></h3>
+        <input v-model="sleeveInput" type="url" :maxlength="PLAYMAT_MAX_LENGTH" placeholder="https://… sleeve art link" aria-label="Card sleeve image link">
+        <div v-if="sleevePreview" class="settings__sleeve">
+          <span class="settings__sleeve-card">
+            <GamesPlaySleeve v-if="!sleevePreviewFailed" :sleeve="sleevePreview" standalone @error="sleevePreviewFailed = true" />
+            <em v-else>This link does not load as an image.</em>
+          </span>
+          <div class="settings__sleeve-border">
+            <span>Border</span>
+            <div class="settings__row" role="radiogroup" aria-label="Sleeve border colour">
+              <button
+                v-for="option in SLEEVE_BORDERS" :key="option" type="button" role="radio"
+                class="settings__swatch" :class="[`settings__swatch--${option}`, { 'settings__swatch--on': sleeveBorder === option }]"
+                :aria-checked="sleeveBorder === option" @click="sleeveBorder = option"
+              >
+                <i aria-hidden="true" />{{ option === 'black' ? 'Black' : 'White' }}
+              </button>
+            </div>
+            <small v-if="sleeveDetection === 'checking'">Reading the art…</small>
+            <small v-else-if="sleeveDetection === 'auto'">Picked to match the art.</small>
+            <small v-else-if="sleeveDetection === 'manual'">This image can't be read here: pick the border that suits it.</small>
+          </div>
+        </div>
+        <p v-if="!sleeveValid" class="settings__warn">Use an http or https link to an image.</p>
+        <div class="settings__row">
+          <button type="submit" class="tbtn--primary" :disabled="!sleeveValid || !sleeveChanged">Save sleeves</button>
+          <button v-if="sleeve" type="button" @click="sleeveInput = ''; emit('sleeve', null)">Remove sleeves</button>
+        </div>
+      </form>
+    </div>
   </div>
 </template>
 
 <style lang="scss" scoped>
+// Three columns keep the panel short: table and tap settings, your view, then mat and sleeves.
 .settings {
   display: grid;
-  gap: $spacing-3;
-  width: min(330px, calc(100vw - 24px));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: $spacing-4;
+  width: min(900px, calc(100vw - 48px));
+
+  // Spectators only have the view settings, so they get a narrow single column.
+  &--solo {
+    grid-template-columns: minmax(0, 1fr);
+    width: min(330px, calc(100vw - 24px));
+  }
+
+  // Two columns on medium screens, the last one runs along the bottom.
+  @media (max-width: 860px) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+
+    &--solo { grid-template-columns: minmax(0, 1fr); }
+
+    .settings__col:nth-child(3) {
+      grid-column: 1 / -1;
+      padding-left: 0;
+      border-left: 0;
+      padding-top: $spacing-3;
+      border-top: 1px solid rgba($color-accent, 0.14);
+    }
+  }
+
+  @media (max-width: 720px) {
+    grid-template-columns: minmax(0, 1fr);
+    width: min(420px, calc(100vw - 24px));
+
+    .settings__col + .settings__col {
+      padding-left: 0;
+      border-left: 0;
+      padding-top: $spacing-3;
+      border-top: 1px solid rgba($color-accent, 0.14);
+    }
+  }
 
   button {
     display: inline-flex;
@@ -307,6 +349,18 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
       outline: none;
       border-color: $color-accent;
     }
+  }
+}
+
+// Groups stay whole inside a column; a thin rule separates the columns.
+.settings__col {
+  display: grid;
+  align-content: start;
+  gap: $spacing-3;
+
+  & + & {
+    padding-left: $spacing-4;
+    border-left: 1px solid rgba($color-accent, 0.14);
   }
 }
 
