@@ -14,8 +14,11 @@ const props = defineProps<{
   you: string
   // Your own tile beside the hand: larger, with the lock only you can see.
   big?: boolean
-  // A tile on the life board: the big tile's keys and medallions, a size smaller, filling its cell.
+  // A tile on the battlefield: the big tile's keys and medallions, a size smaller. Every one
+  // is the same size, its commanders in a single row.
   board?: boolean
+  // Folded away: only the total. Click for one more, right-click for one less (Shift: 5).
+  mini?: boolean
 }>()
 // inspect: the commander under the pointer (null once it leaves), for the Alt preview.
 const emit = defineEmits<{ life: [delta: number], damage: [commander: string, delta: number], lock: [locked: boolean], inspect: [commander: Threat | null] }>()
@@ -53,6 +56,11 @@ function lifeStep(sign: 1 | -1, event: MouseEvent) {
   emit('life', sign * (event.shiftKey ? 5 : 1))
 }
 
+// The folded total: a click adds, a right-click takes away.
+function miniStep(event: MouseEvent, sign: 1 | -1) {
+  if (!disabled.value) lifeStep(sign, event)
+}
+
 // Click a commander chip for one more damage, right-click (or Shift-click) for one less.
 function damageStep(commander: string, sign: 1 | -1) {
   if (sign < 0 && !(props.player.damage[commander] ?? 0)) return
@@ -61,7 +69,19 @@ function damageStep(commander: string, sign: 1 | -1) {
 </script>
 
 <template>
+  <!-- Wrapped, so the table's own button styles (which reach a component's root) leave it be. -->
+  <span v-if="mini" class="life-mini-wrap">
+    <button
+      type="button" class="life-mini"
+      :class="{ 'life-mini--current': current, 'life-mini--out': player.conceded, 'life-mini--dead': danger >= 1 }"
+      :style="{ '--danger': danger }" :aria-disabled="disabled"
+      :aria-label="`${displayName(player.name)}: ${player.life} life. Click to add one, right-click to remove one (Shift: 5).`"
+      :title="`${displayName(player.name)} · click +1 · right-click −1 · Shift ±5${lockedNote}`"
+      @click="miniStep($event, 1)" @contextmenu.prevent.stop="miniStep($event, -1)"
+    >{{ player.life }}</button>
+  </span>
   <article
+    v-else
     :aria-label="`Life and commander damage: ${displayName(player.name)}`"
     class="life-tile"
     :class="{
@@ -94,7 +114,7 @@ function damageStep(commander: string, sign: 1 | -1) {
       </button>
     </div>
     <!-- Every commander at once, the player's own last: its art, and the damage it has dealt this player. -->
-    <ul v-if="threats.length" class="life-tile__cmd" :aria-label="`Commander damage taken by ${displayName(player.name)}`">
+    <ul v-if="threats.length" class="life-tile__cmd" :style="{ '--count': threats.length }" :aria-label="`Commander damage taken by ${displayName(player.name)}`">
       <!-- Hover events sit on the item: a disabled chip may not report them itself. -->
       <li v-for="commander in threats" :key="commander.id" @mouseenter="emit('inspect', commander)" @mouseleave="emit('inspect', null)">
         <button
@@ -573,12 +593,12 @@ function damageStep(commander: string, sign: 1 | -1) {
   40% { transform: translateY(3px) scale(0.92); }
 }
 
-// On the life board: one cell of a grid, a size below your own tile beside the hand. After the
-// big tile's rules (and their media queries), which it would otherwise follow.
+// On the battlefield: a size below your own tile beside the hand, and the same size for every
+// player. After the big tile's rules (and their media queries), which it would otherwise follow.
 .life-tile.life-tile--board {
   --chip: 30px;
   gap: 5px;
-  width: 100%;
+  width: 12.5rem;
   padding: 6px 8px 8px;
 
   .life-tile__life {
@@ -589,9 +609,19 @@ function damageStep(commander: string, sign: 1 | -1) {
     button:not(.life-tile__lock) { width: 28px; height: 28px; font-size: 1.2rem; }
   }
 
+  // One row however many commanders there are: the medallions shrink to share it.
   .life-tile__cmd {
+    display: grid;
+    grid-template-columns: repeat(var(--count, 4), minmax(0, var(--chip)));
+    justify-content: center;
     gap: 5px;
     padding-top: 6px;
+  }
+
+  .cmd-chip {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1;
   }
 
   .cmd-chip__value {
@@ -600,7 +630,39 @@ function damageStep(commander: string, sign: 1 | -1) {
     line-height: 13px;
   }
 
-  &.life-tile--many { --chip: 26px; }
+  &.life-tile--many .life-tile__cmd { gap: 3px; }
+}
+
+.life-mini-wrap { display: flex; }
+
+// Folded: the bare total on a small dark plate, gold turning red with --danger like the tile.
+.life-mini {
+  --danger: 0;
+  --cool: calc(100% - var(--danger) * 100%);
+  min-width: 2.6rem;
+  min-height: 0;
+  padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, rgba($color-accent, 0.45) var(--cool), #ff4a32);
+  border-radius: $border-radius-md;
+  background: color-mix(in srgb, rgba(10, 9, 8, 0.88) var(--cool), rgba(60, 6, 4, 0.92));
+  color: color-mix(in srgb, $color-accent-light var(--cool), #ff8a6d);
+  font-family: $font-family-ui;
+  font-size: 1.25rem;
+  font-weight: $font-weight-bold;
+  line-height: 1.2;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 4px 12px -6px rgba(0, 0, 0, 0.95);
+  cursor: var(--cursor-pointer, pointer);
+  user-select: none;
+
+  // Kept clickable when it cannot change, so a right-click never opens the browser's menu.
+  &:hover:not([aria-disabled='true']) { border-color: $color-accent; }
+  &[aria-disabled='true'] { cursor: var(--cursor-disabled, not-allowed); }
+
+  &--current { box-shadow: 0 0 12px -2px rgba($color-accent, 0.6); }
+  &--out { color: $color-text-muted; text-decoration: line-through; }
+  &--dead { animation: life-throb 1.4s ease-in-out infinite; }
 }
 
 @media (prefers-reduced-motion: reduce) {

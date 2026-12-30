@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {
-  AIMED_EMOTES, AREA_TEXT_MAX, CARD_BACK_IMAGE, MIN_RECORDED_PLAYERS, TABLE_FELTS, LIBRARY_TOP, PLAY_ZONES, PT_COUNTERS, canHandle, formatCounter, isLandCard, landOrder, landSlots,
-  type CardToken, type CursorSpot, type EmoteRequest, type LogPart, type PlayEvent, type PlayPlacement, type PlayZone, type TableAction, type TableArea, type TableCard,
+  AIMED_EMOTES, AREA_TEXT_MAX, CARD_BACK_IMAGE, MIN_RECORDED_PLAYERS, TABLE_FELTS, LIBRARY_TOP, PLAY_ZONES, PT_COUNTERS, boxOnArea, canHandle, clearAllOfBox, clearOfBox, formatCounter, isLandCard, landOrder, landSlots,
+  type CardToken, type CursorSpot, type FieldBox, type EmoteRequest, type LogPart, type PlayEvent, type PlayPlacement, type PlayZone, type TableAction, type TableArea, type TableCard,
   type TableEmote, type TableEvent, type TableFelt, type TablePlayer, type TableSleeve, type TableView,
 } from '~/utils/play'
 import { fetchCardByName, getCardImageUrl } from '~/services/scryfallService'
@@ -246,6 +246,13 @@ const openingNote = computed(() => {
 function zoneSide(row: unknown[], index: number) {
   return players.value.length >= 3 && row.length > 1 && index === 0 ? 'left' : 'right'
 }
+// Each life tile keeps to the side of its battlefield nearest the middle of the table: a seat
+// left of the middle has it on its right, one right of it on its left, and one in the middle
+// (alone in its row, or the centre of three) has it centred.
+function lifeSide(row: unknown[], index: number) {
+  const middle = (row.length - 1) / 2
+  return index < middle ? 'right' : index > middle ? 'left' : 'center'
+}
 // Oldest first: each spell cascades over the one below it, the top of the stack last and fully visible.
 const stack = computed(() => cards.value.filter(card => card.zone === 'stack'))
 // Anyone at the table can put any spell in another place on the stack, 0 being the bottom.
@@ -291,10 +298,8 @@ function threats(player: TablePlayer) {
     ...commanders.value.filter(commander => commander.ownerKey === player.key),
   ]
 }
-const selfCommanderLine = computed(() => (self.value?.commanders ?? []).map((commander) => {
-  const card = cards.value.find(entry => entry.commander && entry.owner === you.value && entry.name === commander.name)
-  return card?.casts ? `${commander.name} (tax +${card.casts * 2})` : commander.name
-}).join(' / '))
+// Under your name: just the commanders. Their tax shows on the command cards themselves.
+const selfCommanderLine = computed(() => (self.value?.commanders ?? []).map(commander => commander.name).join(' / '))
 
 function changeLife(player: TablePlayer, delta: number) {
   act({ type: 'life', player: player.key, delta })
@@ -1290,7 +1295,7 @@ function selectionToField() {
   const point = area && ownAreaPoint(area.left + area.width / 2, area.top + area.height / 2)
   if (!point) return
   const ids = selectedCards.value.filter(card => card.zone !== 'battlefield').map(card => card.id)
-  moveCards(fanOnField(ids, point.x - point.card.w, point.y - point.card.h, point.card), 'battlefield')
+  moveCards(clearAllOfBox(fanOnField(ids, point.x - point.card.w, point.y - point.card.h, point.card), point.card, lifeBoxOf(you.value)), 'battlefield')
 }
 
 function startMarquee(event: PointerEvent) {
@@ -1391,6 +1396,14 @@ function fieldCardSize(player: string) {
     ? { w: probe.offsetWidth / area.offsetWidth * 100, h: probe.offsetHeight / area.offsetHeight * 100 }
     : undefined
 }
+// Where a player's life tile lies on their play area as you see it, in percent like a card's
+// place. Cards you put down keep off it.
+function lifeBoxOf(player: string) {
+  const seat = viewport.value?.querySelector<HTMLElement>(`.seat[data-seat="${CSS.escape(player)}"]`)
+  const area = seat?.querySelector<HTMLElement>('.seat__area')
+  const life = seat?.querySelector<HTMLElement>('.seat__life')
+  return area && life ? boxOnArea(life.getBoundingClientRect(), area.getBoundingClientRect(), area.classList.contains('seat__area--mirrored')) : undefined
+}
 // How far your hand reaches up into your own play area, in percent of its height: the row of
 // your lands keeps clear of it. Measured with the camera at rest, so zooming leaves the row be.
 const handReach = ref(0)
@@ -1468,6 +1481,7 @@ function stackKey(card: TableCard) {
 }
 
 type SortStack = { kind: SortKind, cards: TableCard[], w: number, h: number, dx: number, dy: number, base: number }
+type SortRegion = { left: number, top: number, width: number, height: number }
 
 // One stack's footprint: each further copy lies a little lower and to the right of the one
 // before, so every copy's name stays readable; a tall stack draws its copies closer together.
@@ -1514,8 +1528,9 @@ function rowsHeight(rows: Array<{ height: number }>, size: { h: number }, gap = 
 
 // Where every card goes: the rows are centred across the region and spread evenly down it.
 // Layouts come roomiest first, every card on its own, then copies stacked: the first that fits
-// is used. When even the last does not, neighbours overlap until it does.
-function arrangeStacks(layouts: SortStack[][][], region: { left: number, top: number, width: number, height: number }, size: { w: number, h: number }) {
+// is used. When even the last does not, neighbours overlap until it does. A row that would lie
+// over the life tile (avoid) moves sideways beside it; blocked says one had no room there.
+function arrangeStacks(layouts: SortStack[][][], region: SortRegion, size: { w: number, h: number }, avoid?: FieldBox) {
   const bands = layouts.find(option => rowsHeight(packRows(option, region.width, size, 1), size) <= region.height) ?? layouts.at(-1)!
   let rows = packRows(bands, region.width, size, 1)
   for (const squeeze of [0.8, 0.62, 0.48, 0.36]) {
@@ -1529,8 +1544,18 @@ function arrangeStacks(layouts: SortStack[][][], region: { left: number, top: nu
   const maxX = Math.max(0, 100 - size.w)
   const maxY = Math.max(0, 100 - size.h)
   const placed: Array<{ id: string, x: number, y: number }> = []
+  let blocked = false
   for (const row of rows) {
-    const left = region.left + (region.width - row.width) / 2
+    let left = region.left + (region.width - row.width) / 2
+    if (avoid && top < avoid.y1 && top + row.height > avoid.y0 && left < avoid.x1 && left + row.width > avoid.x0) {
+      // Beside the tile, on whichever side needs the smaller shift.
+      const sides = [[region.left, avoid.x0], [avoid.x1, region.left + region.width]] as const
+      const shifts = sides.filter(([from, to]) => to - from >= row.width)
+        .map(([from, to]) => Math.min(to - row.width, Math.max(from, left)))
+        .sort((a, b) => Math.abs(a - left) - Math.abs(b - left))
+      if (shifts.length) left = shifts[0]!
+      else blocked = true
+    }
     for (const { stack, x } of row.items) {
       // A tapped card turns around its centre, so its upright box sits in the middle of its span.
       const start = left + x + (stack.base - size.w) / 2
@@ -1542,7 +1567,20 @@ function arrangeStacks(layouts: SortStack[][][], region: { left: number, top: nu
     }
     top += row.height + gap
   }
-  return placed
+  return { placed, blocked }
+}
+
+// The layout of arrangeStacks, kept off the life tile: beside it where the rows allow, else
+// in what is left of the region below it. When even that is too small the cards lie where the
+// full region puts them, and the seat shows any that end up on the tile just clear of it.
+function arrangeClear(layouts: SortStack[][][], region: SortRegion, size: { w: number, h: number }, avoid?: FieldBox) {
+  const first = arrangeStacks(layouts, region, size, avoid)
+  if (!first.blocked || !avoid) return first.placed
+  const top = Math.max(region.top, avoid.y1)
+  const height = region.top + region.height - top
+  if (height < size.h) return first.placed
+  const below = arrangeStacks(layouts, { ...region, top, height }, size, avoid)
+  return below.blocked ? first.placed : below.placed
 }
 
 // Lays out your battlefield by kind: creatures nearest the opponents, then planeswalkers,
@@ -1555,6 +1593,7 @@ function sortField() {
   const seat = players.value.find(entry => entry.key === player)
   if (!size || !seat || !canPlay.value) return
   const autoLands = !seat.manualLands
+  const avoid = lifeBoxOf(player)
   const field = cards.value.filter(card => card.zone === 'battlefield' && card.controller === player && mine(card))
   const picked = field.filter(card => selected.value.has(card.id))
   const sorting = selected.value.size ? picked : field
@@ -1637,10 +1676,10 @@ function sortField() {
       const rows = landRows.find(option => rowsHeight(option, size, 0.18) <= half) ?? landRows.at(-1)!
       const height = Math.min(half, rowsHeight(rows, size, 0.18))
       const above = { ...region, height: region.height - height - size.h * 0.15 }
-      moves.push(...arrangeStacks(layouts.map(option => option.filter(band => !isLand(band))), above, size))
-      moves.push(...arrangeStacks(landLayouts, { ...region, top: region.top + region.height - height, height }, size))
+      moves.push(...arrangeClear(layouts.map(option => option.filter(band => !isLand(band))), above, size, avoid))
+      moves.push(...arrangeClear(landLayouts, { ...region, top: region.top + region.height - height, height }, size, avoid))
     } else {
-      moves.push(...arrangeStacks(layouts, region, size))
+      moves.push(...arrangeClear(layouts, region, size, avoid))
     }
   }
 
@@ -1881,31 +1920,34 @@ function dropCard(event: DragEvent, zone: PlayZone, player?: string) {
     const y = (mirrored
       ? bounds.bottom - (event.clientY + (1 - grab.y) * height)
       : event.clientY - bounds.top - grab.y * height) / bounds.height * 100
+    const size = { w: width / bounds.width * 100, h: height / bounds.height * 100 }
+    const life = lifeBoxOf(player ?? you.value)
     const anchor = group.length ? fieldPosition(card.id) : undefined
     // A selected graveyard or exile has no layout to keep: it fans out from where it was let go,
     // the card in hand first. Anything already on the battlefield stays where it is.
     if (group.length && !anchor) {
       const byId = new Map(cards.value.map(entry => [entry.id, entry]))
       const ids = [card.id, ...group.filter(id => id !== card.id)].filter(id => byId.get(id) && byId.get(id)!.zone !== 'battlefield')
-      const size = { w: width / bounds.width * 100, h: height / bounds.height * 100 }
-      moveCards(fanOnField(ids, fitX(x), fitY(y), size), zone, { controller: player })
+      moveCards(clearAllOfBox(fanOnField(ids, fitX(x), fitY(y), size), size, life), zone, { controller: player })
       return
     }
     if (anchor) {
       // The whole selection moves by the same offset, keeping its layout.
-      const round = (value: number) => Math.round(value * 100) / 100
-      moveCards(group.flatMap((id) => {
+      const tapped = new Set(cards.value.filter(entry => entry.zone === 'battlefield' && entry.tapped).map(entry => entry.id))
+      moveCards(clearAllOfBox(group.flatMap((id) => {
         const from = fieldPosition(id)
-        return from ? [{ id, x: round(fitX(from.x + x - anchor.x)), y: round(fitY(from.y + y - anchor.y)) }] : []
-      }), zone, { controller: player })
+        return from ? [{ id, x: fitX(from.x + x - anchor.x), y: fitY(from.y + y - anchor.y) }] : []
+      }), size, life, id => tapped.has(id)), zone, { controller: player })
       return
     }
     // A land on a row of lands placed by themselves snaps into the row.
     const seat = players.value.find(entry => entry.key === (player ?? you.value))
     if (seat && !seat.manualLands && isLandCard({ ...card, transformed: card.zone === 'battlefield' && card.transformed })) {
-      return placeLand(card, seat.key, x, { w: width / bounds.width * 100, h: height / bounds.height * 100 })
+      return placeLand(card, seat.key, x, size)
     }
-    act({ type: 'move', id: card.id, zone, controller: player, x: fitX(x), y: fitY(y) })
+    // Let go over the life tile, it lands just clear of it.
+    const spot = clearOfBox({ x: fitX(x), y: fitY(y) }, size, life, card.zone === 'battlefield' && card.tapped)
+    act({ type: 'move', id: card.id, zone, controller: player, x: spot.x, y: spot.y })
   } else {
     act({ type: 'move', zone, id: card.id, bottom: zone === 'library' && Boolean(state.value?.bottomRemaining) })
   }
@@ -1977,7 +2019,7 @@ const pile = computed(() => {
   }
 })
 
-// The life board folds up to its title bar, on your screen only. Kept for every game in this browser.
+// The life tiles fold down to their bare totals, on your screen only. Kept for every game in this browser.
 const LIFE_BOARD_KEY = 'lcl-life-board-folded'
 const lifeBoardFolded = ref(false)
 onMounted(() => {
@@ -2256,9 +2298,11 @@ function addCounter() {
 // A token the card makes: next to the card if it is on your battlefield.
 function createTokenFrom(card: TableCard, token: CardToken) {
   const beside = card.zone === 'battlefield' && card.controller === you.value && card.x !== undefined
+  const spot = beside ? { x: Math.min(85, card.x! + 4), y: Math.min(58, (card.y ?? 0) + 4) } : undefined
+  const size = spot && fieldCardSize(you.value)
   act({
     type: 'token', name: token.name, note: '', scryfallId: token.id,
-    ...(beside ? { x: Math.min(85, card.x! + 4), y: Math.min(58, (card.y ?? 0) + 4) } : {}),
+    ...(spot ? size ? clearOfBox(spot, size, lifeBoxOf(you.value)) : spot : {}),
   })
 }
 
@@ -2279,10 +2323,10 @@ function pasteCard(at?: { clientX: number, clientY: number }) {
   }
   const point = at ? ownAreaPoint(at.clientX, at.clientY) : undefined
   const place = point
-    ? {
+    ? clearOfBox({
         x: Math.min(100 - point.card.w, Math.max(0, point.x - point.card.w / 2)),
         y: Math.min(100 - point.card.h, Math.max(0, point.y - point.card.h / 2)),
-      }
+      }, point.card, lifeBoxOf(you.value))
     : {}
   act({ type: 'clone', id: clipboard.value.id, ...place })
 }
@@ -2606,21 +2650,37 @@ onBeforeUnmount(() => {
         >
           <div class="seat-grid" :style="{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`, '--play-ratio': playRatio || undefined }">
             <!-- Upper row first, then the lower one with your own seat. Seats across the table are
-                 mirrored so their front row faces yours. Every life total is on the life board. -->
+                 mirrored so their front row faces yours. Each life total lies in its own seat's
+                 corner nearest the middle of the table. -->
             <template v-for="(row, rowIndex) in [upper, lower]" :key="rowIndex">
               <div v-if="row.length" class="seat-row">
                 <GamesPlaySeat
-                  v-for="(player, index) in row" :key="player.key" :top="rowIndex === 0" :mirrored="rowIndex === 0" :turned="turnOpponents && rowIndex === 0" :headless="player.key === you"
+                  v-for="(player, index) in row" :key="player.key" :top="rowIndex === 0" :mirrored="rowIndex === 0" :turned="turnOpponents && rowIndex === 0" :hand-in-dock="player.key === you"
                   :zones="zoneSide(row, index)" :player="player" :you="you" :cards="cards"
                   :current="state.turn === player.key" :can-play="canPlay" :felt="felt" :playmat="playmatOf(player)" :selected="selected"
                   :land-bottom="landBottom(player.key)" :areas="areasOf(player.key)" :dragging-id="dragging?.id" :lifted="remoteLifted" :still="stillCards" :tokens-of="tokensOf"
-                  :upkeep="player.key === you ? upkeepReminder : undefined"
+                  :upkeep="player.key === you ? upkeepReminder : undefined" :life-side="lifeSide(row, index)"
                   @menu="openMenu" @hover="hover" @drag="startDrag" @drop="drop" @view="viewFromSeat" @drag-top="startTopDrag" @library-menu="openLibraryMenu" @select-pile="selectPile" @player-menu="openPlayerMenu"
                   @token="createTokenFrom" @area-edit="editArea" @area-delete="act({ type: 'areaDelete', id: $event })"
                   @area-move="(id, x, y) => act({ type: 'areaMove', id, x, y })"
-                />
+                >
+                  <template #life>
+                    <GamesPlayLifeTile
+                      board :mini="lifeBoardFolded" :player="player" :threats="threats(player)" :current="state.turn === player.key" :can-play="canPlay" :you="you"
+                      @life="changeLife(player, $event)" @damage="(commander, delta) => changeDamage(player, commander, delta)"
+                      @lock="act({ type: 'lockLife', locked: $event })" @inspect="chipCard = $event ?? undefined"
+                    />
+                  </template>
+                </GamesPlaySeat>
               </div>
             </template>
+            <!-- Where the seats meet: folds every life tile down to its bare total, on your screen only. -->
+            <button
+              type="button" class="life-toggle" :aria-expanded="!lifeBoardFolded"
+              :aria-label="lifeBoardFolded ? 'Show the full life tiles' : 'Fold the life tiles to their totals'"
+              :title="lifeBoardFolded ? 'Show life and commander damage' : 'Only the life totals'"
+              @click.stop="lifeBoardFolded = !lifeBoardFolded"
+            >{{ lifeBoardFolded ? '+' : '−' }}</button>
           </div>
 
         </div>
@@ -2630,9 +2690,9 @@ onBeforeUnmount(() => {
           <header>
             <h2>Stack <span>{{ stack.length }}</span></h2>
             <button
-              type="button" aria-label="Close the stack for everyone" :disabled="!canPlay || stackLocked"
+              type="button" class="table-close" aria-label="Close the stack for everyone" :disabled="!canPlay || stackLocked"
               :title="stackLocked ? 'The stack stays open while cards are on it' : 'Close for everyone'" @click="toggleStack"
-            >✕</button>
+            >×</button>
           </header>
           <div class="stack-rail__cards">
             <GamesPlayCard
@@ -2653,45 +2713,6 @@ onBeforeUnmount(() => {
           </form>
         </section>
 
-        <!-- Every life total and commander damage, laid out like the seats. Each player puts it
-             where they like on their own screen; it folds up to its title bar but never closes. -->
-        <section
-          v-draggable-panel.inside="'life'" class="life-board" :class="{ 'life-board--folded': lifeBoardFolded }"
-          aria-label="Life totals" @click.stop
-        >
-          <header>
-            <h2>Life</h2>
-            <ol v-if="lifeBoardFolded" class="life-board__mini">
-              <li
-                v-for="player in [...upper, ...lower]" :key="player.key"
-                :class="{ 'life-board__mini--turn': state.turn === player.key, 'life-board__mini--out': player.conceded }"
-                :title="player.key === you ? 'You' : displayName(player.name)"
-              >{{ player.life }}</li>
-            </ol>
-            <button
-              type="button" class="life-board__fold" :aria-expanded="!lifeBoardFolded"
-              :aria-label="lifeBoardFolded ? 'Unfold the life board' : 'Fold the life board'"
-              :title="lifeBoardFolded ? 'Unfold' : 'Fold up'" @click="lifeBoardFolded = !lifeBoardFolded"
-            >{{ lifeBoardFolded ? '+' : '−' }}</button>
-          </header>
-          <div v-if="!lifeBoardFolded" class="life-board__rows">
-            <template v-for="(row, rowIndex) in [upper, lower]" :key="rowIndex">
-              <div v-if="row.length" class="life-board__row">
-                <div
-                  v-for="player in row" :key="player.key" class="life-board__seat"
-                  :class="{ 'life-board__seat--you': player.key === you, 'life-board__seat--turn': state.turn === player.key }"
-                >
-                  <span class="life-board__name">{{ player.key === you ? 'You' : displayName(player.name) }}</span>
-                  <GamesPlayLifeTile
-                    board :player="player" :threats="threats(player)" :current="state.turn === player.key" :can-play="canPlay" :you="you"
-                    @life="changeLife(player, $event)" @damage="(commander, delta) => changeDamage(player, commander, delta)"
-                    @lock="act({ type: 'lockLife', locked: $event })" @inspect="chipCard = $event ?? undefined"
-                  />
-                </div>
-              </div>
-            </template>
-          </div>
-        </section>
       </div>
 
       <section v-if="!spectating" class="hand-dock" aria-label="Your hand" @dragover.prevent @drop.prevent.stop="drop($event, 'hand', you)">
@@ -2947,7 +2968,7 @@ onBeforeUnmount(() => {
       >
         <header>
           <h2>{{ pile.title }} <span>{{ pile.cards.length }}</span></h2>
-          <button type="button" class="table-close" aria-label="Close" title="Close" @click="closePile">✕</button>
+          <button type="button" class="table-close" aria-label="Close" title="Close" @click="closePile">×</button>
         </header>
         <div class="pile-panel__tools">
           <input v-model="libraryFilter" :aria-label="`Search ${pile.title.toLowerCase()} by card name, type or text`" placeholder="Search name, type or text">
@@ -2981,7 +3002,7 @@ onBeforeUnmount(() => {
       <aside v-if="logOpen" v-draggable-panel="'log'" class="table-panel log-panel" aria-label="Game log" @click.stop>
         <header>
           <h2>Log <span>{{ log.length }}</span></h2>
-          <button type="button" class="table-close" aria-label="Close" title="Close" @click="logOpen = false">✕</button>
+          <button type="button" class="table-close" aria-label="Close" title="Close" @click="logOpen = false">×</button>
         </header>
         <ol ref="logList" class="log-list">
           <li
@@ -3012,7 +3033,7 @@ onBeforeUnmount(() => {
         :style="{ left: `${tokenPosition.left}px`, bottom: `${tokenPosition.bottom}px` }"
         @submit.prevent="createToken" @click.stop
       >
-        <header><h2>Create token</h2><button type="button" class="table-close" aria-label="Close" title="Close" @click="tokenOpen = false">✕</button></header>
+        <header><h2>Create token</h2><button type="button" class="table-close" aria-label="Close" title="Close" @click="tokenOpen = false">×</button></header>
         <label><span>Name</span><input v-model="tokenName" maxlength="100" required></label>
         <label><span>Power, toughness, or abilities</span><textarea v-model="tokenNote" maxlength="500" rows="2" /></label>
         <button type="submit" class="tbtn--primary">Add to battlefield</button>
@@ -3023,7 +3044,7 @@ onBeforeUnmount(() => {
         :style="{ left: `${nodeForm.left}px`, top: `${nodeForm.top}px` }"
         @submit.prevent="saveNode" @click.stop
       >
-        <header><h2>{{ nodeForm.id ? 'Edit area' : 'New area' }}</h2><button type="button" class="table-close" aria-label="Close" title="Close" @click="nodeForm = undefined">✕</button></header>
+        <header><h2>{{ nodeForm.id ? 'Edit area' : 'New area' }}</h2><button type="button" class="table-close" aria-label="Close" title="Close" @click="nodeForm = undefined">×</button></header>
         <label>
           <span>Text shown in the area</span>
           <textarea
@@ -3100,7 +3121,7 @@ onBeforeUnmount(() => {
         v-if="menuCard" class="table-panel card-menu" aria-label="Card actions"
         :style="{ left: `${menu.x}px`, top: `${menu.y}px` }" @click.stop @contextmenu.prevent
       >
-        <header><h2>{{ menuCard.name || 'Face-down card' }}</h2><button type="button" class="table-close" aria-label="Close" title="Close" @click="closeMenu">✕</button></header>
+        <header><h2>{{ menuCard.name || 'Face-down card' }}</h2><button type="button" class="table-close" aria-label="Close" title="Close" @click="closeMenu">×</button></header>
         <p v-if="menuCard.note">{{ menuCard.note }}</p>
         <!-- Your own permanents list their counters in the Counters section below. -->
         <p v-if="menuCard.counters?.length && !(canPlay && mine(menuCard) && menuCard.zone === 'battlefield')">
@@ -3197,7 +3218,7 @@ onBeforeUnmount(() => {
       >
         <header>
           <h2>Your library <span>{{ self?.libraryCount ?? 0 }}</span></h2>
-          <button type="button" class="table-close" aria-label="Close" title="Close" @click="closeMenu">✕</button>
+          <button type="button" class="table-close" aria-label="Close" title="Close" @click="closeMenu">×</button>
         </header>
         <div class="card-menu__actions">
           <button type="button" :disabled="libraryBusy" @click="libraryAction(() => act({ type: 'draw' }))">Draw<span class="tkey">D</span></button>
@@ -3227,7 +3248,7 @@ onBeforeUnmount(() => {
       >
         <header>
           <h2>Your hand <span>{{ hand.length }}</span></h2>
-          <button type="button" class="table-close" aria-label="Close" title="Close" @click="closeMenu">✕</button>
+          <button type="button" class="table-close" aria-label="Close" title="Close" @click="closeMenu">×</button>
         </header>
         <div class="card-menu__actions">
           <button type="button" :disabled="!hand.length" title="The table picks one card of your hand at random and puts it into your graveyard" @click="discardAtRandom">Discard at random</button>
@@ -3259,7 +3280,7 @@ onBeforeUnmount(() => {
       >
         <header>
           <h2>{{ nameOfKey(reveal.by) }}'s hand <span>{{ reveal.cards.length }}</span></h2>
-          <button type="button" class="table-close" aria-label="Close" title="Close" :disabled="!canPlay" @click="act({ type: 'endReveal', by: reveal.by, to: you })">✕</button>
+          <button type="button" class="table-close" aria-label="Close" title="Close" :disabled="!canPlay" @click="act({ type: 'endReveal', by: reveal.by, to: you })">×</button>
         </header>
         <p class="reveal-panel__hint">Click a card to mark it for {{ nameOfKey(reveal.by) }} · click again to take the mark off</p>
         <div class="reveal-panel__cards">
@@ -3516,15 +3537,31 @@ kbd {
   }
 }
 
-// A popup closes with a plain square ✕.
-.commander-table .table-panel button.table-close {
-  flex: 0 0 auto;
-  width: 28px;
+// Every popup at the table closes with the same plain ×, as the chat window does: no frame
+// or fill until the pointer is on it.
+.commander-table header button.table-close:not(.table-card) {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  min-height: 26px;
   padding: 0;
+  border: 1px solid transparent;
+  background: none;
+  box-shadow: none;
+  color: $color-text-muted;
   font-family: $font-family-base;
-  font-size: 0.95rem;
+  font-size: 1.2rem;
+  font-weight: $font-weight-normal;
+  letter-spacing: 0;
   line-height: 1;
   cursor: var(--cursor-pointer, pointer);
+
+  &:hover:not(:disabled),
+  &:focus-visible {
+    border-color: rgba($color-accent, 0.45);
+    background: none;
+    color: $color-accent-light;
+  }
 }
 
 // Popups that move by their title bar.
@@ -4012,97 +4049,25 @@ kbd {
   font-size: 0.65rem;
 }
 
-// ── Life board ──────────────────────────────────────────────────────────────
+// ── Life tiles ──────────────────────────────────────────────────────────────
 
-// Centred on the board by its auto margins until the player drags it somewhere else.
-.life-board {
+// The fold toggle, a small gilt disc where the seats meet. It moves and scales with the board.
+.commander-table button.life-toggle {
   position: absolute;
-  z-index: 19;
-  inset: 0;
-  display: grid;
-  gap: 6px;
-  width: fit-content;
-  max-width: calc(100% - 24px);
-  height: fit-content;
-  margin: auto;
-  padding: 6px 10px 10px;
-  @include table-glass;
-
-  header {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    cursor: var(--cursor-grab, grab);
-  }
-
-  h2 {
-    margin-right: auto;
-    color: $color-accent;
-    @include ui-label(0.62rem);
-  }
-
-  &--folded { padding-bottom: 6px; }
-}
-
-.commander-table .life-board__fold {
-  min-width: 24px;
-  min-height: 22px;
-  padding: 0 6px;
-  font-size: 0.9rem;
-  letter-spacing: 0;
-}
-
-// Folded: the totals in a line, in seat order, the player on turn in gold.
-.life-board__mini {
-  display: flex;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-
-  li {
-    color: $color-text;
-    font-family: $font-family-ui;
-    font-size: 0.85rem;
-    font-weight: $font-weight-bold;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .life-board__mini--turn { color: $color-accent-light; }
-  .life-board__mini--out { color: $color-text-muted; text-decoration: line-through; }
-}
-
-// Rows and cells as on the board, split by a thin gilt cross.
-.life-board__row {
-  display: flex;
-
-  & + & { border-top: 1px solid rgba($color-accent, 0.18); }
-}
-
-.life-board__seat {
-  flex: 1 1 12.5rem;
-  display: grid;
-  justify-items: center;
-  align-content: start;
-  gap: 4px;
+  z-index: 10;
+  top: 50%;
+  left: 50%;
+  width: 22px;
   min-width: 0;
-  padding: 8px;
-
-  & + & { border-left: 1px solid rgba($color-accent, 0.18); }
-
-  > .life-tile { max-width: 13rem; }
-}
-
-.life-board__name {
-  max-width: 100%;
-  overflow: hidden;
-  color: $color-text-muted;
-  @include ui-label(0.58rem);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-
-  .life-board__seat--you & { color: $color-text; }
-  .life-board__seat--turn & { color: $color-accent-light; }
+  height: 22px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 0.95rem;
+  letter-spacing: 0;
+  line-height: 1;
+  box-shadow: 0 0 0 3px rgba(8, 7, 6, 0.85), 0 2px 6px rgba(0, 0, 0, 0.8);
 }
 
 // ── Hand: a fan of cards with the controls beneath it ───────────────────────
@@ -4652,6 +4617,9 @@ kbd {
   .look-zone {
     grid-row: 1 / 3;
     align-self: stretch;
+    // The hand dock reaches 0.4 card into the battlefield (for the fan); the zone starts below
+    // the battlefield's edge instead. --look-card-w is the dock's card width × 0.8.
+    margin-top: calc(var(--look-card-w) * 0.5 + 6px);
     display: flex;
     flex-direction: column-reverse;
     gap: 6px;

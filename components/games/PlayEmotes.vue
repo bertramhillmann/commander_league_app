@@ -5,8 +5,9 @@ import { PLAYER_COLORS, locateSpot } from '~/utils/playSpot'
 
 const { displayName } = usePlayerNames()
 
-// Quick reactions other players send, drawn over the table: bubbles at their portraits, things
-// thrown from one portrait to another, pings on the table, and cheers from the spectators.
+// Quick reactions other players send, drawn over the table: bubbles in the inner corner of
+// their seats, things thrown from one seat to another, pings on the table, and cheers from the
+// spectators.
 const props = defineProps<{
   players: TablePlayer[]
   you: string
@@ -57,8 +58,42 @@ function playerOf(key: string) {
   return { name: player ? displayName(player.name) : '', color: PLAYER_COLORS[Math.max(0, index) % PLAYER_COLORS.length]! }
 }
 
-// A seated player's portrait; yours is in the hand area. Spectators cheer from the "watching" chip.
-function anchorOf(key: string) {
+type Anchor = {
+  x: number, y: number, top: number, bottom: number, width: number, height: number
+  // A seat corner: the bubble stays between these edges and opens into the seat.
+  left?: number, right?: number, below?: boolean
+}
+
+// How far in from the seat's edges its emotes sit.
+const SEAT_INSET = 14
+
+// Where a player's emotes show: just inside the corner of their seat that touches the middle
+// of the table, where everyone looks. A seat across the whole row has them at the middle of its
+// inner edge. Only the part of the seat on screen counts.
+function seatAnchor(key: string): Anchor | undefined {
+  const box = document.querySelector(`[data-seat="${CSS.escape(key)}"]`)?.getBoundingClientRect()
+  if (!box?.width) return undefined
+  const view = props.viewport?.getBoundingClientRect() ?? { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight }
+  const left = Math.max(box.left, view.left)
+  const right = Math.min(box.right, view.right)
+  const top = Math.max(box.top, view.top)
+  const bottom = Math.min(box.bottom, view.bottom)
+  if (right - left < 3 * SEAT_INSET || bottom - top < 3 * SEAT_INSET) return undefined
+  // The middle of the table: where the seats meet, wherever the board is panned.
+  const grid = document.querySelector('.seat-grid')?.getBoundingClientRect()
+  const middle = grid?.width ? { x: grid.left + grid.width / 2, y: grid.top + grid.height / 2 } : { x: (view.left + view.right) / 2, y: (view.top + view.bottom) / 2 }
+  const x = Math.max(left + SEAT_INSET, Math.min(right - SEAT_INSET, middle.x))
+  // Seats below the middle get the bubble under their upper edge, those above it over their lower one.
+  const below = middle.y < (top + bottom) / 2
+  const y = below ? top + SEAT_INSET : bottom - SEAT_INSET
+  return { x, y, top: y, bottom: y, width: 0, height: 0, left, right, below }
+}
+
+// A seat's inner corner; the portrait when the seat is not on the board.
+// Spectators cheer from the "watching" chip.
+function anchorOf(key: string): Anchor | undefined {
+  const seat = seatAnchor(key)
+  if (seat) return seat
   const el = document.querySelector(`[data-emote-anchor="${CSS.escape(key)}"]`)
   const bounds = el?.getBoundingClientRect()
   if (!bounds?.width) return undefined
@@ -177,13 +212,16 @@ function tick() {
     if (item.kind === 'bubble' || item.kind === 'splat') {
       const anchor = anchorOf(item.key)
       if (!anchor) hidden.push(el)
-      else if (item.kind === 'splat') placed.push({ el, x: anchor.x, y: anchor.y, extra: { '--w': `${anchor.width}px`, '--h': `${anchor.height}px` } })
+      else if (item.kind === 'splat') placed.push({ el, x: anchor.x, y: anchor.y, extra: { '--w': `${anchor.width || 72}px`, '--h': `${anchor.height || 72}px` } })
       else {
-        // Above the portrait, or below it when there is no room up there.
-        const below = anchor.top < 110
+        // In a seat corner: opening into the seat, kept between its edges. At a portrait: above
+        // it, or below it when there is no room up there, kept on screen.
+        const below = anchor.below ?? anchor.top < 110
         const plate = el.firstElementChild as HTMLElement | null
         const half = (plate?.offsetWidth ?? 0) / 2 + 8
-        const shift = Math.max(half, Math.min(window.innerWidth - half, anchor.x)) - anchor.x
+        const min = (anchor.left ?? 0) + half
+        const max = (anchor.right ?? window.innerWidth) - half
+        const shift = (min > max ? (min + max) / 2 : Math.max(min, Math.min(max, anchor.x))) - anchor.x
         placed.push({ el, x: anchor.x, y: below ? anchor.bottom : anchor.top, below, extra: { '--shift': `${shift.toFixed(1)}px` } })
       }
     } else if (item.kind === 'flight') {

@@ -478,3 +478,87 @@ export function landSlots(count: number, w: number, h: number, bottom = 2) {
   const y = Math.max(0, 100 - h - bottom)
   return Array.from({ length: count }, (_, index) => ({ x: Math.min(Math.max(0, 100 - w), Math.max(0, left + index * step)), y }))
 }
+
+// ── Keeping cards off the life tile ─────────────────────────────────────────
+
+// A rectangle on a play area in percent, like a card's x and y: left, top, right, bottom.
+export type FieldBox = { x0: number, y0: number, x1: number, y1: number }
+
+// Where an element on screen lies on a play area, in percent of the area, its y measured as the
+// seat measures it (from the bottom on a mirrored seat), with a little room around it. Nothing
+// when it does not reach into the area.
+export function boxOnArea(box: DOMRect, area: DOMRect, mirrored: boolean, margin = 4): FieldBox | undefined {
+  if (!area.width || !area.height || !box.width) return undefined
+  const left = (box.left - margin - area.left) / area.width * 100
+  const right = (box.right + margin - area.left) / area.width * 100
+  const top = mirrored
+    ? (area.bottom - box.bottom - margin) / area.height * 100
+    : (box.top - margin - area.top) / area.height * 100
+  const bottom = top + (box.height + margin * 2) / area.height * 100
+  if (right <= 0 || left >= 100 || bottom <= 0 || top >= 100) return undefined
+  return { x0: left, y0: top, x1: right, y1: bottom }
+}
+
+// The ground a card covers, in percent of the play area, from its x and y and the size of an
+// upright card there: a tapped card lies on its side around its centre, a little smaller.
+function cardFootprint(spot: { x: number, y: number }, size: { w: number, h: number }, tapped?: boolean) {
+  if (!tapped) return { x0: spot.x, y0: spot.y, x1: spot.x + size.w, y1: spot.y + size.h }
+  const w = size.w * TAPPED_WIDTH
+  const h = size.h * 0.87 / 1.397
+  const cx = spot.x + size.w / 2
+  const cy = spot.y + size.h / 2
+  return { x0: cx - w / 2, y0: cy - h / 2, x1: cx + w / 2, y1: cy + h / 2 }
+}
+
+// A card's place, moved the shortest way off the box (past it below, or beside it) when it
+// would lie over or under it, and kept inside the play area. A card that cannot get clear
+// stays where it is.
+export function clearOfBox(spot: { x: number, y: number }, size: { w: number, h: number }, box: FieldBox | undefined, tapped?: boolean) {
+  if (!box) return spot
+  const foot = cardFootprint(spot, size, tapped)
+  if (foot.x1 <= box.x0 || foot.x0 >= box.x1 || foot.y1 <= box.y0 || foot.y0 >= box.y1) return spot
+  const maxX = Math.max(0, 100 - size.w)
+  const maxY = Math.max(0, 100 - size.h)
+  const moves = [
+    { x: 0, y: box.y1 - foot.y0 },
+    { x: 0, y: box.y0 - foot.y1 },
+    { x: box.x1 - foot.x0, y: 0 },
+    { x: box.x0 - foot.x1, y: 0 },
+  ].filter(move => {
+    const x = spot.x + move.x
+    const y = spot.y + move.y
+    return x >= -0.01 && x <= maxX + 0.01 && y >= -0.01 && y <= maxY + 0.01
+  })
+  const best = moves.sort((a, b) => Math.abs(a.x) + Math.abs(a.y) - Math.abs(b.x) - Math.abs(b.y))[0]
+  return best ? { x: spot.x + best.x, y: spot.y + best.y } : spot
+}
+
+// Cards put down together keep their layout: the whole group moves the least way that clears
+// the box and stays inside the play area. If no such way exists, each card that lies on the box
+// moves off it by itself. tapped tells which of them lie on their side.
+export function clearAllOfBox<T extends { id: string, x: number, y: number }>(spots: T[], size: { w: number, h: number }, box: FieldBox | undefined, tapped?: (id: string) => boolean): T[] {
+  const round = (value: number) => Math.round(value * 100) / 100
+  const shifted = (dx: number, dy: number) => spots.map(spot => ({ ...spot, x: round(spot.x + dx), y: round(spot.y + dy) }))
+  if (!box) return shifted(0, 0)
+  const maxX = Math.max(0, 100 - size.w)
+  const maxY = Math.max(0, 100 - size.h)
+  const single = spots.map(spot => clearOfBox(spot, size, box, tapped?.(spot.id)))
+  const offsets = single.map((spot, index) => ({ x: spot.x - spots[index]!.x, y: spot.y - spots[index]!.y }))
+    .filter(offset => offset.x || offset.y)
+  if (!offsets.length) return shifted(0, 0)
+  // Moving the group by any one card's way off the box: the smallest that clears them all.
+  const fits = (dx: number, dy: number) => spots.every((spot) => {
+    const x = spot.x + dx
+    const y = spot.y + dy
+    if (x < -0.01 || x > maxX + 0.01 || y < -0.01 || y > maxY + 0.01) return false
+    const moved = clearOfBox({ x, y }, size, box, tapped?.(spot.id))
+    return moved.x === x && moved.y === y
+  })
+  const best = offsets
+    .flatMap(offset => [offset, { x: offset.x, y: 0 }, { x: 0, y: offset.y }])
+    .filter(offset => offset.x || offset.y)
+    .sort((a, b) => Math.abs(a.x) + Math.abs(a.y) - Math.abs(b.x) - Math.abs(b.y))
+    .find(offset => fits(offset.x, offset.y))
+  if (best) return shifted(best.x, best.y)
+  return spots.map((spot, index) => ({ ...spot, x: round(single[index]!.x), y: round(single[index]!.y) }))
+}

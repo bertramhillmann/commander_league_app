@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { PLAY_ZONES, canHandle, isLandCard, landOrder, landSlots, type CardToken, type PlayZone, type TableArea, type TableCard, type TableFelt, type TablePlayer } from '~/utils/play'
+import { PLAY_ZONES, boxOnArea, canHandle, clearOfBox, isLandCard, landOrder, landSlots, type CardToken, type FieldBox, type PlayZone, type TableArea, type TableCard, type TableFelt, type TablePlayer } from '~/utils/play'
 
 const { displayName } = usePlayerNames()
 
@@ -10,8 +10,8 @@ const props = defineProps<{
   current: boolean
   // Seats in the upper row keep their name plate on the outer (top) edge.
   top?: boolean
-  // Your own seat shows no name plate: your name sits beside your hand.
-  headless?: boolean
+  // Your own seat: your hand is in the dock below the board, so no backs lie beside the piles.
+  handInDock?: boolean
   // Seats across the table: their battlefield is turned to face yours, so their front row is nearest you.
   mirrored?: boolean
   // The viewer's choice: this seat's cards face their owner, upside down from where you sit, as in paper.
@@ -40,6 +40,9 @@ const props = defineProps<{
   // Your own seat at the start of your turn: the permanents that trigger at the beginning of
   // your upkeep. The battlefield flashes a reminder while it is set.
   upkeep?: string[]
+  // Which side of the battlefield the life tile (the life slot) keeps to: the one towards the
+  // middle of the table. It sits on the edge nearest the other row of seats.
+  lifeSide?: 'left' | 'right' | 'center'
 }>()
 const emit = defineEmits<{
   menu: [card: TableCard, event: MouseEvent]
@@ -81,14 +84,14 @@ function cancelHold() {
   clearTimeout(holdTimer)
   holding.value = undefined
 }
-// A click on an opponent's graveyard opens the whole graveyard; right-click still gives the
-// card's menu. Your own piles and the command zone open the card's menu.
+// A click on a graveyard, yours or anyone's, opens the whole graveyard; right-click still gives
+// the top card's menu. Exile and the command zone open the card's menu.
 function clickPileCard(card: TableCard, event: MouseEvent, zone: PlayZone) {
   if (held) {
     held = false
     return
   }
-  if (zone === 'graveyard' && !mine.value) emit('view', zone, props.player.key)
+  if (zone === 'graveyard') emit('view', zone, props.player.key)
   else emit('menu', card, event)
 }
 onBeforeUnmount(cancelHold)
@@ -135,8 +138,13 @@ const handBacks = computed(() => {
 const edge = computed(() => props.mirrored ? 'bottom' : 'top')
 function cardStyle(card: TableCard, index: number) {
   const spot = landSpots.value.get(card.id)
-  if (spot) return { left: `${spot.x}%`, [edge.value]: `${spot.y}%`, zIndex: spot.z }
-  return { left: `${card.x ?? (index % 6) * 15}%`, [edge.value]: `${card.y ?? Math.min(58, Math.floor(index / 6) * 29)}%` }
+  const place = spot ?? { x: card.x ?? (index % 6) * 15, y: card.y ?? Math.min(58, Math.floor(index / 6) * 29) }
+  // Nothing lies over or under the life tile, wherever it was put: a card that would is shown
+  // just clear of it. The tile's corner differs from seat to seat, so this also covers cards
+  // someone else placed while the tile was elsewhere on their screen.
+  const size = cardSize.value
+  const { x, y } = size ? clearOfBox(place, size, lifeBox.value, card.tapped) : place
+  return { left: `${x}%`, [edge.value]: `${y}%`, ...(spot ? { zIndex: spot.z } : {}) }
 }
 
 // ── Labelled areas: the owner drags one by its label to move it ─────────────
@@ -202,18 +210,34 @@ function endAreaDrag(entry: TableArea, event: PointerEvent) {
 
 // A card's size in percent of the play area, measured: it scales with the area.
 const cardSize = ref<{ w: number, h: number }>()
+// Where the life tile lies on the play area, in percent like a card's place.
+const life = ref<HTMLElement>()
+const lifeBox = ref<FieldBox>()
 function measureCard() {
   const probe = area.value?.querySelector<HTMLElement>('.seat__probe')
   const width = area.value?.offsetWidth
   const height = area.value?.offsetHeight
   cardSize.value = probe && width && height ? { w: probe.offsetWidth / width * 100, h: probe.offsetHeight / height * 100 } : undefined
+  const box = life.value && area.value && boxOnArea(life.value.getBoundingClientRect(), area.value.getBoundingClientRect(), Boolean(props.mirrored))
+  const old = lifeBox.value
+  // Rounded, so a redraw that moves nothing leaves the cards be.
+  const next = box ? { x0: Math.round(box.x0 * 10) / 10, y0: Math.round(box.y0 * 10) / 10, x1: Math.round(box.x1 * 10) / 10, y1: Math.round(box.y1 * 10) / 10 } : undefined
+  if (JSON.stringify(next) !== JSON.stringify(old)) lifeBox.value = next
 }
 let resizer: ResizeObserver | undefined
 onMounted(() => {
   measureCard()
   resizer = new ResizeObserver(measureCard)
   if (area.value) resizer.observe(area.value)
+  if (life.value) resizer.observe(life.value)
 })
+// The tile comes and goes with the slot, and moves when the seat changes place.
+watch(life, (element, before) => {
+  if (before) resizer?.unobserve(before)
+  if (element) resizer?.observe(element)
+  measureCard()
+})
+watch(() => [props.lifeSide, props.mirrored], () => nextTick(measureCard))
 onBeforeUnmount(() => resizer?.disconnect())
 
 // Each land's place in the row; the one further right lies on top.
@@ -245,7 +269,7 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
 <template>
   <section
     class="seat" :data-seat="player.key"
-    :class="{ 'seat--top': top, 'seat--headless': headless, 'seat--zones-left': zones === 'left', 'seat--current': current, 'seat--out': player.conceded, 'seat--self': mine, 'seat--blue': felt === 'blue', 'seat--slate': felt === 'slate', 'seat--ember': felt === 'ember' }"
+    :class="{ 'seat--top': top, 'seat--zones-left': zones === 'left', 'seat--current': current, 'seat--out': player.conceded, 'seat--self': mine, 'seat--blue': felt === 'blue', 'seat--slate': felt === 'slate', 'seat--ember': felt === 'ember' }"
   >
     <!-- The cloth (or mat) lies under the battlefield and the zone column alike, so the piles sit
          on the table; only the battlefield takes cards dropped on it. -->
@@ -296,6 +320,15 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
           />
         </div>
       </div>
+      <!-- Life and commander damage in the battlefield's corner nearest the middle of the table.
+           Cards are kept off it. -->
+      <div
+        v-if="$slots.life" ref="life" class="seat__life"
+        :class="[`seat__life--${lifeSide ?? 'center'}`, top ? 'seat__life--bottom' : 'seat__life--top']"
+        @click.stop
+      >
+        <slot name="life" />
+      </div>
       <Transition name="seat-upkeep">
         <div v-if="upkeep?.length" class="seat__upkeep" role="alert">
           <strong>Upkeep trigger?</strong>
@@ -304,11 +337,11 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
       </Transition>
     </div>
 
-    <!-- One narrow column beside the battlefield: the player's name on top (not on your own seat,
-         whose name sits beside your hand), then command zone, library, graveyard, exile. Every
-         life total is on the table's life board. -->
+    <!-- One narrow column beside the battlefield: the player's name on top, the same on every
+         seat, yours too, then command zone, library, graveyard, exile. The life tile lies on the
+         battlefield. -->
     <div class="seat__dock">
-    <div v-if="!headless" class="seat__badge">
+    <div class="seat__badge">
       <div
         class="seat__player" :title="mine ? commanderLine : `${commanderLine}\nRight-click to chat with ${displayName(player.name)} or aim an emote at them`"
         @contextmenu.prevent.stop="!mine && emit('playerMenu', player, $event)"
@@ -324,11 +357,11 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
       <span v-else-if="player.online === false" class="seat__tag seat__tag--offline" title="This player's table is closed. They can rejoin from Play.">Disconnected</span>
     </div>
     <!-- Their hand lies on the battlefield beside the command zone. -->
-    <div v-if="!headless" class="seat__hand" :data-hand="player.key" data-zone="hand" :title="`${player.handCount} card(s) in hand`">
+    <div v-if="!handInDock" class="seat__hand" :data-hand="player.key" data-zone="hand" :title="`${player.handCount} card(s) in hand`">
       <span class="seat__hand-backs" :class="{ 'seat__hand-backs--sleeved': sleeve }" aria-hidden="true">
         <i v-for="(style, n) in handBacks" :key="n" :style="style"><GamesPlaySleeve :sleeve="sleeve" /></i>
       </span>
-      <span class="seat__hand-count"><strong>{{ player.handCount }}</strong> <span class="seat__stat-label">Hand</span></span>
+      <span class="seat__hand-count"><strong>{{ player.handCount }}</strong> <span class="seat__stat-label">{{ player.handCount === 1 ? 'Card' : 'Cards' }}</span></span>
     </div>
     <div class="seat__zones">
       <section
@@ -575,12 +608,13 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
 }
 
 // Beside the command zone, lying over the battlefield's edge. Placed in the piles' row of the
-// column, so it lines up with the command card whatever the height of the name above.
+// column, so its top lines up with the command zone whatever the height of the name above.
 .seat__hand {
   grid-row: 2;
   grid-column: 1;
   position: absolute;
-  top: calc(4px + var(--card-w) * 0.7);
+  // Level with the top of the command zone's label (the zone's 3px padding).
+  top: 3px;
   right: 100%;
   // The backs on top, the count and label centred beneath them.
   display: flex;
@@ -866,13 +900,30 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   background: var(--felt-dim);
 }
 
-// Your own seat has no name or life in its column.
-.seat--headless .seat__dock {
-  --dock-reserve: 106px;
-  width: calc(var(--card-w) + 16px);
-}
 
 .seat__field { isolation: isolate; }
+
+// Above the cards (a hovered card rises to 500) and the upkeep alert. The table's fold toggle
+// sits where the seats meet, so a tile keeps a little more room from that point: a corner tile
+// from both edges, a centred one from the edge it lies on.
+.seat__life {
+  position: absolute;
+  z-index: 600;
+  display: flex;
+
+  &--top { top: 6px; }
+  &--bottom { bottom: 6px; }
+  &--left { left: 6px; }
+  &--right { right: 6px; }
+
+  &--center {
+    left: 50%;
+    transform: translateX(-50%);
+
+    &.seat__life--top { top: 16px; }
+    &.seat__life--bottom { bottom: 16px; }
+  }
+}
 
 // Over the whole battlefield, above its cards, without catching the pointer: the click that
 // dismisses it still lands on whatever is underneath.
