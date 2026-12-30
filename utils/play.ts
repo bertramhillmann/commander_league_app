@@ -23,6 +23,9 @@ export type PlayZone = keyof typeof PLAY_ZONES
 // Power/toughness counters get their own controls and read as a summed modifier.
 export const PT_COUNTERS = ['+1/+1', '-1/-1'] as const
 
+// A base power or toughness as typed at the table: a number, *, X, or a sum like 1+*. At most
+// four characters; anything else is refused.
+export const PT_VALUE = /^(?:[+-]?\d{1,3}|[*xX]|\d?[+-]?[*xX]|[*xX][+-]\d)$/
 export function formatCounter({ name, value }: { name: string, value: number }) {
   if (name === '+1/+1') return `+${value}/+${value}`
   if (name === '-1/-1') return `−${value}/−${value}`
@@ -107,6 +110,12 @@ export type TableCard = {
   y?: number
   note?: string
   counters?: Array<{ name: string, value: number }>
+  // A planeswalker's printed starting loyalty ("4", "X"), from Scryfall: it enters with that
+  // many loyalty counters.
+  loyalty?: string
+  // Base power and toughness set at the table ("3", "*", "X"…), shown over the printed box.
+  // Gone once the card leaves the battlefield.
+  pt?: { power: string, toughness: string }
 }
 
 export type TableCommander = { id: string, name: string, image?: string }
@@ -152,8 +161,9 @@ export type TableEvent = { id: string, at: number, by: string, text: string }
 // One line of the game log. Card parts carry the art, so hovering the name can show the card.
 export type LogPart = string | { card: string, image?: string, backImage?: string }
 // kind 'turn' marks a turn change, which the log shows set apart from everything else; turn
-// names the player whose turn it starts. active marks a line by the player on turn.
-export type TableLogEntry = { id: string, at: number, by: string, parts: LogPart[], kind?: 'turn', turn?: string, active?: boolean }
+// names the player whose turn it starts. kind 'table' marks a line from the table settings
+// (rolls, seating, the turn timer) rather than the game. active marks a line by the player on turn.
+export type TableLogEntry = { id: string, at: number, by: string, parts: LogPart[], kind?: 'turn' | 'table', turn?: string, active?: boolean }
 
 // A labelled rectangle a player draws on their own battlefield, such as "+1/+1 here".
 // Position and size are percentages of the battlefield's play area.
@@ -192,6 +202,12 @@ export const TABLE_FELT_LABELS: Record<TableFelt, string> = { green: 'Green felt
 export const SNAP_GRIDS = [0, 0.25, 0.5, 1] as const
 export type SnapGrid = typeof SNAP_GRIDS[number]
 export const SNAP_GRID_LABELS: Record<SnapGrid, string> = { 0: 'Off', 0.25: '¼ card', 0.5: '½ card', 1: '1 card' }
+
+// How your piles lie, from Stack, the battlefield sort and a card dropped on another: straight
+// down, each card a little lower than the one under it, or fanned, a little lower and to the right.
+export const STACK_STYLES = ['straight', 'fanned'] as const
+export type StackStyle = typeof STACK_STYLES[number]
+export const STACK_STYLE_LABELS: Record<StackStyle, string> = { straight: 'Straight down', fanned: 'Fanned out' }
 
 export const PLAYMAT_MAX_LENGTH = 500
 export const MAX_DIE_SIDES = 1000
@@ -294,6 +310,8 @@ export type TableAction =
   | { type: 'counter', id: string, name: string, delta: number }
   | { type: 'tax', id: string, delta: number }
   | { type: 'note', id: string, note: string }
+  // Base power and toughness of a battlefield card; both empty takes it off.
+  | { type: 'pt', id: string, power: string, toughness: string }
   | { type: 'token', name: string, note: string, scryfallId?: string, x?: number, y?: number }
   | { type: 'clone', id: string, x?: number, y?: number, zone?: 'battlefield' | 'stack' }
   | { type: 'stackItem', name: string }

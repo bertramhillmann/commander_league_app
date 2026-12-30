@@ -3,6 +3,7 @@ import {
   AREA_TEXT_MAX, END_STEP_MS, LIBRARY_TOP, MAX_AREAS, MAX_DIE_SIDES, PLAY_ZONES, TURN_TIMER_MINUTES, canHandle, isBasicLandCard, scryfallImage,
   type EndStep, type FinishVote, type LiveTable, type LogPart, type PlayPlacement, type PlayZone, type RestartVote, type TableArea, type TableCard,
   type TableEvent, type TableLogEntry, type TablePlayer, type TableSleeve, type TableView,
+  PT_VALUE,
 } from '../../utils/play'
 import { commanderIdentityName } from '../../utils/deckLinks'
 import { normalizeGameComment } from '../../utils/gameComments'
@@ -10,7 +11,7 @@ import { formatPlayerName } from '../../utils/playerNames'
 import { beforeAction, finalTally, tallyAction, tallyChanges, tallyCommanderRemoval, type PlayerTally, type TallyState } from './playTally'
 
 export type TablePrefs = { playmat: string, tapLeft: boolean, manualLands: boolean, sleeve?: TableSleeve }
-export type ImportedCard = Pick<TableCard, 'name' | 'image' | 'backImage' | 'text' | 'typeLine' | 'tokens' | 'commander' | 'foil'> & { name: string }
+export type ImportedCard = Pick<TableCard, 'name' | 'image' | 'backImage' | 'text' | 'typeLine' | 'tokens' | 'commander' | 'foil' | 'loyalty'> & { name: string }
 export type LiveCard = TableCard & { name: string }
 type Seat = Omit<TablePlayer, 'handCount' | 'libraryCount'> & {
   commanderName: string
@@ -166,7 +167,13 @@ function logEvent(table: PlayTable, by: Seat, text: string, parts: LogPart[] = [
   const events = table.events ??= []
   events.push({ id: randomUUID(), at: Date.now(), by: shown(by.name), text })
   if (events.length > MAX_EVENTS) events.splice(0, events.length - MAX_EVENTS)
-  addLog(table, by, parts)
+  return addLog(table, by, parts)
+}
+
+// Rolls, seating and the turn timer, set from the table settings: logged like any event, but
+// marked so the log can set them apart from the game itself.
+function logSetting(table: PlayTable, by: Seat, text: string) {
+  logEvent(table, by, text).kind = 'table'
 }
 
 const BASIC_LANDS = new Set(['plains', 'island', 'swamp', 'mountain', 'forest', 'wastes'].flatMap(name => [name, `snow-covered ${name}`]))
@@ -474,7 +481,7 @@ function restartPlayTable(table: PlayTable, by: Seat) {
         ...card, controller: seat.key, zone: card.commander ? 'command' : 'library',
         tapped: false, faceDown: false, transformed: false,
       }
-      for (const key of ['x', 'y', 'note', 'counters', 'casts'] as const) delete fresh[key]
+      for (const key of ['x', 'y', 'note', 'counters', 'casts', 'pt'] as const) delete fresh[key]
       if (card.commander) table.cards.set(fresh.id, fresh)
       else seat.library.push(fresh)
     }
@@ -631,8 +638,8 @@ export function viewPlayTable(
     cards: cards.flatMap<TableCard>((card) => {
       if ((card.zone === 'hand' || card.zone === 'look') && (!seat || card.owner !== viewer)) return []
       if (!card.faceDown || (seat && canHandle(card, viewer))) return [card]
-      const { id, owner, controller, zone, tapped, faceDown, x, y, counters } = card
-      return [{ id, owner, controller, zone, tapped, faceDown, transformed: false, x, y, counters }]
+      const { id, owner, controller, zone, tapped, faceDown, x, y, counters, pt } = card
+      return [{ id, owner, controller, zone, tapped, faceDown, transformed: false, x, y, counters, pt }]
     }),
     // Events logged before names were capitalized still show their actor in capitals.
     events: (table.events ?? []).map(event => ({ ...event, by: shown(event.by) })),
@@ -753,6 +760,12 @@ function moveCard(table: PlayTable, actor: Seat, card: LiveCard, action: Record<
     card.faceDown = action.faceDown === true && ['battlefield', 'exile', 'stack'].includes(zone)
     card.transformed = false
     card.counters = undefined
+    card.pt = undefined
+    // A planeswalker enters with its printed loyalty in loyalty counters.
+    const loyalty = Number.parseInt(card.loyalty ?? '', 10)
+    if (zone === 'battlefield' && !card.faceDown && loyalty > 0 && /\bPlaneswalker\b/.test(card.typeLine?.split(' // ')[0] ?? '')) {
+      card.counters = [{ name: 'Loyalty', value: Math.min(999, loyalty) }]
+    }
   }
   // A card on the battlefield sits on the battlefield it was dropped on; its owner can still move it.
   card.controller = zone === 'battlefield' ? field?.key ?? actor.key : zone === 'stack' ? actor.key : owner.key
@@ -998,7 +1011,7 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
     case 'roll': {
       const sides = action.sides
       if (typeof sides !== 'number' || !Number.isInteger(sides) || sides < 2 || sides > MAX_DIE_SIDES) return false
-      logEvent(table, seat, sides === 2
+      logSetting(table, seat, sides === 2
         ? `flipped a coin: ${randomInt(2) ? 'heads' : 'tails'}`
         : `rolled a d${sides}: ${randomInt(sides) + 1}`)
       return true
@@ -1009,7 +1022,7 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
       if (table.turnNumber !== 1 || candidates.length < 2) return false
       const first = candidates[randomInt(candidates.length)]!
       table.turnIndex = table.startIndex = first
-      logEvent(table, seat, `rolled for the starting player: ${shown(table.players[first]!.name)} goes first`)
+      logSetting(table, seat, `rolled for the starting player: ${shown(table.players[first]!.name)} goes first`)
       return true
     }
     case 'shuffleSeats': {
@@ -1024,7 +1037,7 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
       table.players = seats
       table.turnIndex = seats.findIndex(player => player.key === current)
       table.startIndex = seats.findIndex(player => player.key === start)
-      logEvent(table, seat, `randomized the seating: ${seats.map(player => shown(player.name)).join(' → ')}`)
+      logSetting(table, seat, `randomized the seating: ${seats.map(player => shown(player.name)).join(' → ')}`)
       return true
     }
     case 'restart': {
@@ -1109,7 +1122,7 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
       // Turned on mid-turn, the clock starts now rather than holding the turn to time already spent.
       if (!table.turnTimer) restartTurnClock(table)
       table.turnTimer = (minutes as number) || undefined
-      logEvent(table, seat, minutes ? `set a turn timer of ${minutes} minutes` : 'turned the turn timer off')
+      logSetting(table, seat, minutes ? `set a turn timer of ${minutes} minutes` : 'turned the turn timer off')
       return true
     }
     case 'markHandCard': {
@@ -1252,6 +1265,23 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
   }
   if (action.type === 'note' && typeof action.note === 'string') {
     card.note = action.note.trim().slice(0, 500)
+    return true
+  }
+  if (action.type === 'pt' && card.zone === 'battlefield' && typeof action.power === 'string' && typeof action.toughness === 'string') {
+    // A face-down card keeps its name out of the log.
+    const named = card.faceDown ? 'a face-down card' : cardPart(card)
+    const power = action.power.trim().toUpperCase()
+    const toughness = action.toughness.trim().toUpperCase()
+    if (!power && !toughness) {
+      if (!card.pt) return false
+      card.pt = undefined
+      addLog(table, seat, ['took the set power and toughness off ', named])
+      return true
+    }
+    if (!PT_VALUE.test(power) || !PT_VALUE.test(toughness)) return false
+    if (card.pt?.power === power && card.pt.toughness === toughness) return false
+    card.pt = { power, toughness }
+    addLog(table, seat, ['set the base power and toughness of ', named, ` to ${power}/${toughness}`])
     return true
   }
   if (action.type === 'flip' && ['battlefield', 'exile', 'stack'].includes(card.zone)) {

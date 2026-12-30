@@ -62,16 +62,18 @@ type Anchor = {
   x: number, y: number, top: number, bottom: number, width: number, height: number
   // A seat corner: the bubble stays between these edges and opens into the seat.
   left?: number, right?: number, below?: boolean
+  // The middle of a seat: the bubble sits centred on it, without a tail.
+  centre?: boolean
 }
 
-// How far in from the seat's edges its emotes sit.
+// A seat needs at least three times this much of it on screen to show its emotes there.
 const SEAT_INSET = 14
 
-// Where a player's emotes show: just inside the corner of their seat that touches the middle
-// of the table, where everyone looks. A seat across the whole row has them at the middle of its
-// inner edge. Only the part of the seat on screen counts.
+// Where a player's emotes show: in the middle of their battlefield, so everyone sees whose
+// they are. Only the part of it on screen counts.
 function seatAnchor(key: string): Anchor | undefined {
-  const box = document.querySelector(`[data-seat="${CSS.escape(key)}"]`)?.getBoundingClientRect()
+  const seat = document.querySelector(`[data-seat="${CSS.escape(key)}"]`)
+  const box = (seat?.querySelector('.seat__field') ?? seat)?.getBoundingClientRect()
   if (!box?.width) return undefined
   const view = props.viewport?.getBoundingClientRect() ?? { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight }
   const left = Math.max(box.left, view.left)
@@ -79,17 +81,12 @@ function seatAnchor(key: string): Anchor | undefined {
   const top = Math.max(box.top, view.top)
   const bottom = Math.min(box.bottom, view.bottom)
   if (right - left < 3 * SEAT_INSET || bottom - top < 3 * SEAT_INSET) return undefined
-  // The middle of the table: where the seats meet, wherever the board is panned.
-  const grid = document.querySelector('.seat-grid')?.getBoundingClientRect()
-  const middle = grid?.width ? { x: grid.left + grid.width / 2, y: grid.top + grid.height / 2 } : { x: (view.left + view.right) / 2, y: (view.top + view.bottom) / 2 }
-  const x = Math.max(left + SEAT_INSET, Math.min(right - SEAT_INSET, middle.x))
-  // Seats below the middle get the bubble under their upper edge, those above it over their lower one.
-  const below = middle.y < (top + bottom) / 2
-  const y = below ? top + SEAT_INSET : bottom - SEAT_INSET
-  return { x, y, top: y, bottom: y, width: 0, height: 0, left, right, below }
+  const x = (left + right) / 2
+  const y = (top + bottom) / 2
+  return { x, y, top: y, bottom: y, width: 0, height: 0, left, right, centre: true }
 }
 
-// A seat's inner corner; the portrait when the seat is not on the board.
+// The middle of a seat's battlefield; the portrait when the seat is not on the board.
 // Spectators cheer from the "watching" chip.
 function anchorOf(key: string): Anchor | undefined {
   const seat = seatAnchor(key)
@@ -186,7 +183,7 @@ function start() {
   frame = requestAnimationFrame(tick)
 }
 
-type Placement = { el: HTMLElement, x: number, y: number, extra?: Record<string, string>, below?: boolean }
+type Placement = { el: HTMLElement, x: number, y: number, extra?: Record<string, string>, below?: boolean, centre?: boolean }
 
 function tick() {
   frame = 0
@@ -213,8 +210,9 @@ function tick() {
       const anchor = anchorOf(item.key)
       if (!anchor) hidden.push(el)
       else if (item.kind === 'splat') placed.push({ el, x: anchor.x, y: anchor.y, extra: { '--w': `${anchor.width || 72}px`, '--h': `${anchor.height || 72}px` } })
+      else if (anchor.centre) placed.push({ el, x: anchor.x, y: anchor.y, centre: true, extra: { '--shift': '0px' } })
       else {
-        // In a seat corner: opening into the seat, kept between its edges. At a portrait: above
+        // At a portrait: above
         // it, or below it when there is no room up there, kept on screen.
         const below = anchor.below ?? anchor.top < 110
         const plate = el.firstElementChild as HTMLElement | null
@@ -246,10 +244,12 @@ function tick() {
     }
   }
   for (const el of hidden) delete el.dataset.placed
-  for (const { el, x, y, extra, below } of placed) {
+  for (const { el, x, y, extra, below, centre } of placed) {
     el.dataset.placed = ''
     if (below) el.dataset.below = ''
     else delete el.dataset.below
+    if (centre) el.dataset.centre = ''
+    else delete el.dataset.centre
     el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`
     if (extra) for (const name in extra) el.style.setProperty(name, extra[name]!)
   }
@@ -375,19 +375,33 @@ $fade: 0.4s;
   margin: 10px 0 0;
 }
 
+// In the middle of a seat: centred on the spot, growing from its middle, no tail.
+.emote[data-centre] .emote-bubble__pos {
+  top: 0;
+  bottom: auto;
+  margin: 0;
+  transform: translate(-50%, -50%);
+}
+
+.emote[data-centre] .emote-bubble {
+  transform-origin: 50% 50%;
+
+  &::after { display: none; }
+}
+
 .emote-bubble {
   --edge: color-mix(in srgb, var(--emote, #{$color-accent}) 65%, transparent);
   position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 7px 14px 7px 10px;
+  gap: 12px;
+  padding: 10px 20px 10px 14px;
   border: 1px solid var(--edge);
   background: rgba(10, 9, 8, 0.86);
   box-shadow: 0 12px 30px -8px rgba(0, 0, 0, 0.9), 0 0 24px -8px var(--edge);
   backdrop-filter: blur(10px);
   color: $color-text;
-  font-size: $font-size-sm;
+  font-size: $font-size-base;
   white-space: nowrap;
   transform-origin: 50% 100%;
   animation: emote-pop 0.22s ease-out, emote-fade #{$fade} ease-in calc(var(--life) - #{$fade}) forwards;
@@ -410,7 +424,7 @@ $fade: 0.4s;
   small {
     display: block;
     color: $color-text-muted;
-    font-size: 0.65rem;
+    font-size: 0.72rem;
     letter-spacing: 0.1em;
     text-transform: uppercase;
   }
@@ -427,7 +441,7 @@ $fade: 0.4s;
 }
 
 .emote-bubble__icon {
-  font-size: 1.9rem;
+  font-size: 2.6rem;
   line-height: 1;
 }
 
@@ -447,13 +461,13 @@ $fade: 0.4s;
 // Loud: bigger, red, and it shakes once on arrival.
 .emote-bubble--wait {
   --edge: #{$color-danger};
-  padding: 10px 20px 10px 14px;
+  padding: 13px 26px 13px 18px;
   border-width: 2px;
   background: rgba(34, 8, 6, 0.92);
   box-shadow: 0 12px 30px -8px rgba(0, 0, 0, 0.9), 0 0 36px -2px rgba($color-danger, 0.85);
-  font-size: $font-size-lg;
+  font-size: $font-size-xl;
 
-  .emote-bubble__icon { font-size: 2.8rem; }
+  .emote-bubble__icon { font-size: 3.6rem; }
   .emote-bubble__label { color: #ffb4a8; text-transform: uppercase; letter-spacing: 0.06em; }
 }
 

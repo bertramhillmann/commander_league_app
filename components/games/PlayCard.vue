@@ -5,7 +5,7 @@ import { formatCounter, type CardToken, type TableCard } from '~/utils/play'
 // tokens: what this card can make; each gets a small button on the card's right edge while hovered.
 // turned: the face is upside down, facing an owner across the table; counters and badges stay readable.
 const props = defineProps<{ card: TableCard, movable: boolean, tapLeft?: boolean, tokens?: CardToken[], turned?: boolean }>()
-const emit = defineEmits<{ token: [token: CardToken] }>()
+const emit = defineEmits<{ token: [token: CardToken], counter: [name: string, delta: number] }>()
 const face = computed(() => props.card.transformed ? props.card.backImage : props.card.image)
 // Face down, the card shows its owner's sleeve, if they put one on.
 const sleeveOf = useSleeveOf()
@@ -47,6 +47,62 @@ function untiltFoil(event: PointerEvent) {
   element.style.removeProperty('--mx')
   element.style.removeProperty('--my')
 }
+
+// The counters on a battlefield card you can move are clicked to change them: left +1, right −1.
+// Power/toughness counters run through zero: on +1/+1 a right-click adds a −1/−1, which cancels
+// one, and below zero they become −1/−1 counters (and the other way round). A counter that
+// reaches 0 keeps a "0" chip while the pointer stays on the counters, so you can click on past it.
+const PT_NAMES = ['+1/+1', '-1/-1']
+const countable = computed(() => props.movable && props.card.zone === 'battlefield')
+const ghost = ref<{ name: string, index: number }>()
+const shownCounters = computed(() => {
+  const list = [...(props.card.counters ?? [])]
+  const zero = ghost.value
+  const pt = zero && PT_NAMES.includes(zero.name)
+  if (zero && !list.some(entry => pt ? PT_NAMES.includes(entry.name) : entry.name.toLowerCase() === zero.name.toLowerCase())) {
+    list.splice(Math.min(zero.index, list.length), 0, { name: zero.name, value: 0 })
+  }
+  return list
+})
+// On a planeswalker (the face showing), its loyalty counter is the loyalty shield in the card's
+// lower right corner, over the printed one, rather than a chip.
+const LOYALTY = /^loyal(ty)?$/i
+const walker = computed(() => {
+  const faces = props.card.typeLine?.split(' // ') ?? []
+  return !props.card.faceDown && /\bPlaneswalker\b/.test(faces[props.card.transformed ? 1 : 0] ?? '')
+})
+const loyaltyCounter = computed(() => walker.value ? shownCounters.value.find(entry => LOYALTY.test(entry.name)) : undefined)
+const chipCounters = computed(() => shownCounters.value.filter(entry => entry !== loyaltyCounter.value))
+const counterLabel = (counter: { name: string, value: number }) => counter.value === 0 && PT_NAMES.includes(counter.name) ? '0/0' : formatCounter(counter)
+const counterTitle = (counter: { name: string }) => PT_NAMES.includes(counter.name)
+  ? 'Click: +1/+1 · right-click: −1/−1'
+  : `Click: one more ${counter.name} counter · right-click: one fewer`
+function bumpCounter(event: MouseEvent, counter: { name: string, value: number }, index: number, up: boolean) {
+  if (!countable.value) return
+  event.preventDefault()
+  event.stopPropagation()
+  if (PT_NAMES.includes(counter.name)) {
+    const net = counter.name === '+1/+1' ? counter.value : -counter.value
+    ghost.value = net + (up ? 1 : -1) === 0 ? { name: '+1/+1', index } : undefined
+    emit('counter', up ? '+1/+1' : '-1/-1', 1)
+    return
+  }
+  const next = counter.value + (up ? 1 : -1)
+  if (next < 0) return
+  ghost.value = next === 0 ? { name: counter.name, index } : undefined
+  emit('counter', counter.name, up ? 1 : -1)
+}
+// Pressing a counter neither starts a hold on the card nor reaches its menu.
+function holdCounter(event: PointerEvent) {
+  if (countable.value) event.stopPropagation()
+}
+
+// A note shows on the card, up to three lines; only one cut short there gets the whole text as
+// its tooltip, worked out as the pointer comes onto it (the card's size can change at any time).
+function noteTitle(event: PointerEvent) {
+  const element = event.currentTarget as HTMLElement
+  element.title = element.scrollHeight > element.clientHeight + 1 ? props.card.note ?? '' : ''
+}
 </script>
 
 <template>
@@ -61,6 +117,8 @@ function untiltFoil(event: PointerEvent) {
       'table-card--plate': !card.faceDown && !face,
       'table-card--commander': card.commander,
       'table-card--turned': turned,
+      'table-card--pt': Boolean(card.pt),
+      'table-card--loyalty': Boolean(loyaltyCounter),
     }"
     :draggable="movable"
     :aria-label="card.faceDown ? (card.name ? `Face down, ${card.name}` : 'Face-down card') : card.name"
@@ -81,12 +139,27 @@ function untiltFoil(event: PointerEvent) {
     <span v-if="card.faceDown && card.name" class="table-card__peek">{{ card.name }}</span>
     <span v-if="card.commander" class="table-card__commander" title="Commander" />
     <span v-if="card.commander && card.casts" class="table-card__tax" :title="`Commander tax: ${card.casts * 2} more mana`">+{{ card.casts * 2 }}</span>
-    <span v-if="card.note && (face || card.faceDown)" class="table-card__note" :title="card.note">✎</span>
-    <span v-if="card.counters?.length" class="table-card__counters">
+    <span v-if="card.pt" class="table-card__pt" :title="`Base power and toughness set to ${card.pt.power}/${card.pt.toughness}`">{{ card.pt.power }}/{{ card.pt.toughness }}</span>
+    <span v-if="card.note && (face || card.faceDown)" class="table-card__note" @pointerenter="noteTitle">{{ card.note }}</span>
+    <span
+      v-if="loyaltyCounter" class="table-card__loyalty" :class="{ 'table-card__loyalty--live': countable, 'table-card__loyalty--zero': !loyaltyCounter.value }"
+      :role="countable ? 'button' : undefined" :title="countable ? `Loyalty ${loyaltyCounter.value} · click: +1 · right-click: −1` : `Loyalty ${loyaltyCounter.value}`"
+      @click="bumpCounter($event, loyaltyCounter, shownCounters.indexOf(loyaltyCounter), true)"
+      @contextmenu="bumpCounter($event, loyaltyCounter, shownCounters.indexOf(loyaltyCounter), false)"
+      @pointerdown="holdCounter" @pointerleave="ghost = undefined"
+    ><span>{{ loyaltyCounter.value }}</span></span>
+    <span v-if="chipCounters.length" class="table-card__counters" :class="{ 'table-card__counters--live': countable }" @pointerleave="ghost = undefined">
       <span
-        v-for="counter in card.counters" :key="counter.name"
-        :class="{ 'table-card__pt--up': counter.name === '+1/+1', 'table-card__pt--down': counter.name === '-1/-1' }"
-      >{{ formatCounter(counter) }}</span>
+        v-for="counter in chipCounters" :key="counter.name"
+        :class="{
+          'table-card__pt--up': counter.name === '+1/+1' && counter.value,
+          'table-card__pt--down': counter.name === '-1/-1',
+          'table-card__counter--zero': !counter.value,
+        }"
+        :role="countable ? 'button' : undefined" :title="countable ? counterTitle(counter) : undefined"
+        @click="bumpCounter($event, counter, shownCounters.indexOf(counter), true)" @contextmenu="bumpCounter($event, counter, shownCounters.indexOf(counter), false)"
+        @pointerdown="holdCounter"
+      >{{ counterLabel(counter) }}</span>
     </span>
     <span v-if="tokenButtons.length" class="table-card__tokens">
       <span
@@ -247,16 +320,31 @@ function untiltFoil(event: PointerEvent) {
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.8);
 }
 
+// The note across the middle of the art, three lines at most, then "…".
 .table-card__note {
   position: absolute;
-  top: calc(var(--w) * 0.04);
-  right: calc(var(--w) * 0.04);
-  padding: 0 3px;
-  background: rgba(6, 5, 5, 0.9);
-  border: 1px solid rgba($color-accent, 0.5);
+  top: 50%;
+  left: 7%;
+  right: 7%;
+  display: -webkit-box;
+  padding: calc(var(--w) * 0.03) calc(var(--w) * 0.05);
+  overflow: hidden;
+  transform: translateY(-50%);
+  border: 1px solid rgba($color-accent, 0.55);
+  border-radius: calc(var(--w) * 0.03);
+  background: rgba(6, 5, 5, 0.86);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
   color: $color-accent-light;
-  font-size: max(8px, calc(var(--w) * 0.11));
-  line-height: 1.3;
+  font-family: $font-family-ui;
+  font-size: max(8px, calc(var(--w) * 0.1));
+  font-weight: $font-weight-semibold;
+  line-height: 1.25;
+  text-align: center;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
 }
 
 .table-card__counters .table-card__pt--up {
@@ -267,6 +355,104 @@ function untiltFoil(event: PointerEvent) {
 .table-card__counters .table-card__pt--down {
   background: rgba(#3a1414, 0.95);
   border-color: rgba($color-primary-light, 0.8);
+}
+
+// Base power and toughness set at the table, over the printed box in the card's lower right
+// corner: a pale stone plate with a dark rim, as on the card frame. On a card turned towards its
+// owner across the table, that box is in the upper left; the numbers stay upright.
+.table-card__pt {
+  position: absolute;
+  right: 5%;
+  bottom: 3.4%;
+  min-width: 18%;
+  padding: 0 calc(var(--w) * 0.035);
+  border: max(1px, calc(var(--w) * 0.012)) solid #1b1712;
+  border-radius: calc(var(--w) * 0.04) / calc(var(--w) * 0.06);
+  background: linear-gradient(180deg, #f3eee4 0%, #d9d2c5 55%, #b8b0a2 100%);
+  box-shadow:
+    0 0 0 max(1px, calc(var(--w) * 0.008)) rgba(236, 226, 205, 0.55),
+    0 1px 3px rgba(0, 0, 0, 0.75),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  color: #111;
+  font-family: $font-family-ui;
+  font-size: max(8px, calc(var(--w) * 0.105));
+  font-weight: $font-weight-bold;
+  line-height: 1.2;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.table-card--turned .table-card__pt {
+  top: 3.4%;
+  right: auto;
+  bottom: auto;
+  left: 5%;
+}
+
+// Counters keep clear of the box and the loyalty shield.
+.table-card:is(.table-card--pt, .table-card--loyalty):not(.table-card--turned) .table-card__counters { right: 26%; }
+
+// A planeswalker's loyalty, as on the card: a dark shield with a pale rim and the number in
+// white, over the printed one in the lower right corner (upper left on a turned card).
+.table-card__loyalty {
+  --shield: polygon(0 10%, 50% 0, 100% 10%, 100% 70%, 50% 100%, 0 70%);
+  position: absolute;
+  right: 4.5%;
+  bottom: 2.2%;
+  display: grid;
+  width: calc(var(--w) * 0.19);
+  height: calc(var(--w) * 0.2);
+  padding: max(1px, calc(var(--w) * 0.014));
+  background: linear-gradient(180deg, #f2efe8, #a8a196);
+  clip-path: var(--shield);
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8));
+
+  > span {
+    display: grid;
+    place-items: center;
+    padding-bottom: 12%;
+    background: linear-gradient(180deg, #2b2824, #0b0a09);
+    clip-path: var(--shield);
+    color: #fff;
+    font-family: $font-family-ui;
+    font-size: max(8px, calc(var(--w) * 0.11));
+    font-weight: $font-weight-bold;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+
+  &--live {
+    cursor: var(--cursor-pointer, pointer);
+
+    &:hover { background: linear-gradient(180deg, $color-accent-light, $color-accent); }
+  }
+
+  &--zero > span { color: $color-text-muted; }
+
+  .table-card--turned & {
+    top: 2.2%;
+    right: auto;
+    bottom: auto;
+    left: 4.5%;
+  }
+}
+
+// Down to nothing, kept while the pointer is on the counters.
+.table-card__counters .table-card__counter--zero {
+  border-style: dashed;
+  background: rgba(10, 9, 8, 0.9);
+  color: $color-text-muted;
+}
+
+// Your own: each counter is a button, lit under the pointer.
+.table-card__counters--live > span {
+  cursor: var(--cursor-pointer, pointer);
+  transition: border-color $transition-fast, filter $transition-fast;
+
+  &:hover {
+    border-color: $color-accent-light;
+    filter: brightness(1.25);
+  }
 }
 
 // Token buttons hug the right edge, shown while the card is hovered or focused.

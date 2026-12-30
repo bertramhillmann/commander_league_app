@@ -54,10 +54,14 @@ const emit = defineEmits<{
   // Right-clicking your own library: shuffle, scry, surveil, search for a basic land.
   libraryMenu: [event: MouseEvent]
   token: [card: TableCard, token: CardToken]
+  // A counter chip clicked on a battlefield card: name and how many more (or fewer).
+  counter: [card: TableCard, name: string, delta: number]
   areaEdit: [area: TableArea]
   areaDelete: [id: string]
   areaMove: [id: string, x: number, y: number]
   selectPile: [zone: PlayZone]
+  // Holding the left button on a battlefield card: select the stack it lies in.
+  selectStack: [card: TableCard]
   // Right-clicking another player's portrait or name.
   playerMenu: [player: TablePlayer, event: MouseEvent]
 }>()
@@ -83,6 +87,29 @@ function startHold(event: PointerEvent, zone: PlayZone) {
 function cancelHold() {
   clearTimeout(holdTimer)
   holding.value = undefined
+  holdingCard.value = undefined
+}
+// The same on a battlefield card you can move: the cards stacked with it are selected, and
+// dragging any of them then moves the whole stack. Moving off before then is a plain drag.
+const holdingCard = ref<string>()
+function startCardHold(event: PointerEvent, card: TableCard) {
+  if (event.button !== 0 || !props.canPlay || !canHandle(card, props.you) || event.shiftKey || event.ctrlKey || event.metaKey) return
+  cancelHold()
+  held = false
+  holdingCard.value = card.id
+  holdTimer = setTimeout(() => {
+    holdingCard.value = undefined
+    held = true
+    emit('selectStack', card)
+  }, HOLD_MS)
+}
+// A click on a battlefield card opens its menu, unless it ended a hold.
+function clickFieldCard(card: TableCard, event: MouseEvent) {
+  if (held) {
+    held = false
+    return
+  }
+  emit('menu', card, event)
 }
 // A click on a graveyard, yours or anyone's, opens the whole graveyard; right-click still gives
 // the top card's menu. Exile and the command zone open the card's menu.
@@ -136,15 +163,26 @@ const handBacks = computed(() => {
 // Positions are percentages of the play area. A mirrored seat measures from the bottom edge
 // instead of the top, so the card nearest its owner is nearest you.
 const edge = computed(() => props.mirrored ? 'bottom' : 'top')
+// Where a card lies when it has no place of its own yet.
+const fallbackPlace = (card: TableCard, index: number) => ({ x: card.x ?? (index % 6) * 15, y: card.y ?? Math.min(58, Math.floor(index / 6) * 29) })
+// Cards on each other always leave every card's top showing: the lower a card lies (as its owner
+// sees it), the higher it is drawn, and of two at the same height the one further right. So a
+// pile shows each name whatever order the cards came in. Lands in the automatic row lie
+// above the rest, left to right; hovering any card still brings it to the front.
+const fieldDepth = computed(() => {
+  const loose = field.value.flatMap((card, index) => landSpots.value.has(card.id) ? [] : [{ card, ...fallbackPlace(card, index) }])
+  loose.sort((a, b) => Math.round(a.y * 4) - Math.round(b.y * 4) || a.x - b.x)
+  return new Map(loose.map((entry, index) => [entry.card.id, index + 1]))
+})
 function cardStyle(card: TableCard, index: number) {
   const spot = landSpots.value.get(card.id)
-  const place = spot ?? { x: card.x ?? (index % 6) * 15, y: card.y ?? Math.min(58, Math.floor(index / 6) * 29) }
+  const place = spot ?? fallbackPlace(card, index)
   // Nothing lies over or under the life tile, wherever it was put: a card that would is shown
   // just clear of it. The tile's corner differs from seat to seat, so this also covers cards
   // someone else placed while the tile was elsewhere on their screen.
   const size = cardSize.value
   const { x, y } = size ? clearOfBox(place, size, lifeBox.value, card.tapped) : place
-  return { left: `${x}%`, [edge.value]: `${y}%`, ...(spot ? { zIndex: spot.z } : {}) }
+  return { left: `${x}%`, [edge.value]: `${y}%`, '--card-z': spot ? fieldDepth.value.size + spot.z : fieldDepth.value.get(card.id) }
 }
 
 // ── Labelled areas: the owner drags one by its label to move it ─────────────
@@ -269,7 +307,7 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
 <template>
   <section
     class="seat" :data-seat="player.key"
-    :class="{ 'seat--top': top, 'seat--zones-left': zones === 'left', 'seat--current': current, 'seat--out': player.conceded, 'seat--self': mine, 'seat--blue': felt === 'blue', 'seat--slate': felt === 'slate', 'seat--ember': felt === 'ember' }"
+    :class="{ 'seat--top': top, 'seat--zones-left': zones === 'left', 'seat--current': current, 'seat--out': player.conceded, 'seat--offline': player.online === false && !player.conceded, 'seat--self': mine, 'seat--blue': felt === 'blue', 'seat--slate': felt === 'slate', 'seat--ember': felt === 'ember' }"
   >
     <!-- The cloth (or mat) lies under the battlefield and the zone column alike, so the piles sit
          on the table; only the battlefield takes cards dropped on it. -->
@@ -314,15 +352,17 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
           v-for="(card, index) in field"
           :key="card.id"
           class="seat__card" :data-card-id="card.id"
-          :class="{ 'seat__card--selected': selected?.has(card.id), 'seat__card--dragging': draggingId === card.id || lifted?.has(card.id), 'seat__card--still': still?.has(card.id) }"
+          :class="{ 'seat__card--selected': selected?.has(card.id), 'seat__card--holding': holdingCard === card.id, 'seat__card--dragging': draggingId === card.id || lifted?.has(card.id), 'seat__card--still': still?.has(card.id) }"
           :style="cardStyle(card, index)"
         >
           <GamesPlayCard
             :card="card" :movable="canHandle(card, you)" :tap-left="player.tapLeft" :turned="turned"
             :tokens="canPlay && canHandle(card, you) ? tokensOf?.(card) : undefined"
-            @contextmenu.prevent.stop="emit('menu', card, $event)" @click.stop="emit('menu', card, $event)"
-            @mouseenter="emit('hover', card)" @mouseleave="emit('hover', null)"
-            @dragstart="emit('drag', card, $event)" @token="emit('token', card, $event)"
+            @contextmenu.prevent.stop="emit('menu', card, $event)" @click.stop="clickFieldCard(card, $event)"
+            @mouseenter="emit('hover', card)" @mouseleave="emit('hover', null); cancelHold()"
+            @pointerdown="startCardHold($event, card)" @pointerup="cancelHold" @pointercancel="cancelHold"
+            @dragstart="cancelHold(); emit('drag', card, $event)" @token="emit('token', card, $event)"
+            @counter="(name, delta) => emit('counter', card, name, delta)"
           />
         </div>
       </div>
@@ -507,6 +547,23 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
     opacity: 0.5;
     filter: grayscale(0.7);
   }
+
+  // Their table is closed: a faint red wash over the whole seat, cards, zones and the
+  // "Disconnected" band too (the battlefield is isolated, so the band cannot rise above it).
+  // The life tile stays above it. Conceding greys a seat out the same way.
+  &--offline {
+    border-color: rgba($color-primary-light, 0.45);
+
+    &::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: 540;
+      background: rgba($color-primary, 0.16);
+      box-shadow: inset 0 0 60px rgba($color-primary-dark, 0.45);
+      pointer-events: none;
+    }
+  }
 }
 
 @property --seat-flame-angle {
@@ -616,9 +673,9 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   grid-row: 2;
   grid-column: 1;
   position: absolute;
-  // Level with the top of the command card: below the zone's 2px padding, its label (font
-  // size × line height 1.4, as in .zone h3) and the label's 2px margin.
-  top: calc(4px + clamp(0.48rem, calc(var(--card-w) * 0.15), 0.62rem) * 1.4);
+  // Level with the top of the command card: below the zone's 3px padding, its label (font
+  // size × line height 1.15, as in .zone h3) and the label's 1px margin.
+  top: calc(4px + clamp(0.48rem, calc(var(--card-w) * 0.15), 0.62rem) * 1.15);
   right: 100%;
   // The backs on top, the count and label centred beneath them.
   display: flex;
@@ -823,6 +880,8 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
 
 .seat__card {
   position: absolute;
+  // The pile order from fieldDepth, set as a variable so hovering can still lift a card over it.
+  z-index: var(--card-z, auto);
   // Moved from a menu, by another player's selection or by the table: the card glides to its new place.
   transition: left 0.35s cubic-bezier(0.2, 0.7, 0.3, 1), top 0.35s cubic-bezier(0.2, 0.7, 0.3, 1), bottom 0.35s cubic-bezier(0.2, 0.7, 0.3, 1);
 
@@ -839,6 +898,12 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
       0 0 0 2px $color-accent-light,
       0 0 16px 2px rgba($color-accent, 0.6),
       0 6px 14px -4px rgba(0, 0, 0, 0.9);
+  }
+
+  // Held down: a gilt ring grows around the card until its stack is selected.
+  &--holding > .table-card {
+    box-shadow: 0 0 0 1px rgba($color-accent, 0.6), 0 0 14px rgba($color-accent, 0.4);
+    transition: box-shadow 0.45s ease-in;
   }
 
   // Picked up: a faint ghost stays behind until the card is dropped or the drag is cancelled.
@@ -919,19 +984,22 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   // Above the battlefield, so the expanded zones can lie over its edge.
   z-index: 4;
   // On the cloth, dimmed like the felt outside the play area: part of the table, not of the
-  // battlefield. The cards keep 3px of cloth on either side. The four piles fill the column's
-  // height (the reserve is the labels and the name plate), up to 110px wide; on a very short
+  // battlefield. The cards keep 6px of cloth on either side. The four piles fill the column's
+  // height (the reserve is the labels and the name plate), up to 120px wide; on a very short
   // seat they keep at least 9% of its height and the column scrolls.
-  // Name plate with a tag (about 45px) and four labels with their padding (about 20px each).
-  --dock-reserve: 124px;
-  --card-w: clamp(26px, max(9cqh, (100cqh - var(--dock-reserve)) / 5.6), 110px);
+  // Name plate (about 28px, 15px more with the Conceded tag) and four labels with their
+  // padding (about 18px each).
+  --dock-reserve: 104px;
+  --card-w: clamp(26px, max(9cqh, (100cqh - var(--dock-reserve)) / 5.6), 120px);
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr);
   // Just the cards and their cloth; a longer name reaches over the battlefield.
-  width: calc(var(--card-w) + 6px);
+  width: calc(var(--card-w) + 12px);
   min-height: 0;
   background: var(--felt-dim);
+
+  .seat--out & { --dock-reserve: 120px; }
 }
 
 
@@ -1038,18 +1106,18 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   flex: none;
   min-width: 0;
   // No frame: the empty piles' dashed outlines and the labels mark the zones well enough.
-  padding: 2px 3px;
+  padding: 3px 6px;
 
   h3 {
     display: flex;
     flex-direction: column;
     align-items: center;
-    margin: 0 0 2px;
+    margin: 0 0 1px;
     color: $color-text-muted;
     @include ui-label(0.62rem);
     font-size: clamp(0.48rem, calc(var(--card-w) * 0.15), 0.62rem);
     letter-spacing: 0.04em;
-    line-height: 1.4;
+    line-height: 1.15;
     text-align: center;
     // No plate behind the text: a dark halo keeps it readable on felt and mats.
     text-shadow: 0 0 3px rgba(0, 0, 0, 0.95), 0 1px 2px rgba(0, 0, 0, 0.9);

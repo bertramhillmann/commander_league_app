@@ -3,7 +3,8 @@ import { Player } from '../models/Player'
 import { Settings } from '../models/Settings'
 import { decklistIdentity, loadCardpoolWithDecks, type CardpoolCopies } from './decklists'
 import { connectToDatabase } from './mongoose'
-import { resolveCatalogCards } from './cardCatalog'
+import { cardCatalogDatabase, resolveCatalogCards } from './cardCatalog'
+import { findCardLoyalty } from './scryfallCatalog.mjs'
 import {
   cardNameKey, deckCardQuantity, deckCommanderName, deckRuleData, isCommanderCard, MAYBEBOARD_GROUP, validateDeck,
   type CardpoolDeck, type DeckCard, type DeckCardData,
@@ -136,6 +137,18 @@ export async function importPlayDecks(picks: PodPick[]) {
 
   const identifiers = decks.flatMap(deck => deck.entries.map(entry => entry.identifier))
   const catalog = await resolveCatalogCards([...identifiers, ...identifiers.map(({ name }) => ({ name }))])
+  // Planeswalkers cached before loyalty was kept: their starting loyalty, asked of Scryfall once.
+  const walkers = new Set(identifiers.flatMap(({ name }, at) => {
+    const card = (catalog.cards[at] ?? catalog.cards[at + identifiers.length]) as ScryfallCard | null
+    return card && card.loyalty === undefined && /\bPlaneswalker\b/.test(card.type_line ?? '') ? [name] : []
+  }))
+  const loyalties = new Map<string, string>()
+  if (walkers.size) {
+    const db = await cardCatalogDatabase()
+    await Promise.all([...walkers].map(name => findCardLoyalty(db, name)
+      .then((loyalty: string) => { loyalties.set(name, loyalty) })
+      .catch(() => undefined)))
+  }
   let index = 0
   return decks.map(deck => {
     const cards: ImportedCard[] = deck.entries.flatMap(entry => {
@@ -150,6 +163,7 @@ export async function importPlayDecks(picks: PodPick[]) {
         backImage: card?.card_faces?.[1]?.image_uris?.normal,
         text: card?.oracle_text,
         typeLine: card?.type_line,
+        ...((card?.loyalty || loyalties.get(entry.identifier.name)) ? { loyalty: card?.loyalty || loyalties.get(entry.identifier.name) } : {}),
         // Older catalog entries have no token list; the table looks those up when a card is hovered.
         ...(card?.all_parts ? { tokens: card.all_parts.slice(0, 12) } : {}),
       }))

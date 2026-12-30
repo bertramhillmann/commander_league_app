@@ -35,6 +35,8 @@ export interface ScryfallCard {
   }[]
   type_line: string
   oracle_text?: string
+  // A planeswalker's starting loyalty ("4", "X"); '' once looked up for a card without one.
+  loyalty?: string
   // The card catalog keeps only the tokens a card makes: { id, name }.
   all_parts?: Array<{ id: string, name: string }>
   colors?: string[]

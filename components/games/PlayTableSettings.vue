@@ -1,14 +1,11 @@
 <script setup lang="ts">
-import { MAX_DIE_SIDES, PLAYMAT_MAX_LENGTH, SLEEVE_BORDERS, TABLE_FELTS, TABLE_FELT_LABELS, SNAP_GRIDS, SNAP_GRID_LABELS, type SnapGrid, TURN_TIMER_MINUTES, normalizePlaymat, type SleeveBorder, type TableAction, type TableEvent, type TableFelt, type TableSleeve } from '~/utils/play'
-
-const { withKnownDisplayNames } = usePlayerNames()
+import { MAX_DIE_SIDES, PLAYMAT_MAX_LENGTH, SLEEVE_BORDERS, TABLE_FELTS, TABLE_FELT_LABELS, SNAP_GRIDS, SNAP_GRID_LABELS, type SnapGrid, STACK_STYLES, STACK_STYLE_LABELS, type StackStyle, TURN_TIMER_MINUTES, normalizePlaymat, type SleeveBorder, type TableAction, type TableFelt, type TableSleeve } from '~/utils/play'
 
 const props = defineProps<{
   // False for spectators and conceded players: they only get their own view settings.
   canPlay: boolean
   seated: boolean
   turnNumber: number
-  events: TableEvent[]
   playmat: string
   // Whether you tap your cards to the left (-90°); saved with your player profile.
   tapLeft: boolean
@@ -27,6 +24,7 @@ const showMats = defineModel<boolean>('showMats', { required: true })
 const turnOpponents = defineModel<boolean>('turnOpponents', { required: true })
 const emotes = defineModel<boolean>('emotes', { required: true })
 const snapGrid = defineModel<SnapGrid>('snapGrid', { required: true })
+const stackStyle = defineModel<StackStyle>('stackStyle', { required: true })
 const sounds = defineModel<boolean>('sounds', { required: true })
 const soundVolume = defineModel<number>('soundVolume', { required: true })
 const music = defineModel<boolean>('music', { required: true })
@@ -88,8 +86,6 @@ async function restart() {
   if (confirmed) emit('act', { type: 'restart' })
 }
 
-const recent = computed(() => [...props.events].reverse().slice(0, 5))
-const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' })
 </script>
 
 <template>
@@ -131,12 +127,6 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
           </div>
           <small>Everyone at the table · the clock turns red, nothing passes by itself</small>
         </div>
-        <ol v-if="recent.length" class="settings__log" aria-label="Recent rolls">
-          <li v-for="event in recent" :key="event.id">
-            <time>{{ timeFormat.format(event.at) }}</time>
-            <span><strong>{{ withKnownDisplayNames(event.by) }}</strong> {{ withKnownDisplayNames(event.text) }}</span>
-          </li>
-        </ol>
       </section>
 
       <section class="settings__group" aria-label="Tap direction">
@@ -184,6 +174,20 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
             >{{ SNAP_GRID_LABELS[step] }}</button>
           </div>
           <small>Where your cards land when you move them</small>
+        </div>
+        <div class="settings__timer">
+          <span>Stacked cards</span>
+          <div class="settings__felt" role="radiogroup" aria-label="How your stacked cards lie">
+            <button
+              v-for="style in STACK_STYLES" :key="style" type="button" role="radio"
+              class="settings__swatch settings__swatch--plain settings__stack" :class="{ 'settings__swatch--on': stackStyle === style }"
+              :aria-checked="stackStyle === style" @click="stackStyle = style"
+            >
+              <span class="settings__pile" :class="`settings__pile--${style}`" aria-hidden="true"><i /><i /><i /></span>
+              {{ STACK_STYLE_LABELS[style] }}
+            </button>
+          </div>
+          <small>For Stack, sorting with Shift+S and a card dropped on another</small>
         </div>
       </section>
 
@@ -480,31 +484,6 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
   margin-left: auto;
 }
 
-.settings__log {
-  display: grid;
-  gap: 3px;
-  margin: 0;
-  padding: 6px 8px;
-  list-style: none;
-  background: rgba(3, 3, 3, 0.5);
-  border: 1px solid rgba($color-accent, 0.1);
-  font-size: 0.75rem;
-
-  li {
-    display: flex;
-    gap: 8px;
-    color: $color-text-muted;
-  }
-
-  time {
-    flex: none;
-    font-variant-numeric: tabular-nums;
-    opacity: 0.7;
-  }
-
-  strong { color: $color-accent-light; font-weight: $font-weight-semibold; }
-}
-
 .settings__felt {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -528,6 +507,38 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute:
 
 .settings__felt--timer { grid-template-columns: repeat(3, 1fr); }
 .settings__felt--grid { grid-template-columns: repeat(4, 1fr); }
+
+// A small drawing of three cards in each stack style, before its name.
+.settings .settings__swatch.settings__stack { gap: 8px; }
+
+.settings__pile {
+  position: relative;
+  flex: none;
+  width: 16px;
+  height: 18px;
+
+  i {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 10px;
+    height: 13px;
+    border: 1px solid currentColor;
+    border-radius: 1.5px;
+    background: #17140f;
+    opacity: 0.85;
+  }
+
+  i:nth-child(2) { top: 2.5px; }
+  i:nth-child(3) { top: 5px; }
+
+  &--fanned {
+    i:nth-child(2) { left: 3px; }
+    i:nth-child(3) { left: 6px; }
+  }
+
+  &--straight i { left: 3px; }
+}
 
 .settings .settings__swatch.settings__swatch--plain {
   justify-content: center;

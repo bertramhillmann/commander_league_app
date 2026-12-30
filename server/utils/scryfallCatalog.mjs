@@ -24,7 +24,27 @@ function compactCard(card) {
   const { id, name, cmc, mana_cost, image_uris, type_line, oracle_text, colors, color_identity, set, set_name, rarity, scryfall_uri, collector_number, layout } = card
   const card_faces = card.card_faces?.map(({ name, image_uris }) => ({ name, image_uris }))
   const all_parts = tokenParts(card)
-  return Object.fromEntries(Object.entries({ id, name, cmc, mana_cost, image_uris, type_line, oracle_text, colors, color_identity, set, set_name, rarity, scryfall_uri, collector_number, layout, card_faces, all_parts }).filter(([, value]) => value !== undefined))
+  const loyalty = loyaltyOf(card)
+  return Object.fromEntries(Object.entries({ id, name, cmc, mana_cost, image_uris, type_line, oracle_text, colors, color_identity, set, set_name, rarity, scryfall_uri, collector_number, layout, card_faces, all_parts, loyalty }).filter(([, value]) => value !== undefined))
+}
+
+// A planeswalker's starting loyalty, as Scryfall gives it ("4", "X"): its front face's on a
+// double-faced card, the face it enters with. Undefined for cards without one.
+function loyaltyOf(card) {
+  return card.loyalty ?? card.card_faces?.[0]?.loyalty
+}
+
+// A card's starting loyalty ('' for none). Catalog entries saved before loyalty was kept are
+// asked of Scryfall once, as for tokens, and every printing of the card remembers the answer.
+export async function findCardLoyalty(db, name) {
+  const key = normalize(name)
+  const catalog = db.collection('scryfallcards')
+  const known = await catalog.findOne({ names: key, 'card.loyalty': { $exists: true } }, { projection: { 'card.loyalty': 1 } })
+  if (known) return known.card.loyalty
+  const card = await upstream(db, '/cards/named?' + new URLSearchParams({ exact: name }), undefined, true)
+  const loyalty = card ? loyaltyOf(card) ?? '' : ''
+  if (card) await catalog.updateMany({ names: key }, { $set: { 'card.loyalty': loyalty } })
+  return loyalty
 }
 
 // The tokens a card makes. Catalog entries saved before tokens were kept are asked of
