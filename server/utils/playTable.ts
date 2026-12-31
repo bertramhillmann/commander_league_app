@@ -14,6 +14,7 @@ import { noteOwnCommanderDamage } from './brute'
 import { noteCommanderDamage } from './sniper'
 import { noteBoard } from './boardUnlocks'
 import { noteLeeroy } from './leeroy'
+import { noteTallyUnlocks } from './tallyUnlocks'
 import { noteCommanderMove } from './rick'
 import { noteReanimation } from './liliana'
 import { noteSpellMove } from './chandra'
@@ -24,10 +25,11 @@ import { noteFieldDrag } from './wanderer'
 import { noteCommanderRoundTrip } from './norin'
 import { noteWhiteCommander } from './wrynn'
 import { noteScried } from './aminatou'
-import { noteTableUnlock, type TableUnlockNote } from './tableUnlocks'
+import type { TableUnlockNote } from './tableUnlocks'
+import { noteDiscardedHand } from './tinybones'
 
 export type TablePrefs = { playmat: string, tapLeft: boolean, manualLands: boolean, sleeve?: TableSleeve }
-export type ImportedCard = Pick<TableCard, 'name' | 'image' | 'backImage' | 'text' | 'typeLine' | 'tokens' | 'commander' | 'foil' | 'loyalty' | 'set' | 'colorIdentity'> & { name: string }
+export type ImportedCard = Pick<TableCard, 'name' | 'image' | 'backImage' | 'text' | 'typeLine' | 'tokens' | 'commander' | 'foil' | 'loyalty' | 'set' | 'colorIdentity' | 'manaCost'> & { name: string }
 export type LiveCard = TableCard & { name: string }
 type Seat = Omit<TablePlayer, 'handCount' | 'libraryCount'> & {
   commanderName: string
@@ -924,8 +926,10 @@ export function applyTableAction(table: PlayTable, actorKey: string, payload: un
     trackStats(table)
     // Counted for the game's statistics while it runs (server/utils/playTally).
     if (seat && before && table.stats?.endedAt === undefined) tallyAction(table, seat, payload, before)
-    // What is on the board may bring unlocks once the game is recorded (server/utils/boardUnlocks).
+    // What is on the board may bring unlocks, most of them at once (server/utils/boardUnlocks).
     noteBoard(table)
+    // Cards drawn, tokens made, lands tapped: JACE BELEREN, MOB BOSS, NISSA REVANE (server/utils/tallyUnlocks).
+    noteTallyUnlocks(table)
     // The first player at 0 life before round 6: LEEEEEROY JENKIIIINS! (server/utils/leeroy).
     noteLeeroy(table)
   }
@@ -1241,9 +1245,9 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
       // the stack, as a copied spell does.
       const source = table.cards.get(typeof action.id === 'string' ? action.id : '')
       if (!source || !visibleTo(source, seat.key) || tokenCount(table, seat) >= MAX_TOKENS) return false
-      const { name, image, backImage, text, typeLine, tokens, ability, loyalty } = source
+      const { name, image, backImage, text, typeLine, tokens, ability, loyalty, manaCost } = source
       const onStack = action.zone === 'stack'
-      const copy = makeCard(seat.key, { name, image, backImage, text, typeLine, tokens, loyalty }, onStack ? 'stack' : 'battlefield')
+      const copy = makeCard(seat.key, { name, image, backImage, text, typeLine, tokens, loyalty, manaCost }, onStack ? 'stack' : 'battlefield')
       copy.token = true
       copy.copy = true
       copy.transformed = Boolean(source.transformed && backImage)
@@ -1323,9 +1327,9 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
         }) || changed
       }
     }
-    // The "Discard whole hand" button (TINYBONES, DISCARD PARTY: noted, handed out when recorded).
+    // The "Discard whole hand" button (TINYBONES, DISCARD PARTY: server/utils/tinybones, right away).
     if (changed && action.type === 'moveMany' && action.discardHand === true && action.zone === 'graveyard' && !hand().length) {
-      noteTableUnlock(table, 'tinybones', { key: seat.key, name: seat.name })
+      noteDiscardedHand(table, seat)
     }
     return changed
   }

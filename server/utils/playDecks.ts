@@ -153,6 +153,9 @@ export async function importPlayDecks(picks: PodPick[]) {
   })
 
   const identifiers = decks.flatMap(deck => deck.entries.map(entry => entry.identifier))
+  // The card's mana cost, or its faces' (' // ' between them): double-faced cards have none of their own.
+  const manaCostOf = (card: ScryfallCard | null) => card?.mana_cost
+    || (card?.card_faces?.some(face => face.mana_cost) ? card.card_faces.map(face => face.mana_cost ?? '').join(' // ') : undefined)
   const catalog = await resolveCatalogCards([...identifiers, ...identifiers.map(({ name }) => ({ name }))])
   // Planeswalkers cached before loyalty was kept: their starting loyalty, asked of Scryfall once.
   const walkers = new Set(identifiers.flatMap(({ name }, at) => {
@@ -182,6 +185,7 @@ export async function importPlayDecks(picks: PodPick[]) {
         text: card?.oracle_text,
         typeLine: card?.type_line,
         ...(card?.color_identity?.length ? { colorIdentity: card.color_identity } : {}),
+        ...(manaCostOf(card) ? { manaCost: manaCostOf(card) } : {}),
         ...((card?.loyalty || loyalties.get(entry.identifier.name)) ? { loyalty: card?.loyalty || loyalties.get(entry.identifier.name) } : {}),
         // Older catalog entries have no token list; the table looks those up when a card is hovered.
         ...(card?.all_parts ? { tokens: card.all_parts.slice(0, 12) } : {}),

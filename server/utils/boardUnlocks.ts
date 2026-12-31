@@ -5,8 +5,9 @@ import type { UnlockId } from '~/utils/unlocks'
 /**
  * Unlocks read off the board after every table action (server/utils/playTable applyTableAction),
  * while the game runs (two players or more still in) and for players who have not conceded.
- * They are only noted on the table (server/utils/tableUnlocks) and handed out when the game is
- * recorded (server/utils/gameUnlocks). Cards count for the player who controls them, except:
+ * They are noted on the table (server/utils/tableUnlocks) and handed out when the game is recorded
+ * (server/utils/gameUnlocks); most are handed out at once instead (IMMEDIATE_TABLE_UNLOCKS,
+ * server/utils/immediateUnlocks). Cards count for the player who controls them, except:
  * - Engage! ('trek_2'): one of the player's own TRK (Star Trek) cards on the battlefield, whoever controls it.
  * - DEFY REALITY ('spongebob'): 17 token creatures and no real (non-token) creature.
  * - GET OUT OF MY SWAMP ('shrek'): 10 basic Swamps (Snow-Covered too; no nonbasic Swamp types, tokens or face-down cards).
@@ -25,6 +26,9 @@ import type { UnlockId } from '~/utils/unlocks'
  * - LIFE FINDS A WAY ('jeff'): a Dinosaur creature card (no token) on the battlefield: goes to its owner, whoever controls it.
  * - FULLMOON ('fullmoon'): a Werewolf creature on the battlefield, tokens included: goes to its owner, whoever controls it.
  * - THE GITROG MONSTER ('gitrog'): 18 of the player's land cards in their graveyard at once (front face a Land, land creatures too).
+ * - GRAY MERCHANT OF ASPHODEL ('gray'): devotion to black of 10 or more: black mana symbols in the mana costs of the
+ *   permanents the player controls (TableCard.manaCost, the face shown; hybrid and Phyrexian black count, tokens that
+ *   are copies too; face-down cards and cards without a known cost count none).
  *
  * Read off the final board when the game is recorded (endBoardNotes), for the sole winner only:
  * - COLOSSAL DREADMAW ('colossal'): the card Colossal Dreadmaw (no token copy) on the winner's battlefield, under their control.
@@ -35,7 +39,7 @@ import type { UnlockId } from '~/utils/unlocks'
  * usual noncreature tokens.
  */
 
-export const BOARD = { TOKEN_ARMY: 17, SWAMPS: 10, ARTIFACTS: 21, KEANU: { life: 69, hand: 7, library: 42 }, GRAVEYARD: 70, ZOMBIES: 14, GRAVEYARD_LANDS: 18 }
+export const BOARD = { DEVOTION: 10, TOKEN_ARMY: 17, SWAMPS: 10, ARTIFACTS: 21, KEANU: { life: 69, hand: 7, library: 42 }, GRAVEYARD: 70, ZOMBIES: 14, GRAVEYARD_LANDS: 18 }
 const SULTAI = new Set(['U', 'B', 'G'])
 
 const ARTIFACT_TOKENS = new Set(['treasure', 'clue', 'food', 'blood', 'gold', 'map', 'powerstone', 'incubator', 'junk', 'shard', 'lander', 'mutagen'])
@@ -44,7 +48,7 @@ const NONCREATURE_TOKENS = new Set([
   'day', 'night', 'energy', 'poison', 'experience',
 ])
 
-export type BoardCard = Pick<TableCard, 'owner' | 'controller' | 'zone' | 'token' | 'ability' | 'typeLine' | 'name' | 'faceDown' | 'transformed' | 'set' | 'commander' | 'colorIdentity' | 'foil'>
+export type BoardCard = Pick<TableCard, 'owner' | 'controller' | 'zone' | 'token' | 'ability' | 'typeLine' | 'name' | 'faceDown' | 'transformed' | 'set' | 'commander' | 'colorIdentity' | 'foil' | 'manaCost'>
 type BoardSeat = { key: string, name: string, life: number, library: readonly unknown[], conceded?: boolean }
 
 function shownFace(card: BoardCard) {
@@ -83,6 +87,14 @@ export function isBasicSwamp(card: BoardCard) {
   return card.typeLine ? /\bSwamp\b/.test(card.typeLine) : /^(snow-covered )?swamp$/i.test(card.name.trim())
 }
 
+/** Black mana symbols in the mana cost of the face it shows ({B}, {B/G}, {2/B}, {B/P}): its devotion to black. */
+export function blackDevotion(card: BoardCard) {
+  if (card.faceDown || !card.manaCost) return 0
+  const faces = card.manaCost.split(' // ')
+  const cost = (card.transformed ? faces[1] : faces[0]) ?? ''
+  return (cost.match(/\{[^}]*\}/g) ?? []).filter(symbol => symbol.slice(1, -1).toUpperCase().split('/').includes('B')).length
+}
+
 const isTrek = (card: BoardCard) => !card.token && card.set?.trim().toLowerCase() === 'trk'
 const isVampireCommander = (card: BoardCard) => Boolean(card.commander) && !card.token && !card.faceDown && Boolean(card.typeLine)
   && /\bCreature\b/i.test(shownFace(card)) && /\bVampire\b/i.test(shownFace(card).split(/\s+[—-]\s+/)[1] ?? '')
@@ -98,7 +110,7 @@ const isImprisonedInTheMoon = (card: BoardCard) => !card.token && !card.faceDown
 
 /** What each player has on the battlefield, by controller. */
 function countBoard(cards: Iterable<BoardCard>) {
-  const board = new Map<string, { tokenCreatures: number, realCreatures: number, swamps: number, artifacts: number, zombies: number }>()
+  const board = new Map<string, { tokenCreatures: number, realCreatures: number, swamps: number, artifacts: number, zombies: number, devotion: number }>()
   const trekOwners = new Set<string>()
   const moonOwners = new Set<string>()
   const vampireOwners = new Set<string>()
@@ -109,7 +121,7 @@ function countBoard(cards: Iterable<BoardCard>) {
   const werewolfOwners = new Set<string>()
   for (const card of cards) {
     if (card.zone !== 'battlefield' || card.ability) continue
-    const entry = board.get(card.controller) ?? { tokenCreatures: 0, realCreatures: 0, swamps: 0, artifacts: 0, zombies: 0 }
+    const entry = board.get(card.controller) ?? { tokenCreatures: 0, realCreatures: 0, swamps: 0, artifacts: 0, zombies: 0, devotion: 0 }
     if (isCreature(card)) {
       if (card.token) entry.tokenCreatures++
       else entry.realCreatures++
@@ -117,6 +129,7 @@ function countBoard(cards: Iterable<BoardCard>) {
     if (isBasicSwamp(card)) entry.swamps++
     if (isArtifact(card)) entry.artifacts++
     if (isZombie(card)) entry.zombies++
+    entry.devotion += blackDevotion(card)
     if (isTrek(card)) trekOwners.add(card.owner)
     if (isImprisonedInTheMoon(card)) moonOwners.add(card.owner)
     if (isVampireCommander(card)) vampireOwners.add(card.owner)
@@ -159,6 +172,7 @@ export function boardUnlocksOf(table: { cards: Map<string, BoardCard>, players: 
     if (own && own.swamps >= BOARD.SWAMPS) found.push({ id: 'shrek', player })
     if (own && own.artifacts >= BOARD.ARTIFACTS) found.push({ id: 'rick_2', player })
     if (own && own.zombies >= BOARD.ZOMBIES) found.push({ id: 'gisa', player })
+    if (own && own.devotion >= BOARD.DEVOTION) found.push({ id: 'gray', player })
     if (foodOwners.has(player.key)) found.push({ id: 'ygra', player })
     if (foilOwners.has(player.key)) found.push({ id: 'sparkles', player })
     if (horseOwners.has(player.key)) found.push({ id: 'pony', player })

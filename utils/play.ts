@@ -120,6 +120,9 @@ export type TableCard = {
   // A planeswalker's printed starting loyalty ("4", "X"), from Scryfall: it enters with that
   // many loyalty counters.
   loyalty?: string
+  // Printed mana cost, e.g. '{2}{B}{B}'; ' // ' between the faces of a card with two (from Scryfall,
+  // server/utils/playDecks). For devotion (server/utils/boardUnlocks).
+  manaCost?: string
   // Base power and toughness set at the table ("3", "*", "X"…), shown over the printed box.
   // Gone once the card leaves the battlefield.
   pt?: { power: string, toughness: string }

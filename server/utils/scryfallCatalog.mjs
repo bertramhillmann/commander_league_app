@@ -22,7 +22,8 @@ export function tokenParts(card) {
 
 function compactCard(card) {
   const { id, name, cmc, mana_cost, image_uris, type_line, oracle_text, colors, color_identity, set, set_name, rarity, scryfall_uri, collector_number, layout } = card
-  const card_faces = card.card_faces?.map(({ name, image_uris }) => ({ name, image_uris }))
+  // A face's mana cost: double-faced cards have none of their own (devotion at the table, server/utils/boardUnlocks).
+  const card_faces = card.card_faces?.map(({ name, image_uris, mana_cost }) => (mana_cost === undefined ? { name, image_uris } : { name, image_uris, mana_cost }))
   const all_parts = tokenParts(card)
   const loyalty = loyaltyOf(card)
   const power = powerOf(card)

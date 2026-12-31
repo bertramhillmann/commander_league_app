@@ -1,3 +1,4 @@
+import { grantTableUnlockNow, IMMEDIATE_TABLE_UNLOCKS } from './immediateUnlocks'
 import type { UnlockId } from '~/utils/unlocks'
 
 /**
@@ -6,6 +7,7 @@ import type { UnlockId } from '~/utils/unlocks'
  * happen. They are handed out when the game is recorded (server/utils/gameUnlocks
  * awardRecordedGame): a table that is never recorded brings nothing. The notes live in the
  * table's stats, so they are saved with its checkpoints and dropped when it restarts.
+ * Except IMMEDIATE_TABLE_UNLOCKS (server/utils/immediateUnlocks): handed out at once, never noted.
  */
 
 /**
@@ -25,5 +27,9 @@ export function hasTableUnlock(table: NotedTable, id: UnlockId, key: string) {
 export function noteTableUnlock(table: NotedTable, id: UnlockId, player: { key: string, name: string }) {
   const stats = table.stats
   if (!stats || stats.endedAt !== undefined || hasTableUnlock(table, id, player.key)) return
+  if (IMMEDIATE_TABLE_UNLOCKS.has(id)) {
+    grantTableUnlockNow(id, player)
+    return
+  }
   (stats.unlocks ??= []).push({ id, key: player.key, name: player.name })
 }

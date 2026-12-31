@@ -10,7 +10,7 @@
  * To add one: see .claude/skills/unlocks/SKILL.md.
  */
 
-export type UnlockId = 'rhystic' | 'sniper' | 'gimli' | 'vegeta' | 'fuuu' | 'krabs' | 'bond' | 'trek_2' | 'data' | 'time' | 'brute' | 'ash' | 'mirror' | 'gollum' | 'forrest' | 'bugsbunny' | 'robinhood' | 'homer' | 'thisisfine' | 'gandalf' | 'spongebob' | 'rick' | 'shrek' | 'keanu' | 'rick_2' | 'jace' | 'liliana' | 'chandra' | 'nissa' | 'clippy' | 'gideon' | 'ajani' | 'teferi' | 'nicol' | 'emrakul' | 'garruk' | 'edgar' | 'sorin' | 'karn' | 'aminatou' | 'atraxa' | 'fortytwo' | 'elesh' | 'krenko' | 'squee' | 'sidisi' | 'gisa' | 'bria' | 'ygra' | 'sparkles' | 'pony' | 'jeff' | 'fullmoon' | 'gitrog' | 'colossal' | 'leo' | 'travolta' | 'chrome' | 'hackerman' | 'nedry' | 'glados' | 'sauron' | 'jackson' | 'leo_2' | 'el' | 'laura' | 'mellon' | 'diablo' | 'beetlejuice' | 'grievous' | 'starshiptroopers' | 'arbiter' | 'hearthstone' | 'batman' | 'offer' | 'wilson' | 'gremlin' | 'stillhere' | 'gangban' | 'fblthp' | 'thanos' | 'dovin' | 'urza' | 'sheoldred' | 'wanderer' | 'ragavan' | 'norin' | 'pennywise' | 'hans' | 'cat' | 'tom' | 'trek_1' | 'demonic' | 'demonic_2' | 'gavin' | 'vampiric' | 'leeroy' | 'sylvanas' | 'wrynn' | 'greed' | 'ring' | 'money' | 'peon' | 'ragnaros' | 'sparta' | 'tamiyo' | 'frodo' | 'lotus' | 'sisay' | 'spiderman' | 'mother' | 'geralt' | 'masterpiece' | 'illidan' | 'navi' | 'tinybones' | 'smaug'
+export type UnlockId = 'rhystic' | 'sniper' | 'gimli' | 'vegeta' | 'fuuu' | 'krabs' | 'bond' | 'trek_2' | 'data' | 'time' | 'brute' | 'ash' | 'mirror' | 'gollum' | 'forrest' | 'bugsbunny' | 'robinhood' | 'homer' | 'thisisfine' | 'gandalf' | 'spongebob' | 'rick' | 'shrek' | 'keanu' | 'rick_2' | 'jace' | 'liliana' | 'chandra' | 'nissa' | 'clippy' | 'gideon' | 'ajani' | 'teferi' | 'nicol' | 'emrakul' | 'garruk' | 'edgar' | 'sorin' | 'karn' | 'aminatou' | 'atraxa' | 'fortytwo' | 'elesh' | 'krenko' | 'squee' | 'sidisi' | 'gisa' | 'bria' | 'ygra' | 'sparkles' | 'pony' | 'jeff' | 'fullmoon' | 'gitrog' | 'colossal' | 'leo' | 'travolta' | 'chrome' | 'hackerman' | 'nedry' | 'glados' | 'sauron' | 'jackson' | 'leo_2' | 'el' | 'laura' | 'mellon' | 'diablo' | 'beetlejuice' | 'grievous' | 'starshiptroopers' | 'arbiter' | 'hearthstone' | 'batman' | 'offer' | 'wilson' | 'gremlin' | 'stillhere' | 'gangban' | 'fblthp' | 'thanos' | 'dovin' | 'urza' | 'sheoldred' | 'wanderer' | 'ragavan' | 'norin' | 'pennywise' | 'hans' | 'cat' | 'tom' | 'trek_1' | 'demonic' | 'demonic_2' | 'gavin' | 'vampiric' | 'leeroy' | 'sylvanas' | 'wrynn' | 'greed' | 'ring' | 'money' | 'peon' | 'ragnaros' | 'sparta' | 'tamiyo' | 'frodo' | 'lotus' | 'sisay' | 'spiderman' | 'mother' | 'geralt' | 'masterpiece' | 'illidan' | 'navi' | 'tinybones' | 'smaug' | 'gray'
 
 export interface UnlockDefinition {
   id: UnlockId
@@ -1390,13 +1390,13 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
       message: 'Hey! Listen! You allowed push notifications, so the league can call for you now. Nobody did before you, so this icon is yours alone. Choose it on your account page.',
     },
   },
-  // TINYBONES, DISCARD PARTY: the "Discard whole hand" button at a table (server/utils/playTable
-  // moveMany with discardHand), handed out when the game is recorded.
+  // TINYBONES, DISCARD PARTY: the "Discard whole hand" button at a table (server/utils/tinybones),
+  // handed out right away.
   tinybones: {
     id: 'tinybones',
     label: 'TINYBONES, DISCARD PARTY',
     file: 'tinybones.webp',
-    how: 'First to discard their whole hand with the button in a recorded game.',
+    how: 'First to discard their whole hand with the button during a game.',
     missive: {
       title: 'Unlocked: TINYBONES, DISCARD PARTY',
       message: 'Your whole hand, straight into the graveyard. Tinybones approves. Nobody threw that party before you, so this icon is yours alone. Choose it on your account page.',
@@ -1412,6 +1412,18 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     missive: {
       title: 'Unlocked: SMAUG THE TERRIBLE',
       message: 'A hundred rares and mythics, piled up like a dragon\'s hoard. Nobody gathered such a treasure before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // GRAY MERCHANT OF ASPHODEL: devotion to black of 10 at a table (server/utils/boardUnlocks),
+  // handed out when the game is recorded.
+  gray: {
+    id: 'gray',
+    label: 'GRAY MERCHANT OF ASPHODEL',
+    file: 'gray.webp',
+    how: 'First to reach a devotion to black of 10 in a recorded game.',
+    missive: {
+      title: 'Unlocked: GRAY MERCHANT OF ASPHODEL',
+      message: 'Ten black mana symbols on your battlefield. The Gray Merchant would drain the whole table for that. Nobody was this devoted before you, so this icon is yours alone. Choose it on your account page.',
     },
   },
 }

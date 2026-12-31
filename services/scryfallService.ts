@@ -32,6 +32,8 @@ export interface ScryfallCard {
   card_faces?: {
     name: string
     image_uris?: ScryfallCard['image_uris']
+    // Kept by the card catalog for cards cached since devotion was counted (server/utils/scryfallCatalog).
+    mana_cost?: string
   }[]
   type_line: string
   oracle_text?: string
