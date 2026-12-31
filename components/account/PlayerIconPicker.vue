@@ -40,7 +40,11 @@
           </button>
         </li>
       </ul>
-      <p class="icon-picker__tally">{{ owned.length }} / {{ UNLOCK_IDS.length }} icons unlocked</p>
+      <p class="icon-picker__tally">
+        <NuxtLink to="/unlocks" class="icon-picker__tally-link" @click="dialogOpen = false">
+          {{ owned.length }} / {{ UNLOCK_IDS.length }} icons unlocked
+        </NuxtLink>
+      </p>
       <p v-if="!owned.length" class="admin-dialog__note icon-picker__empty">You have not found any icons yet.</p>
       <p v-if="error" class="icon-picker__error" role="alert">{{ error }}</p>
       <template #actions>
@@ -191,6 +195,20 @@ async function choose(next: UnlockId | '') {
   .icon-picker__option--chosen & {
     color: $color-accent;
     opacity: 1;
+  }
+}
+
+.icon-picker__tally-link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: rgba($color-accent, 0.35);
+  text-underline-offset: 4px;
+  transition: color $transition-fast, text-decoration-color $transition-fast;
+
+  &:hover,
+  &:focus-visible {
+    color: $color-accent-light;
+    text-decoration-color: $color-accent;
   }
 }
 

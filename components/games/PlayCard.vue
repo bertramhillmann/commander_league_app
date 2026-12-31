@@ -131,11 +131,13 @@ function noteTitle(event: PointerEvent) {
     @pointerdown="untiltFoil"
     @pointercancel="untiltFoil"
   >
-    <GamesPlaySleeve v-if="card.faceDown" :sleeve="sleeve" />
-    <span
-      v-if="card.faceDown && card.fblthp" class="table-card__fblthp" role="button" title="Are you lost too?"
-      @pointerdown.stop @mousedown.stop @dragstart.prevent @click.stop="clickFblthp?.(card.id)"
-    ><img :src="fblthpImage" alt="Fblthp" draggable="false"></span>
+    <template v-if="card.faceDown">
+      <GamesPlaySleeve :sleeve="sleeve" />
+      <span
+        v-if="card.fblthp" class="table-card__fblthp" role="button" title="Are you lost too?"
+        @pointerdown.stop @mousedown.stop @dragstart.prevent @click.stop="clickFblthp?.(card.id)"
+      ><img :src="fblthpImage" alt="Fblthp" draggable="false"></span>
+    </template>
     <span v-else-if="face" class="table-card__face">
       <img class="table-card__art" :src="face" alt="" draggable="false">
       <UIFoilSheen v-if="card.foil" class="table-card__sheen" />

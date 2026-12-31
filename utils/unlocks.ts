@@ -1857,6 +1857,15 @@ export function isUnlockId(value: unknown): value is UnlockId {
   return typeof value === 'string' && Object.hasOwn(UNLOCKS, value)
 }
 
+/** An unlock somebody found (GET /api/unlocks/found, the /unlocks page). Unfound ones are never sent. */
+export interface FoundUnlock {
+  id: UnlockId
+  /** The finder, as the league spells their name (internal name). */
+  ownerName: string
+  /** ISO time; null for unlocks found before the time was kept. */
+  unlockedAt: string | null
+}
+
 /** The signed-in player's unlocks (GET /api/unlocks). */
 export interface UnlockStatus {
   /** Unlocks they own. */

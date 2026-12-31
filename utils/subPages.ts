@@ -11,7 +11,7 @@ export const SUB_PAGES = [
   'dashboard', 'account', 'cardpool', 'dates', 'gameList', 'introduction', 'mmr-pod-finder',
   'play-table-id', 'players', 'players-playerId', 'commanders-commanders', 'commanders-commanderName',
   'commanders-pairings', 'rules', 'rules-banlist', 'rules-sets', 'shop', 'starting-display',
-  'statistics', 'tickets', 'trades',
+  'statistics', 'tickets', 'trades', 'unlocks',
 ] as const
 
 export const SUB_PAGES_LEFT_OUT = [

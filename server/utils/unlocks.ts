@@ -5,7 +5,7 @@ import { Unlock } from '../models/Unlock'
 import { connectToDatabase } from './mongoose'
 import { publishToAll, publishToPlayer } from './realtime'
 import { tomStatusOf } from './tom'
-import { isUnlockId, UNLOCK_IDS, UNLOCKS, type UnlockId, type UnlockStatus } from '~/utils/unlocks'
+import { isUnlockId, UNLOCK_IDS, UNLOCKS, type FoundUnlock, type UnlockId, type UnlockStatus } from '~/utils/unlocks'
 
 /** A duplicate key: here, another request made the unlock's document first. */
 export const isDuplicateKey = (error: unknown) => (error as { code?: number } | null)?.code === 11000
@@ -148,6 +148,19 @@ export async function unlockStatusOf(playerKey: string): Promise<UnlockStatus> {
     ringBearer: taken.find(entry => entry.key === 'nazgul')?.ownerName ?? null,
     forgottenKing: forgottenKing(),
   }
+}
+
+/** Every unlock somebody owns, with who found it and when (GET /api/unlocks/found). */
+export async function listFoundUnlocks(): Promise<FoundUnlock[]> {
+  await connectToDatabase()
+  const taken = await Unlock.find({ ownerKey: { $ne: null } }).select('key ownerKey ownerName unlockedAt').lean()
+  return taken
+    .filter(entry => isUnlockId(entry.key))
+    .map(entry => ({
+      id: entry.key,
+      ownerName: entry.ownerName ?? entry.ownerKey ?? '',
+      unlockedAt: entry.unlockedAt ? new Date(entry.unlockedAt).toISOString() : null,
+    }))
 }
 
 /** Internal name → icon, for every player who shows one (GET /api/player-icons). */
