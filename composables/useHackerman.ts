@@ -22,7 +22,7 @@ export function useHackerman() {
   let asked = false
 
   function onKey(event: KeyboardEvent) {
-    if (asked || !user.value || !isDevtoolsShortcut(event)) return
+    if (asked || isUnlockFound('hackerman') || !user.value || !isDevtoolsShortcut(event)) return
     asked = true
     void $fetch('/api/unlocks/hackerman', { method: 'POST' }).catch(() => {
       asked = false

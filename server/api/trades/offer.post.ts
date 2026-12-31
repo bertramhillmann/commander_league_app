@@ -4,9 +4,24 @@ import { getPlayerSession } from '../../utils/playerAuth'
 import { findPlayerPair } from '../../utils/playerData'
 import { loadCardpoolWithDecks } from '../../utils/decklists'
 import { describeCards, formatTrade, isUnannounced, tradeEvent } from '../../utils/trades'
+import { grantUnlock } from '../../utils/unlocks'
 import { cardNameKey, isTradableCard, untradableReason } from '~/utils/cardpool'
 
 const MAX_CARDS_PER_OFFER = 100
+
+// AN OFFER YOU CAN'T REFUSE ('offer'): the first trade opened with "Offer to …" on a card in the
+// player's own cardpool (components/players/CardpoolPanel sends `from: 'cardpool'`; offers from
+// someone's wantlist do not count, nor cards added to a trade already open). Once handed out
+// (here or before this process started), nothing more to do.
+let offerSettled = false
+function noteOfferOpened(player: { name: string, nameKey: string }) {
+  if (offerSettled) return
+  offerSettled = true
+  grantUnlock('offer', player).catch((error) => {
+    offerSettled = false
+    console.error('[unlocks] Could not hand out offer', error)
+  })
+}
 
 /**
  * Offers own cards to another player ({ to, cardNames }), e.g. from their
@@ -17,7 +32,7 @@ export default defineEventHandler(async (event) => {
   const session = getPlayerSession(event)
   if (!session) throw createError({ statusCode: 401, statusMessage: 'Authentication required' })
 
-  const body = await readBody<{ to?: unknown, cardNames?: unknown }>(event).catch(() => null)
+  const body = await readBody<{ to?: unknown, cardNames?: unknown, from?: unknown }>(event).catch(() => null)
   const toName = typeof body?.to === 'string' ? body.to.trim() : ''
   const rawNames: unknown[] = Array.isArray(body?.cardNames) ? body.cardNames : []
   const offeredNames = [...new Map(rawNames
@@ -71,6 +86,7 @@ export default defineEventHandler(async (event) => {
       revision: 1,
       lastEvent: tradeEvent('offered', actor, describeCards(cards.map((card) => card.name))),
     })
+    if (body?.from === 'cardpool') noteOfferOpened(actor)
     return { ok: true, created: true, added: cards.map((card) => card.name), skipped, trade: formatTrade(trade.toObject()) }
   }
 

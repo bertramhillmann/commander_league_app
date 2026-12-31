@@ -10,7 +10,7 @@
  * To add one: see .claude/skills/unlocks/SKILL.md.
  */
 
-export type UnlockId = 'tom' | 'sniper' | 'gimli' | 'vegeta' | 'fuuu' | 'krabs' | 'trek_1' | 'trek_2' | 'data' | 'time' | 'brute' | 'ash' | 'mirror' | 'gollum' | 'forrest' | 'bugsbunny' | 'robinhood' | 'homer' | 'thisisfine' | 'gandalf' | 'spongebob' | 'rick' | 'shrek' | 'keanu' | 'rick_2' | 'jace' | 'liliana' | 'chandra' | 'nissa' | 'clippy' | 'gideon' | 'ajani' | 'teferi' | 'nicol' | 'emrakul' | 'garruk' | 'edgar' | 'sorin' | 'karn' | 'aminatou' | 'atraxa' | 'fortytwo' | 'elesh' | 'krenko' | 'squee' | 'sidisi' | 'gisa' | 'bria' | 'ygra' | 'sparkles' | 'pony' | 'jeff' | 'fullmoon' | 'gitrog' | 'colossal' | 'leo' | 'travolta' | 'chrome' | 'hackerman' | 'nedry' | 'glados' | 'sauron' | 'jackson' | 'leo_2' | 'el' | 'laura' | 'mellon'
+export type UnlockId = 'rhystic' | 'sniper' | 'gimli' | 'vegeta' | 'fuuu' | 'krabs' | 'bond' | 'trek_2' | 'data' | 'time' | 'brute' | 'ash' | 'mirror' | 'gollum' | 'forrest' | 'bugsbunny' | 'robinhood' | 'homer' | 'thisisfine' | 'gandalf' | 'spongebob' | 'rick' | 'shrek' | 'keanu' | 'rick_2' | 'jace' | 'liliana' | 'chandra' | 'nissa' | 'clippy' | 'gideon' | 'ajani' | 'teferi' | 'nicol' | 'emrakul' | 'garruk' | 'edgar' | 'sorin' | 'karn' | 'aminatou' | 'atraxa' | 'fortytwo' | 'elesh' | 'krenko' | 'squee' | 'sidisi' | 'gisa' | 'bria' | 'ygra' | 'sparkles' | 'pony' | 'jeff' | 'fullmoon' | 'gitrog' | 'colossal' | 'leo' | 'travolta' | 'chrome' | 'hackerman' | 'nedry' | 'glados' | 'sauron' | 'jackson' | 'leo_2' | 'el' | 'laura' | 'mellon' | 'diablo' | 'beetlejuice' | 'grievous' | 'starshiptroopers' | 'arbiter' | 'hearthstone' | 'batman' | 'offer' | 'wilson' | 'gremlin' | 'stillhere' | 'gangban' | 'fblthp' | 'thanos' | 'dovin' | 'urza' | 'sheoldred' | 'wanderer' | 'ragavan' | 'norin' | 'pennywise' | 'hans' | 'cat' | 'tom' | 'trek_1' | 'demonic' | 'demonic_2' | 'gavin' | 'vampiric' | 'leeroy' | 'sylvanas' | 'wrynn' | 'greed' | 'ring' | 'money' | 'peon' | 'ragnaros' | 'sparta' | 'tamiyo' | 'frodo' | 'lotus' | 'sisay' | 'spiderman' | 'mother' | 'geralt' | 'masterpiece' | 'illidan' | 'navi' | 'tinybones' | 'smaug'
 
 export interface UnlockDefinition {
   id: UnlockId
@@ -18,20 +18,23 @@ export interface UnlockDefinition {
   label: string
   /** File name in assets/img/player_icons. */
   file: string
+  /** How it is found, for everyone (the Alt hover card on an icon, components/UI/UnlockLore). One sentence starting "First to …". */
+  how: string
   /** The missive the finder gets. Players stay unaware of the mechanic until then. */
   missive: { title: string, message: string }
 }
 
 export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
-  // Myspace Tom (utils/tom, server/utils/tom): the first player online after midnight finds him
-  // in their players widget; accepting his friend request in the chat unlocks him.
-  tom: {
-    id: 'tom',
-    label: 'Myspace Tom',
-    file: 'tom.webp',
+  // DO YOU PAY THE ONE: received exactly 1 L-Point in a completed trade (server/utils/tradeUnlocks).
+  // First in the list on purpose: the user gave it number 1 (Tom moved to the end).
+  rhystic: {
+    id: 'rhystic',
+    label: 'DO YOU PAY THE ONE',
+    file: 'rhystic.webp',
+    how: 'First to receive exactly one L-Point in a trade.',
     missive: {
-      title: 'Unlocked: Myspace Tom',
-      message: 'You and Tom are friends now. His icon is yours alone, choose it on your account page. From now on Tom keeps you company in the chat.',
+      title: 'Unlocked: DO YOU PAY THE ONE',
+      message: 'Someone paid the one, and you took it: exactly one L-Point in a trade. Nobody collected that tax before you, so this icon is yours alone. Choose it on your account page.',
     },
   },
   // Sniper (server/utils/sniper): the first commander to deal 21 commander damage to one player
@@ -40,6 +43,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'sniper',
     label: 'Sniper',
     file: 'sniper.webp',
+    how: 'First to deal 21 commander damage with one commander in a single burst at the Commander table.',
     missive: {
       title: 'Unlocked: Sniper',
       message: 'One shot, one kill: your commander dealt 21 commander damage in one go. Nobody did it before you, so the Sniper icon is yours alone. Choose it on your account page.',
@@ -51,6 +55,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'gimli',
     label: 'That still counts as one',
     file: 'gimli.webp',
+    how: 'First to win a four-player game after eliminating all three opponents themselves.',
     missive: {
       title: 'Unlocked: That still counts as one',
       message: 'Three opponents, three kills, one winner: you took out the whole table yourself. Nobody did it before you, so this icon is yours alone. Choose it on your account page.',
@@ -62,6 +67,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'vegeta',
     label: 'OVER 2000',
     file: 'vegeta.webp',
+    how: 'First to reach a player rating over 2000.',
     missive: {
       title: 'Unlocked: OVER 2000',
       message: 'Your player rating is over 2000! Nobody got there before you, so the OVER 2000 icon is yours alone. Choose it on your account page.',
@@ -72,6 +78,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'fuuu',
     label: 'FUCK YOU ALL',
     file: 'fuuu.webp',
+    how: 'First to finish last in five league games in a row.',
     missive: {
       title: 'Unlocked: FUCK YOU ALL',
       message: 'Last place, five games in a row. Nobody suffered like this before you, so the FUCK YOU ALL icon is yours alone. Wear it with pride: choose it on your account page.',
@@ -82,20 +89,22 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'krabs',
     label: 'Mr. Krabs',
     file: 'krabs.webp',
+    how: 'First to sit on 3000 unspent L-Points.',
     missive: {
       title: 'Unlocked: Mr. Krabs',
       message: '3000 L-Points and not a single one spent. Nobody hoarded like this before you, so the Mr. Krabs icon is yours alone. Choose it on your account page.',
     },
   },
-  // To Boldly Go (server/utils/trek checkTrekBoosters): the first player to open a Star Trek
-  // (TRK) booster, as a Looster or in their starting display.
-  trek_1: {
-    id: 'trek_1',
-    label: 'To Boldly Go',
-    file: 'trek_1.webp',
+  // 007: seven league games in a row without a win and without eliminating anyone (game rule in
+  // server/utils/gameUnlocks). Number 7 on purpose: the user swapped it with To Boldly Go.
+  bond: {
+    id: 'bond',
+    label: '007',
+    file: 'bond.webp',
+    how: 'First to play seven games in a row without winning and without eliminating anyone.',
     missive: {
-      title: 'Unlocked: To Boldly Go',
-      message: 'You opened the league\'s first Star Trek booster, going where no player has gone before. This icon is yours alone. Choose it on your account page.',
+      title: 'Unlocked: 007',
+      message: 'Seven games in a row, no win, not a single elimination. Licensed to kill, and never used it. Nobody kept their cover that well before you, so this icon is yours alone. Choose it on your account page.',
     },
   },
   // Engage! (server/utils/trek noteTableCards): the first player to put one of their Star Trek
@@ -104,6 +113,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'trek_2',
     label: 'Engage!',
     file: 'trek_2.webp',
+    how: 'First to get one of their own Star Trek cards (no tokens) onto the battlefield at the Commander table.',
     missive: {
       title: 'Unlocked: Engage!',
       message: 'The first Star Trek card ever to hit the battlefield at the Commander table was yours. This icon is yours alone. Choose it on your account page.',
@@ -115,6 +125,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'data',
     label: 'Data',
     file: 'data.webp',
+    how: 'First to hover, tap or focus one of the "At the Table" cards on the statistics page once they show up.',
     missive: {
       title: 'Unlocked: Data',
       message: 'Fascinating. You were the first to study the statistics from the Commander table. The Data icon is yours alone. Choose it on your account page.',
@@ -126,6 +137,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'time',
     label: 'FOLLOW THE WHITE RABBIT',
     file: 'time.webp',
+    how: 'First to play 33 hours at the Commander table over the league\'s recorded games.',
     missive: {
       title: 'Unlocked: FOLLOW THE WHITE RABBIT',
       message: '33 hours at the Commander table. Nobody went this deep down the rabbit hole before you, so this icon is yours alone. Choose it on your account page.',
@@ -137,6 +149,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'brute',
     label: 'Et tu, Brute?',
     file: 'brute.webp',
+    how: 'First to deal 21 commander damage to themselves with their own commander at the Commander table.',
     missive: {
       title: 'Unlocked: Et tu, Brute?',
       message: 'Your own commander dealt you 21 commander damage. Betrayed like no player before you, so this icon is yours alone. Choose it on your account page.',
@@ -148,6 +161,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'ash',
     label: 'Gotta catch \'em all',
     file: 'ash.webp',
+    how: 'First to win a game alone with a commander that had never won for them before, the tenth different one to win.',
     missive: {
       title: 'Unlocked: Gotta catch \'em all',
       message: 'Ten different commanders, and every one of them has won a game for you. Nobody caught them all before you, so this icon is yours alone. Choose it on your account page.',
@@ -159,6 +173,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'mirror',
     label: 'MIRROR',
     file: 'mirror.webp',
+    how: 'First to win a game alone against another player who played the same commander.',
     missive: {
       title: 'Unlocked: MIRROR',
       message: 'Someone at the table played your commander, and you beat them with it. Nobody won a mirror match before you, so the MIRROR icon is yours alone. Choose it on your account page.',
@@ -170,6 +185,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'gollum',
     label: 'MY PRECIOUS',
     file: 'gollum.webp',
+    how: 'First to play 17 league games in a row with the same commander.',
     missive: {
       title: 'Unlocked: MY PRECIOUS',
       message: 'Seventeen games in a row with the same commander. Nobody clung to theirs like this before you, so the MY PRECIOUS icon is yours alone. Choose it on your account page.',
@@ -181,6 +197,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'forrest',
     label: 'RUN FORREST RUN',
     file: 'forrest.webp',
+    how: 'First to take 10 turns in a row at the Commander table, each lasting 30 seconds or less.',
     missive: {
       title: 'Unlocked: RUN FORREST RUN',
       message: 'Ten turns in a row, none longer than 30 seconds. Nobody ran through their turns like this before you, so this icon is yours alone. Choose it on your account page.',
@@ -192,6 +209,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'bugsbunny',
     label: 'OUR cards',
     file: 'bugsbunny.webp',
+    how: 'First to receive cards in completed league trades from 7 different players.',
     missive: {
       title: 'Unlocked: OUR cards',
       message: 'Seven different players have handed you cards in trades. Nobody collected from this many before you, so this icon is yours alone. Choose it on your account page.',
@@ -203,6 +221,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'robinhood',
     label: 'GIVE THE POOR',
     file: 'robinhood.webp',
+    how: 'First to give L-Points in completed league trades to 7 different players.',
     missive: {
       title: 'Unlocked: GIVE THE POOR',
       message: 'You have given L-Points to seven different players in trades. Nobody shared like this before you, so this icon is yours alone. Choose it on your account page.',
@@ -214,6 +233,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'homer',
     label: 'Homer',
     file: 'homer.webp',
+    how: 'First to win a Commander table game alone without their commander ever touching the battlefield.',
     missive: {
       title: 'Unlocked: Homer',
       message: 'You won a game without your commander ever touching the battlefield. Nobody pulled that off before you, so this icon is yours alone. Choose it on your account page.',
@@ -225,6 +245,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'thisisfine',
     label: 'THIS IS FINE',
     file: 'thisisfine.webp',
+    how: 'First to win a Commander table game alone after having been down to 1 life or less.',
     missive: {
       title: 'Unlocked: THIS IS FINE',
       message: 'Down to 1 life, and you still won the game. Nobody came back from the brink like this before you, so this icon is yours alone. Choose it on your account page.',
@@ -236,6 +257,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'gandalf',
     label: 'A WIZARD IS NEVER LATE',
     file: 'gandalf.webp',
+    how: 'First to win a Commander table game alone with their commander first reaching the battlefield in their 11th turn or later.',
     missive: {
       title: 'Unlocked: A WIZARD IS NEVER LATE',
       message: 'Your commander arrived in your 11th turn or later, precisely when you meant it to, and you won the game. Nobody timed it like this before you, so this icon is yours alone. Choose it on your account page.',
@@ -247,6 +269,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'spongebob',
     label: 'DEFY REALITY',
     file: 'spongebob.webp',
+    how: 'First to control 17 or more token creatures and no real creature on their battlefield at once.',
     missive: {
       title: 'Unlocked: DEFY REALITY',
       message: 'Seventeen token creatures on your battlefield, and not a single real one. Nobody built an army of imagination like this before you, so this icon is yours alone. Choose it on your account page.',
@@ -258,6 +281,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'rick',
     label: 'NEVER GONNA GIVE YOU UP',
     file: 'rick.webp',
+    how: 'First to cast their commander from the command zone with 4 casts on it (8 tax) and get it onto the battlefield.',
     missive: {
       title: 'Unlocked: NEVER GONNA GIVE YOU UP',
       message: 'You paid 8 commander tax and brought your commander back once more. Nobody stuck with their commander like this before you, so this icon is yours alone. Choose it on your account page.',
@@ -269,6 +293,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'shrek',
     label: 'GET OUT OF MY SWAMP',
     file: 'shrek.webp',
+    how: 'First to have 10 basic Swamps on their battlefield (Snow-Covered count; tokens and face-down cards don\'t).',
     missive: {
       title: 'Unlocked: GET OUT OF MY SWAMP',
       message: 'Ten basic Swamps on your battlefield. Nobody had a swamp this big before you, so this icon is yours alone. Choose it on your account page.',
@@ -280,6 +305,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'keanu',
     label: 'YOU\'RE BREATHTAKING',
     file: 'keanu.webp',
+    how: 'First to have exactly 69 life, 7 cards in hand and 42 cards in the library at the same time.',
     missive: {
       title: 'Unlocked: YOU\'RE BREATHTAKING',
       message: '69 life, 7 cards in hand, 42 in your library, all at once. Nobody lined that up before you, so this icon is yours alone. Choose it on your account page.',
@@ -291,6 +317,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'rick_2',
     label: 'WUBBA LUBBA DUB DUB',
     file: 'rick_2.webp',
+    how: 'First to have 21 artifacts on their battlefield at once, tokens included.',
     missive: {
       title: 'Unlocked: WUBBA LUBBA DUB DUB',
       message: 'Twenty-one artifacts on your battlefield. Nobody built a garage like this before you, so this icon is yours alone. Choose it on your account page.',
@@ -302,6 +329,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'jace',
     label: 'JACE BELEREN',
     file: 'jace.webp',
+    how: 'First to draw 42 cards in one Commander table game (opening hands and mulligans don\'t count).',
     missive: {
       title: 'Unlocked: JACE BELEREN',
       message: 'You drew 42 cards in a single game. Nobody read this much before you, so this icon is yours alone. Choose it on your account page.',
@@ -313,6 +341,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'liliana',
     label: 'LILIANA VESS',
     file: 'liliana.webp',
+    how: 'First to move 13 creature cards from their own graveyard straight onto the battlefield in one game.',
     missive: {
       title: 'Unlocked: LILIANA VESS',
       message: 'Thirteen creatures back from your graveyard in a single game. Nobody raised the dead like this before you, so this icon is yours alone. Choose it on your account page.',
@@ -324,6 +353,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'chandra',
     label: 'CHANDRA NALAAR',
     file: 'chandra.webp',
+    how: 'First to play 9 red instants or sorceries from hand into the graveyard in one game.',
     missive: {
       title: 'Unlocked: CHANDRA NALAAR',
       message: 'Nine red instants and sorceries in a single game. Nobody set the table on fire like this before you, so this icon is yours alone. Choose it on your account page.',
@@ -335,6 +365,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'nissa',
     label: 'NISSA REVANE',
     file: 'nissa.webp',
+    how: 'First to tap 111 lands over the league\'s Commander table games.',
     missive: {
       title: 'Unlocked: NISSA REVANE',
       message: 'You have tapped 111 lands at the table. Nobody drew this much from the land before you, so this icon is yours alone. Choose it on your account page.',
@@ -347,6 +378,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'clippy',
     label: 'LOOKS LIKE YOU NEED HELP',
     file: 'clippy.webp',
+    how: 'First to sit idle for 15 seconds in the deck builder with a deck of 66 to 93 cards.',
     missive: {
       title: 'It looks like you\'re building a deck!',
       message: 'Would you like help? Clippy is yours now, and nobody else can ever have him. Choose him as your player icon on your account page.',
@@ -358,6 +390,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'gideon',
     label: 'GIDEON JURA',
     file: 'gideon.webp',
+    how: 'First to win a Commander table game alone after losing more than 60 life in it.',
     missive: {
       title: 'Unlocked: GIDEON JURA',
       message: 'You lost more than 60 life in a game, and won it anyway. Nobody took this much and kept standing before you, so this icon is yours alone. Choose it on your account page.',
@@ -369,6 +402,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'ajani',
     label: 'AJANI GOLDMANE',
     file: 'ajani.webp',
+    how: 'First to gain more than 100 life in one Commander table game, won or not.',
     missive: {
       title: 'Unlocked: AJANI GOLDMANE',
       message: 'More than 100 life gained in a single game. Nobody was this full of life before you, so this icon is yours alone. Choose it on your account page.',
@@ -380,6 +414,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'teferi',
     label: 'BEND TIME',
     file: 'teferi.webp',
+    how: 'First to take more than half of all players\' turn time in one Commander table game.',
     missive: {
       title: 'Unlocked: BEND TIME',
       message: 'Your turns took more than half of the whole game. Nobody bent time like this before you, so this icon is yours alone. Choose it on your account page.',
@@ -391,6 +426,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'nicol',
     label: 'NICOL BOLAS',
     file: 'nicol.webp',
+    how: 'First to win their last three league games alone, each with a different commander.',
     missive: {
       title: 'Unlocked: NICOL BOLAS',
       message: 'Three wins in a row, with three different commanders. Nobody ruled the table like this before you, so this icon is yours alone. Choose it on your account page.',
@@ -402,6 +438,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'emrakul',
     label: 'IMPRISONED IN THE MOON',
     file: 'emrakul.webp',
+    how: 'First to put their own Imprisoned in the Moon onto the battlefield at the Commander table.',
     missive: {
       title: 'Unlocked: IMPRISONED IN THE MOON',
       message: 'You locked something away in the moon. Nobody did it before you, so this icon is yours alone. Choose it on your account page.',
@@ -413,6 +450,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'garruk',
     label: 'APEX PREDATOR',
     file: 'garruk.webp',
+    how: 'First whose commander dealt 77 commander damage in total over the league\'s Commander table games.',
     missive: {
       title: 'Unlocked: APEX PREDATOR',
       message: 'Your commander has dealt 77 commander damage over your games. Nobody hunted like this before you, so this icon is yours alone. Choose it on your account page.',
@@ -424,6 +462,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'edgar',
     label: 'EDGAR MARKOV THE FIRST VAMPIRE',
     file: 'edgar.webp',
+    how: 'First to get one of their own commanders onto the battlefield as a Vampire creature.',
     missive: {
       title: 'Unlocked: EDGAR MARKOV THE FIRST VAMPIRE',
       message: 'Your Vampire commander rose onto the battlefield, the first of its kind in the league. This icon is yours alone. Choose it on your account page.',
@@ -435,6 +474,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'sorin',
     label: 'SORIN MARKOV',
     file: 'sorin.webp',
+    how: 'First to move a commander straight from the graveyard onto the battlefield at the Commander table.',
     missive: {
       title: 'Unlocked: SORIN MARKOV',
       message: 'You brought a commander back from the graveyard onto the battlefield. Nobody raised one before you, so this icon is yours alone. Choose it on your account page.',
@@ -446,6 +486,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'karn',
     label: 'KARN',
     file: 'karn.webp',
+    how: 'First to exile their own commander themselves at the Commander table.',
     missive: {
       title: 'Unlocked: KARN',
       message: 'You sent your own commander into exile, on purpose. Nobody walked away like this before you, so this icon is yours alone. Choose it on your account page.',
@@ -457,6 +498,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'aminatou',
     label: 'THE FATE SHIFTER',
     file: 'aminatou.webp',
+    how: 'First to have 21 different cards of theirs in their scry zone in one Commander table game.',
     missive: {
       title: 'Unlocked: THE FATE SHIFTER',
       message: 'Twenty-one different cards passed through your scry zone in a single game. Nobody shifted fate like this before you, so this icon is yours alone. Choose it on your account page.',
@@ -468,6 +510,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'atraxa',
     label: 'GRAND UNIFIER',
     file: 'atraxa.webp',
+    how: 'First to win alone with 3 different commanders in three-player games and 4 different commanders in four-player games.',
     missive: {
       title: 'Unlocked: GRAND UNIFIER',
       message: 'Three commanders who won at a table of three, four who won at a table of four. Nobody unified the league like this before you, so this icon is yours alone. Choose it on your account page.',
@@ -479,6 +522,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'fortytwo',
     label: 'FORTY-TWO',
     file: '42.webp',
+    how: 'First to play their 42nd league game.',
     missive: {
       title: 'Unlocked: FORTY-TWO',
       message: 'Your 42nd game. The answer to life, the universe and everything, and nobody got there before you, so this icon is yours alone. Choose it on your account page.',
@@ -490,6 +534,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'elesh',
     label: 'ALL WILL BE ONE',
     file: 'elesh.webp',
+    how: 'First to eliminate every other active league member at least once with one and the same commander.',
     missive: {
       title: 'Unlocked: ALL WILL BE ONE',
       message: 'With a single commander, you have eliminated every other member of the league. Nobody made them all one before you, so this icon is yours alone. Choose it on your account page.',
@@ -500,6 +545,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'krenko',
     label: 'MOB BOSS',
     file: 'krenko.webp',
+    how: 'First to create 100 or more tokens in one Commander table game, won or not.',
     missive: {
       title: 'Unlocked: MOB BOSS',
       message: 'A hundred tokens or more in a single game. Nobody ran a mob this big before you, so this icon is yours alone. Choose it on your account page.',
@@ -511,6 +557,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'squee',
     label: 'THE IMMORTAL',
     file: 'squee.webp',
+    how: 'First whose commanders went back to the command zone 101 times over the league\'s Commander table games.',
     missive: {
       title: 'Unlocked: THE IMMORTAL',
       message: 'Your commanders have gone back to the command zone 101 times, and kept coming back. Nobody refused to stay dead like this before you, so this icon is yours alone. Choose it on your account page.',
@@ -522,6 +569,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'sidisi',
     label: 'ROTTEN SULTAI',
     file: 'sidisi.webp',
+    how: 'First to have 70 or more of their cards in their graveyard at once while playing a blue, black and/or green commander.',
     missive: {
       title: 'Unlocked: ROTTEN SULTAI',
       message: 'Seventy cards rotting in your graveyard, and a commander who loves it. Nobody let it pile up like this before you, so this icon is yours alone. Choose it on your account page.',
@@ -533,6 +581,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'gisa',
     label: 'GHOUL CALLER',
     file: 'gisa.webp',
+    how: 'First to have 14 Zombie creatures on their battlefield at once, tokens included.',
     missive: {
       title: 'Unlocked: GHOUL CALLER',
       message: 'Fourteen Zombies shambling across your battlefield. Nobody called up a horde like this before you, so this icon is yours alone. Choose it on your account page.',
@@ -544,6 +593,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'bria',
     label: 'BLOOMBURROW',
     file: 'bria.webp',
+    how: 'First to win a game alone with a Raccoon, Rat, Otter, Mouse, Bird, Bat or Frog creature as commander.',
     missive: {
       title: 'Unlocked: BLOOMBURROW',
       message: 'A small critter at the head of your deck, and the game is yours. Nobody won with one of the Valley\'s folk before you, so this icon is yours alone. Choose it on your account page.',
@@ -554,6 +604,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'ygra',
     label: 'EATER OF ALL',
     file: 'ygra.webp',
+    how: 'First to make a Food token during a Commander table game.',
     missive: {
       title: 'Unlocked: EATER OF ALL',
       message: 'You made the league\'s first Food. Somewhere, something very large is already hungry. Nobody cooked one up before you, so this icon is yours alone. Choose it on your account page.',
@@ -565,6 +616,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'sparkles',
     label: 'IT SPARKLES',
     file: 'sparkles.webp',
+    how: 'First to have one of their own foil creature cards face up on their own battlefield.',
     missive: {
       title: 'Unlocked: IT SPARKLES',
       message: 'A foil creature on your battlefield, catching the light for the whole table. Nobody let one shine before you, so this icon is yours alone. Choose it on your account page.',
@@ -575,6 +627,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'pony',
     label: 'MY LITTLE PONY',
     file: 'pony.webp',
+    how: 'First to have a Horse creature on their battlefield, tokens included.',
     missive: {
       title: 'Unlocked: MY LITTLE PONY',
       message: 'A Horse trotted onto your battlefield, and friendship is magic. Nobody saddled one up before you, so this icon is yours alone. Choose it on your account page.',
@@ -585,6 +638,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'jeff',
     label: 'LIFE FINDS A WAY',
     file: 'jeff.webp',
+    how: 'First to put a Dinosaur creature card (no token) onto their battlefield.',
     missive: {
       title: 'Unlocked: LIFE FINDS A WAY',
       message: 'A Dinosaur walks your battlefield again. Nobody brought one back before you, so this icon is yours alone. Choose it on your account page.',
@@ -595,6 +649,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'fullmoon',
     label: 'FULLMOON',
     file: 'fullmoon.webp',
+    how: 'First to have a Werewolf creature on their battlefield, tokens included.',
     missive: {
       title: 'Unlocked: FULLMOON',
       message: 'The moon is full and a Werewolf prowls your battlefield. Nobody heard the howl before you, so this icon is yours alone. Choose it on your account page.',
@@ -605,6 +660,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'gitrog',
     label: 'THE GITROG MONSTER',
     file: 'gitrog.webp',
+    how: 'First to have 18 land cards in their graveyard at once.',
     missive: {
       title: 'Unlocked: THE GITROG MONSTER',
       message: 'Eighteen lands sinking into your graveyard, and something in the swamp is pleased. Nobody fed it like this before you, so this icon is yours alone. Choose it on your account page.',
@@ -616,6 +672,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'colossal',
     label: 'COLOSSAL DREADMAW',
     file: 'colossal.webp',
+    how: 'First to win a Commander table game alone with their own Colossal Dreadmaw on the battlefield.',
     missive: {
       title: 'Unlocked: COLOSSAL DREADMAW',
       message: 'Six mana, a 6/6 with trample, and the win. Nobody stomped to victory with the Dreadmaw before you, so this icon is yours alone. Choose it on your account page.',
@@ -627,6 +684,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'leo',
     label: 'FINALLY',
     file: 'leo.webp',
+    how: 'First to win a game alone with a commander they had already finished 2nd with at least 8 times.',
     missive: {
       title: 'Unlocked: FINALLY',
       message: 'Second place, again and again and again, and now the win. Nobody waited this long for it before you, so this icon is yours alone. Choose it on your account page.',
@@ -638,6 +696,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'travolta',
     label: 'WHERE IS EVERYBODY?',
     file: 'travolta.webp',
+    how: 'First to be the only seated player still connected to a running table after the others dropped out.',
     missive: {
       title: 'Unlocked: WHERE IS EVERYBODY?',
       message: 'You looked up from your cards and the table was empty. Nobody was left all alone like this before you, so this icon is yours alone. Choose it on your account page.',
@@ -649,6 +708,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'chrome',
     label: 'NO INTERNET',
     file: 'chrome.webp',
+    how: 'First to lose their connection to a running table and be admitted back to it while the game still ran.',
     missive: {
       title: 'Unlocked: NO INTERNET',
       message: 'Your connection dropped mid-game, and you found your way back to the table. Nobody came back from the dinosaur screen before you, so this icon is yours alone. Choose it on your account page.',
@@ -660,6 +720,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'hackerman',
     label: 'HACKERMAN',
     file: 'hackerman.webp',
+    how: 'First to open the browser\'s developer tools with a keyboard shortcut while in the app.',
     missive: {
       title: 'Unlocked: HACKERMAN',
       message: 'You opened the developer tools. I\'m in. Nobody hacked the mainframe before you, so this icon is yours alone. Choose it on your account page.',
@@ -671,6 +732,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'nedry',
     label: 'YOU DIDN\'T SAY THE MAGIC WORD',
     file: 'nedry.webp',
+    how: 'First to send a "@remind: trade" to another player who still had something to do in a trade with them.',
     missive: {
       title: 'Unlocked: YOU DIDN\'T SAY THE MAGIC WORD',
       message: 'Ah ah ah! You reminded someone of the trade they still owe you. Nobody nagged like this before you, so this icon is yours alone. Choose it on your account page.',
@@ -682,6 +744,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'glados',
     label: 'THERE IS NO CAKE',
     file: 'glados.webp',
+    how: 'First to click the cake that appears in the top menu on about 1 in 200 page loads.',
     missive: {
       title: 'Unlocked: THERE IS NO CAKE',
       message: 'You found the cake. The cake was a lie, but this icon is not: nobody reached it before you, and it will never be served again. Choose it on your account page.',
@@ -693,6 +756,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'sauron',
     label: 'ALWAYS WATCHING',
     file: 'sauron.webp',
+    how: 'First to open the profiles of all other active players in one browser tab without the app going into the background in between.',
     missive: {
       title: 'Unlocked: ALWAYS WATCHING',
       message: 'Every profile in the league, one after another, and your eye never left the screen. Nobody watched over all of them before you, so this icon is yours alone. Choose it on your account page.',
@@ -704,6 +768,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'jackson',
     label: 'I\'M JUST HERE FOR THE DRAMA',
     file: 'jackson.webp',
+    how: 'First to watch a Commander table game as a spectator for at least 90% of its duration.',
     missive: {
       title: 'Unlocked: I\'M JUST HERE FOR THE DRAMA',
       message: 'You watched a whole game from the stands, popcorn in hand. Nobody enjoyed the show like this before you, so this icon is yours alone. Choose it on your account page.',
@@ -715,6 +780,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'leo_2',
     label: 'THAT\'S ME',
     file: 'leo_2.webp',
+    how: 'First to click their own name in the dashboard\'s table while leading the league alone.',
     missive: {
       title: 'Unlocked: THAT\'S ME',
       message: 'First place, and you just had to point at it. Nobody raised a glass to themselves like this before you, so this icon is yours alone. Choose it on your account page.',
@@ -726,6 +792,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'el',
     label: 'THAT\'S INTERESTING...',
     file: 'el.webp',
+    how: 'First to be seen looking at the app between 04:00 and 04:59 German time.',
     missive: {
       title: 'Unlocked: THAT\'S INTERESTING...',
       message: 'Four in the morning, and you are looking at the league. Nobody was up this early (or this late) before you, so this icon is yours alone. Choose it on your account page.',
@@ -737,6 +804,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'laura',
     label: 'SUB PAGE RAIDER',
     file: 'laura.webp',
+    how: 'First to open every player page of the app, across as many visits as it takes.',
     missive: {
       title: 'Unlocked: SUB PAGE RAIDER',
       message: 'Every page of the app explored, no corner left unturned. Nobody raided them all before you, so this icon is yours alone. Choose it on your account page.',
@@ -747,9 +815,603 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     id: 'mellon',
     label: 'SPEAK FRIEND AND ENTER',
     file: 'mellon.webp',
+    how: 'First to type the word "mellon" in a chat message.',
     missive: {
       title: 'Unlocked: SPEAK FRIEND AND ENTER',
       message: 'You said friend, and the doors opened. Nobody spoke the word before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // LORD OF TERROR (server/utils/gameUnlocks): the first player to have put their 666th card into
+  // their graveyard, over the league's table games.
+  diablo: {
+    id: 'diablo',
+    label: 'LORD OF TERROR',
+    file: 'diablo.webp',
+    how: 'First to put 666 of their own cards (no tokens) into their graveyard over the league\'s Commander table games, milled ones too.',
+    missive: {
+      title: 'Unlocked: LORD OF TERROR',
+      message: 'Six hundred and sixty-six cards sent to your graveyard. Nobody fed the burning hells like this before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // BEETLEJUICE, BEETLEJUICE, BEETLEJUICE (server/utils/beetlejuice): the first player to write it in
+  // three messages in a row in one chat.
+  beetlejuice: {
+    id: 'beetlejuice',
+    label: 'BEETLEJUICE, BEETLEJUICE, BEETLEJUICE',
+    file: 'beetlejuice.webp',
+    how: 'First to write three chat messages in a row, each containing "beetlejuice", with nobody else writing in between.',
+    missive: {
+      title: 'Unlocked: BEETLEJUICE, BEETLEJUICE, BEETLEJUICE',
+      message: 'You said it three times, and now he is out. Nobody called him up before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // HELLO THERE, GENERAL KENOBI (server/utils/kenobi): the first player to answer "general kenobi" to
+  // another player's "hello there" in a chat.
+  grievous: {
+    id: 'grievous',
+    label: 'HELLO THERE, GENERAL KENOBI',
+    file: 'grievous.webp',
+    how: 'First to answer another player\'s "hello there" in a chat with "general kenobi" as the very next message.',
+    missive: {
+      title: 'Unlocked: HELLO THERE, GENERAL KENOBI',
+      message: 'You are a bold one. Nobody gave the proper answer before you, so this icon is a fine addition to your collection, and yours alone. Choose it on your account page.',
+    },
+  },
+  // I'M DOING MY PART (server/utils/ticketUnlocks): the first player to report a bug as a ticket.
+  starshiptroopers: {
+    id: 'starshiptroopers',
+    label: 'I\'M DOING MY PART',
+    file: 'starshiptroopers.webp',
+    how: 'First to file a ticket in the Bug category.',
+    missive: {
+      title: 'Unlocked: I\'M DOING MY PART',
+      message: 'You reported a bug. Service guarantees citizenship! Nobody fought the bugs before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // GRAND ARBITER AUGUSTIN IV (server/utils/ticketUnlocks): the first player to have filed 10 tickets.
+  arbiter: {
+    id: 'arbiter',
+    label: 'GRAND ARBITER AUGUSTIN IV',
+    file: 'arbiter.webp',
+    how: 'First to file 10 tickets of their own, in any category, during the league.',
+    missive: {
+      title: 'Unlocked: GRAND ARBITER AUGUSTIN IV',
+      message: 'Ten tickets filed, every one of them a matter for the council. Nobody petitioned the admins like this before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // HEARTHSTONE (components/UI/CardpoolShortcut, server/api/unlocks/hearthstone.post.ts): the first
+  // player to hold Space and be taken home to their cardpool.
+  hearthstone: {
+    id: 'hearthstone',
+    label: 'HEARTHSTONE',
+    file: 'hearthstone.webp',
+    how: 'First to hold Space to jump to their own cardpool.',
+    missive: {
+      title: 'Unlocked: HEARTHSTONE',
+      message: 'You held Space, the stone glowed, and you were home with your cards. Nobody used it before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // I AM THE NIGHT (server/utils/earlyBird): the first player to look at the app between 3:00 and
+  // 3:03 am, German time.
+  batman: {
+    id: 'batman',
+    label: 'I AM THE NIGHT',
+    file: 'batman.webp',
+    how: 'First to be seen looking at the app between 03:00 and 03:02 German time.',
+    missive: {
+      title: 'Unlocked: I AM THE NIGHT',
+      message: 'Three in the morning, and the city sleeps while you watch over the league. Nobody kept this vigil before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // AN OFFER YOU CAN'T REFUSE (server/api/trades/offer.post.ts): the first player to open a trade with
+  // "Offer to …" on a card in their cardpool.
+  offer: {
+    id: 'offer',
+    label: 'AN OFFER YOU CAN\'T REFUSE',
+    file: 'offer.webp',
+    how: 'First to open a new trade with "Offer to ..." on a card in their own cardpool.',
+    missive: {
+      title: 'Unlocked: AN OFFER YOU CAN\'T REFUSE',
+      message: 'You made them an offer straight from your cardpool. Nobody did business like this before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // CAST AWAY (server/utils/castAway): the first player to move one of their basic Islands from their
+  // battlefield into their graveyard during a game.
+  wilson: {
+    id: 'wilson',
+    label: 'CAST AWAY',
+    file: 'wilson.webp',
+    how: 'First to move one of their own basic Islands from their battlefield into their graveyard at the Commander table.',
+    missive: {
+      title: 'Unlocked: CAST AWAY',
+      message: 'You left your Island behind. WILSON! Nobody abandoned an island like this before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // DON'T FEED THEM AFTER MIDNIGHT (server/utils/gremlin): the first player to buy a Looster between
+  // 0:00 and 0:05, German time.
+  gremlin: {
+    id: 'gremlin',
+    label: 'DON\'T FEED THEM AFTER MIDNIGHT',
+    file: 'gremlin.webp',
+    how: 'First to register their own Looster in the app between 00:00 and 00:04 German time.',
+    missive: {
+      title: 'Unlocked: DON\'T FEED THEM AFTER MIDNIGHT',
+      message: 'A Looster, bought just after midnight. You were warned. Nobody broke the rule before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // STILL HERE? (server/utils/stillHere): the first player to stay in the app for 3 hours, away for at
+  // most 1 hour of it.
+  stillhere: {
+    id: 'stillhere',
+    label: 'STILL HERE?',
+    file: '8h.webp',
+    how: 'First to stay connected to the app for 3 hours in one stretch, away from the screen for at most 1 hour of it.',
+    missive: {
+      title: 'Unlocked: STILL HERE?',
+      message: 'Three hours in the app, and you barely looked away. Nobody stayed this long before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // GANGBANG STYLE? (pages/play/table/[id], server/api/unlocks/gangban.post.ts): the first player to
+  // zoom their hand at a game table to the largest size.
+  gangban: {
+    id: 'gangban',
+    label: 'GANGBANG STYLE?',
+    file: 'gangban.webp',
+    how: 'First to zoom their hand at a Commander table all the way up to the largest size with the mouse wheel.',
+    missive: {
+      title: 'Unlocked: GANGBANG STYLE?',
+      message: 'Your hand, zoomed all the way up. Big cards, big moves. Nobody went this large before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // ARE YOU LOST TOO? (server/utils/fblthp): the first player to click Fblthp, who hides on the back
+  // of a card flipped face down 1 time in 200.
+  fblthp: {
+    id: 'fblthp',
+    label: 'ARE YOU LOST TOO?',
+    file: 'fblthp.webp',
+    how: 'First to click Fblthp, who sometimes hides on the back of a card that is turned face down at the Commander table.',
+    missive: {
+      title: 'Unlocked: ARE YOU LOST TOO?',
+      message: 'You found Fblthp hiding on the back of a card. He was lost; now he is yours. Nobody caught him before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // PERFECTLY BALANCED (components/players/CardpoolPanel, server/api/unlocks/thanos.post.ts): the first
+  // player to set a cardpool's card size slider to exactly its middle.
+  thanos: {
+    id: 'thanos',
+    label: 'PERFECTLY BALANCED',
+    file: 'thanos.webp',
+    how: 'First to set the cardpool\'s card size slider to exactly the middle.',
+    missive: {
+      title: 'Unlocked: PERFECTLY BALANCED',
+      message: 'The card size slider at exactly half. Perfectly balanced, as all things should be. Nobody found the middle before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // DOVIN BAAN (pages/rules/index, server/api/unlocks/dovin.post.ts): the first player to scroll to the
+  // bottom of the rules.
+  dovin: {
+    id: 'dovin',
+    label: 'DOVIN BAAN',
+    file: 'dovin.webp',
+    how: 'First to scroll the rules page all the way to the bottom.',
+    missive: {
+      title: 'Unlocked: DOVIN BAAN',
+      message: 'You read the rules all the way to the end, every clause of them. Nobody studied them like this before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // MASTER ARTIFICER: more than 100 different artifacts in the cardpool, checked whenever it gains
+  // cards (server/utils/urza).
+  urza: {
+    id: 'urza',
+    label: 'MASTER ARTIFICER',
+    file: 'urza.webp',
+    how: 'First to have more than 100 different artifacts in their cardpool.',
+    missive: {
+      title: 'Unlocked: MASTER ARTIFICER',
+      message: 'More than 100 different artifacts in your cardpool. Urza would be proud, or at least slightly less disappointed. Nobody built a workshop like yours before, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // THE APOCOLLAPSE: "Dismiss all" cleared more than 10 open missives at once
+  // (components/UI/Notifications → server/api/unlocks/sheoldred).
+  sheoldred: {
+    id: 'sheoldred',
+    label: 'THE APOCOLLAPSE',
+    file: 'sheoldred.webp',
+    how: 'First to dismiss more than 10 open missives at once.',
+    missive: {
+      title: 'Unlocked: THE APOCOLLAPSE',
+      message: 'More than ten missives, wiped out with one click. Nobody brought the end of all messages before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // THE DARK WANDERER: 1,000,000 pixels of cards dragged across your own battlefield, over your
+  // recorded league table games (server/utils/wanderer, game rule in server/utils/gameUnlocks).
+  wanderer: {
+    id: 'wanderer',
+    label: 'THE DARK WANDERER',
+    file: 'wanderer.webp',
+    how: 'First to drag cards across their own battlefield for 1,000,000 pixels (about 265 meters).',
+    missive: {
+      title: 'Unlocked: THE DARK WANDERER',
+      message: 'A million pixels of cards dragged across your battlefield: about 265 meters of restless wandering. Nobody walked that far before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // DO YOU HAVE BANANA? (components/scanner/CardScanner, server/api/unlocks/ragavan.post.ts): the first
+  // player to scan Replicator, Star Trek (TRK) #391, with the card scanner.
+  ragavan: {
+    id: 'ragavan',
+    label: 'DO YOU HAVE BANANA?',
+    file: 'ragavan.webp',
+    how: 'First to scan Replicator (Star Trek, no. 391) with the card scanner.',
+    missive: {
+      title: 'Unlocked: DO YOU HAVE BANANA?',
+      message: 'You scanned the Replicator. Banana, please. Nobody fed it to the scanner before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // NORIN THE WARY: your own commander from the command zone onto the battlefield and back within
+  // 10 seconds; handed out right away (server/utils/norin, from moveCard in server/utils/playTable).
+  norin: {
+    id: 'norin',
+    label: 'NORIN THE WARY',
+    file: 'norin.webp',
+    how: 'First to send their commander onto the battlefield and back to the command zone within 10 seconds.',
+    missive: {
+      title: 'Unlocked: NORIN THE WARY',
+      message: 'Your commander took one look at the battlefield and fled back to the command zone. Nobody was that wary before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // WE ALL FLOAT DOWN HERE: the red balloon over the footer at the end of the whole game list
+  // (30+ games) clicked (components/games/GameListBalloon → server/api/unlocks/pennywise).
+  pennywise: {
+    id: 'pennywise',
+    label: 'WE ALL FLOAT DOWN HERE',
+    file: 'pennywise.webp',
+    how: 'First to find the balloon at the end of the game list.',
+    missive: {
+      title: 'Unlocked: WE ALL FLOAT DOWN HERE',
+      message: 'You scrolled all the way down and took the red balloon. They all float down here, and now you do too. Nobody reached for it before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // ARE WE THE BADDIES?: a game changer put into a deck in the deck builder (server/utils/hans,
+  // from PUT /api/players/<name>/decklists).
+  hans: {
+    id: 'hans',
+    label: 'ARE WE THE BADDIES?',
+    file: 'hans.webp',
+    how: 'First to put a game changer into a deck in the deck builder.',
+    missive: {
+      title: 'Unlocked: ARE WE THE BADDIES?',
+      message: 'You put a game changer into your deck. Have you looked at your card choices lately? Nobody went there before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // INSUFFICIENT FUNDS: opened the shop with 1 to 10 L-Points (pages/shop → server/api/unlocks/cat).
+  cat: {
+    id: 'cat',
+    label: 'INSUFFICIENT FUNDS',
+    file: 'cat.webp',
+    how: 'First to open the shop with only 1 to 10 L-Points left.',
+    missive: {
+      title: 'Unlocked: INSUFFICIENT FUNDS',
+      message: 'You walked into the shop with barely any L-Points in your pocket. Window shopping counts too. Nobody was this broke at the counter before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // Myspace Tom (utils/tom, server/utils/tom): the first player online after midnight finds him
+  // in their players widget; accepting his friend request in the chat unlocks him.
+  tom: {
+    id: 'tom',
+    label: 'Myspace Tom',
+    file: 'tom.webp',
+    how: 'First to accept Myspace Tom\'s friend request in the chat, after finding him in the players widget as the first one online after midnight.',
+    missive: {
+      title: 'Unlocked: Myspace Tom',
+      message: 'You and Tom are friends now. His icon is yours alone, choose it on your account page. From now on Tom keeps you company in the chat.',
+    },
+  },
+  // To Boldly Go (server/utils/trek checkTrekBoosters): the first player to open a Star Trek
+  // (TRK) booster, as a Looster or in their starting display.
+  trek_1: {
+    id: 'trek_1',
+    label: 'To Boldly Go',
+    file: 'trek_1.webp',
+    how: 'First to open a Star Trek booster during the league, as a Looster or in the starting display.',
+    missive: {
+      title: 'Unlocked: To Boldly Go',
+      message: 'You opened the league\'s first Star Trek booster, going where no player has gone before. This icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // DEMONIC TUTOR: the first player to receive a card off their wantlist in a trade; when one trade
+  // does it for two players at once, the second gets demonic_2 (server/utils/tradeUnlocks).
+  demonic: {
+    id: 'demonic',
+    label: 'DEMONIC TUTOR',
+    file: 'demonic.webp',
+    how: 'First to receive a card from their wantlist in a trade.',
+    missive: {
+      title: 'Unlocked: DEMONIC TUTOR',
+      message: 'A card off your wantlist landed in your cardpool. Search your library for a card and put it into your hand, the friendly way. Nobody tutored before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  demonic_2: {
+    id: 'demonic_2',
+    label: 'DEMONIC TUTOR',
+    file: 'demonic_2.webp',
+    how: 'Receive a card from your wantlist in the same trade as the first one to do so.',
+    missive: {
+      title: 'Unlocked: DEMONIC TUTOR',
+      message: 'You and your trading partner both got a card off your wantlists in the same trade, and the demon could not pick just one of you. This second tutor is yours alone. Choose it on your account page.',
+    },
+  },
+  // IS THIS A MAGIC CARD?: the card scanner (sweep mode) sees one card for 7 s and cannot read it
+  // (utils/scanner/unreadCard in components/scanner/CardScanner → server/api/unlocks/gavin).
+  gavin: {
+    id: 'gavin',
+    label: 'IS THIS A MAGIC CARD?',
+    file: 'gavin.webp',
+    how: 'First to hold a card under the scanner for 7 seconds without it being recognized.',
+    missive: {
+      title: 'Unlocked: IS THIS A MAGIC CARD?',
+      message: 'Seven seconds under the scanner and it still had no idea what you were showing it. Nobody stumped it like that before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // VAMPIRIC TUTOR: a card off your wantlist received in a trade where you gave L-Points and no
+  // cards (server/utils/tradeUnlocks).
+  vampiric: {
+    id: 'vampiric',
+    label: 'VAMPIRIC TUTOR',
+    file: 'vampiric.webp',
+    how: 'First to get a card from their wantlist in a trade, paying with nothing but L-Points.',
+    missive: {
+      title: 'Unlocked: VAMPIRIC TUTOR',
+      message: 'A card off your wantlist, paid for in L-Points and nothing else. It cost you, but you got exactly what you searched for. Nobody bought their way to it before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // LEEEEEROY JENKIIIINS!: the game's first player at 0 life before round 6 (table note,
+  // server/utils/leeroy; handed out when the game is recorded).
+  leeroy: {
+    id: 'leeroy',
+    label: 'LEEEEEROY JENKIIIINS!',
+    file: 'leeroy.webp',
+    how: 'First to take the first turn of a game and be at 0 life before turn 6.',
+    missive: {
+      title: 'Unlocked: LEEEEEROY JENKIIIINS!',
+      message: 'You went first, charged in, and were at zero life before turn 6. At least you have chicken. Nobody rushed in like that before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // FOR THE HORDE!: a red commander (its color identity includes red) eliminated a blue one; the best
+  // placed of several in one game (game rule in server/utils/gameUnlocks).
+  sylvanas: {
+    id: 'sylvanas',
+    label: 'FOR THE HORDE!',
+    file: 'sylvanas.webp',
+    how: 'First to eliminate a player with a blue commander while playing a red one.',
+    missive: {
+      title: 'Unlocked: FOR THE HORDE!',
+      message: 'Your red commander ran a blue one off the table. The Alliance will remember this. Nobody led the Horde to that before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // ANDUIN WRYNN: your own mono-white commander played from the command zone (table note,
+  // server/utils/wrynn; handed out when the game is recorded).
+  wrynn: {
+    id: 'wrynn',
+    label: 'ANDUIN WRYNN',
+    file: 'wrynn.webp',
+    how: 'First to play a mono-white commander from the command zone.',
+    missive: {
+      title: 'Unlocked: ANDUIN WRYNN',
+      message: 'A mono-white commander, played from the command zone. For the Alliance! Nobody led with the Light before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // POT OF GREED: 1000 cards drawn over the league's table games (game rule in server/utils/gameUnlocks).
+  greed: {
+    id: 'greed',
+    label: 'POT OF GREED',
+    file: 'greed.webp',
+    how: 'First to draw 1000 cards over their league games.',
+    missive: {
+      title: 'Unlocked: POT OF GREED',
+      message: 'Your thousandth card drawn. What does it do? It lets you draw two more cards, probably. Nobody drew that deep before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // THE ONE RING: the card scanner is sure of a printing worth more than 50 € (Cardmarket's trend
+  // price as Scryfall has it; components/scanner/CardScanner → server/api/unlocks/scanned).
+  ring: {
+    id: 'ring',
+    label: 'THE ONE RING',
+    file: 'ring.webp',
+    how: 'First to scan a card worth more than 50 €.',
+    missive: {
+      title: 'Unlocked: THE ONE RING',
+      message: 'You scanned a card worth more than 50 €. My precious. Nobody held one under the scanner before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // TIME IS MONEY, MY FRIEND: your quick trade (@trade in the chat) accepted and completed
+  // (server/utils/quickTrades → server/utils/tradeUnlocks).
+  money: {
+    id: 'money',
+    label: 'TIME IS MONEY, MY FRIEND',
+    file: 'money.webp',
+    how: 'First to offer a quick trade with @trade in the chat that gets accepted.',
+    missive: {
+      title: 'Unlocked: TIME IS MONEY, MY FRIEND',
+      message: 'You offered a quick trade in the chat, and the deal went through. No haggling, no waiting. Nobody closed one that fast before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // ARBEIT, ARBEIT: "@tasks" in a chat with more than 10 open tasks of your own, not as an admin
+  // (server/utils/peon, from GET /api/tasks?command=tasks).
+  peon: {
+    id: 'peon',
+    label: 'ARBEIT, ARBEIT',
+    file: 'peon.webp',
+    how: 'First to ask for their tasks in the chat with more than 10 of them open.',
+    missive: {
+      title: 'Unlocked: ARBEIT, ARBEIT',
+      message: 'More than ten open tasks on your list. Work, work. Nobody had that much to do before you, so this icon is yours alone. Choose it on your account page, then maybe get to those tasks.',
+    },
+  },
+  // BY FIRE BE PURGED!: every other player eliminated by you, playing a mono-red commander
+  // (game rule in server/utils/gameUnlocks).
+  ragnaros: {
+    id: 'ragnaros',
+    label: 'BY FIRE BE PURGED!',
+    file: 'ragnaros.webp',
+    how: 'First to eliminate every other player at the table with a mono-red commander.',
+    missive: {
+      title: 'Unlocked: BY FIRE BE PURGED!',
+      message: 'Every other player at the table, eliminated by you and your mono-red commander. Too soon, you have awakened me! Nobody burned down a whole table before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // THIS IS SPARTA!: 300 cards scanned and saved with the card scanner, over all scans
+  // (components/scanner/CardScanner → server/api/unlocks/sparta). Not '300': an id that looks like a
+  // number would sort first among the registry's keys.
+  sparta: {
+    id: 'sparta',
+    label: 'THIS IS SPARTA!',
+    file: '300.webp',
+    how: 'First to scan 300 cards with the card scanner.',
+    missive: {
+      title: 'Unlocked: THIS IS SPARTA!',
+      message: 'Three hundred cards through the scanner. Tonight, we dine in the cardpool! Nobody held the line that long before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // THE GREAT ARCHIVE: the first to finish their starting display, every card of it in the cardpool
+  // (server/utils/tamiyo, from server/utils/cardSources).
+  tamiyo: {
+    id: 'tamiyo',
+    label: 'THE GREAT ARCHIVE',
+    file: 'tamiyo.webp',
+    how: 'First to finish adding their starting display to the cardpool.',
+    missive: {
+      title: 'Unlocked: THE GREAT ARCHIVE',
+      message: 'Your whole starting display is in your cardpool, every card catalogued. Tamiyo would add it to her journal. Nobody finished their archive before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // IT'S DONE. IT'S OVER NOW.: the last active player to finish their starting display
+  // (server/utils/tamiyo, from server/utils/cardSources).
+  frodo: {
+    id: 'frodo',
+    label: 'IT\'S DONE. IT\'S OVER NOW.',
+    file: 'frodo.webp',
+    how: 'Be the last active player to finish adding their starting display.',
+    missive: {
+      title: 'Unlocked: IT\'S DONE. IT\'S OVER NOW.',
+      message: 'The last starting display of the league is in, and it was yours. A long road, but you carried it all the way. Nobody else could be last, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // ORANGE IS THE NEW GOLD: the card scanner is sure of a mythic rare printing
+  // (components/scanner/CardScanner → server/api/unlocks/scanned).
+  lotus: {
+    id: 'lotus',
+    label: 'ORANGE IS THE NEW GOLD',
+    file: 'lotus.webp',
+    how: 'First to scan a mythic rare card with the card scanner.',
+    missive: {
+      title: 'Unlocked: ORANGE IS THE NEW GOLD',
+      message: 'An orange set symbol under your scanner: a mythic rare. Nobody scanned one before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // A LEGEND IS BORN: the card scanner is sure of a legendary creature
+  // (components/scanner/CardScanner → server/api/unlocks/scanned).
+  sisay: {
+    id: 'sisay',
+    label: 'A LEGEND IS BORN',
+    file: 'sisay.webp',
+    how: 'First to scan a legendary creature with the card scanner.',
+    missive: {
+      title: 'Unlocked: A LEGEND IS BORN',
+      message: 'A legendary creature under your scanner. Every legend starts somewhere, and yours started here. Nobody scanned one before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // DEJA VU: the card scanner is sure of a rare (or higher) the player owns already
+  // (components/scanner/CardScanner → server/api/unlocks/scanned).
+  spiderman: {
+    id: 'spiderman',
+    label: 'DEJA VU',
+    file: 'spiderman.webp',
+    how: 'First to scan a rare card they already own with the card scanner.',
+    missive: {
+      title: 'Unlocked: DEJA VU',
+      message: 'You scanned a rare that is already in your cardpool. Wait, haven\'t we been here before? Nobody saw double before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // MOTHER OF DRAGONS: three different Dragon creatures with a mythic rare copy in your cardpool,
+  // checked whenever it gains cards (server/utils/urza).
+  mother: {
+    id: 'mother',
+    label: 'MOTHER OF DRAGONS',
+    file: 'mother.webp',
+    how: 'First to own three different mythic Dragon creatures.',
+    missive: {
+      title: 'Unlocked: MOTHER OF DRAGONS',
+      message: 'Three different mythic dragons in your cardpool. Dracarys! Nobody raised a brood like that before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // TOSS A COIN TO YOUR WITCHER: a creature with printed power 10 or more scanned into your cardpool
+  // (server/utils/geralt, from POST /api/players/<name>/cardpool/scan).
+  geralt: {
+    id: 'geralt',
+    label: 'TOSS A COIN TO YOUR WITCHER',
+    file: 'geralt.webp',
+    how: 'First to scan a creature with power 10 or more into their cardpool.',
+    missive: {
+      title: 'Unlocked: TOSS A COIN TO YOUR WITCHER',
+      message: 'A monster with power 10 or more, scanned straight into your cardpool. Hmm. Nobody brought in a beast like that before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // FORGED IN PERFECTION: "End deck building" on a legal deck (components/players/CardpoolPanel →
+  // server/api/unlocks/masterpiece, checked by server/utils/playDecks isDeckLegal).
+  masterpiece: {
+    id: 'masterpiece',
+    label: 'FORGED IN PERFECTION',
+    file: 'masterpiece.webp',
+    how: 'First to end deck building with a legal deck.',
+    missive: {
+      title: 'Unlocked: FORGED IN PERFECTION',
+      message: 'You finished building a deck, and every card of it is legal. A masterpiece, ready for the table. Nobody forged one before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // I AM PREPARED: first player online on the league's first day (server/utils/illidan).
+  illidan: {
+    id: 'illidan',
+    label: 'I AM PREPARED',
+    file: 'illidan.webp',
+    how: 'First to be online on the first day of the league.',
+    missive: {
+      title: 'Unlocked: I AM PREPARED',
+      message: 'The league opened its gates today, and you were already waiting. Nobody was online before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // LISTEN!: first player to allow push notifications on a phone or browser (server/utils/navi).
+  navi: {
+    id: 'navi',
+    label: 'LISTEN!',
+    file: 'navi.webp',
+    how: 'First to allow push notifications.',
+    missive: {
+      title: 'Unlocked: LISTEN!',
+      message: 'Hey! Listen! You allowed push notifications, so the league can call for you now. Nobody did before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // TINYBONES, DISCARD PARTY: the "Discard whole hand" button at a table (server/utils/playTable
+  // moveMany with discardHand), handed out when the game is recorded.
+  tinybones: {
+    id: 'tinybones',
+    label: 'TINYBONES, DISCARD PARTY',
+    file: 'tinybones.webp',
+    how: 'First to discard their whole hand with the button in a recorded game.',
+    missive: {
+      title: 'Unlocked: TINYBONES, DISCARD PARTY',
+      message: 'Your whole hand, straight into the graveyard. Tinybones approves. Nobody threw that party before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // SMAUG THE TERRIBLE: 100 rare or mythic copies in the cardpool (server/utils/urza, checked
+  // whenever the pool gains cards).
+  smaug: {
+    id: 'smaug',
+    label: 'SMAUG THE TERRIBLE',
+    file: 'smaug.webp',
+    how: 'First to have 100 rares or mythics in their cardpool.',
+    missive: {
+      title: 'Unlocked: SMAUG THE TERRIBLE',
+      message: 'A hundred rares and mythics, piled up like a dragon\'s hoard. Nobody gathered such a treasure before you, so this icon is yours alone. Choose it on your account page.',
     },
   },
 }
@@ -764,6 +1426,8 @@ export function isUnlockId(value: unknown): value is UnlockId {
 export interface UnlockStatus {
   /** Unlocks they own. */
   owned: UnlockId[]
+  /** Unlocks anybody owns: gone for everyone else. Kept current by the `unlock.found` event. */
+  found: UnlockId[]
   /** The icon they show, '' for their own portrait. */
   icon: UnlockId | ''
   /** Tom: 'host' while he waits for them tonight, 'friend' once they accepted him. */

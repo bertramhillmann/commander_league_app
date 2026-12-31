@@ -197,6 +197,7 @@ const loggedInPlayerName = computed(() => (user.value ? formatPlayerName(user.va
 // THAT'S ME (unlock 'leo_2'): the leader clicks their own name in the dashboard's table. The
 // server checks the lead itself (server/api/unlocks/leo_2.post.ts).
 function claimLead(player: { name: string, rank: number }) {
+  if (isUnlockFound('leo_2')) return // somebody has it already
   if (!props.embers || player.rank !== 1 || player.name !== loggedInPlayerName.value) return
   void $fetch('/api/unlocks/leo_2', { method: 'POST' }).catch(() => {})
 }

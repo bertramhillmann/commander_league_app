@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {
-  AIMED_EMOTES, AREA_TEXT_MAX, CARD_BACK_IMAGE, MIN_RECORDED_PLAYERS, PT_VALUE, SNAP_GRIDS, STACK_STYLES, TABLE_FELTS, LIBRARY_TOP, PLAY_ZONES, PT_COUNTERS, boxOnArea, canHandle, clearAllOfBox, clearOfBox, formatCounter, isLandCard, landOrder, landSlots,
+  AIMED_EMOTES, AREA_TEXT_MAX, CARD_BACK_IMAGE, FBLTHP_CLICK, MIN_RECORDED_PLAYERS, PT_VALUE, SNAP_GRIDS, STACK_STYLES, TABLE_FELTS, LIBRARY_TOP, PLAY_ZONES, PT_COUNTERS, boxOnArea, canHandle, clearAllOfBox, clearOfBox, formatCounter, isLandCard, landOrder, landSlots,
   type CardToken, type CursorSpot, type FieldBox, type EmoteRequest, type LogPart, type TableLogEntry, type PlayEvent, type PlayPlacement, type PlayZone, type SnapGrid, type StackStyle, type TableAction, type TableArea, type TableCard,
   type TableEmote, type TableEvent, type TableFelt, type TablePlayer, type TableSleeve, type TableView,
 } from '~/utils/play'
@@ -86,6 +86,17 @@ const { connected, send } = usePlaySocket({
     cursorShare.reset()
     emoteLayer.value?.clear()
   },
+  heartbeat: pingTable,
+})
+
+// The ping carries your own play area's size on screen (zoom included): the server turns your
+// drags on it into pixels (server/utils/wanderer). Sent right away on every (re)connect too.
+function pingTable() {
+  const area = viewport.value?.querySelector<HTMLElement>('.seat--self .seat__area')?.getBoundingClientRect()
+  send({ type: 'ping', ...(area?.width && area.height ? { field: { w: Math.round(area.width), h: Math.round(area.height) } } : {}) })
+}
+watch(connected, (open) => {
+  if (open) void nextTick(pingTable)
 })
 
 // ── Moves on their way to the table ─────────────────────────────────────────
@@ -190,6 +201,8 @@ const you = computed(() => state.value?.you ?? '')
 const self = computed(() => players.value.find(player => player.key === you.value))
 // Every card back at the table shows its owner's sleeve.
 const sleeveOf = provideSleeves(players)
+// Fblthp on a card's back, clicked (unlock ARE YOU LOST TOO?): components/games/PlayCard draws him.
+provide(FBLTHP_CLICK, (id: string) => send({ type: 'fblthp', id }))
 const canPlay = computed(() => connected.value && !savingTurn.value && !finishOpen.value && Boolean(self.value && !self.value.conceded))
 // Your own cards wherever they are, and anything on your battlefield.
 const mine = (card: TableCard) => canHandle(card, you.value)
@@ -1120,7 +1133,8 @@ async function discardHand() {
     message: `All ${ids.length === 1 ? 'your card goes' : `${ids.length} cards go`} into your graveyard.`,
     confirmLabel: 'Discard hand',
   })
-  if (confirmed && canPlay.value) moveCards(ids.filter(id => hand.value.some(card => card.id === id)).map(id => ({ id })), 'graveyard')
+  // discardHand: the button itself was used (TINYBONES, DISCARD PARTY: server/utils/playTable).
+  if (confirmed && canPlay.value) moveCards(ids.filter(id => hand.value.some(card => card.id === id)).map(id => ({ id })), 'graveyard', { discardHand: true })
 }
 
 function revealHand() {
@@ -1519,7 +1533,7 @@ watch(cards, (list) => {
 })
 
 // Batches stay well under the socket's message size limit.
-function moveCards(entries: Array<{ id: string, x?: number, y?: number }>, zone: PlayZone, options: { controller?: string, bottom?: boolean } = {}) {
+function moveCards(entries: Array<{ id: string, x?: number, y?: number }>, zone: PlayZone, options: { controller?: string, bottom?: boolean, discardHand?: true } = {}) {
   const size = entries.some(entry => entry.x !== undefined) ? 40 : 60
   for (let index = 0; index < entries.length; index += size) {
     act({ type: 'moveMany', cards: entries.slice(index, index + size), zone, ...options })
@@ -2009,8 +2023,16 @@ function scaleHand(event: WheelEvent) {
   if (!event.deltaY) return
   event.preventDefault()
   const next = handScale.value * Math.exp(-event.deltaY * 0.0014)
+  const before = handScale.value
   handScale.value = Math.round(Math.min(HAND_SCALE_MAX, Math.max(HAND_SCALE_MIN, next)) * 1000) / 1000
+  // Zoomed all the way up just now (unlock GANGBANG STYLE?, server/api/unlocks/gangban.post.ts).
+  // Not a size kept from before: that was reached by a zoom of its own. Asked once per page load.
+  if (before < HAND_SCALE_MAX && handScale.value === HAND_SCALE_MAX && !handZoomClaimed && !isUnlockFound('gangban')) {
+    handZoomClaimed = true
+    void $fetch('/api/unlocks/gangban', { method: 'POST' }).catch(() => { handZoomClaimed = false })
+  }
 }
+let handZoomClaimed = false
 function resetHandScale() {
   handScale.value = 1
 }

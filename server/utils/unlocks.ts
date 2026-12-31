@@ -6,8 +6,46 @@ import { publishToAll, publishToPlayer } from './realtime'
 import { tomStatusOf } from './tom'
 import { isUnlockId, UNLOCK_IDS, UNLOCKS, type UnlockId, type UnlockStatus } from '~/utils/unlocks'
 
-/** A duplicate key: here, another request made or claimed the unlock's document first. */
+/** A duplicate key: here, another request made the unlock's document first. */
 export const isDuplicateKey = (error: unknown) => (error as { code?: number } | null)?.code === 11000
+
+let uniqueKeyChecked: Promise<void> | null = null
+
+/**
+ * "First one wins" holds only while unlocks.key has its unique index: without it, two requests
+ * could each make a document for the same unlock and each claim one. Nothing is made or handed
+ * out until the index is there (checked once per process; a failure is retried next time).
+ */
+function ensureUniqueKey() {
+  uniqueKeyChecked ??= (async () => {
+    // Builds the schema's indexes (autoIndex) and rejects if that failed, e.g. on duplicate keys.
+    await Unlock.init()
+    const indexes = await Unlock.collection.indexes()
+    const unique = indexes.some(index => index.unique && Object.keys(index.key).join() === 'key')
+    if (!unique) throw new Error('unlocks.key has no unique index')
+  })().catch((error) => {
+    uniqueKeyChecked = null
+    console.error('[unlocks] refusing to hand out unlocks: the unique index on unlocks.key is missing', error)
+    throw error
+  })
+  return uniqueKeyChecked
+}
+
+/**
+ * Makes the unlock's document if it is missing, matched on its key alone. Anything that claims
+ * or changes an unlock updates that one document afterwards and never upserts with more
+ * conditions: such an upsert would make a second, unowned document once the first is owned.
+ */
+export async function ensureUnlockDocument(unlock: UnlockId) {
+  await connectToDatabase()
+  await ensureUniqueKey()
+  try {
+    await Unlock.updateOne({ key: unlock }, { $setOnInsert: { ownerKey: null } }, { upsert: true })
+  } catch (error) {
+    // Made meanwhile by another request: there is one, which is all this wants.
+    if (!isDuplicateKey(error)) throw error
+  }
+}
 
 /** The signed-in player as grantUnlock wants them: their name as the league spells it. */
 export async function unlockPlayerOf(session: { user: string, userKey: string }) {
@@ -53,25 +91,26 @@ export async function grantFirstUnlocks(candidates: readonly UnlockCandidate[]) 
  * `where`: more conditions on the unlock's document (its `state`), checked in the same atomic
  * update. With them, the document must exist already. Without them it is made when missing.
  *
- * Every unlock ends here, so every finder gets the `unlock.gained` missive.
+ * The claim is one conditional update of the unlock's only document (`ownerKey: null`), so of
+ * two players at the same moment exactly one gets it. Every unlock ends here, so every finder
+ * gets the `unlock.gained` missive, and every connected player hears that it is gone.
  */
 export async function grantUnlock(unlock: UnlockId, player: { name: string, nameKey: string }, where: Record<string, unknown> = {}) {
-  await connectToDatabase()
-  const conditional = Object.keys(where).length > 0
-  let granted
-  try {
-    granted = await Unlock.findOneAndUpdate(
-      { key: unlock, ownerKey: null, ...where },
-      { $set: { ownerKey: player.nameKey, ownerName: player.name, unlockedAt: new Date() } },
-      // Never made from `where`: that would let the conditions pass by writing them.
-      { new: true, upsert: !conditional },
-    ).lean()
-  } catch (error) {
-    // Made meanwhile by someone else's grant: theirs.
-    if (isDuplicateKey(error)) return false
-    throw error
+  // Never made from `where`: that would let the conditions pass by writing them.
+  if (Object.keys(where).length === 0) await ensureUnlockDocument(unlock)
+  else {
+    await connectToDatabase()
+    await ensureUniqueKey()
   }
+  const granted = await Unlock.findOneAndUpdate(
+    { key: unlock, ownerKey: null, ...where },
+    { $set: { ownerKey: player.nameKey, ownerName: player.name, unlockedAt: new Date() } },
+    { new: true },
+  ).lean()
   if (!granted) return false
+
+  // Everyone connected: their pages stop offering it (composables/useUnlocks `found`).
+  publishToAll({ version: 1, type: 'unlock.found', data: { unlock, name: player.name } })
 
   const { missive } = UNLOCKS[unlock]
   // The notifications plugin pushes it to the player's open sockets and phones.
@@ -90,17 +129,18 @@ export async function grantUnlock(unlock: UnlockId, player: { name: string, name
   return true
 }
 
-/** What the signed-in player has unlocked and shows. */
+/** What the signed-in player has unlocked and shows, and which unlocks anybody has found. */
 export async function unlockStatusOf(playerKey: string): Promise<UnlockStatus> {
   await connectToDatabase()
-  const [owned, player, tom] = await Promise.all([
-    Unlock.find({ ownerKey: playerKey }).select('key').lean(),
+  const [taken, player, tom] = await Promise.all([
+    Unlock.find({ ownerKey: { $ne: null } }).select('key ownerKey').lean(),
     Player.findOne({ nameKey: playerKey }).select('playerIcon').lean(),
     tomStatusOf(playerKey),
   ])
-  const ownedIds = owned.map(entry => entry.key).filter(isUnlockId)
+  const ownedIds = taken.filter(entry => entry.ownerKey === playerKey).map(entry => entry.key).filter(isUnlockId)
+  const found = taken.map(entry => entry.key).filter(isUnlockId)
   const icon = player?.playerIcon
-  return { owned: ownedIds, icon: isUnlockId(icon) && ownedIds.includes(icon) ? icon : '', tom }
+  return { owned: ownedIds, found, icon: isUnlockId(icon) && ownedIds.includes(icon) ? icon : '', tom }
 }
 
 /** Internal name → icon, for every player who shows one (GET /api/player-icons). */

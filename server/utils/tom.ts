@@ -1,6 +1,6 @@
 import { Unlock } from '../models/Unlock'
 import { connectToDatabase } from './mongoose'
-import { announceUnlocks, grantUnlock, isDuplicateKey } from './unlocks'
+import { announceUnlocks, ensureUnlockDocument, grantUnlock } from './unlocks'
 import { leagueToday } from '~/utils/timeZone'
 
 /**
@@ -41,18 +41,14 @@ async function claimTonight(day: string, playerKey: string, playerName: string) 
     settled = day
     return
   }
-  let previous
-  try {
-    previous = await Unlock.findOneAndUpdate(
-      { key: 'tom', ownerKey: null, 'state.day': { $ne: day } },
-      { $set: { state: { day, hostKey: playerKey, hostName: playerName, since: new Date() } } },
-      { upsert: true, new: false },
-    ).lean()
-  } catch (error) {
-    // Someone else became tonight's host (or Tom's friend) a moment earlier.
-    if (isDuplicateKey(error)) return
-    throw error
-  }
+  await ensureUnlockDocument('tom')
+  const previous = await Unlock.findOneAndUpdate(
+    { key: 'tom', ownerKey: null, 'state.day': { $ne: day } },
+    { $set: { state: { day, hostKey: playerKey, hostName: playerName, since: new Date() } } },
+    { new: false },
+  ).lean()
+  // Someone else became tonight's host (or Tom's friend) a moment earlier.
+  if (!previous) return
   settled = day
   announceUnlocks(playerKey)
   // Last night's host does not see him any more.

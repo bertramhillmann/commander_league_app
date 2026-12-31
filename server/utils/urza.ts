@@ -1,0 +1,138 @@
+import { Cardpool } from '../models/Cardpool'
+import { resolveCatalogCards } from './cardCatalog'
+import { Unlock } from '../models/Unlock'
+import { grantFirstUnlocks, type UnlockCandidate } from './unlocks'
+import { cardNameKey } from '~/utils/cardpool'
+
+/**
+ * MASTER ARTIFICER (unlock 'urza', utils/unlocks): the first player with more than
+ * URZA_ARTIFACTS different artifacts in their cardpool: distinct card names whose front face
+ * is an Artifact (artifact creatures and artifact lands too; copies and printings of one card
+ * count once). Checked for a player whenever their pool gains cards: mutateCardpool
+ * (server/utils/cardpoolCards: Loosters, shop, starting display, imports, deck links) and
+ * completed trades (noteTradeCompleted, server/utils/tradeUnlocks). Cards the catalog does not
+ * know yet don't count until it does (a later gain checks again).
+ */
+
+export const URZA_ARTIFACTS = 100
+
+/**
+ * MOTHER OF DRAGONS (unlock 'mother', utils/unlocks), checked at the same moments: the first
+ * player with MOTHER_DRAGONS different Dragon creatures (front face) in their cardpool of which a
+ * copy is a mythic rare printing (the copy's own printing in the catalog; a copy without one counts
+ * as the card's preferred printing). One gain brings at most one of the two (grantFirstUnlocks).
+ */
+export const MOTHER_DRAGONS = 3
+
+/**
+ * SMAUG THE TERRIBLE (unlock 'smaug', utils/unlocks), checked at the same moments: the first player
+ * with SMAUG_RARES copies of rare or mythic rare printings in their cardpool (every copy counts, by
+ * its own printing as for MOTHER OF DRAGONS).
+ */
+export const SMAUG_RARES = 100
+const SMAUG_RARITIES = new Set(['rare', 'mythic'])
+
+/** The front face is a Dragon creature. */
+export const isDragonCreature = (typeLine: string) => {
+  const [front = ''] = typeLine.split(' // ')
+  const [types = '', subtypes = ''] = front.split(/\s+[—-]\s+/)
+  return /\bCreature\b/i.test(types) && /\bDragon\b/i.test(subtypes)
+}
+
+/** Copies in a stored pool with their printing, if any (old pools hold plain names). */
+function poolCopies(cards: unknown) {
+  return (Array.isArray(cards) ? cards : []).flatMap((card) => {
+    if (typeof card === 'string') return card.trim() ? [{ name: card.trim() }] : []
+    if (typeof card?.name !== 'string' || !card.name.trim()) return []
+    const set = typeof card.printing?.set === 'string' ? card.printing.set.toLowerCase() : ''
+    const id = typeof card.printing?.id === 'string' ? card.printing.id.toLowerCase() : ''
+    return [{ name: card.name.trim() as string, ...(set ? { set } : {}), ...(id ? { id } : {}) }]
+  })
+}
+
+type PoolCopy = ReturnType<typeof poolCopies>[number]
+
+const printingKey = (copy: PoolCopy) => `${cardNameKey(copy.name)}|${copy.id ?? copy.set ?? ''}`
+
+/** Each copy's rarity by its own printing (null: not known yet); one catalog lookup per printing. */
+async function copyRarities(copies: PoolCopy[]) {
+  const printings = [...new Map(copies.map(copy => [printingKey(copy), copy])).values()]
+  if (!printings.length) return []
+  const { cards } = await resolveCatalogCards(printings.map(copy => copy.id ? { name: copy.name, id: copy.id } : copy.set ? { name: copy.name, setCode: copy.set } : { name: copy.name }))
+  const rarity = new Map(printings.map((copy, index) => [printingKey(copy), (cards[index] as { rarity?: string } | null)?.rarity ?? null]))
+  return copies.map(copy => rarity.get(printingKey(copy)) ?? null)
+}
+
+/** Dragon creatures with a mythic copy, by name, among the given dragon names. */
+function mythicDragons(copies: PoolCopy[], rarities: ReadonlyArray<string | null>, dragonKeys: ReadonlySet<string>) {
+  return new Set(copies.filter((copy, index) => rarities[index] === 'mythic' && dragonKeys.has(cardNameKey(copy.name))).map(copy => cardNameKey(copy.name))).size
+}
+
+type Player = { name: string, nameKey: string }
+
+/** The front face of the type line is an Artifact. */
+export const isArtifactTypeLine = (typeLine: string) => /\bArtifact\b/i.test(typeLine.split(' // ')[0] ?? '')
+
+/** Different card names (case-insensitive, by cardNameKey) in a stored pool: old pools hold plain names. */
+export function distinctPoolNames(cards: unknown): string[] {
+  const names = new Map<string, string>()
+  for (const card of Array.isArray(cards) ? cards : []) {
+    const name = typeof card === 'string' ? card : typeof card?.name === 'string' ? card.name : ''
+    if (name.trim() && !names.has(cardNameKey(name))) names.set(cardNameKey(name), name.trim())
+  }
+  return [...names.values()]
+}
+
+/** How many of the names are artifacts, by their catalog type lines (null: not known yet). */
+export function countArtifacts(typeLines: ReadonlyArray<string | null | undefined>) {
+  return typeLines.filter(typeLine => typeLine && isArtifactTypeLine(typeLine)).length
+}
+
+const POOL_UNLOCKS = ['urza', 'mother', 'smaug']
+// Once all are owned, nothing more to watch.
+let settled = false
+// One check per player at a time; a gain during a check runs it once more afterwards.
+const running = new Map<string, boolean>()
+
+async function checkPool(player: Player) {
+  const pool = await Cardpool.findOne({ playerNameKey: player.nameKey }).select('cards').lean()
+  const names = distinctPoolNames(pool?.cards)
+  if (names.length < MOTHER_DRAGONS) return
+  const { cards } = await resolveCatalogCards(names.map(name => ({ name })))
+  const typeLines = names.map((_, index) => (cards[index] as { type_line?: string } | null)?.type_line ?? null)
+  const candidates: UnlockCandidate[] = []
+  if (countArtifacts(typeLines) > URZA_ARTIFACTS) candidates.push({ id: 'urza', player })
+  const dragons = new Set(names.filter((_, index) => isDragonCreature(typeLines[index] ?? '')).map(cardNameKey))
+  const copies = poolCopies(pool?.cards)
+  const rarities = dragons.size >= MOTHER_DRAGONS || copies.length >= SMAUG_RARES ? await copyRarities(copies) : []
+  if (dragons.size >= MOTHER_DRAGONS && mythicDragons(copies, rarities, dragons) >= MOTHER_DRAGONS) {
+    candidates.push({ id: 'mother', player })
+  }
+  if (rarities.filter(rarity => rarity && SMAUG_RARITIES.has(rarity)).length >= SMAUG_RARES) candidates.push({ id: 'smaug', player })
+  if (!candidates.length || settled) return
+  await grantFirstUnlocks(candidates)
+  settled = await Unlock.countDocuments({ key: { $in: POOL_UNLOCKS }, ownerKey: { $ne: null } }) === POOL_UNLOCKS.length
+}
+
+/** A player's cardpool just gained cards (written already). Never throws. */
+export function noteCardpoolGrown(player: Player) {
+  if (settled || !player.nameKey) return
+  if (running.has(player.nameKey)) {
+    running.set(player.nameKey, true)
+    return
+  }
+  running.set(player.nameKey, false)
+  const run = async () => {
+    try {
+      await checkPool(player)
+    } catch (error) {
+      console.error('[unlocks] Master Artificer check failed', error)
+    }
+    if (running.get(player.nameKey) && !settled) {
+      running.set(player.nameKey, false)
+      return run()
+    }
+    running.delete(player.nameKey)
+  }
+  void run()
+}

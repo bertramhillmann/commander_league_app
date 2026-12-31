@@ -3,6 +3,8 @@ import { Cardpool } from '../../../models/Cardpool'
 import { Decklist } from '../../../models/Decklist'
 import { ensurePlayerExists } from '../../../utils/playerData'
 import { getPlayerSession } from '../../../utils/playerAuth'
+import { noteDeckSaved } from '../../../utils/hans'
+import { unlockPlayerOf } from '../../../utils/unlocks'
 import {
   countCardpoolCopies,
   decklistIdentity,
@@ -79,6 +81,8 @@ export default defineEventHandler(async (event) => {
     },
     { upsert: true, new: true },
   ).lean()
+  // A game changer new in the deck: ARE WE THE BADDIES? (server/utils/hans).
+  noteDeckSaved(() => unlockPlayerOf(session), existing?.cards ?? [], cards)
 
   return { ok: true, deck: formatCardpoolDeck(deck) }
 })

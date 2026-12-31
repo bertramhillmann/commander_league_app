@@ -92,6 +92,7 @@
               :max="CARD_SCALE_MAX"
               step="0.05"
               :disabled="isEmpty"
+              @change="balanceCardScale"
             />
             <svg viewBox="0 0 20 20" aria-hidden="true" class="cardpool-card-size__icon">
               <rect x="4" y="1.5" width="12" height="17" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5" />
@@ -963,6 +964,15 @@ const CARD_SCALE_STORAGE_KEY = 'cardpool:card-scale:v1'
 const CARD_SCALE_MIN = 0.6
 const CARD_SCALE_MAX = 2.4
 const cardScale = ref(1)
+// PERFECTLY BALANCED (unlock 'thanos'): the slider let go at its exact middle, half way between
+// the smallest and the largest size (1.5). Asked once per page load.
+let balanceAsked = false
+function balanceCardScale() {
+  if (isUnlockFound('thanos')) return // somebody has it already
+  if (balanceAsked || Math.abs(cardScale.value - (CARD_SCALE_MIN + CARD_SCALE_MAX) / 2) > 1e-6) return
+  balanceAsked = true
+  void $fetch('/api/unlocks/thanos', { method: 'POST' }).catch(() => { balanceAsked = false })
+}
 onMounted(() => {
   try {
     const stored = Number(localStorage.getItem(CARD_SCALE_STORAGE_KEY))
@@ -2247,7 +2257,8 @@ async function offerToWanter(entry: CardpoolEntry, player: string) {
   try {
     const result = await $fetch<{ created: boolean, added: string[], skipped: string[], trade: TradeRecord }>('/api/trades/offer', {
       method: 'POST',
-      body: { to: player, cardNames: [entry.name] },
+      // From the cardpool's own "Offer to …" (unlock AN OFFER YOU CAN'T REFUSE, server/api/trades/offer.post.ts).
+      body: { to: player, cardNames: [entry.name], from: 'cardpool' },
     })
     void refreshOpenCount()
     openTrade(result.trade.id)
@@ -2441,11 +2452,24 @@ function startEditing(key: string) {
 
 function endBuilding() {
   const state = building.value
+  if (state?.step === 'cards') finishedLegal(state.key)
   building.value = null
   // Filters set while browsing for cards would hide part of the finished deck.
   clearFilters()
   // Cancelling a new deck goes back to where the player was.
   if (state?.step === 'commander') selectedKey.value = state.returnKey
+}
+
+// FORGED IN PERFECTION (unlock 'masterpiece'): deck building ended on a legal deck. Its last change
+// is saved first; the server checks the deck as saved (server/api/unlocks/masterpiece).
+function finishedLegal(key: string) {
+  if (!isOwner.value || isUnlockFound('masterpiece') || !deckValidations.value.get(key)?.valid) return
+  void (async () => {
+    if (saveTimers.has(key)) await saveDeck(key)
+    else await savesInFlight.get(key)
+    if (saveState[key] === 'error') return
+    await $fetch('/api/unlocks/masterpiece', { method: 'POST', body: { commanderNameKey: key } })
+  })().catch(() => {})
 }
 
 function clearFilters() {

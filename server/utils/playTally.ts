@@ -36,6 +36,10 @@ export type PlayerTally = {
   landsTapped?: number
   /** Times one of the player's commanders went back to the command zone from another zone ("THE IMMORTAL", server/utils/gameUnlocks). */
   commanderReturns?: number
+  /** The player's own cards (no tokens) put into their graveyard from any other zone, milled ones too ("LORD OF TERROR", server/utils/gameUnlocks). */
+  graveyardCards?: number
+  /** Pixels the player dragged cards across their own battlefield, on their own screen ("THE DARK WANDERER", server/utils/wanderer). */
+  fieldDragPx?: number
 }
 
 export type TallyState = {
@@ -135,6 +139,20 @@ export function tallyLandTap(table: PlayTable, card: { controller: string, zone:
   if (card.zone !== 'battlefield' || !isLandCard(card) || !table.stats || table.stats.endedAt !== undefined) return
   const tally = tallyOf(tallyState(table), card.controller)
   tally.landsTapped = (tally.landsTapped ?? 0) + 1
+}
+
+/** A card went into its owner's graveyard from another zone (a token does not count), while the game runs. */
+export function tallyGraveyardCard(table: PlayTable, card: { owner: string, token?: boolean }) {
+  if (card.token || !table.stats || table.stats.endedAt !== undefined) return
+  const tally = tallyOf(tallyState(table), card.owner)
+  tally.graveyardCards = (tally.graveyardCards ?? 0) + 1
+}
+
+/** A player dragged a card across their own battlefield, this many pixels, while the game runs. */
+export function tallyFieldDrag(table: PlayTable, key: string, px: number) {
+  if (!table.stats || table.stats.endedAt !== undefined) return
+  const tally = tallyOf(tallyState(table), key)
+  tally.fieldDragPx = (tally.fieldDragPx ?? 0) + px
 }
 
 /** One of a player's commanders went back to the command zone, while the game runs. */

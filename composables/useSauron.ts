@@ -34,6 +34,7 @@ export function useSauron(playerName: () => string | undefined) {
   const { user } = useAuth()
 
   function visit() {
+    if (isUnlockFound('sauron')) return // somebody has it already
     if (!user.value || document.visibilityState !== 'visible') return
     forgetWhenAway()
     const key = normalizeDeckIdentityKey(playerName() ?? '')

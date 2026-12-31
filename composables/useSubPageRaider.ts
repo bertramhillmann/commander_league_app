@@ -13,7 +13,7 @@ export function useSubPageRaider() {
   const sent = new Set<string>()
 
   watch(() => [route.name, user.value] as const, ([name]) => {
-    if (!user.value || !isSubPage(name) || sent.has(name)) return
+    if (!user.value || isUnlockFound('laura') || !isSubPage(name) || sent.has(name)) return
     sent.add(name)
     void $fetch('/api/unlocks/laura', { method: 'POST', body: { page: name } }).catch(() => sent.delete(name))
   }, { immediate: true })

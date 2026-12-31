@@ -1,5 +1,6 @@
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { LEAGUE_TOPICS, type AppNotification, type LeagueTopic, type RealtimeEvent } from '~/utils/realtime'
+import { isUnlockId } from '~/utils/unlocks'
 
 let sendToServer: (payload: object) => boolean = () => false
 
@@ -152,6 +153,9 @@ export function startRealtimeNotifications() {
             setIcon(message.data.name, message.data.icon)
           }
           if (message.version === 1 && message.type === 'unlocks.changed' && !stopped) void refreshUnlocks()
+          if (message.version === 1 && message.type === 'unlock.found' && !stopped && isUnlockId(message.data.unlock)) {
+            noteUnlockFound(message.data.unlock)
+          }
           if (message.version === 1 && message.type === 'league.changed' && !stopped) {
             bumpLeague([message.data.topic])
           }

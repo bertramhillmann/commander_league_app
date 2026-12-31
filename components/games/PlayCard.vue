@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { formatCounter, type CardToken, type TableCard } from '~/utils/play'
+import { FBLTHP_CLICK, formatCounter, type CardToken, type TableCard } from '~/utils/play'
+import fblthpImage from '~/assets/img/player_icons/fblthp_2.webp'
 
 // tapLeft: the controller taps a quarter turn left (-90°) instead of right.
 // tokens: what this card can make; each gets a small button on the card's right edge while hovered.
@@ -10,6 +11,9 @@ const face = computed(() => props.card.transformed ? props.card.backImage : prop
 // Face down, the card shows its owner's sleeve, if they put one on.
 const sleeveOf = useSleeveOf()
 const sleeve = computed(() => props.card.faceDown ? sleeveOf(props.card.owner) : undefined)
+// Fblthp, hiding on the back of a card just flipped face down (unlock ARE YOU LOST TOO?): the
+// table page sends the click; the first one gets him.
+const clickFblthp = inject(FBLTHP_CLICK, undefined)
 // The same token can be listed more than once (one per printing); one button per name.
 const tokenButtons = computed(() => props.card.faceDown ? [] : [...new Map((props.tokens ?? []).map(token => [token.name, token])).values()].slice(0, 4))
 
@@ -128,6 +132,10 @@ function noteTitle(event: PointerEvent) {
     @pointercancel="untiltFoil"
   >
     <GamesPlaySleeve v-if="card.faceDown" :sleeve="sleeve" />
+    <span
+      v-if="card.faceDown && card.fblthp" class="table-card__fblthp" role="button" title="Are you lost too?"
+      @pointerdown.stop @mousedown.stop @dragstart.prevent @click.stop="clickFblthp?.(card.id)"
+    ><img :src="fblthpImage" alt="Fblthp" draggable="false"></span>
     <span v-else-if="face" class="table-card__face">
       <img class="table-card__art" :src="face" alt="" draggable="false">
       <UIFoilSheen v-if="card.foil" class="table-card__sheen" />
@@ -301,6 +309,34 @@ function noteTitle(event: PointerEvent) {
 }
 
 // Your own face-down cards show their name on a strip across the back.
+// Fblthp peeking out of the card's back: he sits over the sleeve, and is clickable.
+.table-card__fblthp {
+  position: absolute;
+  inset: 12% 8%;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  animation: fblthp-peek 1.6s ease-in-out infinite alternate;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.8));
+    pointer-events: none;
+  }
+}
+
+@keyframes fblthp-peek {
+  from { transform: translateY(2%) rotate(-3deg); }
+  to { transform: translateY(-2%) rotate(3deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .table-card__fblthp { animation: none; }
+}
+
 .table-card__peek {
   position: absolute;
   inset: auto 0 18% 0;

@@ -1,6 +1,6 @@
 <template>
   <span class="play-embers" aria-hidden="true">
-    <span class="play-embers__heat" />
+    <span v-if="!gold" class="play-embers__heat" />
     <canvas ref="canvas" class="play-embers__canvas" />
   </span>
 </template>
@@ -9,7 +9,8 @@
 // A handful of embers dancing up through a small button: the FirestormBackground
 // look in miniature. Fills its positioned parent; additive blending on one canvas.
 // speed scales how fast and far the embers climb (taller hosts want more), max caps their count.
-const props = withDefaults(defineProps<{ speed?: number, max?: number }>(), { speed: 1, max: 18 })
+// gold: treasure sparks instead of fire, and no coals (an unlock's missive).
+const props = withDefaults(defineProps<{ speed?: number, max?: number, gold?: boolean }>(), { speed: 1, max: 18, gold: false })
 
 type Ember = {
   x: number
@@ -36,6 +37,13 @@ const COLORS: [number, number, number][] = [
   [180, 40, 30],
 ]
 const COLOR_WEIGHTS = [0.1, 0.35, 0.35, 0.2]
+// Pale gold → gold → old gold → bronze, for the gold sparks.
+const GOLD: [number, number, number][] = [
+  [255, 236, 170],
+  [232, 196, 110],
+  [201, 162, 74],
+  [150, 108, 46],
+]
 
 let ctx: CanvasRenderingContext2D | null = null
 let embers: Ember[] = []
@@ -138,7 +146,7 @@ function draw(dt: number) {
     const size = e.size * 5 * cool
     ctx.globalAlpha = envelope * glow * 0.85
     // Yellow-hot embers redden as they age.
-    const color = Math.min(COLORS.length - 1, e.color + (p > 0.6 ? 1 : 0))
+    const color = Math.min(sprites.length - 1, e.color + (p > 0.6 ? 1 : 0))
     ctx.drawImage(sprites[color], e.x - size / 2, e.y - size / 2, size, size)
   }
 
@@ -157,7 +165,7 @@ function frame(now: number) {
 onMounted(() => {
   view = (canvas.value?.ownerDocument.defaultView ?? window) as Window & typeof globalThis
   if (view.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-  sprites = COLORS.map(makeSprite)
+  sprites = (props.gold ? GOLD : COLORS).map(makeSprite)
   resize()
   observer = new view.ResizeObserver(resize)
   visibility = new view.IntersectionObserver((entries) => {

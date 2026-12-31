@@ -1,6 +1,8 @@
 import type { Peer } from 'crossws'
 import { isPlayerConnected, publishToPlayer, sendRealtime } from './realtime'
 import { noteChatText } from './mellon'
+import { noteChatMessage } from './beetlejuice'
+import { noteKenobi } from './kenobi'
 import { normalizeChatText, type ChatFailure, type ChatMessage } from '~/utils/chat'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 
@@ -45,6 +47,10 @@ export function relayChat(peer: Peer, payload: { id?: unknown, to?: unknown, tex
   if (!id || !text || !to || to === from) return
   // Said the word (SPEAK FRIEND AND ENTER, server/utils/mellon), whether it gets through or not.
   noteChatText({ name: peer.context.playerName as string, nameKey: from }, text)
+  // Said three times in a row (BEETLEJUICE, server/utils/beetlejuice).
+  noteChatMessage({ name: peer.context.playerName as string, nameKey: from }, to, text)
+  // The answer to "hello there" (HELLO THERE, GENERAL KENOBI, server/utils/kenobi).
+  noteKenobi({ name: peer.context.playerName as string, nameKey: from }, to, text)
 
   const reason = chatObstacle(from, to)
   if (reason) return sendRealtime(peer, { version: 1, type: 'chat.failed', data: { id, to, reason } })

@@ -17,6 +17,7 @@ import { saveLoosterPullValue } from '../../../utils/loosterValues'
 import { formatPlayerName } from '~/utils/playerNames'
 import { getShopItemByType, getStartedSeasonCount, isOnceOnlyShopCard, isShopReleased, shopReleaseMoment } from '~/utils/shopOptions'
 import { checkTrekBoosters } from '../../../utils/trek'
+import { noteLooster } from '../../../utils/gremlin'
 
 type PurchaseBody = {
   name?: string
@@ -156,6 +157,8 @@ export default defineEventHandler(async (event) => {
   if (/^trk$/i.test(set ?? '')) void checkTrekBoosters()
 
   const player = await Player.findOne({ name: playerName }).lean()
+  // Their own Looster just after midnight: DON'T FEED THEM AFTER MIDNIGHT (server/utils/gremlin).
+  if (isOwner && shopItem.purchaseType === 'looster' && player?.nameKey) noteLooster({ name: player.name, nameKey: player.nameKey })
   const cardpool = player?.nameKey ? await loadCardpoolCards(player.nameKey) : []
   return {
     ok: true,

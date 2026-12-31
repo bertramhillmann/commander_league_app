@@ -16,6 +16,8 @@
       <UIConfirmDialog />
       <!-- Hold Space to go to your own cardpool. -->
       <UICardpoolShortcut />
+      <!-- Alt over an unlocked player icon: how it was found. -->
+      <UIUnlockLore />
     </ClientOnly>
 
     <Transition name="app-boot">

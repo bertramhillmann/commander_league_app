@@ -159,6 +159,7 @@ function barWidth(rate: number, seats: NonNullable<TableStatCard['seats']>) {
 // Told once per page; the server decides.
 let interactionNoted = false
 function noteInteraction() {
+  if (isUnlockFound('data')) return // somebody has it already
   if (interactionNoted) return
   interactionNoted = true
   void $fetch('/api/unlocks/data', { method: 'POST' }).catch(() => { interactionNoted = false })

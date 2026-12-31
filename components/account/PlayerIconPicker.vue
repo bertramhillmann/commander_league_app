@@ -35,9 +35,11 @@
           >
             <PlayersPlayerPortrait :name="loginName" :src="option.url" :size="64" :tone="option.id === icon ? 'gold' : 'default'" alt="" />
             <span class="icon-picker__option-label">{{ option.label }}</span>
+            <span class="icon-picker__option-number">#{{ option.number }}</span>
           </button>
         </li>
       </ul>
+      <p class="icon-picker__tally">{{ owned.length }} / {{ UNLOCK_IDS.length }} icons unlocked</p>
       <p v-if="!owned.length" class="admin-dialog__note icon-picker__empty">You have not found any icons yet.</p>
       <p v-if="error" class="icon-picker__error" role="alert">{{ error }}</p>
       <template #actions>
@@ -48,7 +50,7 @@
 </template>
 
 <script setup lang="ts">
-import { UNLOCKS, type UnlockId } from '~/utils/unlocks'
+import { UNLOCKS, UNLOCK_IDS, type UnlockId } from '~/utils/unlocks'
 import { iconUrl, ownPortraitOf } from '~/composables/usePlayerIcons'
 
 const props = defineProps<{ loginName: string }>()
@@ -61,9 +63,12 @@ const dialogOpen = ref(false)
 const saving = ref(false)
 const error = ref('')
 
+// An unlock's number is its place in the registry, from 1; the portrait is 0. Shown in that order.
 const options = computed(() => [
-  { id: '' as const, label: 'Your portrait', url: ownPortraitOf(props.loginName) },
-  ...owned.value.map(id => ({ id, label: UNLOCKS[id].label, url: iconUrl(id) })),
+  { id: '' as const, number: 0, label: 'Your portrait', url: ownPortraitOf(props.loginName) },
+  ...owned.value
+    .map(id => ({ id, number: UNLOCK_IDS.indexOf(id) + 1, label: UNLOCKS[id].label, url: iconUrl(id) }))
+    .sort((a, b) => a.number - b.number),
 ])
 const current = computed(() => options.value.find(option => option.id === icon.value) ?? options.value[0]!)
 const currentUrl = computed(() => current.value.url)
@@ -166,6 +171,27 @@ async function choose(next: UnlockId | '') {
 
 .icon-picker__option-label {
   @include ui-label(0.62rem);
+}
+
+.icon-picker__option-number {
+  font-family: $font-family-ui;
+  font-size: $font-size-xs;
+  font-variant-numeric: tabular-nums;
+  color: $color-text-muted;
+  opacity: 0.8;
+
+  .icon-picker__option--chosen & {
+    color: $color-accent;
+    opacity: 1;
+  }
+}
+
+.icon-picker__tally {
+  margin: 0 0 $spacing-2;
+  @include ui-label(0.66rem);
+  letter-spacing: 0.14em;
+  color: $color-text-muted;
+  text-align: center;
 }
 
 .icon-picker__empty {

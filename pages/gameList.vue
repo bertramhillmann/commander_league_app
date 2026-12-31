@@ -165,6 +165,9 @@ const RENDER_BATCH_SIZE = 30
 const renderLimit = ref(RENDER_BATCH_SIZE)
 const renderedGames = computed(() => filteredGames.value.slice(0, renderLimit.value))
 const hasMoreGames = computed(() => renderLimit.value < filteredGames.value.length)
+// The balloon at the very end: every game shown, no filter, 30 or more (the server checks again).
+const balloonShown = computed(() => Boolean(user.value) && !pageLoading.value && !pageError.value
+  && games.value.length >= 30 && filteredGames.value.length === games.value.length && !hasMoreGames.value)
 const loadMoreSentinel = ref<HTMLElement | null>(null)
 
 function renderMoreGames() {
@@ -531,6 +534,8 @@ function sampleGames<T>(items: T[], count: number) {
     </template>
 
     <GamesAddGamePopup v-if="user" :open="addGameOpen" @close="addGameOpen = false" @saved="onGameEntered" />
+    <!-- WE ALL FLOAT DOWN HERE (server/utils/pennywise): only at the end of the whole list, 30 games or more. -->
+    <GamesGameListBalloon v-if="balloonShown" />
   </div>
 </template>
 

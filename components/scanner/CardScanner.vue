@@ -194,6 +194,7 @@ import { COLLECTOR_WINDOW_MS, startPrintingSearch, type PrintingSearch } from '~
 import { createScanLoop, type ScanHit, type ScanLoop, type ScanState } from '~/utils/scanner/scanLoop'
 import { createSweepLoop, type SweepBox, type SweepLoop, type SweepState } from '~/utils/scanner/sweepLoop'
 import type { ScannedCard, ScanSaveResult } from '~/utils/scanner/types'
+import { createUnreadCardWatch } from '~/utils/scanner/unreadCard'
 
 type ScanMode = 'single' | 'sweep'
 const SCAN_MODES: Array<{ value: ScanMode, label: string, hint: string }> = [
@@ -568,7 +569,10 @@ watch([canScan, activeMode, detector], ([scan, active, detection]) => {
       names: names.value!,
       set: () => props.own?.set ?? setIndex.value,
       onHit,
-      onState: (state) => { sweepState.value = state },
+      onState: (state) => {
+        sweepState.value = state
+        noteUnreadCard(state.boxes)
+      },
     })
     sweepLoop.start()
   } else {
@@ -702,6 +706,8 @@ function onHit(hit: ScanHit): PrintingSearch {
     onResult: (result) => {
       const current = cards.value.find((entry) => entry.uid === uid)
       if (current) Object.assign(current, { ...result, status: 'ready' })
+      noteBanana(result)
+      noteScannedPrinting(result)
     },
     onError: () => {
       const current = cards.value.find((entry) => entry.uid === uid)
@@ -740,6 +746,42 @@ const boosterState = computed(() => cards.value.length === boosterTarget.value
 
 function undoLast() {
   cards.value.pop()
+}
+
+// DO YOU HAVE BANANA? (unlock 'ragavan', server/api/unlocks/ragavan.post.ts): the scanner is sure
+// it saw Replicator, Star Trek (TRK) #391; a printing only guessed does not count. Asked once.
+let bananaAsked = false
+function noteBanana(result: { name: string, printing: { set: string, collectorNumber?: string }, exact: boolean }) {
+  if (isUnlockFound('ragavan')) return // somebody has it already
+  if (bananaAsked || !result.exact || result.name !== 'Replicator') return
+  if (result.printing.set.toLowerCase() !== 'trk' || result.printing.collectorNumber?.replace(/^0+/, '') !== '391') return
+  bananaAsked = true
+  void $fetch('/api/unlocks/ragavan', { method: 'POST' }).catch(() => { bananaAsked = false })
+}
+
+// IS THIS A MAGIC CARD? (unlock 'gavin'): one card in view for 7 s that the scanner cannot read
+// (utils/scanner/unreadCard). Asked once.
+const watchUnread = createUnreadCardWatch(() => {
+  void $fetch('/api/unlocks/gavin', { method: 'POST' }).catch(() => {})
+})
+function noteUnreadCard(boxes: SweepBox[]) {
+  if (!isUnlockFound('gavin')) watchUnread(boxes)
+}
+
+// THE ONE RING (worth more than 50 €), ORANGE IS THE NEW GOLD (a mythic rare), A LEGEND IS BORN
+// (a legendary creature) and DEJA VU (a rare you own already), all server/api/unlocks/scanned.post.ts: a printing the scanner is sure of; the server looks up its
+// price and rarity. Each printing asked about once.
+const SCAN_UNLOCKS = ['ring', 'lotus', 'sisay', 'spiderman'] as const
+const scanAsked = new Set<string>()
+let scanDone = false
+function noteScannedPrinting(result: { name: string, printing: { set: string, id?: string }, exact: boolean }) {
+  if (scanDone || SCAN_UNLOCKS.every(isUnlockFound) || !result.exact) return
+  const key = `${result.name}|${result.printing.id ?? result.printing.set}`.toLowerCase()
+  if (scanAsked.has(key)) return
+  scanAsked.add(key)
+  void $fetch<{ done?: boolean }>('/api/unlocks/scanned', { method: 'POST', body: { name: result.name, printing: { set: result.printing.set, id: result.printing.id } } })
+    .then((answer) => { if (answer?.done) scanDone = true })
+    .catch(() => { scanAsked.delete(key) })
 }
 
 /** Another copy of the last card, with the same printing. */
@@ -842,9 +884,12 @@ async function confirm() {
   saveError.value = ''
   try {
     // Banned cards never leave the scanner; basic lands are left out by the server.
-    await props.save(props.own
+    const saved = props.own
       ? cards.value.filter((card) => !excluded.value[card.uid])
-      : cards.value.filter((card) => !banned.value[card.uid]))
+      : cards.value.filter((card) => !banned.value[card.uid])
+    await props.save(saved)
+    // THIS IS SPARTA! (unlock 'sparta'): the server counts every card scanned and saved.
+    if (saved.length && !isUnlockFound('sparta')) void $fetch('/api/unlocks/sparta', { method: 'POST', body: { count: saved.length } }).catch(() => {})
   } catch (error: any) {
     saveError.value = error?.data?.statusMessage ?? error?.statusMessage ?? error?.message ?? 'The cards could not be added.'
   } finally {

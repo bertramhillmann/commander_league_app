@@ -25,12 +25,12 @@ export function useClippy(cardCount: () => number) {
   function arm() {
     clearTimeout(timer)
     timer = undefined
-    if (asked || !inRange() || !present()) return
+    if (asked || isUnlockFound('clippy') || !inRange() || !present()) return
     timer = setTimeout(ask, CLIPPY_IDLE_MS)
   }
 
   function ask() {
-    if (asked || !inRange() || !present()) return
+    if (asked || isUnlockFound('clippy') || !inRange() || !present()) return
     asked = true
     void $fetch('/api/unlocks/clippy', { method: 'POST', body: { count: cardCount() } }).catch(() => {
       asked = false

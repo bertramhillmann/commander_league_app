@@ -84,14 +84,21 @@ async function showPrompt() {
   timer = setTimeout(openCardpool, TRAVEL_MS)
 }
 
+// HEARTHSTONE (unlock 'hearthstone'): the first trip home this way. Asked once per page load.
+let hearthstoneAsked = false
+
 async function openCardpool() {
   if (!user.value) return cancel()
   phase.value = 'leaving'
   try {
-    await navigateTo({
+    const failed = await navigateTo({
       path: `/players/${encodeURIComponent(formatPlayerName(user.value))}`,
       query: { tab: 'cardpool' },
     })
+    if (!failed && !hearthstoneAsked && !isUnlockFound('hearthstone')) {
+      hearthstoneAsked = true
+      void $fetch('/api/unlocks/hearthstone', { method: 'POST' }).catch(() => { hearthstoneAsked = false })
+    }
   } finally {
     phase.value = 'idle'
   }

@@ -140,6 +140,11 @@ function onlinePlayersEvent(): RealtimeEvent {
   return { version: 1, type: 'players.online', data: { playerKeys } }
 }
 
+/** Everyone with a live connection, by nameKey. */
+export function connectedPlayerKeys() {
+  return [...connections.keys()].filter(isPlayerConnected)
+}
+
 export function sendOnlinePlayers(peer: Peer) {
   sendRealtime(peer, onlinePlayersEvent())
 }

@@ -306,8 +306,11 @@ export async function settleCrossTradeNow(id: unknown, actor: { name: string, na
   const earned = pending?.pairs.some((pair) => pair.aPays || pair.bPays) ? await loadEarnedLoosterPoints() : new Map<string, number>()
 
   const session = await mongoose.startSession()
+  // Who got a card off their wantlist, in the participants' order (DEMONIC TUTOR, server/utils/tradeUnlocks).
+  const wanted: Array<{ name: string, nameKey: string, onlyPoints?: boolean }> = []
   try {
     const settled = await session.withTransaction(async () => {
+      wanted.length = 0
       const filter = { _id: id, status: 'open', 'participants.confirmed': { $ne: false } }
       const ready = await CrossTrade.findOne(filter).session(session).lean()
       if (!ready) return null
@@ -338,7 +341,12 @@ export async function settleCrossTradeNow(id: unknown, actor: { name: string, na
       await saveDecks([...new Set(changedDecks)], session)
       for (const key of keys) {
         const received = ready.transfers.filter((transfer) => transfer.toKey === key).map((transfer) => transfer.card.name)
-        await removeReceivedFromWantlist(key, received, session)
+        if (await removeReceivedFromWantlist(key, received, session)) {
+          // onlyPoints: they gave no card in it and paid L-Points in one of its pairs (VAMPIRIC TUTOR).
+          const gaveCards = ready.transfers.some((transfer) => transfer.fromKey === key)
+          const paid = ready.pairs.some((pair) => (pair.aKey === key && pair.aPays > 0) || (pair.bKey === key && pair.bPays > 0))
+          wanted.push({ ...player(key), onlyPoints: !gaveCards && paid })
+        }
       }
 
       // No lastEvent: the cross trade's own missive announces them (see plugins/notifications).
@@ -374,7 +382,7 @@ export async function settleCrossTradeNow(id: unknown, actor: { name: string, na
         },
       }, { new: true, session }).lean()
     })
-    if (settled) noteTradeCompleted()
+    if (settled) noteTradeCompleted(settled.participants.map(({ name, nameKey }) => ({ name, nameKey })), wanted)
     return settled
   } finally {
     await session.endSession()

@@ -53,6 +53,10 @@ export interface IGamePlayerPlayStats {
   landsTapped?: number | null
   /** Times one of the player's commanders went back to the command zone. */
   commanderReturns?: number | null
+  /** The player's own cards (no tokens) put into their graveyard. */
+  graveyardCards?: number | null
+  /** Pixels the player dragged cards across their own battlefield. */
+  fieldDragPx?: number | null
 }
 
 export interface IGamePlayStats {
@@ -132,7 +136,7 @@ const CommanderStatsSchema = new Schema<IGameCommanderStats>(
 const TALLY_FIELDS = [
   'mulligans', 'turnsTaken', 'turnMs', 'longestTurnMs', 'lifeLost', 'lifeGained', 'biggestHit', 'lowestLife',
   'spellsCast', 'landsPlayed', 'tokensCreated', 'cardsLooked', 'searches', 'commanderRemovals',
-  'commanderTurn', 'landsTapped', 'commanderReturns',
+  'commanderTurn', 'landsTapped', 'commanderReturns', 'graveyardCards', 'fieldDragPx',
 ] as const
 
 const PlayerPlayStatsSchema = new Schema<IGamePlayerPlayStats>(

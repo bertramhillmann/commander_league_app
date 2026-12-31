@@ -75,3 +75,5 @@ export type RealtimeEvent =
   | { version: 1, type: 'player.icon', data: { name: string, icon: string | null } }
   /** The player's unlocks changed (one found, Tom came or went): their pages load them again (composables/useUnlocks). */
   | { version: 1, type: 'unlocks.changed' }
+  /** Somebody found an unlock (utils/unlocks), to everyone connected: it is nobody else's to find any more. */
+  | { version: 1, type: 'unlock.found', data: { unlock: string, name: string } }

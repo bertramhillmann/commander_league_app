@@ -1,3 +1,4 @@
+import type { InjectionKey } from 'vue'
 import type { GameComment } from './gameComments'
 
 export const PLAY_ZONES = {
@@ -122,7 +123,13 @@ export type TableCard = {
   // Base power and toughness set at the table ("3", "*", "X"…), shown over the printed box.
   // Gone once the card leaves the battlefield.
   pt?: { power: string, toughness: string }
+  // Fblthp hides on its back (unlock ARE YOU LOST TOO?, server/utils/fblthp): only while it lies
+  // face down after a flip, and everyone sees him.
+  fblthp?: boolean
 }
+
+/** The table page's handler for a click on Fblthp (TableCard.fblthp), for components/games/PlayCard. */
+export const FBLTHP_CLICK: InjectionKey<(cardId: string) => void> = Symbol('play:fblthp')
 
 export type TableCommander = { id: string, name: string, image?: string }
 
@@ -331,7 +338,7 @@ export type TableAction =
   | { type: 'areaDelete', id: string }
   | { type: 'life', player: string, delta: number }
   | { type: 'damage', player: string, commander: string, delta: number }
-  | { type: 'moveMany', cards: Array<{ id: string, x?: number, y?: number }>, zone: PlayZone, controller?: string, bottom?: boolean }
+  | { type: 'moveMany', cards: Array<{ id: string, x?: number, y?: number }>, zone: PlayZone, controller?: string, bottom?: boolean, discardHand?: true }
   | { type: 'tapMany', cards: Array<{ id: string }>, tapped: boolean }
   | { type: 'roll', sides: number }
   | { type: 'rollStart' | 'shuffleSeats' | 'restart' }

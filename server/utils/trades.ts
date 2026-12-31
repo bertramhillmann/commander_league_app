@@ -91,6 +91,7 @@ export function describeCards(names: string[]) {
 export const describePoints = (points: number) => `${formatLoosterPoints(points)} L-Points`
 
 export type TradeRole = 'requester' | 'owner'
+type TradeParty = { name: string, nameKey: string, onlyPoints?: boolean }
 
 /** The field with the L-Points a player gives away in a trade. */
 export const pointsField = (role: TradeRole) => (role === 'requester' ? 'offeredPoints' as const : 'requestedPoints' as const)
@@ -206,8 +207,11 @@ export async function sendPaperTrade(
   acceptDeckRemoval: boolean,
 ) {
   const session = await mongoose.startSession()
+  // Whether the receiver got a card off their wantlist (DEMONIC TUTOR, server/utils/tradeUnlocks).
+  let wanted = false
   try {
     const sent = await session.withTransaction(async () => {
+      wanted = false
       const [giverSide, receiverSide] = await Promise.all([
         loadSide(giver.name, giver.nameKey, session),
         loadSide(receiver.name, receiver.nameKey, session),
@@ -227,7 +231,7 @@ export async function sendPaperTrade(
       await savePool(giver, giverSide.pool, giverSide.state.cards, session)
       await savePool(receiver, receiverSide.pool, receiverSide.state.cards, session)
       await saveDecks(changedDecks, session)
-      await removeReceivedFromWantlist(receiver.nameKey, moved.map((card) => card.name), session)
+      wanted = await removeReceivedFromWantlist(receiver.nameKey, moved.map((card) => card.name), session)
 
       const now = new Date()
       const today = await findOneWayTradesToday(giver.nameKey, receiver.nameKey, now, session)
@@ -264,7 +268,7 @@ export async function sendPaperTrade(
       }], { session })
       return { trade: created!.toObject(), matched: false }
     })
-    noteTradeCompleted()
+    noteTradeCompleted([receiver], wanted ? [receiver] : [])
     return sent
   } finally {
     await session.endSession()
@@ -293,13 +297,18 @@ export async function assertPointsCovered(
  */
 export async function settleTrade(tradeId: unknown, actor: { name: string, nameKey: string }) {
   // What players earned comes from replaying the league: worked out before the transaction, which stays short.
-  const pending = await Trade.findById(tradeId).select('requestedPoints offeredPoints').lean()
+  const pending = await Trade.findById(tradeId).select('requestedPoints offeredPoints requester requesterKey owner ownerKey').lean()
   const earned = pending?.requestedPoints || pending?.offeredPoints ? await loadEarnedLoosterPoints() : new Map<string, number>()
 
   const session = await mongoose.startSession()
   try {
-    const settled = await session.withTransaction(() => settleReadyTrade(tradeId, actor, earned, session))
-    if (settled) noteTradeCompleted()
+    // Who got a card off their wantlist, in the order the trade names them (DEMONIC TUTOR).
+    const wanted: TradeParty[] = []
+    const settled = await session.withTransaction(() => {
+      wanted.length = 0
+      return settleReadyTrade(tradeId, actor, earned, session, wanted)
+    })
+    if (settled && pending) noteTradeCompleted([{ name: pending.requester, nameKey: pending.requesterKey }, { name: pending.owner, nameKey: pending.ownerKey }], wanted)
     return settled
   } finally {
     await session.endSession()
@@ -312,6 +321,8 @@ export async function settleReadyTrade(
   actor: { name: string, nameKey: string },
   earned: Map<string, number>,
   session: ClientSession,
+  /** Filled with the players who received a card off their wantlist: requester first. */
+  wanted: TradeParty[] = [],
 ) {
   const ready = await Trade.findOne({ _id: tradeId, status: 'open', requesterConfirmed: true, ownerConfirmed: true })
     .session(session).lean()
@@ -356,8 +367,13 @@ export async function settleReadyTrade(
   await savePool(owner, ownerSide.pool, ownerSide.state.cards, session)
   await saveDecks(changedDecks, session)
   // Cards each player received leave their wantlist.
-  await removeReceivedFromWantlist(requester.nameKey, (trade.requestedCards ?? []).map((card) => card.name), session)
-  await removeReceivedFromWantlist(owner.nameKey, (trade.offeredCards ?? []).map((card) => card.name), session)
+  // onlyPoints: they gave L-Points and no cards for it (VAMPIRIC TUTOR).
+  if (await removeReceivedFromWantlist(requester.nameKey, (trade.requestedCards ?? []).map((card) => card.name), session)) {
+    wanted.push({ ...requester, onlyPoints: !trade.offeredCards?.length && (trade.offeredPoints ?? 0) > 0 })
+  }
+  if (await removeReceivedFromWantlist(owner.nameKey, (trade.offeredCards ?? []).map((card) => card.name), session)) {
+    wanted.push({ ...owner, onlyPoints: !trade.requestedCards?.length && (trade.requestedPoints ?? 0) > 0 })
+  }
 
   // One player's cards only, and the other handed theirs over in person that day: one Paper Trade.
   const half = await findPaperHalf(trade, session)

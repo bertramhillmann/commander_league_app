@@ -10,15 +10,20 @@ import {
   restartTurnClock, settleFinishVote, settleRestartVote, summarizePlayTable, syncTurnClock, updateEndStep, viewPlayTable, voteFinish, type PlayTable,
 } from '../utils/playTable'
 import { loadTablePrefs, saveManualLands, savePlaymat, saveSleeve, saveTapLeft, sleeveKey } from '../utils/playmats'
-import { authenticateRealtimeMessage, authorizeRealtime, clearRealtimeAuthTimer, hasRealtimeSession, isPlayerConnected, startRealtimeAuthTimer } from '../utils/realtime'
+import { authenticateRealtimeMessage, authorizeRealtime, clearRealtimeAuthTimer, connectedPlayerKeys, hasRealtimeSession, isPlayerConnected, startRealtimeAuthTimer } from '../utils/realtime'
 import { isAdminUser } from '../utils/playerAuth'
 import { pushInvitation } from '../utils/push'
 import { notifyOpenLobby } from '../utils/openLobbyAlerts'
 import { noticeActivePlayer } from '../utils/tom'
 import { noticeEarlyHour } from '../utils/earlyBird'
+import { noticeLeagueOpening } from '../utils/illidan'
 import { noteAloneAtTable } from '../utils/travolta'
 import { forgetTableConnections, noteTableLeft, noteTableRejoined } from '../utils/noInternet'
 import { forgetSpectators, noteSpectatorJoined, noteSpectatorLeft } from '../utils/jackson'
+import { notePresenceTick } from '../utils/stillHere'
+import { catchFblthp } from '../utils/fblthp'
+import { forgetFieldSizes, noteFieldSize } from '../utils/wanderer'
+import { forgetCommanderTrips } from '../utils/norin'
 import { checkFirstGameDeadline, firstGameDeadlineMessage } from '../utils/firstGameDeadline'
 import {
   CheckpointConflictError, PlayStateError, deletePlayCheckpoint, findRecordedPlayGame, insertPlayCheckpoint,
@@ -205,6 +210,13 @@ function isOnline(key: string) {
   return [...peers.values()].some(entry => !entry.table && entry.key === key && isActive(entry))
 }
 
+// STILL HERE? (server/utils/stillHere): who is in the app, sampled once a minute.
+let presenceTimer: ReturnType<typeof setInterval> | undefined
+function samplePresence() {
+  const keys = new Set([...connectedPlayerKeys(), ...[...peers.values()].map(state => state.key)])
+  notePresenceTick(new Map([...keys].map(key => [key, isOnline(key) || isPlaying(key) ? 'online' as const : 'away' as const])))
+}
+
 function prune() {
   const now = Date.now()
   for (const pod of new Set(pods.values())) {
@@ -294,6 +306,8 @@ function closeTable(id: string, event: PlayEvent) {
   finishedIds.add(id)
   forgetTableConnections(id)
   forgetSpectators(id)
+  forgetFieldSizes(id)
+  forgetCommanderTrips(id)
   tables.delete(id)
   checkpoints.delete(id)
   for (const [key, recent] of recentTable) {
@@ -536,8 +550,10 @@ async function handlePod(state: PlayPeer, payload: Record<string, unknown>) {
     state.active = payload.active === true
     // Looking at the app: maybe the first player online tonight (Myspace Tom, server/utils/tom).
     if (state.active) noticeActivePlayer(key, state.name)
-    // Up between 4 and 5 am (THAT'S INTERESTING..., server/utils/earlyBird).
+    // Up in the middle of the night (THAT'S INTERESTING..., I AM THE NIGHT: server/utils/earlyBird).
     if (state.active) noticeEarlyHour(key, state.name)
+    // Online on the league's first day (I AM PREPARED: server/utils/illidan).
+    if (state.active) noticeLeagueOpening(key, state.name)
     publishPresence()
     send(peer, { type: 'pong' })
     return
@@ -771,6 +787,7 @@ export default defineWebSocketHandler({
     return await prepareTable(request.context, request.url)
   },
   async open(peer) {
+    presenceTimer ??= setInterval(samplePresence, 60_000)
     if (peer.context.awaitingAuth) return startRealtimeAuthTimer(peer)
     await admit(peer)
   },
@@ -815,8 +832,17 @@ export default defineWebSocketHandler({
       table.updatedAt = Date.now()
       // A table keeps its own connection, without the lobby's presence (Myspace Tom, server/utils/tom).
       if (!state.spectator) noticeActivePlayer(state.key, state.name)
+      // Their own play area's size on screen, for THE DARK WANDERER (server/utils/wanderer).
+      if (!state.spectator) noteFieldSize(table.id, state.key, payload.field)
       noticeEarlyHour(state.key, state.name)
       return send(peer, { type: 'pong' })
+    }
+    // Fblthp clicked on a card's back (ARE YOU LOST TOO?, server/utils/fblthp); spectators may too.
+    if (payload.type === 'fblthp') {
+      const card = typeof payload.id === 'string' ? table.cards.get(payload.id) : undefined
+      if (!catchFblthp(card, { name: state.name, nameKey: state.key })) return
+      table.updatedAt = Date.now()
+      return broadcastTable(table)
     }
     if (pendingWrites.has(table.id)) return send(peer, { type: 'error', message: 'The table is saving. Try the action again in a moment.' })
     // Any player proposes the result and everyone else at the table confirms it; an admin

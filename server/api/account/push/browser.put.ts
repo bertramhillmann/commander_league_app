@@ -1,6 +1,7 @@
 import { PushBrowser } from '../../../models/PushBrowser'
 import { noStore, requirePlayerSession } from '../../../utils/playerAuth'
 import { parseSubscription } from '../../../utils/webPush'
+import { notePushAllowed } from '../../../utils/navi'
 
 /** Registers the browser this request comes from. It belongs to the player who signed in on it last. */
 export default defineEventHandler(async (event) => {
@@ -25,5 +26,7 @@ export default defineEventHandler(async (event) => {
   )
   // The same browser under a new address: the old one is not used any more.
   await PushBrowser.deleteMany({ sessionHash: session.tokenHash, endpoint: { $ne: endpoint } })
+  // Push allowed in this browser (LISTEN!: server/utils/navi).
+  notePushAllowed(session)
   return { ok: true }
 })

@@ -104,7 +104,7 @@ definePageMeta({ public: true })
 type RuleSection = { title: string; body: string }
 type LeagueRules = { title: string; subtitle: string; sections: RuleSection[] }
 
-const { isAdmin } = useAuth()
+const { isAdmin, user } = useAuth()
 const loading = ref(true)
 const saving = ref(false)
 const dirty = ref(false)
@@ -207,6 +207,19 @@ function sectionParts(index: number): RulePart[] {
   parts.push({ html: html.slice(start) })
   return parts
 }
+
+// DOVIN BAAN (unlock 'dovin', server/api/unlocks/dovin.post.ts): a signed-in player scrolled all the
+// way down the rules, once they are loaded. Asked once per visit.
+let readToTheEnd = false
+function checkRulesEnd() {
+  if (isUnlockFound('dovin')) return // somebody has it already
+  if (readToTheEnd || loading.value || !user.value || window.scrollY <= 0) return
+  if (window.innerHeight + window.scrollY < document.documentElement.scrollHeight - 4) return
+  readToTheEnd = true
+  void $fetch('/api/unlocks/dovin', { method: 'POST' }).catch(() => { readToTheEnd = false })
+}
+onMounted(() => window.addEventListener('scroll', checkRulesEnd, { passive: true }))
+onBeforeUnmount(() => window.removeEventListener('scroll', checkRulesEnd))
 
 onMounted(async () => {
   initLeagueSettings()

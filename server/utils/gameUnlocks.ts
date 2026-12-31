@@ -36,6 +36,8 @@ type RawPlayer = {
     turnMs?: number | null
     tokensCreated?: number | null
     commanderReturns?: number | null
+    graveyardCards?: number | null
+    fieldDragPx?: number | null
     lowestLife?: number | null
     commanderTurn?: number | null
     commanders?: ReadonlyArray<{ name?: string, damageDealt?: number | null, zoneMs?: { battlefield?: number } | null }>
@@ -60,6 +62,8 @@ export type GameContext = {
   members?: string[]
   /** Type lines of the sole winner's commanders (catalog cards), by lowercased card name ('' when unknown). */
   commanderTypes?: Map<string, string>
+  /** Color identities ('W', 'U', 'B', 'R', 'G') of the commanders of players in an elimination, by lowercased card name. */
+  commanderColors?: Map<string, string[]>
 }
 
 const key = (name: string) => normalizeDeckIdentityKey(name)
@@ -98,6 +102,11 @@ export const RULES = {
   SQUEE_RETURNS: 101,
   BLOOMBURROW_TYPES: ['Raccoon', 'Rat', 'Otter', 'Mouse', 'Bird', 'Bat', 'Frog'],
   LEO_SECONDS: 8,
+  DIABLO_CARDS: 666,
+  // 1,000,000 CSS pixels: about 265 meters (96 px to the inch).
+  WANDERER_PIXELS: 1_000_000,
+  BOND_STREAK: 7,
+  GREED_DRAWN: 1000,
 }
 
 type Rule = (context: GameContext) => Array<{ name: string }>
@@ -130,6 +139,66 @@ export const GAME_RULES: Partial<Record<UnlockId, Rule>> = {
     }
     return streak >= RULES.FUUU_STREAK
   }),
+
+  // POT OF GREED: 1000 cards drawn from the library over the player's league table games, this one
+  // included (the per-game `cardsDrawn`: opening hands and mulligans not counted).
+  greed: ({ raw, rawHistory }) => (raw.players ?? []).filter((player) => {
+    let drawn = 0
+    for (const past of rawHistory) {
+      const own = past.players?.find(entry => key(entry.name) === key(player.name))
+      drawn += own?.playStats?.cardsDrawn ?? 0
+    }
+    return drawn >= RULES.GREED_DRAWN
+  }),
+
+  // FOR THE HORDE!: a player whose commanders' color identity includes red eliminated one whose
+  // includes blue (`eliminatedBy`; partners count together). Several such players in one game:
+  // only the best placed (a tie: the first of them in the game's order).
+  sylvanas: ({ raw, game, commanderColors }) => {
+    if (!commanderColors) return []
+    const colorsOf = (name: string) => {
+      const player = game.players.find(entry => key(entry.name) === key(name))
+      return new Set(player ? commanderCards(player.commander).flatMap(card => commanderColors.get(card.toLowerCase()) ?? []) : [])
+    }
+    const horde = new Set((raw.players ?? [])
+      .filter(victim => victim.eliminatedBy && key(victim.eliminatedBy) !== key(victim.name)
+        && colorsOf(victim.name).has('U') && colorsOf(victim.eliminatedBy).has('R'))
+      .map(victim => key(victim.eliminatedBy!)))
+    const best = game.players
+      .filter(player => horde.has(key(player.name)))
+      .reduce<LeaguePlayer | null>((top, player) => (!top || player.placement < top.placement ? player : top), null)
+    return best ? [best] : []
+  },
+
+  // BY FIRE BE PURGED!: every other player of the game was eliminated by this one (`eliminatedBy`),
+  // whose commanders' color identity is red alone (partners together).
+  ragnaros: ({ raw, game, commanderColors }) => {
+    const players = raw.players ?? []
+    if (!commanderColors || players.length < 2) return []
+    return game.players.filter((player) => {
+      const others = players.filter(entry => key(entry.name) !== key(player.name))
+      if (!others.every(entry => entry.eliminatedBy && key(entry.eliminatedBy) === key(player.name))) return false
+      const colors = new Set(commanderCards(player.commander).flatMap(card => commanderColors.get(card.toLowerCase()) ?? []))
+      return colors.size === 1 && colors.has('R')
+    })
+  },
+
+  // 007: seven of the player's league games in a row, this one included, without a win (placed 1st,
+  // a shared 1st too) and without eliminating anyone (nobody's `eliminatedBy` names them in the
+  // saved game; a game saved without eliminations counts as none).
+  bond: ({ game, history, rawHistory }) => {
+    const saved = new Map(rawHistory.map(past => [past.gameId, past]))
+    return game.players.filter((player) => {
+      let streak = 0
+      for (const past of history) {
+        const own = past.players.find(entry => key(entry.name) === key(player.name))
+        if (!own) continue
+        const eliminated = (saved.get(past.gameId)?.players ?? []).some(entry => entry.eliminatedBy && key(entry.eliminatedBy) === key(player.name))
+        streak = own.placement !== 1 && !eliminated ? streak + 1 : 0
+      }
+      return streak >= RULES.BOND_STREAK
+    })
+  },
 
   // FOLLOW THE WHITE RABBIT: 33 hours of play time at the Commander table, this game included.
   time: ({ raw, rawHistory }) => (raw.players ?? []).filter((player) => {
@@ -310,6 +379,27 @@ export const GAME_RULES: Partial<Record<UnlockId, Rule>> = {
     return returns >= RULES.SQUEE_RETURNS
   }),
 
+  // LORD OF TERROR: 666 of the player's own cards put into their graveyard over the league's table games, this one included.
+  diablo: ({ raw, rawHistory }) => (raw.players ?? []).filter((player) => {
+    let cards = 0
+    for (const past of rawHistory) {
+      const own = past.players?.find(entry => key(entry.name) === key(player.name))
+      cards += own?.playStats?.graveyardCards ?? 0
+    }
+    return cards >= RULES.DIABLO_CARDS
+  }),
+
+  // THE DARK WANDERER: the player's cards dragged across their own battlefield, in pixels on their
+  // own screen, over their league table games up to this one (server/utils/wanderer).
+  wanderer: ({ raw, rawHistory }) => (raw.players ?? []).filter((player) => {
+    let px = 0
+    for (const past of rawHistory) {
+      const own = past.players?.find(entry => key(entry.name) === key(player.name))
+      px += own?.playStats?.fieldDragPx ?? 0
+    }
+    return px >= RULES.WANDERER_PIXELS
+  }),
+
   // BLOOMBURROW: the sole winner's commander (one of them, with partners) is a Raccoon, Rat, Otter,
   // Mouse, Bird, Bat or Frog creature: the front face's creature types, as the card catalog has them.
   bria: ({ game, commanderTypes }) => {
@@ -349,6 +439,23 @@ async function winnerCommanderTypes(game: LeagueGame) {
   }
 }
 
+/** Color identities of the commanders of everyone in one of the game's eliminations (FOR THE HORDE!). */
+async function eliminationCommanderColors(raw: RawGame, game: LeagueGame) {
+  const involved = new Set((raw.players ?? []).flatMap(player => player.eliminatedBy ? [key(player.name), key(player.eliminatedBy)] : []))
+  const names = [...new Set(game.players.filter(player => involved.has(key(player.name))).flatMap(player => commanderCards(player.commander)))]
+  if (!names.length) return new Map<string, string[]>()
+  try {
+    const { cards } = await resolveCatalogCards(names.map(name => ({ name })), true)
+    return new Map(names.map((name, index) => {
+      const colors = (cards[index] as { color_identity?: unknown } | null)?.color_identity
+      return [name.toLowerCase(), Array.isArray(colors) ? colors.map(String) : []]
+    }))
+  } catch (error) {
+    console.error('[unlocks] Commander colors for game', game.gameId, 'could not be looked up', error)
+    return new Map<string, string[]>()
+  }
+}
+
 /**
  * Every unlock the recorded game qualifies its players for: table notes first, in the order they
  * happened. A note read off the final board (`ifWinner`) counts only for the game's sole winner.
@@ -384,6 +491,7 @@ export function awardRecordedGame(gameId: string, tableNotes: readonly TableUnlo
 
     const members = players.filter(player => !player.dormant).map(player => player.name)
     const commanderTypes = await winnerCommanderTypes(game)
-    await grantFirstUnlocks(gameCandidates({ raw: rawGames[at]!, game, history, rawHistory, standings, members, commanderTypes }, tableNotes))
+    const commanderColors = await eliminationCommanderColors(rawGames[at]!, game)
+    await grantFirstUnlocks(gameCandidates({ raw: rawGames[at]!, game, history, rawHistory, standings, members, commanderTypes, commanderColors }, tableNotes))
   })().catch(error => console.error('[unlocks] Unlocks for game', gameId, 'could not be handed out', error))
 }

@@ -29,17 +29,19 @@ export function useCake() {
   onMounted(async () => {
     if (rolled) return
     rolled = true
-    if (!user.value || Math.random() >= CAKE_CHANCE) return
+    if (!user.value || Math.random() >= CAKE_CHANCE || isUnlockFound('glados')) return
     const spot = Math.random()
     const status = await $fetch<{ free: boolean }>('/api/unlocks/glados').catch(() => null)
     if (status?.free) share.value = spot
   })
 
   /** Index in a list of `count` entries before which the cake stands, or -1. */
-  const slotIn = (count: number) => (share.value === null || !user.value ? -1 : cakeSlot(share.value, count))
+  // Gone as soon as anybody has it (realtime unlock.found), also while it is on screen.
+  const slotIn = (count: number) => (share.value === null || !user.value || isUnlockFound('glados') ? -1 : cakeSlot(share.value, count))
 
   function eat() {
     share.value = null
+    if (isUnlockFound('glados')) return
     void $fetch('/api/unlocks/glados', { method: 'POST' }).catch(() => {})
   }
 

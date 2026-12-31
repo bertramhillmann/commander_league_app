@@ -73,7 +73,10 @@ export async function acceptQuickTrade(offer: StoredQuickTrade) {
   const earned = offer.offeredPoints || offer.requestedPoints ? await loadEarnedLoosterPoints() : new Map<string, number>()
   const session = await mongoose.startSession()
   try {
+    // Who got a card off their wantlist (DEMONIC TUTOR, server/utils/tradeUnlocks).
+    const wanted: Array<{ name: string, nameKey: string, onlyPoints?: boolean }> = []
     const trade = await session.withTransaction(async () => {
+      wanted.length = 0
       const tradeId = new mongoose.Types.ObjectId()
       const claimed = await QuickTrade.updateOne(
         { _id: offer._id, status: 'open' },
@@ -96,10 +99,10 @@ export async function acceptQuickTrade(offer: StoredQuickTrade) {
         ownerConfirmed: true,
         revision: 1,
       }], { session })
-      await settleReadyTrade(tradeId, { name: offer.to, nameKey: offer.toKey }, earned, session)
+      await settleReadyTrade(tradeId, { name: offer.to, nameKey: offer.toKey }, earned, session, wanted)
       return await Trade.findById(tradeId).session(session).lean()
     })
-    if (trade) noteTradeCompleted()
+    if (trade) noteTradeCompleted([{ name: offer.from, nameKey: offer.fromKey }, { name: offer.to, nameKey: offer.toKey }], wanted, { name: offer.from, nameKey: offer.fromKey })
     return trade
   } finally {
     await session.endSession()

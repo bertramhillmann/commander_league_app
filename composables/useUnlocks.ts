@@ -5,7 +5,7 @@ import type { UnlockId, UnlockStatus } from '~/utils/unlocks'
  * connection is ready and again on `unlocks.changed` (composables/useRealtimeNotifications).
  * Kept outside useState so the chat (composables/useChat) can read it from timers.
  */
-const status = shallowRef<UnlockStatus>({ owned: [], icon: '', tom: null })
+const status = shallowRef<UnlockStatus>({ owned: [], found: [], icon: '', tom: null })
 let loading: Promise<void> | null = null
 
 /** Loads them again. Without a connection the last known ones stay. */
@@ -20,8 +20,20 @@ export function refreshUnlocks() {
 
 /** Signed out: nothing is theirs. */
 export function clearUnlocks() {
-  status.value = { owned: [], icon: '', tom: null }
+  status.value = { owned: [], found: [], icon: '', tom: null }
 }
+
+/**
+ * Somebody found `unlock` (realtime `unlock.found`, sent to every connected player the moment it is
+ * granted). Its mechanic stops asking the server for it; the server decides either way.
+ */
+export function noteUnlockFound(unlock: UnlockId) {
+  if (status.value.found.includes(unlock)) return
+  status.value = { ...status.value, found: [...status.value.found, unlock] }
+}
+
+/** Whether anybody owns `unlock` already, as far as this page knows. Readable from timers and handlers. */
+export const isUnlockFound = (unlock: UnlockId) => status.value.found.includes(unlock)
 
 /** Whether Tom (utils/tom) is in this player's chat: waiting for them tonight, or their friend. */
 export const tomState = () => status.value.tom
@@ -41,6 +53,7 @@ export async function befriendTom(): Promise<'friend' | 'gone' | 'error'> {
 
 export function useUnlocks() {
   const owned = computed(() => status.value.owned)
+  const found = computed(() => status.value.found)
   const icon = computed(() => status.value.icon)
   const tom = computed(() => status.value.tom)
 
@@ -51,5 +64,5 @@ export function useUnlocks() {
     return result.icon
   }
 
-  return { owned, icon, tom, refresh: refreshUnlocks, chooseIcon }
+  return { owned, found, icon, tom, refresh: refreshUnlocks, chooseIcon }
 }

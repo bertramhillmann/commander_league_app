@@ -15,14 +15,16 @@ export async function loadWantlistCards(playerNameKey: string) {
   return wantlist?.cards ?? []
 }
 
-/** Cards a player received (a trade, a paper trade) leave their wantlist. */
+/** Cards a player received (a trade, a paper trade) leave their wantlist. True if one was on it. */
 export async function removeReceivedFromWantlist(playerNameKey: string, cardNames: string[], session?: ClientSession) {
-  if (!cardNames.length) return
-  await Wantlist.updateOne(
+  if (!cardNames.length) return false
+  const result = await Wantlist.updateOne(
     { playerNameKey },
     { $pull: { cards: { nameKey: { $in: cardNames.map(cardNameKey) } } } },
     { session },
   )
+  // Something left it: one of the cards was on their wantlist (DEMONIC TUTOR, server/utils/tradeUnlocks).
+  return result.modifiedCount > 0
 }
 
 // ── Which cards can be wanted ────────────────────────────────────────────────

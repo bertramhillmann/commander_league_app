@@ -3,6 +3,7 @@ import { cardCatalogDatabase, enqueueCardNames } from './cardCatalog'
 import { requestCards } from './scryfallCatalog.mjs'
 import { ensurePlayerExists, formatCardName } from './playerData'
 import { notifyWantedCardsGained } from './wantlistAlerts'
+import { noteCardpoolGrown } from './urza'
 import { CARD_SOURCES, cardNameKey, type CardPrinting, type CardpoolCardRecord, type CardSource } from '~/utils/cardpool'
 import type { LoosterCardPrinting } from '~/utils/loosterPurchases'
 
@@ -82,7 +83,7 @@ export async function mutateCardpool(
     if (!pool) {
       try {
         await Cardpool.create({ playerName: player.name, playerNameKey: player.nameKey, cards: next, revision: 1 })
-        return { gained: gainedCardNames(current, next) }
+        return grown(player, gainedCardNames(current, next))
       } catch (error: any) {
         if (error?.code === 11000) continue // created meanwhile: retry against it
         throw error
@@ -93,9 +94,15 @@ export async function mutateCardpool(
       { _id: pool._id, revision: pool.revision ?? null },
       { $set: { cards: next, playerName: player.name }, $inc: { revision: 1 } },
     )
-    if (result.matchedCount === 1) return { gained: gainedCardNames(current, next) }
+    if (result.matchedCount === 1) return grown(player, gainedCardNames(current, next))
   }
   throw createError({ statusCode: 409, statusMessage: 'The cardpool changed meanwhile, please try again' })
+}
+
+/** After a write that went through: a pool that gained cards may make Urza's (server/utils/urza). */
+function grown(player: { name: string, nameKey: string }, gained: string[]) {
+  if (gained.length) noteCardpoolGrown(player)
+  return { gained }
 }
 
 function queueCardData(names: string[]) {

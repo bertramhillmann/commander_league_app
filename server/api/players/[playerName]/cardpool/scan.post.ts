@@ -4,6 +4,8 @@ import { normalizePrinting } from '../../../../utils/cardpoolCards'
 import { assertOwnCardpool, importCardsIntoCardpool } from '../../../../utils/cardpoolImport'
 import type { ImportListCard } from '../../../../utils/cardImport'
 import { parseSourceChoice } from '../../../../utils/cardSources'
+import { noteScannedIntoPool } from '../../../../utils/geralt'
+import { unlockPlayerOf } from '../../../../utils/unlocks'
 
 const MAX_SCANNED_CARDS = 500
 
@@ -42,5 +44,10 @@ export default defineEventHandler(async (event) => {
 
   await connectToDatabase()
   const { added, deck, initial, eventSet, banned } = await importCardsIntoCardpool(playerName, cards, source, commanderName, 'scan')
+  // A creature of power 10 or more went in: TOSS A COIN TO YOUR WITCHER (server/utils/geralt).
+  if (added && session) {
+    const left = new Set((banned ?? []).map((card) => card.name.toLowerCase()))
+    noteScannedIntoPool(() => unlockPlayerOf(session), cards.map((card) => card.name).filter((name) => !left.has(name.toLowerCase())))
+  }
   return { ok: true, cards: cards.length, added, deck, ...(initial ? { initial } : {}), ...(eventSet ? { eventSet } : {}), ...(banned ? { banned } : {}) }
 })

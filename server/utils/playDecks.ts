@@ -82,13 +82,28 @@ export async function listPlayDecks() {
   const players = await loadPlayerDecks([...names.keys()])
   const active = [...players.values()].flatMap(player => player.decks.filter(deck => !deck.retired && deck.cards.length))
   const rules = await loadRuleData(active)
-  return [...players].flatMap(([key, player]) => player.decks.flatMap(deck => {
-    const commander = deckCommanderName(deck)
-    const main: DeckCard[] = deck.cards.filter(card => card.group !== MAYBEBOARD_GROUP)
-    if (deck.retired || !main.some(card => isCommanderCard(card.name, commander)) ||
-        !main.some(card => !isCommanderCard(card.name, commander)) || deckFault(deck, player, rules)) return []
-    return [{ name: names.get(key)!, commander: deck.commanderName }]
-  }))
+  return [...players].flatMap(([key, player]) => player.decks.flatMap(deck =>
+    isPlayable(deck, player, rules) ? [{ name: names.get(key)!, commander: deck.commanderName }] : []))
+}
+
+// Active, built (a commander and other cards) and not faulty.
+function isPlayable(deck: CardpoolDeck, player: PlayerDecks, rules: Map<string, RuleData>) {
+  const commander = deckCommanderName(deck)
+  const main: DeckCard[] = deck.cards.filter(card => card.group !== MAYBEBOARD_GROUP)
+  return !deck.retired && main.some(card => isCommanderCard(card.name, commander)) &&
+    main.some(card => !isCommanderCard(card.name, commander)) && !deckFault(deck, player, rules)
+}
+
+/**
+ * Whether one of a player's decks (by its commanderNameKey) is legal as saved: what the Cardpool's
+ * "Legal" badge says, checked like the decks offered at the table (FORGED IN PERFECTION).
+ */
+export async function isDeckLegal(playerNameKey: string, commanderNameKey: string) {
+  await connectToDatabase()
+  const player = (await loadPlayerDecks([playerNameKey])).get(playerNameKey)
+  const deck = player?.decks.find(entry => entry.commanderNameKey === commanderNameKey)
+  if (!player || !deck) return false
+  return isPlayable(deck, player, await loadRuleData([deck]))
 }
 
 export async function importPlayDecks(picks: PodPick[]) {

@@ -31,15 +31,30 @@
         v-for="item in notifications.slice(0, MAX_SHOWN)"
         :key="item.id"
         class="notice"
-        :class="[`notice--${tone(item)}`, { 'notice--link': MISSIVE_PAGES[item.type], 'notice--clippy': item.unlock === 'clippy' }]"
+        :class="[`notice--${tone(item)}`, {
+          'notice--link': MISSIVE_PAGES[item.type],
+          'notice--clippy': item.unlock === 'clippy',
+          'notice--unlock': isRelic(item),
+        }]"
         @click="openPage(item)"
       >
+        <!-- An unlock comes as a gold plate, framed like a game invitation. -->
+        <template v-if="isRelic(item)">
+          <div class="notice__sparks" aria-hidden="true"><UIPlayEmbers gold :speed="1.4" :max="22" /></div>
+          <span class="notice__corner notice__corner--tl" aria-hidden="true" />
+          <span class="notice__corner notice__corner--br" aria-hidden="true" />
+          <p class="notice__kicker">
+            <span class="notice__kicker-sigil" aria-hidden="true">✧</span>
+            <span class="notice__kicker-text">Icon unlocked</span>
+            <time class="notice__time" :datetime="item.createdAt">{{ timeAgo(item.createdAt) }}</time>
+          </p>
+        </template>
         <span v-if="unlockIcon(item)" class="notice__picture" aria-hidden="true"><img :src="unlockIcon(item)!" alt=""></span>
         <span v-else class="notice__icon" aria-hidden="true"><span>{{ icon(item) }}</span></span>
         <div class="notice__body">
           <p class="notice__title">
             {{ withDisplayNames(item.title, item.players) }}
-            <time class="notice__time" :datetime="item.createdAt">{{ timeAgo(item.createdAt) }}</time>
+            <time v-if="!isRelic(item)" class="notice__time" :datetime="item.createdAt">{{ timeAgo(item.createdAt) }}</time>
           </p>
           <p class="notice__message">{{ withDisplayNames(item.message, item.players) }}</p>
           <button v-if="item.tradeId && isCrossTrade(item)" type="button" class="notice__open" @click.stop="openCrossTrade(item.tradeId)">
@@ -116,10 +131,22 @@ async function openPage(item: AppNotification) {
 
 async function dismissAll() {
   error.value = ''
-  const results = await Promise.allSettled(notifications.value.map((item) => dismiss(item.id)))
+  const ids = notifications.value.map((item) => item.id)
+  const results = await Promise.allSettled(ids.map((id) => dismiss(id)))
   if (results.some((result) => result.status === 'rejected')) {
     error.value = 'Some notifications could not be dismissed. Please try again.'
+    return
   }
+  collapseAll(ids)
+}
+
+// More than 10 at once: the server checks they were really dismissed (server/api/unlocks/sheoldred).
+let collapsedAll = false
+function collapseAll(ids: string[]) {
+  if (isUnlockFound('sheoldred')) return // somebody has it already
+  if (collapsedAll || ids.length <= 10) return
+  collapsedAll = true
+  void $fetch('/api/unlocks/sheoldred', { method: 'POST', body: { ids } }).catch(() => { collapsedAll = false })
 }
 
 function tone(item: AppNotification) {
@@ -143,6 +170,11 @@ function tone(item: AppNotification) {
 /** An unlock's missive shows the icon it unlocked (utils/unlocks). */
 function unlockIcon(item: AppNotification) {
   return item.type === 'unlock.gained' && isUnlockId(item.unlock) ? iconUrl(item.unlock) : null
+}
+
+/** Unlocks get the gold plate; Clippy keeps his Office bubble. */
+function isRelic(item: AppNotification) {
+  return item.type === 'unlock.gained' && item.unlock !== 'clippy'
 }
 
 function icon(item: AppNotification) {
@@ -484,6 +516,194 @@ $done-color: #8fbf73;
   &:focus-visible {
     color: $color-text;
     border-color: $border-color-strong;
+  }
+}
+
+// ── An unlock: a gold plate, framed like the game invitation (PlayLobby) ─────
+// Same build as the invitation: corner brackets, a light running round the border,
+// a throbbing glow and sparks rising through it; gilt where the invitation burns red.
+
+.notice.notice--unlock {
+  grid-template-columns: 52px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  column-gap: $spacing-3;
+  row-gap: $spacing-3;
+  margin: $spacing-2 $spacing-3;
+  padding: $spacing-3 $spacing-4 $spacing-4;
+  border: 1px solid rgba($color-accent, 0.5);
+  background:
+    radial-gradient(120% 70% at 50% 0%, rgba($color-accent, 0.2), transparent 70%),
+    linear-gradient(180deg, #1c160d, #0b0907);
+  animation: notice-relic-glow 3s ease-in-out infinite;
+
+  &:hover {
+    border-color: rgba($color-accent, 0.75);
+    background:
+      radial-gradient(120% 70% at 50% 0%, rgba($color-accent, 0.28), transparent 70%),
+      linear-gradient(180deg, #1f180e, #0b0907);
+  }
+
+  // A glint of light running round the border.
+  &::before {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    z-index: 2;
+    padding: 1px;
+    background: conic-gradient(
+      from var(--notice-relic-angle),
+      transparent 0deg,
+      transparent 200deg,
+      rgba($color-accent-dark, 0.6) 260deg,
+      rgba($color-accent, 0.9) 310deg,
+      $color-accent-light 340deg,
+      #fff4d6 354deg,
+      transparent 360deg
+    );
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+    animation: notice-relic-glint 4s linear infinite;
+    pointer-events: none;
+  }
+
+  .notice__kicker,
+  .notice__picture,
+  .notice__body,
+  .notice__dismiss {
+    position: relative;
+    z-index: 1;
+  }
+
+  .notice__kicker {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+
+  .notice__picture {
+    grid-column: 1;
+    grid-row: 2;
+    width: 52px;
+    height: 52px;
+    border: 1px solid $color-accent;
+    box-shadow:
+      0 0 0 3px #0b0907,
+      0 0 0 4px rgba($color-accent, 0.45);
+    animation: notice-relic-halo 3s ease-in-out infinite;
+  }
+
+  // An unknown unlock id has no picture: its glyph sits in the picture's place.
+  .notice__icon {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .notice__body {
+    grid-column: 2;
+    grid-row: 2;
+    align-self: center;
+  }
+
+  .notice__dismiss {
+    position: absolute;
+    top: $spacing-2;
+    right: $spacing-2;
+    z-index: 3;
+  }
+
+  .notice__title {
+    font-size: $font-size-base;
+    line-height: 1.3;
+    letter-spacing: 0.03em;
+    color: $color-accent-light;
+    overflow-wrap: anywhere;
+  }
+
+  .notice__message {
+    color: #b8ad9a; // a step above ash: the plate behind it glows
+  }
+
+  .notice__open {
+    @include button-major(0.62rem);
+  }
+}
+
+.notice__sparks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.notice__corner {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border: 0 solid $color-accent;
+  pointer-events: none;
+
+  &--tl { top: 4px; left: 4px; border-top-width: 1px; border-left-width: 1px; }
+  &--br { right: 4px; bottom: 4px; border-right-width: 1px; border-bottom-width: 1px; }
+}
+
+.notice__kicker {
+  display: flex;
+  align-items: baseline;
+  gap: $spacing-2;
+  // Room for the dismiss button in the corner.
+  padding: 0 26px $spacing-2 0;
+  border-bottom: 1px solid rgba($color-accent, 0.28);
+
+  .notice__time {
+    margin-left: auto;
+  }
+}
+
+.notice__kicker-sigil {
+  color: $color-accent-light;
+  font-size: 0.8rem;
+}
+
+.notice__kicker-text {
+  font-family: $font-family-ornament;
+  font-size: $font-size-lg;
+  color: $color-accent;
+  letter-spacing: 0.04em;
+}
+
+@property --notice-relic-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes notice-relic-glint {
+  to { --notice-relic-angle: 360deg; }
+}
+
+// The gold glow breathes, slower and steadier than the invitation's forge.
+@keyframes notice-relic-glow {
+  0%, 100% {
+    box-shadow: inset 0 0 0 3px rgba(11, 9, 7, 0.85), inset 0 0 0 4px rgba($color-accent, 0.15), 0 0 10px rgba($color-accent, 0.15);
+  }
+  50% {
+    box-shadow: inset 0 0 0 3px rgba(11, 9, 7, 0.85), inset 0 0 0 4px rgba($color-accent, 0.35), 0 0 22px rgba($color-accent, 0.35);
+  }
+}
+
+@keyframes notice-relic-halo {
+  0%, 100% {
+    box-shadow: 0 0 0 3px #0b0907, 0 0 0 4px rgba($color-accent, 0.45), 0 0 10px rgba($color-accent, 0.25);
+  }
+  50% {
+    box-shadow: 0 0 0 3px #0b0907, 0 0 0 4px rgba($color-accent-light, 0.8), 0 0 20px rgba($color-accent, 0.55);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notice.notice--unlock,
+  .notice.notice--unlock::before,
+  .notice.notice--unlock .notice__picture {
+    animation: none;
   }
 }
 

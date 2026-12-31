@@ -1,7 +1,6 @@
 import { Unlock } from '../../models/Unlock'
-import { connectToDatabase } from '../../utils/mongoose'
 import { noStore, requirePlayerSession } from '../../utils/playerAuth'
-import { grantUnlock, unlockPlayerOf } from '../../utils/unlocks'
+import { ensureUnlockDocument, grantUnlock, unlockPlayerOf } from '../../utils/unlocks'
 import { isSubPage, SUB_PAGES } from '~/utils/subPages'
 
 // Once it was handed out (here or before this process started), nothing more to do.
@@ -19,17 +18,13 @@ export default defineEventHandler(async (event) => {
   if (!isSubPage(body?.page)) throw createError({ statusCode: 400, statusMessage: 'Not a page of the app.' })
   const playerKey = session.userKey
   if (settled || !playerKey || /[.$]/.test(playerKey)) return { ok: true, unlocked: false }
-  await connectToDatabase()
+  await ensureUnlockDocument('laura')
   const path = `state.visits.${playerKey}`
-  try {
-    await Unlock.updateOne({ key: 'laura', ownerKey: null }, { $addToSet: { [path]: body.page } }, { upsert: true })
-  } catch (error) {
-    // Owned already: no unowned document to add to, and the upsert met the unique key.
-    if ((error as { code?: number }).code === 11000) {
-      settled = true
-      return { ok: true, unlocked: false }
-    }
-    throw error
+  const added = await Unlock.updateOne({ key: 'laura', ownerKey: null }, { $addToSet: { [path]: body.page } })
+  // Owned already: nothing more to keep.
+  if (!added.matchedCount) {
+    settled = true
+    return { ok: true, unlocked: false }
   }
   const current = await Unlock.findOne({ key: 'laura', ownerKey: null }).select(path).lean()
   const visits = (current?.state as { visits?: Record<string, string[]> } | undefined)?.visits?.[playerKey] ?? []

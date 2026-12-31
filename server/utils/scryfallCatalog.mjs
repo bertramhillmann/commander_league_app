@@ -25,7 +25,27 @@ function compactCard(card) {
   const card_faces = card.card_faces?.map(({ name, image_uris }) => ({ name, image_uris }))
   const all_parts = tokenParts(card)
   const loyalty = loyaltyOf(card)
-  return Object.fromEntries(Object.entries({ id, name, cmc, mana_cost, image_uris, type_line, oracle_text, colors, color_identity, set, set_name, rarity, scryfall_uri, collector_number, layout, card_faces, all_parts, loyalty }).filter(([, value]) => value !== undefined))
+  const power = powerOf(card)
+  return Object.fromEntries(Object.entries({ id, name, cmc, mana_cost, image_uris, type_line, oracle_text, colors, color_identity, set, set_name, rarity, scryfall_uri, collector_number, layout, card_faces, all_parts, loyalty, power }).filter(([, value]) => value !== undefined))
+}
+
+// A creature's printed power, as Scryfall gives it ("10", "*", "1+*"): its front face's on a
+// double-faced card. Undefined for cards without one.
+function powerOf(card) {
+  return card.power ?? card.card_faces?.[0]?.power
+}
+
+// A card's printed power ('' for none). Catalog entries saved before power was kept are asked of
+// Scryfall once, like loyalty, and every printing of the card remembers the answer.
+export async function findCardPower(db, name) {
+  const key = normalize(name)
+  const catalog = db.collection('scryfallcards')
+  const known = await catalog.findOne({ names: key, 'card.power': { $exists: true } }, { projection: { 'card.power': 1 } })
+  if (known) return known.card.power
+  const card = await upstream(db, '/cards/named?' + new URLSearchParams({ exact: name }), undefined, true)
+  const power = card ? powerOf(card) ?? '' : ''
+  if (card) await catalog.updateMany({ names: key }, { $set: { 'card.power': power } })
+  return power
 }
 
 // A planeswalker's starting loyalty, as Scryfall gives it ("4", "X"): its front face's on a

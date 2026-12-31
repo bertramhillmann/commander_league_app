@@ -2,6 +2,8 @@ import { connectToDatabase } from '../utils/mongoose'
 import { Ticket } from '../models/Ticket'
 import { requirePlayerSession } from '../utils/playerAuth'
 import { assertTicketTextLength, formatTicket, readTicketText } from '../utils/tickets'
+import { noteTicketFiled } from '../utils/ticketUnlocks'
+import { unlockPlayerOf } from '../utils/unlocks'
 import {
   isTicketCategory,
   TICKET_DESCRIPTION_MAX_LENGTH,
@@ -34,6 +36,8 @@ export default defineEventHandler(async (event) => {
     authorKey: session.userKey,
     status: 'open',
   })
+  // I'M DOING MY PART, GRAND ARBITER AUGUSTIN IV (server/utils/ticketUnlocks).
+  void unlockPlayerOf(session).then(player => noteTicketFiled(player, category)).catch(() => {})
 
   return { ticket: formatTicket(ticket.toObject()) }
 })

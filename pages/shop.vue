@@ -1302,6 +1302,8 @@ watch(
 )
 
 onMounted(() => {
+  // Opened with 1–10 L-Points left: INSUFFICIENT FUNDS (the server checks the balance, server/api/unlocks/cat).
+  if (user.value) void $fetch('/api/unlocks/cat', { method: 'POST' }).catch(() => {})
   resetManualCardEntries()
   void loadPurchases()
   void loadPrizePoolItems()

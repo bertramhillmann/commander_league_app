@@ -41,7 +41,8 @@ export function useChatCommands() {
     const review = `/api/admin/players/${encodeURIComponent(other)}/review`
     switch (name) {
       case 'tasks':
-        return { title: 'Your tasks', groups: await fetchGroups('/api/tasks'), empty: 'Nothing left to do.' }
+        // command=tasks: the server may hand out ARBEIT, ARBEIT (server/utils/peon).
+        return { title: 'Your tasks', groups: await fetchGroups('/api/tasks?command=tasks'), empty: 'Nothing left to do.' }
       case 'admin':
         return { title: 'Admin work', groups: (await fetchGroups('/api/tasks')).filter((group) => group.admin), empty: 'No open admin work.' }
       case 'player':

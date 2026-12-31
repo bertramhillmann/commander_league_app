@@ -23,6 +23,7 @@ import {
   type CardSource,
 } from '~/utils/cardpool'
 import { checkTrekBoosters } from './trek'
+import { noteStartingSetFinished } from './tamiyo'
 
 // Cards a player adds by hand (scanner, pasted list) always say where they came
 // from: a Looster, an Event-Set (boosters of a league draft or sealed event, stored
@@ -287,7 +288,9 @@ async function addAllowedCards(playerName: string, cards: SourcedCard[], choice:
     const boostersAdded = updated?.initialSet?.boostersAdded ?? display.boostersAdded + 1
     const finalized = boostersAdded >= display.boosters
     if (finalized) {
-      await Player.updateOne({ _id: player._id, 'initialSet.finalizedAt': null }, { $set: { 'initialSet.finalizedAt': new Date() } })
+      const closed = await Player.updateOne({ _id: player._id, 'initialSet.finalizedAt': null }, { $set: { 'initialSet.finalizedAt': new Date() } })
+      // This add closed the starting set: THE GREAT ARCHIVE (server/utils/tamiyo).
+      if (closed.modifiedCount === 1) noteStartingSetFinished(player)
     }
     // A Star Trek booster may unlock trek_1 (server/utils/trek).
     if (/^trk$/i.test(display.set ?? '')) void checkTrekBoosters()
@@ -304,6 +307,8 @@ async function addAllowedCards(playerName: string, cards: SourcedCard[], choice:
         'initialSet.finalizedAt': choice.finalize ? new Date() : null,
       },
     })
+    // Finished by the player (a starting set without a display): THE GREAT ARCHIVE (server/utils/tamiyo).
+    if (choice.finalize && !player.initialSet?.finalizedAt) noteStartingSetFinished(player)
     // A Star Trek booster may unlock trek_1 (server/utils/trek).
     if (/^trk$/i.test(set ?? '')) void checkTrekBoosters()
   }

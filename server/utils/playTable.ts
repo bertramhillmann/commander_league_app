@@ -8,17 +8,23 @@ import {
 import { commanderIdentityName } from '../../utils/deckLinks'
 import { normalizeGameComment } from '../../utils/gameComments'
 import { formatPlayerName } from '../../utils/playerNames'
-import { beforeAction, finalTally, tallyAction, tallyChanges, tallyCommanderEntry, tallyCommanderRemoval, tallyCommanderReturn, tallyLandTap, type PlayerTally, type TallyState } from './playTally'
+import { beforeAction, finalTally, tallyAction, tallyChanges, tallyCommanderEntry, tallyCommanderRemoval, tallyCommanderReturn, tallyGraveyardCard, tallyLandTap, type PlayerTally, type TallyState } from './playTally'
 import { knownTokenFace } from './playTokens'
 import { noteOwnCommanderDamage } from './brute'
 import { noteCommanderDamage } from './sniper'
 import { noteBoard } from './boardUnlocks'
+import { noteLeeroy } from './leeroy'
 import { noteCommanderMove } from './rick'
 import { noteReanimation } from './liliana'
 import { noteSpellMove } from './chandra'
 import { noteCommanderExile } from './karn'
+import { noteIslandDiscarded } from './castAway'
+import { hideFblthp } from './fblthp'
+import { noteFieldDrag } from './wanderer'
+import { noteCommanderRoundTrip } from './norin'
+import { noteWhiteCommander } from './wrynn'
 import { noteScried } from './aminatou'
-import type { TableUnlockNote } from './tableUnlocks'
+import { noteTableUnlock, type TableUnlockNote } from './tableUnlocks'
 
 export type TablePrefs = { playmat: string, tapLeft: boolean, manualLands: boolean, sleeve?: TableSleeve }
 export type ImportedCard = Pick<TableCard, 'name' | 'image' | 'backImage' | 'text' | 'typeLine' | 'tokens' | 'commander' | 'foil' | 'loyalty' | 'set' | 'colorIdentity'> & { name: string }
@@ -662,8 +668,8 @@ export function viewPlayTable(
     cards: cards.flatMap<TableCard>((card) => {
       if ((card.zone === 'hand' || card.zone === 'look') && (!seat || card.owner !== viewer)) return []
       if (!card.faceDown || (seat && canHandle(card, viewer))) return [card]
-      const { id, owner, controller, zone, tapped, faceDown, x, y, counters, pt } = card
-      return [{ id, owner, controller, zone, tapped, faceDown, transformed: false, x, y, counters, pt }]
+      const { id, owner, controller, zone, tapped, faceDown, x, y, counters, pt, fblthp } = card
+      return [{ id, owner, controller, zone, tapped, faceDown, transformed: false, x, y, counters, pt, ...(fblthp ? { fblthp } : {}) }]
     }),
     // Events logged before names were capitalized still show their actor in capitals.
     events: (table.events ?? []).map(event => ({ ...event, by: shown(event.by) })),
@@ -767,6 +773,8 @@ function moveCard(table: PlayTable, actor: Seat, card: LiveCard, action: Record<
   if (actor.bottomRemaining && (card.zone !== 'hand' || zone !== 'library' || action.bottom !== true)) return false
   if (zone === card.zone && zone !== 'battlefield' && zone !== 'library') return true
   const from = card.zone
+  // As it was before the move (CAST AWAY, server/utils/castAway; THE DARK WANDERER, server/utils/wanderer).
+  const before = { from, controller: card.controller, faceDown: card.faceDown, x: card.x, y: card.y }
   const owner = table.players.find(player => player.key === card.owner)!
   const field = table.players.find(player => player.key === action.controller && !player.conceded)
   if (zone === 'battlefield' && action.controller !== undefined && !field) return false
@@ -786,6 +794,7 @@ function moveCard(table: PlayTable, actor: Seat, card: LiveCard, action: Record<
     card.transformed = false
     card.counters = undefined
     card.pt = undefined
+    card.fblthp = undefined
     // In the graveyard or exile a card starts over: no note from its time in play.
     if (zone === 'graveyard' || zone === 'exile') card.note = undefined
   }
@@ -800,8 +809,16 @@ function moveCard(table: PlayTable, actor: Seat, card: LiveCard, action: Record<
   noteSpellMove(table, card, from, zone)
   // Your own commander into exile, by your own hand, may unlock KARN (server/utils/karn).
   noteCommanderExile(table, actor, card, from, zone)
+  // Your own commander out of the command zone onto the battlefield and back within 10 s: NORIN THE WARY (server/utils/norin).
+  noteCommanderRoundTrip(table, actor, card, from, zone)
+  // Your own mono-white commander played from the command zone: ANDUIN WRYNN (server/utils/wrynn).
+  noteWhiteCommander(table, actor, card, from, zone)
   // Counted for THE IMMORTAL, saved with the game (server/utils/gameUnlocks).
   if (zone === 'command' && from !== 'command' && card.commander && !card.token) tallyCommanderReturn(table, card.owner)
+  // Counted for LORD OF TERROR, saved with the game (server/utils/gameUnlocks).
+  if (zone === 'graveyard' && from !== 'graveyard') tallyGraveyardCard(table, card)
+  // One of your own basic Islands from your battlefield into your graveyard: CAST AWAY (server/utils/castAway).
+  noteIslandDiscarded(table, actor, card, before, zone)
   if (zone === 'look' && from !== 'look') {
     const owner = table.players.find(player => player.key === card.owner)
     if (owner) noteScried(table, owner, [card.id])
@@ -809,6 +826,8 @@ function moveCard(table: PlayTable, actor: Seat, card: LiveCard, action: Record<
   if (!staysOnField) enterWithLoyalty(card)
   card.x = zone === 'battlefield' ? percent(action.x, FIELD_MAX_X) : undefined
   card.y = zone === 'battlefield' ? percent(action.y, FIELD_MAX_Y) : undefined
+  // Dragged across your own battlefield: counted for THE DARK WANDERER (server/utils/wanderer).
+  noteFieldDrag(table, actor, card, before)
   // A token lives on the battlefield or the stack (a copied spell); anywhere else it is gone.
   // An entry put on the stack by name lives only on the stack.
   if (card.token && (card.ability ? zone !== 'stack' : zone !== 'battlefield' && zone !== 'stack')) {
@@ -907,6 +926,8 @@ export function applyTableAction(table: PlayTable, actorKey: string, payload: un
     if (seat && before && table.stats?.endedAt === undefined) tallyAction(table, seat, payload, before)
     // What is on the board may bring unlocks once the game is recorded (server/utils/boardUnlocks).
     noteBoard(table)
+    // The first player at 0 life before round 6: LEEEEEROY JENKIIIINS! (server/utils/leeroy).
+    noteLeeroy(table)
   }
   return applied
 }
@@ -941,6 +962,7 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
       const count = action.count
       if (seat.bottomRemaining || !seat.library.length || typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > 100) return false
       const milled = draw(table, seat, count, 'graveyard')
+      for (const card of milled) tallyGraveyardCard(table, card)
       addLog(table, seat, [`milled ${cardsWord(milled.length)}: `, ...joinParts(milled.map(card => [cardPart(card)]))])
       return true
     }
@@ -1301,6 +1323,10 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
         }) || changed
       }
     }
+    // The "Discard whole hand" button (TINYBONES, DISCARD PARTY: noted, handed out when recorded).
+    if (changed && action.type === 'moveMany' && action.discardHand === true && action.zone === 'graveyard' && !hand().length) {
+      noteTableUnlock(table, 'tinybones', { key: seat.key, name: seat.name })
+    }
     return changed
   }
 
@@ -1344,6 +1370,8 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
   }
   if (action.type === 'flip' && ['battlefield', 'exile', 'stack'].includes(card.zone)) {
     card.faceDown = !card.faceDown
+    // Face down: maybe Fblthp hides on its back now; face up: he is gone (server/utils/fblthp).
+    hideFblthp(card)
     return true
   }
   if (action.type === 'transform' && card.backImage && !card.faceDown && ['battlefield', 'stack'].includes(card.zone)) {
