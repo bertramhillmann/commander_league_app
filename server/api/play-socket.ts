@@ -22,6 +22,7 @@ import { forgetTableConnections, noteTableLeft, noteTableRejoined } from '../uti
 import { forgetSpectators, noteSpectatorJoined, noteSpectatorLeft } from '../utils/jackson'
 import { notePresenceTick } from '../utils/stillHere'
 import { catchFblthp } from '../utils/fblthp'
+import { noteTomatoThrown } from '../utils/joff'
 import { forgetFieldSizes, noteFieldSize } from '../utils/wanderer'
 import { forgetCommanderTrips } from '../utils/norin'
 import { noteDuelStarted } from '../utils/yugi'
@@ -295,6 +296,8 @@ function relayEmote(state: PlayPeer, table: PlayTable, payload: Record<string, u
   state.emotedAt = recent
   if (recent.length >= EMOTE_BUDGET) return
   recent.push(now)
+  // A tomato at another player: WHO THREW DAT POOP ON MAY?! (server/utils/joff).
+  if (!state.spectator) noteTomatoThrown(table, state.key, request.emote)
   const frame = JSON.stringify({
     type: 'emote', id: randomUUID(), by: state.key, name: state.name, ...(state.spectator ? { spectator: true } : {}), ...request,
   } satisfies PlayEvent)

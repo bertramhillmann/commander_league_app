@@ -28,15 +28,18 @@
 
     <ul v-show="!collapsed" id="notifications-list" class="notifications__list" aria-live="polite">
       <li
-        v-for="item in notifications.slice(0, MAX_SHOWN)"
+        v-for="(item, index) in notifications.slice(0, MAX_SHOWN)"
         :key="item.id"
         class="notice"
         :class="[`notice--${tone(item)}`, {
           'notice--link': MISSIVE_PAGES[item.type],
           'notice--clippy': item.unlock === 'clippy',
           'notice--unlock': isRelic(item),
+          'notice--first': index === 0,
+          'notice--last': index === Math.min(notifications.length, MAX_SHOWN) - 1,
         }]"
         @click="openPage(item)"
+        @pointermove="isRelic(item) && trackShine($event)"
       >
         <!-- An unlock glows gold, with sparks rising through it. -->
         <div v-if="isRelic(item)" class="notice__sparks" aria-hidden="true"><UIPlayEmbers gold :speed="1.2" :max="16" /></div>
@@ -161,6 +164,14 @@ function tone(item: AppNotification) {
 /** An unlock's missive shows the icon it unlocked (utils/unlocks). */
 function unlockIcon(item: AppNotification) {
   return item.type === 'unlock.gained' && isUnlockId(item.unlock) ? iconUrl(item.unlock) : null
+}
+
+/** An unlock's shine follows the pointer across its row (--shine-x / --shine-y). */
+function trackShine(event: PointerEvent) {
+  const row = event.currentTarget as HTMLElement
+  const box = row.getBoundingClientRect()
+  row.style.setProperty('--shine-x', `${Math.round(event.clientX - box.left)}px`)
+  row.style.setProperty('--shine-y', `${Math.round(event.clientY - box.top)}px`)
 }
 
 /** Unlocks get the gold plate; Clippy keeps his Office bubble. */
@@ -512,21 +523,63 @@ $done-color: #8fbf73;
 
 // ── An unlock: a row like any other, lit gold ────────────────────────────────
 // Same layout as the other missives, no frame of its own: a gold edge, a glow from the
-// icon's side, sparks rising through it and a haloed icon.
+// icon's side, sparks rising through it and a haloed icon. On hover a spotlight follows the
+// pointer and the edge brightens beside it. The first and last row fade into the panel.
 
 .notice.notice--unlock {
+  --shine-x: 20%;
+  --shine-y: 50%;
+  // How far the glow fades in at the top and out at the bottom (first and last row).
+  --fade-top: 0px;
+  --fade-bottom: 0px;
   grid-template-columns: 40px minmax(0, 1fr) auto;
   align-items: start;
-  border-left-color: rgba($color-accent, 0.7);
-  background:
-    radial-gradient(70% 120% at 0% 50%, rgba($color-accent, 0.14), transparent 70%),
-    linear-gradient(90deg, rgba($color-accent, 0.05), transparent 60%);
+  border-left-color: transparent;
+
+  &.notice--first { --fade-top: 22px; }
+  &.notice--last { --fade-bottom: 22px; }
+
+  // The glow and the gold edge (drawn over the row's own border), behind everything.
+  &::before,
+  &::after,
+  .notice__sparks {
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent 100%);
+    mask-image: linear-gradient(to bottom, transparent 0, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent 100%);
+  }
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 0 -2px;
+    background:
+      linear-gradient(90deg, rgba($color-accent, 0.7) 0 2px, transparent 2px),
+      radial-gradient(70% 120% at 0% 50%, rgba($color-accent, 0.14), transparent 70%),
+      linear-gradient(90deg, rgba($color-accent, 0.05), transparent 60%);
+    pointer-events: none;
+  }
+
+  // The spotlight under the pointer, and a brighter stretch of the edge level with it.
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0 0 0 -2px;
+    background:
+      radial-gradient(circle 14px at 1px var(--shine-y), rgba($color-accent-light, 0.95), transparent 100%) 0 0 / 2px 100% no-repeat,
+      radial-gradient(circle 70px at var(--shine-x) var(--shine-y), rgba($color-accent-light, 0.16), transparent 100%),
+      radial-gradient(circle 190px at var(--shine-x) var(--shine-y), rgba($color-accent, 0.1), transparent 100%);
+    mix-blend-mode: screen;
+    opacity: 0;
+    transition: opacity $transition-base;
+    pointer-events: none;
+  }
 
   &:hover {
-    border-left-color: $color-accent;
-    background:
-      radial-gradient(70% 120% at 0% 50%, rgba($color-accent, 0.2), transparent 70%),
-      linear-gradient(90deg, rgba($color-accent, 0.07), transparent 60%);
+    border-left-color: transparent;
+    background: none;
+
+    &::after {
+      opacity: 1;
+    }
   }
 
   .notice__picture,

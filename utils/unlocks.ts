@@ -10,7 +10,7 @@
  * To add one: see .claude/skills/unlocks/SKILL.md.
  */
 
-export type UnlockId = 'rhystic' | 'sniper' | 'gimli' | 'vegeta' | 'fuuu' | 'krabs' | 'bond' | 'trek_2' | 'data' | 'time' | 'brute' | 'ash' | 'mirror' | 'gollum' | 'forrest' | 'bugsbunny' | 'robinhood' | 'homer' | 'thisisfine' | 'gandalf' | 'spongebob' | 'rick' | 'shrek' | 'keanu' | 'rick_2' | 'jace' | 'liliana' | 'chandra' | 'nissa' | 'clippy' | 'gideon' | 'ajani' | 'teferi' | 'nicol' | 'emrakul' | 'garruk' | 'edgar' | 'sorin' | 'karn' | 'aminatou' | 'atraxa' | 'fortytwo' | 'elesh' | 'krenko' | 'squee' | 'sidisi' | 'gisa' | 'bria' | 'ygra' | 'sparkles' | 'pony' | 'jeff' | 'fullmoon' | 'gitrog' | 'colossal' | 'leo' | 'travolta' | 'chrome' | 'hackerman' | 'nedry' | 'glados' | 'sauron' | 'jackson' | 'leo_2' | 'el' | 'laura' | 'mellon' | 'diablo' | 'beetlejuice' | 'grievous' | 'starshiptroopers' | 'arbiter' | 'hearthstone' | 'batman' | 'offer' | 'wilson' | 'gremlin' | 'stillhere' | 'gangban' | 'fblthp' | 'thanos' | 'dovin' | 'urza' | 'sheoldred' | 'wanderer' | 'ragavan' | 'norin' | 'pennywise' | 'hans' | 'cat' | 'tom' | 'trek_1' | 'demonic' | 'demonic_2' | 'gavin' | 'vampiric' | 'leeroy' | 'sylvanas' | 'wrynn' | 'greed' | 'ring' | 'money' | 'peon' | 'ragnaros' | 'sparta' | 'tamiyo' | 'frodo' | 'lotus' | 'sisay' | 'spiderman' | 'mother' | 'geralt' | 'masterpiece' | 'illidan' | 'navi' | 'tinybones' | 'smaug' | 'gray' | 'richard' | 'yugi' | 'samara' | 'herobrine' | 'khajiit' | 'samwise' | 'nazgul' | 'cowking' | 'mimic' | 'zobel' | 'maritlage' | 'ditto' | 'king' | 'backrooms' | 'deadpool' | 'solring' | 'manacrypt' | 'elves' | 'hornet' | 'mancer' | 'taty' | 'sadrobot' | 'thassa' | 'wanderer_2' | 'urdragon' | 'bloodartist' | 'counterspell' | 'witness' | 'darkritual' | 'skullclamp' | 'kitten' | 'godo' | 'sphinx' | 'crater'
+export type UnlockId = 'rhystic' | 'sniper' | 'gimli' | 'vegeta' | 'fuuu' | 'krabs' | 'bond' | 'trek_2' | 'data' | 'time' | 'brute' | 'ash' | 'mirror' | 'gollum' | 'forrest' | 'bugsbunny' | 'robinhood' | 'homer' | 'thisisfine' | 'gandalf' | 'spongebob' | 'rick' | 'shrek' | 'keanu' | 'rick_2' | 'jace' | 'liliana' | 'chandra' | 'nissa' | 'clippy' | 'gideon' | 'ajani' | 'teferi' | 'nicol' | 'emrakul' | 'garruk' | 'edgar' | 'sorin' | 'karn' | 'aminatou' | 'atraxa' | 'fortytwo' | 'elesh' | 'krenko' | 'squee' | 'sidisi' | 'gisa' | 'bria' | 'ygra' | 'sparkles' | 'pony' | 'jeff' | 'fullmoon' | 'gitrog' | 'colossal' | 'leo' | 'travolta' | 'chrome' | 'hackerman' | 'nedry' | 'glados' | 'sauron' | 'jackson' | 'leo_2' | 'el' | 'laura' | 'mellon' | 'diablo' | 'beetlejuice' | 'grievous' | 'starshiptroopers' | 'arbiter' | 'hearthstone' | 'batman' | 'offer' | 'wilson' | 'gremlin' | 'stillhere' | 'gangban' | 'fblthp' | 'thanos' | 'dovin' | 'urza' | 'sheoldred' | 'wanderer' | 'ragavan' | 'norin' | 'pennywise' | 'hans' | 'cat' | 'tom' | 'trek_1' | 'demonic' | 'demonic_2' | 'gavin' | 'vampiric' | 'leeroy' | 'sylvanas' | 'wrynn' | 'greed' | 'ring' | 'money' | 'peon' | 'ragnaros' | 'sparta' | 'tamiyo' | 'frodo' | 'lotus' | 'sisay' | 'spiderman' | 'mother' | 'geralt' | 'masterpiece' | 'illidan' | 'navi' | 'tinybones' | 'smaug' | 'gray' | 'richard' | 'yugi' | 'samara' | 'herobrine' | 'khajiit' | 'samwise' | 'nazgul' | 'cowking' | 'mimic' | 'zobel' | 'maritlage' | 'ditto' | 'king' | 'backrooms' | 'deadpool' | 'solring' | 'manacrypt' | 'elves' | 'hornet' | 'mancer' | 'taty' | 'sadrobot' | 'thassa' | 'wanderer_2' | 'urdragon' | 'bloodartist' | 'counterspell' | 'witness' | 'darkritual' | 'skullclamp' | 'kitten' | 'godo' | 'sphinx' | 'crater' | 'joff'
 
 export interface UnlockDefinition {
   id: UnlockId
@@ -1829,6 +1829,18 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     missive: {
       title: 'Unlocked: CRATERHOOF BEHEMOTH',
       message: 'Ten creatures, each hitting for five or more. Nobody at that table is surviving the next attack. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // WHO THREW DAT POOP ON MAY?!: the first tomato (quick emote) thrown at another player at a
+  // running table (server/utils/joff, from the play socket; handed out at once).
+  joff: {
+    id: 'joff',
+    label: 'WHO THREW DAT POOP ON MAY?!',
+    file: 'joff.webp',
+    how: 'First to throw a tomato at another player during a game.',
+    missive: {
+      title: 'Unlocked: WHO THREW DAT POOP ON MAY?!',
+      message: 'A tomato, straight at another player, in the middle of a game. Somewhere a little king is very upset. The icon is yours alone. Choose it on your account page.',
     },
   },
 }
