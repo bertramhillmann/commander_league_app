@@ -131,10 +131,16 @@ function awaitOwnPod() {
   }, 5000)
 }
 
+/** THERE IS NO COW LEVEL (utils/cowLevel): asks the server for the table; it decides. */
+export function enterCowLevel() {
+  return sendToLobby({ type: 'cow-level' })
+}
+
 export function startPlayLobby() {
   // Server messages name players by internal name.
   const { displayName, withKnownDisplayNames } = usePlayerNames()
   const { user } = useAuth()
+  const router = useRouter()
   const { connected, send } = usePlaySocket({
     heartbeat: reportPresence,
     disconnected() {
@@ -182,6 +188,9 @@ export function startPlayLobby() {
           lobby.waitingTarget.value = undefined
           waitingFor = undefined
         }
+      } else if (event.type === 'cow-level') {
+        // THERE IS NO COW LEVEL (server/utils/cowLevel): there is.
+        void router.push('/play/table/' + event.table)
       } else if (event.type === 'error') {
         lobby.error.value = withKnownDisplayNames(event.message)
         // A refused join leaves nothing to wait for: close the lobby window it opened.

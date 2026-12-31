@@ -5,16 +5,32 @@
     <section v-else-if="podium.length" class="podium" aria-label="Top three players">
       <!-- Phones: the row that is swiped. Wider: no box of its own, the cards sit in the podium grid. -->
       <div ref="track" class="podium__track" @scroll.passive="focusCards">
-        <NuxtLink
-          v-for="entry in podium"
-          :key="entry.player.name"
+        <!-- THE IMPOSTER (composables/useImposter): the copy is no link, a click unmasks it. -->
+        <component
+          :is="entry.imposter ? 'div' : NuxtLink"
+          v-for="entry in shownPodium"
+          :key="entry.imposter ? 'imposter' : entry.player.name"
           class="podium__card"
-          :class="[`podium__card--rank-${entry.player.rank}`, { 'podium__card--lit': embers && entry.player.rank === 1 }]"
-          :to="playerRoute(entry.player.name)"
+          :class="[`podium__card--rank-${entry.slotRank}`, {
+            'podium__card--lit': embers && entry.player.rank === 1,
+            'podium__card--imposter': entry.imposter,
+            'podium__card--unmasked': entry.imposter && imposter?.unmasked,
+          }]"
+          :to="entry.imposter ? undefined : playerRoute(entry.player.name)"
+          :role="entry.imposter ? 'link' : undefined"
+          :tabindex="entry.imposter ? 0 : undefined"
+          @click="entry.imposter && unmaskImposter()"
+          @keydown.enter="entry.imposter && unmaskImposter()"
         >
           <div class="podium__portrait">
             <img
-              v-if="getPortrait(entry.player.name)"
+              v-if="entry.imposter && imposter?.unmasked"
+              :src="iconUrl('ditto') ?? ''"
+              :alt="displayName(entry.player.name)"
+              class="podium__portrait-img"
+            />
+            <img
+              v-else-if="getPortrait(entry.player.name)"
               :src="getPortrait(entry.player.name)!"
               :alt="displayName(entry.player.name)"
               class="podium__portrait-img"
@@ -39,7 +55,7 @@
             </dl>
             <span v-if="entry.topCommander" class="podium__signature">{{ entry.topCommander.commander }}</span>
           </div>
-        </NuxtLink>
+        </component>
       </div>
     </section>
 
@@ -105,7 +121,8 @@
                 :tone="rankTone(row.player.rank)"
               />
               <span class="roster__identity">
-                <NuxtLink class="roster__name" :to="playerRoute(row.player.name)" @click.stop="claimLead(row.player)">{{ displayName(row.player.name) }}</NuxtLink>
+                <!-- The true name, even for a forgotten player (THE FORGOTTEN KING, composables/useForgottenKing). -->
+                <NuxtLink class="roster__name" :to="playerRoute(row.player.name)" @click.stop="claimLead(row.player); claimForgottenKing(row.player.name, user)">{{ trueName(row.player.name) }}</NuxtLink>
                 <span v-if="row.signal" class="roster__signal" :title="row.signal.summary">{{ row.signal.title }}</span>
                 <span v-else-if="row.player.provisional" class="roster__signal roster__signal--muted">Provisional</span>
               </span>
@@ -181,8 +198,12 @@ import { formatAveragePoints } from '~/utils/averagePoints'
 import { winRatePercent } from '~/utils/winRate'
 import { averageSeasonScore, buildLeagueSeasonRanges, hasActiveSeasons, type LeagueSeasonRange } from '~/utils/leagueSettings'
 import { formatPlayerName } from '~/utils/playerNames'
+import { NuxtLink } from '#components'
+import { claimForgottenKing } from '~/composables/useForgottenKing'
+import { IMPOSTER_GAMES, imposter, rollImposter, unmaskImposter } from '~/composables/useImposter'
+import { iconUrl } from '~/composables/usePlayerIcons'
 
-const { displayName } = usePlayerNames()
+const { displayName, trueName } = usePlayerNames()
 
 // embers: the leader's card burns (dashboard only).
 // carousel: a card for every player instead of the podium (/players only).
@@ -292,6 +313,25 @@ const podium = computed(() => {
   // Visual order 2 · 1 · 3 so the leader stands in the middle.
   return top.length === 3 ? [top[1], top[0], top[2]] : top
 })
+
+// ── THE IMPOSTER (composables/useImposter, server/utils/ditto) ──────────────────
+// Dashboard only: in the top three, with IMPOSTER_GAMES league games, one roll per visit; the
+// copy takes the place (and the slot's rank, for the layout) of another podium card.
+const ownPodiumEntry = computed(() => ranked.value.slice(0, 3).find(entry => entry.player.name === loggedInPlayerName.value))
+const shownPodium = computed(() => {
+  const own = ownPodiumEntry.value
+  const fake = imposter.value
+  const showFake = Boolean(props.embers && own && fake && (fake.unmasked || !isUnlockFound('ditto')))
+  return podium.value.map(entry => showFake && own && entry.player.name === fake?.replaced
+    ? { ...own, imposter: true, slotRank: entry.player.rank }
+    : { ...entry, imposter: false, slotRank: entry.player.rank })
+})
+let imposterRolled = false
+watch(ownPodiumEntry, (own) => {
+  if (!import.meta.client || !props.embers || !own || imposterRolled || podium.value.length < 3 || games.value.length < IMPOSTER_GAMES) return
+  imposterRolled = true
+  void rollImposter(podium.value.map(entry => entry.player.name).filter(name => name !== own.player.name))
+}, { immediate: true })
 
 // ── Podium on phones: the card in the middle of the swiped row stands out ──────
 
@@ -466,6 +506,29 @@ function onCommanderMove(event: MouseEvent) {
 
 <style lang="scss" scoped>
 // ── Podium ────────────────────────────────────────────────────────────────────
+
+// THE IMPOSTER: the copy looks like any card; unmasked, its picture wobbles like Ditto.
+.podium__card--imposter {
+  cursor: pointer;
+}
+
+.podium__card--unmasked .podium__portrait-img {
+  animation: imposter-wobble 0.6s ease-in-out 2;
+}
+
+@keyframes imposter-wobble {
+  0%, 100% { transform: translateX(0) scale(1); }
+  20% { transform: translateX(-4px) scale(1.03, 0.97); }
+  40% { transform: translateX(4px) scale(0.97, 1.03); }
+  60% { transform: translateX(-3px) scale(1.02, 0.98); }
+  80% { transform: translateX(2px) scale(0.99, 1.01); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .podium__card--unmasked .podium__portrait-img {
+    animation: none;
+  }
+}
 
 // The leader's glow reaches past the podium; clip it sideways so it never
 // adds a horizontal scrollbar (clip, unlike hidden, keeps overflow-y visible).

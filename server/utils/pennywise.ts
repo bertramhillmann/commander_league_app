@@ -13,7 +13,7 @@ import { connectToDatabase } from './mongoose'
 export const PENNYWISE_GAMES = 30
 
 /** League games in the game list, as everyone sees it (no hidden ones). */
-async function leagueGameCount() {
+export async function leagueGameCount() {
   await connectToDatabase()
   const scope = await loadLeagueGameScope()
   const games = await Game.find({ hidden: { $ne: true }, ...leagueScopeQuery(scope) }, { _id: 0, date: 1, gameId: 1 }).lean()

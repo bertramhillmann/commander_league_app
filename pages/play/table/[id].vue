@@ -90,10 +90,17 @@ const { connected, send } = usePlaySocket({
 })
 
 // The ping carries your own play area's size on screen (zoom included): the server turns your
-// drags on it into pixels (server/utils/wanderer). Sent right away on every (re)connect too.
+// drags on it into pixels (server/utils/wanderer); and a card's size on it, to tell your piles
+// (server/utils/godo). Sent right away on every (re)connect too.
 function pingTable() {
-  const area = viewport.value?.querySelector<HTMLElement>('.seat--self .seat__area')?.getBoundingClientRect()
-  send({ type: 'ping', ...(area?.width && area.height ? { field: { w: Math.round(area.width), h: Math.round(area.height) } } : {}) })
+  const seatArea = viewport.value?.querySelector<HTMLElement>('.seat--self .seat__area')
+  const area = seatArea?.getBoundingClientRect()
+  const probe = seatArea?.querySelector<HTMLElement>('.seat__probe')?.getBoundingClientRect()
+  send({
+    type: 'ping',
+    ...(area?.width && area.height ? { field: { w: Math.round(area.width), h: Math.round(area.height) } } : {}),
+    ...(area?.width && area.height && probe?.width && probe.height ? { card: { w: Math.round(probe.width * 10) / 10, h: Math.round(probe.height * 10) / 10 } } : {}),
+  })
 }
 watch(connected, (open) => {
   if (open) void nextTick(pingTable)
@@ -3522,6 +3529,8 @@ onBeforeUnmount(() => {
         @lifted="remoteLifted = $event"
       />
       <GamesPlayEmotes ref="emoteLayer" :players="players" :you="you" :viewport="viewport" />
+      <!-- The One Ring burns, or someone kept it (server/utils/oneRing). -->
+      <GamesOneRingEvent :event="state?.ringEvent" />
 
       <GamesPlayIntro
         v-if="introFighters" :fighters="introFighters" :volume="introVolume" :prime="sound.prime" :stage="sound.stage"

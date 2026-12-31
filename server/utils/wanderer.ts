@@ -16,15 +16,29 @@ const MIN_PX = 100
 const MAX_PX = 8000
 
 type Size = { w: number, h: number }
-const sizes = new Map<string, Size>()
+// The play area, and a card on it (GODO, BANDIT WARLORD: server/utils/godo), in pixels.
+const sizes = new Map<string, Size & { card?: Size }>()
 const sizeKey = (tableId: string, key: string) => `${tableId}\n${key}`
 
-/** The seated player's own play area on screen, in pixels, as the table page measured it. */
-export function noteFieldSize(tableId: string, key: string, field: unknown) {
-  const { w, h } = (field ?? {}) as Record<string, unknown>
-  if (typeof w !== 'number' || typeof h !== 'number' || !Number.isFinite(w) || !Number.isFinite(h)) return
-  if (w < MIN_PX || h < MIN_PX) return
-  sizes.set(sizeKey(tableId, key), { w: Math.min(MAX_PX, w), h: Math.min(MAX_PX, h) })
+function pixels(value: unknown, min: number): Size | undefined {
+  const { w, h } = (value ?? {}) as Record<string, unknown>
+  if (typeof w !== 'number' || typeof h !== 'number' || !Number.isFinite(w) || !Number.isFinite(h)) return undefined
+  if (w < min || h < min) return undefined
+  return { w: Math.min(MAX_PX, w), h: Math.min(MAX_PX, h) }
+}
+
+/** The seated player's own play area on screen, and a card on it, in pixels, as the table page measured them. */
+export function noteFieldSize(tableId: string, key: string, field: unknown, card?: unknown) {
+  const area = pixels(field, MIN_PX)
+  if (!area) return
+  const cardSize = pixels(card, 10)
+  sizes.set(sizeKey(tableId, key), { ...area, ...(cardSize && cardSize.w < area.w && cardSize.h < area.h ? { card: cardSize } : {}) })
+}
+
+/** A card's size on this player's own play area, in percent of it like card positions; unknown until their page sent it. */
+export function fieldCardPercent(tableId: string, key: string): Size | undefined {
+  const size = sizes.get(sizeKey(tableId, key))
+  return size?.card ? { w: size.card.w / size.w * 100, h: size.card.h / size.h * 100 } : undefined
 }
 
 export function forgetFieldSizes(tableId: string) {

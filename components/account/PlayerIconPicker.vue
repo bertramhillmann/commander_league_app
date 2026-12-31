@@ -22,6 +22,7 @@
       <p class="admin-dialog__note">
         Some icons are hidden in the league. Each one can be found only once: whoever finds it first keeps it.
       </p>
+      <p v-if="lockedText" class="admin-dialog__note icon-picker__locked" role="status">{{ lockedText }}</p>
       <ul class="icon-picker__grid" role="listbox" aria-label="Your player icons">
         <li v-for="option in options" :key="option.id || 'portrait'">
           <button
@@ -30,12 +31,12 @@
             class="icon-picker__option"
             :class="{ 'icon-picker__option--chosen': option.id === icon }"
             :aria-selected="option.id === icon"
-            :disabled="saving"
+            :disabled="saving || Boolean(lockedText)"
             @click="choose(option.id)"
           >
             <PlayersPlayerPortrait :name="loginName" :src="option.url" :size="64" :tone="option.id === icon ? 'gold' : 'default'" alt="" />
             <span class="icon-picker__option-label">{{ option.label }}</span>
-            <span class="icon-picker__option-number">#{{ option.number }}</span>
+            <span v-if="option.number !== null" class="icon-picker__option-number">#{{ option.number }}</span>
           </button>
         </li>
       </ul>
@@ -50,12 +51,18 @@
 </template>
 
 <script setup lang="ts">
-import { UNLOCKS, UNLOCK_IDS, type UnlockId } from '~/utils/unlocks'
+import { UNLOCKS, UNLOCK_IDS, unlockNumber, type UnlockId } from '~/utils/unlocks'
 import { iconUrl, ownPortraitOf } from '~/composables/usePlayerIcons'
 
 const props = defineProps<{ loginName: string }>()
 
-const { owned, icon, refresh, chooseIcon } = useUnlocks()
+const { owned, icon, iconLockedUntil, refresh, chooseIcon } = useUnlocks()
+
+// NAZGUL (server/utils/oneRing): the ring chose their icon, and keeps it for a while.
+const lockFormat = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' })
+const lockedText = computed(() => (iconLockedUntil.value && iconLockedUntil.value > Date.now()
+  ? `The ring has chosen your icon. It lets go on ${lockFormat.format(new Date(iconLockedUntil.value))}.`
+  : ''))
 const { setIcon } = usePlayerIcons()
 onMounted(() => void refresh())
 
@@ -63,12 +70,13 @@ const dialogOpen = ref(false)
 const saving = ref(false)
 const error = ref('')
 
-// An unlock's number is its place in the registry, from 1; the portrait is 0. Shown in that order.
+// The portrait first, without a number; then the icons by their number (utils/unlocks `unlockNumber`:
+// the place in the registry from 1, IN THE BEGINNING... is 0).
 const options = computed(() => [
-  { id: '' as const, number: 0, label: 'Your portrait', url: ownPortraitOf(props.loginName) },
+  { id: '' as const, number: null as number | null, label: 'Your portrait', url: ownPortraitOf(props.loginName) },
   ...owned.value
-    .map(id => ({ id, number: UNLOCK_IDS.indexOf(id) + 1, label: UNLOCKS[id].label, url: iconUrl(id) }))
-    .sort((a, b) => a.number - b.number),
+    .map(id => ({ id, number: unlockNumber(id) as number | null, label: UNLOCKS[id].label, url: iconUrl(id) }))
+    .sort((a, b) => a.number! - b.number!),
 ])
 const current = computed(() => options.value.find(option => option.id === icon.value) ?? options.value[0]!)
 const currentUrl = computed(() => current.value.url)
@@ -196,6 +204,11 @@ async function choose(next: UnlockId | '') {
 
 .icon-picker__empty {
   margin-top: 0;
+}
+
+.icon-picker__locked {
+  color: #e0a85c;
+  text-align: center;
 }
 
 .icon-picker__error {

@@ -42,6 +42,20 @@ export function forgetSpectators(tableId: string) {
 
 type WatchedTable = { id: string, startedAt: number, players: ReadonlyArray<{ key: string }>, stats?: { endedAt?: number, lastActionAt?: number } }
 
+/** When the game is recorded: everyone not seated who watched any of it (DEATH IS AN ART, server/utils/gameUnlocks). */
+export function tableSpectators(table: WatchedTable, now = Date.now()): Array<{ key: string, name: string }> {
+  const watchers = tables.get(table.id)
+  if (!watchers) return []
+  const start = table.startedAt
+  const end = Math.max(start, table.stats?.endedAt ?? table.stats?.lastActionAt ?? now)
+  const seated = new Set(table.players.map(player => player.key))
+  return [...watchers].filter(([key, watcher]) => {
+    if (seated.has(key)) return false
+    const spans = watcher.open ? [...watcher.spans, [watcher.since, now] as [number, number]] : watcher.spans
+    return spans.some(([from, to]) => Math.min(to, end) > Math.max(from, start))
+  }).map(([key, watcher]) => ({ key, name: watcher.name }))
+}
+
 /** When the game is recorded: everyone not seated who watched 90% of it. */
 export function spectatorNotes(table: WatchedTable, now = Date.now()): TableUnlockNote[] {
   const watchers = tables.get(table.id)

@@ -1,4 +1,5 @@
 import { Notification } from '../models/Notification'
+import { forgottenKing } from './forgottenKing'
 import { Player } from '../models/Player'
 import { Unlock } from '../models/Unlock'
 import { connectToDatabase } from './mongoose'
@@ -133,14 +134,20 @@ export async function grantUnlock(unlock: UnlockId, player: { name: string, name
 export async function unlockStatusOf(playerKey: string): Promise<UnlockStatus> {
   await connectToDatabase()
   const [taken, player, tom] = await Promise.all([
-    Unlock.find({ ownerKey: { $ne: null } }).select('key ownerKey').lean(),
-    Player.findOne({ nameKey: playerKey }).select('playerIcon').lean(),
+    Unlock.find({ ownerKey: { $ne: null } }).select('key ownerKey ownerName').lean(),
+    Player.findOne({ nameKey: playerKey }).select('playerIcon iconLockedUntil').lean(),
     tomStatusOf(playerKey),
   ])
   const ownedIds = taken.filter(entry => entry.ownerKey === playerKey).map(entry => entry.key).filter(isUnlockId)
   const found = taken.map(entry => entry.key).filter(isUnlockId)
   const icon = player?.playerIcon
-  return { owned: ownedIds, found, icon: isUnlockId(icon) && ownedIds.includes(icon) ? icon : '', tom }
+  const lockedUntil = player?.iconLockedUntil ? new Date(player.iconLockedUntil).getTime() : 0
+  return {
+    owned: ownedIds, found, icon: isUnlockId(icon) && ownedIds.includes(icon) ? icon : '', tom,
+    ...(lockedUntil > Date.now() ? { iconLockedUntil: lockedUntil } : {}),
+    ringBearer: taken.find(entry => entry.key === 'nazgul')?.ownerName ?? null,
+    forgottenKing: forgottenKing(),
+  }
 }
 
 /** Internal name → icon, for every player who shows one (GET /api/player-icons). */
@@ -156,6 +163,11 @@ export async function listPlayerIcons() {
 export async function setPlayerIcon(playerKey: string, raw: unknown) {
   if (raw !== '' && !isUnlockId(raw)) throw createError({ statusCode: 400, statusMessage: 'Choose one of your icons.' })
   await connectToDatabase()
+  // NAZGUL (server/utils/oneRing): the ring decides for a while.
+  const current = await Player.findOne({ nameKey: playerKey }).select('iconLockedUntil').lean()
+  if (current?.iconLockedUntil && new Date(current.iconLockedUntil).getTime() > Date.now()) {
+    throw createError({ statusCode: 423, statusMessage: 'The ring will not let you change your icon yet.' })
+  }
   if (raw && !(await Unlock.exists({ key: raw, ownerKey: playerKey }))) {
     throw createError({ statusCode: 403, statusMessage: 'That icon belongs to someone else.' })
   }

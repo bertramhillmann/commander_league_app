@@ -7,6 +7,8 @@ import { commanderIdentityName, normalizeDeckIdentityKey } from '~/utils/deckLin
 import { onlineGameLengthMs } from '~/utils/gameTypes'
 import { buildLeagueStandings, compareGamesChronological, computeLeagueState } from '~/utils/league/engine'
 import type { UnlockId } from '~/utils/unlocks'
+import { buildPlayerColorCoverage, commanderColorKey } from '~/utils/commanderColors'
+import { getResolvedLeagueSettings } from '~/utils/leagueSettings'
 
 /**
  * Every unlock a game can bring is handed out here, once the game is recorded, and only then
@@ -31,6 +33,8 @@ type RawPlayer = {
   playStats?: {
     cardsDrawn?: number | null
     landsTapped?: number | null
+    swampsTapped?: number | null
+    tokensDeleted?: number | null
     lifeLost?: number | null
     lifeGained?: number | null
     turnMs?: number | null
@@ -64,6 +68,10 @@ export type GameContext = {
   commanderTypes?: Map<string, string>
   /** Color identities ('W', 'U', 'B', 'R', 'G') of the commanders of players in an elimination, by lowercased card name. */
   commanderColors?: Map<string, string[]>
+  /** THE UR-DRAGON: players of this game (nameKey) whose commanders now cover all five colours under the colour rule. */
+  fiveColors?: Set<string>
+  /** DEATH IS AN ART: who watched the table game without a seat (internal names); none for games entered by hand. */
+  spectators?: ReadonlyArray<{ name: string }>
 }
 
 const key = (name: string) => normalizeDeckIdentityKey(name)
@@ -107,9 +115,21 @@ export const RULES = {
   WANDERER_PIXELS: 1_000_000,
   BOND_STREAK: 7,
   GREED_DRAWN: 1000,
+  SOLEMN_LAST: 30,
+  BLOOD_ELIMINATION: 111,
+  RITUAL_SWAMPS: 400,
+  CLAMP_TOKENS: 444,
+  SPHINX_PLAYERS: 4,
 }
 
 type Rule = (context: GameContext) => Array<{ name: string }>
+
+/** One saved table count of this player, summed over the league's games. */
+function leagueTally(rawHistory: readonly RawGame[], name: string, field: 'swampsTapped' | 'tokensDeleted') {
+  let total = 0
+  for (const past of rawHistory) total += past.players?.find(entry => key(entry.name) === key(name))?.playStats?.[field] ?? 0
+  return total
+}
 
 /** Who qualifies with this game, per unlock. Each returns players of this game. */
 export const GAME_RULES: Partial<Record<UnlockId, Rule>> = {
@@ -138,6 +158,34 @@ export const GAME_RULES: Partial<Record<UnlockId, Rule>> = {
       streak = last > 1 && own.placement === last ? streak + 1 : 0
     }
     return streak >= RULES.FUUU_STREAK
+  }),
+
+  // THE UR-DRAGON: the colour rule (utils/commanderColors) fulfilled: all five colours across the
+  // player's league commanders with the minimum games each, without an admin's exceptions.
+  urdragon: ({ game, fiveColors }) => game.players.filter(player => fiveColors?.has(key(player.name))),
+
+  // DEATH IS AN ART: the league's 111th elimination (`eliminatedBy`, all players, games in order)
+  // happened in this game: everyone who saw it, seated players first (in the game's order), then
+  // the spectators of the table.
+  bloodartist: ({ game, rawHistory, spectators }) => {
+    const eliminations = (entry: RawGame) => (entry.players ?? []).filter(player => player.eliminatedBy).length
+    const before = rawHistory.slice(0, -1).reduce((sum, entry) => sum + eliminations(entry), 0)
+    const after = before + (rawHistory.length ? eliminations(rawHistory.at(-1)!) : 0)
+    if (before >= RULES.BLOOD_ELIMINATION || after < RULES.BLOOD_ELIMINATION) return []
+    const seated = new Set(game.players.map(player => key(player.name)))
+    return [...game.players, ...(spectators ?? []).filter(spectator => !seated.has(key(spectator.name)))]
+  },
+
+  // SOLEMN SIMULACRUM: last place (as for FUCK YOU ALL) in 30 of the player's league games, this one included.
+  sadrobot: ({ game, history }) => game.players.filter((player) => {
+    let lasts = 0
+    for (const past of history) {
+      const own = past.players.find(entry => key(entry.name) === key(player.name))
+      if (!own) continue
+      const last = Math.max(...past.players.map(entry => entry.placement))
+      if (last > 1 && own.placement === last) lasts++
+    }
+    return lasts >= RULES.SOLEMN_LAST
   }),
 
   // POT OF GREED: 1000 cards drawn from the library over the player's league table games, this one
@@ -276,6 +324,21 @@ export const GAME_RULES: Partial<Record<UnlockId, Rule>> = {
     }
     return tapped >= RULES.NISSA_TAPPED
   }),
+
+  // DARK RITUAL: 400 basic Swamps tapped over the league's table games, this one included.
+  darkritual: ({ raw, rawHistory }) => (raw.players ?? []).filter(player => leagueTally(rawHistory, player.name, 'swampsTapped') >= RULES.RITUAL_SWAMPS),
+
+  // CONSECRATED SPHINX: in a four-player table game, more cards drawn (`cardsDrawn`) than the three
+  // opponents together. Every player's count must be known (null: tracked only partly).
+  sphinx: ({ raw }) => {
+    const players = raw.players ?? []
+    if (players.length !== RULES.SPHINX_PLAYERS || players.some(player => typeof player.playStats?.cardsDrawn !== 'number')) return []
+    const total = players.reduce((sum, player) => sum + player.playStats!.cardsDrawn!, 0)
+    return players.filter(player => player.playStats!.cardsDrawn! > total - player.playStats!.cardsDrawn!)
+  },
+
+  // SKULLCLAMP: 444 creature tokens removed from the battlefield (deleted or moved off it) over the league's table games, this one included.
+  skullclamp: ({ raw, rawHistory }) => (raw.players ?? []).filter(player => leagueTally(rawHistory, player.name, 'tokensDeleted') >= RULES.CLAMP_TOKENS),
 
   // GIDEON JURA: a sole table win after losing more than 60 life over the game (life gained back does not undo it; commander damage counts).
   gideon: ({ raw }) => {
@@ -457,6 +520,47 @@ async function eliminationCommanderColors(raw: RawGame, game: LeagueGame) {
 }
 
 /**
+ * THE UR-DRAGON: players of this game who fulfil the colour rule after it, as the app counts it
+ * (buildPlayerColorCoverage: commanders with the rating's minimum games, colour identities from the
+ * catalog, a pair as both cards together), but without exceptions an admin made. A commander the
+ * catalog cannot place leaves the player out this time.
+ */
+async function fiveColorPlayers(game: LeagueGame, history: readonly LeagueGame[], minimumGames: number) {
+  const players = new Set(game.players.map(player => key(player.name)))
+  const games = new Map<string, Map<string, number>>()
+  for (const past of history) {
+    for (const player of past.players) {
+      if (!players.has(key(player.name)) || !player.commander) continue
+      const own = games.get(key(player.name)) ?? new Map<string, number>()
+      own.set(player.commander, (own.get(player.commander) ?? 0) + 1)
+      games.set(key(player.name), own)
+    }
+  }
+  const commanders = [...new Set([...games.values()].flatMap(own => [...own.keys()]))]
+  const cardNames = [...new Set(commanders.flatMap(commanderCards))]
+  if (!cardNames.length) return new Set<string>()
+  try {
+    const { cards } = await resolveCatalogCards(cardNames.map(name => ({ name })), true)
+    const colorsOf = new Map(cardNames.map((name, index) => {
+      const colors = (cards[index] as { color_identity?: unknown } | null)?.color_identity
+      return [name.toLowerCase(), Array.isArray(colors) ? colors.map(String) : null]
+    }))
+    const identities: Record<string, string[] | undefined> = {}
+    for (const commander of commanders) {
+      const parts = commanderCards(commander).map(name => colorsOf.get(name.toLowerCase()) ?? null)
+      if (parts.length && parts.every(Boolean)) identities[commanderColorKey(commander)] = [...new Set(parts.flat() as string[])]
+    }
+    return new Set([...games].filter(([, own]) => {
+      const coverage = buildPlayerColorCoverage(own, identities, minimumGames, false)
+      return coverage.status === 'complete'
+    }).map(([player]) => player))
+  } catch (error) {
+    console.error('[unlocks] Commander colours for game', game.gameId, 'could not be looked up', error)
+    return new Set<string>()
+  }
+}
+
+/**
  * Every unlock the recorded game qualifies its players for: table notes first, in the order they
  * happened. A note read off the final board (`ifWinner`) counts only for the game's sole winner.
  */
@@ -472,7 +576,7 @@ export function gameCandidates(context: GameContext, tableNotes: readonly TableU
 }
 
 /** After a game was recorded. Never throws. */
-export function awardRecordedGame(gameId: string, tableNotes: readonly TableUnlockNote[] = []) {
+export function awardRecordedGame(gameId: string, tableNotes: readonly TableUnlockNote[] = [], spectators: ReadonlyArray<{ name: string }> = []) {
   void (async () => {
     const { input, players } = await loadLeagueInput()
     const rawGames = [...input.rawGames as RawGame[]].sort(compareGamesChronological)
@@ -492,6 +596,8 @@ export function awardRecordedGame(gameId: string, tableNotes: readonly TableUnlo
     const members = players.filter(player => !player.dormant).map(player => player.name)
     const commanderTypes = await winnerCommanderTypes(game)
     const commanderColors = await eliminationCommanderColors(rawGames[at]!, game)
-    await grantFirstUnlocks(gameCandidates({ raw: rawGames[at]!, game, history, rawHistory, standings, members, commanderTypes, commanderColors }, tableNotes))
+    const minimumGames = getResolvedLeagueSettings(input.rawSettings).playerRating.minimumGamesForAverageCommanderMmr
+    const fiveColors = await fiveColorPlayers(game, history, minimumGames)
+    await grantFirstUnlocks(gameCandidates({ raw: rawGames[at]!, game, history, rawHistory, standings, members, commanderTypes, commanderColors, fiveColors, spectators }, tableNotes))
   })().catch(error => console.error('[unlocks] Unlocks for game', gameId, 'could not be handed out', error))
 }

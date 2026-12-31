@@ -1,5 +1,6 @@
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { replacePlayerNames } from '~/utils/displayNames'
+import { isForgottenKing, REDACTED } from '~/composables/useForgottenKing'
 
 type PlayerNameEntry = { name: string, displayName: string }
 
@@ -30,10 +31,17 @@ export function usePlayerNames() {
     if (!loaded.value) await refresh()
   }
 
-  /** A player's display name; the given (internal) name when they have none. */
-  function displayName(name: string | null | undefined): string {
+  /** A player's display name, even while the app has forgotten them (THE FORGOTTEN KING): for the tables. */
+  function trueName(name: string | null | undefined): string {
     if (!name) return name ?? ''
     return names.value[normalizeDeckIdentityKey(name)] || name
+  }
+
+  /** A player's display name; the given (internal) name when they have none. */
+  function displayName(name: string | null | undefined): string {
+    // THE FORGOTTEN KING (composables/useForgottenKing).
+    if (isForgottenKing(name)) return REDACTED
+    return trueName(name)
   }
 
   function setDisplayName(name: string, value: string | null | undefined) {
@@ -70,5 +78,5 @@ export function usePlayerNames() {
     loaded.value = false
   }
 
-  return { names, loaded, refresh, ensureLoaded, displayName, setDisplayName, withDisplayNames, withKnownDisplayNames, clear }
+  return { names, loaded, refresh, ensureLoaded, displayName, trueName, setDisplayName, withDisplayNames, withKnownDisplayNames, clear }
 }

@@ -1,5 +1,10 @@
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { TOM } from '~/utils/tom'
+import { SAMARA } from '~/utils/samara'
+import { COW_KING } from '~/utils/cowLevel'
+import { DEADPOOL } from '~/utils/deadpool'
+import { solRingKey } from '~/composables/useSolRingState'
+import { isForgottenKing } from '~/composables/useForgottenKing'
 import { UNLOCKS, isUnlockId, type UnlockId } from '~/utils/unlocks'
 
 /**
@@ -65,9 +70,16 @@ export function usePlayerIcons() {
     icons.value = icon && isUnlockId(icon) ? { ...rest, [key]: icon } : rest
   }
 
-  /** The picture shown for a player (internal name): their chosen icon, else their portrait. Tom has his own. */
+  /** The picture shown for a player (internal name): their chosen icon, else their portrait. Tom and Samara have their own. */
   function portraitOf(name: string | null | undefined): string | null {
     if (normalizeDeckIdentityKey(name ?? '') === TOM.key) return iconUrl('tom')
+    if (normalizeDeckIdentityKey(name ?? '') === SAMARA.key) return iconUrl('samara')
+    if (normalizeDeckIdentityKey(name ?? '') === COW_KING.key) return iconUrl('cowking')
+    if (normalizeDeckIdentityKey(name ?? '') === DEADPOOL.key) return iconUrl('deadpool')
+    // THE FORGOTTEN KING (composables/useForgottenKing).
+    if (isForgottenKing(name)) return iconUrl('king')
+    // FIRST TURN SOL RING (composables/useSolRing): your own picture, in your browser, for a while.
+    if (solRingKey.value && normalizeDeckIdentityKey(name ?? '') === solRingKey.value) return iconUrl('solring')
     const icon = iconOf(name)
     return (icon && iconUrl(icon)) || ownPortraitOf(name)
   }

@@ -32,6 +32,51 @@ export const MOTHER_DRAGONS = 3
 export const SMAUG_RARES = 100
 const SMAUG_RARITIES = new Set(['rare', 'mythic'])
 
+/**
+ * BRONZE ZOBEL (unlock 'zobel', utils/unlocks), checked at the same moments: the first player with
+ * ZOBEL_COPIES copies of one card (by name) whose own printings are uncommon (by printing as for
+ * SMAUG THE TERRIBLE; copies of the card in other rarities don't count).
+ */
+export const ZOBEL_COPIES = 7
+
+/**
+ * ARCHAEOMANCER (unlock 'mancer', utils/unlocks), checked at the same moments: the first player
+ * with MANCER_SPELLS copies (every pool entry counts) of instants and sorceries (front face, by the
+ * catalog's type line; cards it does not know yet don't count).
+ */
+export const MANCER_SPELLS = 300
+
+/** The front face is an Instant or a Sorcery. */
+export const isSpellTypeLine = (typeLine: string) => /\b(Instant|Sorcery)\b/i.test(typeLine.split(' // ')[0] ?? '')
+
+/**
+ * PLANESWALKING (unlock 'wanderer_2', utils/unlocks), checked at the same moments: the first player
+ * with copies from PLANESWALK_SETS different sets in their cardpool (a copy's own printing; a copy
+ * without one counts as the card's preferred printing in the catalog).
+ */
+export const PLANESWALK_SETS = 12
+
+/** Different sets among the copies; `fallback` gives a name's set for copies without a printing. */
+export function distinctSets(copies: PoolCopy[], fallback: (name: string) => string | null) {
+  return new Set(copies.map(copy => copy.set ?? fallback(copy.name)).filter((set): set is string => Boolean(set)).map(set => set.toLowerCase())).size
+}
+
+/** Whether ZOBEL_COPIES uncommon copies share one name. */
+export function hasUncommonSet(copies: PoolCopy[], rarities: ReadonlyArray<string | null>) {
+  const counts = new Map<string, number>()
+  copies.forEach((copy, index) => {
+    if (rarities[index] === 'uncommon') counts.set(cardNameKey(copy.name), (counts.get(cardNameKey(copy.name)) ?? 0) + 1)
+  })
+  return [...counts.values()].some(count => count >= ZOBEL_COPIES)
+}
+
+/** Whether any name has ZOBEL_COPIES copies at all, before their rarities are looked up. */
+const hasSetOfCopies = (copies: PoolCopy[]) => {
+  const counts = new Map<string, number>()
+  for (const copy of copies) counts.set(cardNameKey(copy.name), (counts.get(cardNameKey(copy.name)) ?? 0) + 1)
+  return [...counts.values()].some(count => count >= ZOBEL_COPIES)
+}
+
 /** The front face is a Dragon creature. */
 export const isDragonCreature = (typeLine: string) => {
   const [front = ''] = typeLine.split(' // ')
@@ -88,7 +133,7 @@ export function countArtifacts(typeLines: ReadonlyArray<string | null | undefine
   return typeLines.filter(typeLine => typeLine && isArtifactTypeLine(typeLine)).length
 }
 
-const POOL_UNLOCKS = ['urza', 'mother', 'smaug']
+const POOL_UNLOCKS = ['urza', 'mother', 'smaug', 'zobel', 'mancer', 'wanderer_2']
 // Once all are owned, nothing more to watch.
 let settled = false
 // One check per player at a time; a gain during a check runs it once more afterwards.
@@ -97,18 +142,26 @@ const running = new Map<string, boolean>()
 async function checkPool(player: Player) {
   const pool = await Cardpool.findOne({ playerNameKey: player.nameKey }).select('cards').lean()
   const names = distinctPoolNames(pool?.cards)
-  if (names.length < MOTHER_DRAGONS) return
+  const copies = poolCopies(pool?.cards)
+  const sevenOfOne = hasSetOfCopies(copies)
+  if (names.length < MOTHER_DRAGONS && !sevenOfOne) return
   const { cards } = await resolveCatalogCards(names.map(name => ({ name })))
   const typeLines = names.map((_, index) => (cards[index] as { type_line?: string } | null)?.type_line ?? null)
   const candidates: UnlockCandidate[] = []
   if (countArtifacts(typeLines) > URZA_ARTIFACTS) candidates.push({ id: 'urza', player })
   const dragons = new Set(names.filter((_, index) => isDragonCreature(typeLines[index] ?? '')).map(cardNameKey))
-  const copies = poolCopies(pool?.cards)
-  const rarities = dragons.size >= MOTHER_DRAGONS || copies.length >= SMAUG_RARES ? await copyRarities(copies) : []
+  const rarities = dragons.size >= MOTHER_DRAGONS || copies.length >= SMAUG_RARES || sevenOfOne ? await copyRarities(copies) : []
   if (dragons.size >= MOTHER_DRAGONS && mythicDragons(copies, rarities, dragons) >= MOTHER_DRAGONS) {
     candidates.push({ id: 'mother', player })
   }
   if (rarities.filter(rarity => rarity && SMAUG_RARITIES.has(rarity)).length >= SMAUG_RARES) candidates.push({ id: 'smaug', player })
+  if (sevenOfOne && hasUncommonSet(copies, rarities)) candidates.push({ id: 'zobel', player })
+  const catalogSets = new Map(names.map((name, index) => [cardNameKey(name), (cards[index] as { set?: string } | null)?.set ?? null]))
+  if (distinctSets(copies, name => catalogSets.get(cardNameKey(name)) ?? null) >= PLANESWALK_SETS) candidates.push({ id: 'wanderer_2', player })
+  if (copies.length >= MANCER_SPELLS) {
+    const spellNames = new Set(names.filter((_, index) => isSpellTypeLine(typeLines[index] ?? '')).map(cardNameKey))
+    if (copies.filter(copy => spellNames.has(cardNameKey(copy.name))).length >= MANCER_SPELLS) candidates.push({ id: 'mancer', player })
+  }
   if (!candidates.length || settled) return
   await grantFirstUnlocks(candidates)
   settled = await Unlock.countDocuments({ key: { $in: POOL_UNLOCKS }, ownerKey: { $ne: null } }) === POOL_UNLOCKS.length

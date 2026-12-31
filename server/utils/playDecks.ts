@@ -186,6 +186,8 @@ export async function importPlayDecks(picks: PodPick[]) {
         typeLine: card?.type_line,
         ...(card?.color_identity?.length ? { colorIdentity: card.color_identity } : {}),
         ...(manaCostOf(card) ? { manaCost: manaCostOf(card) } : {}),
+        // Catalog entries saved before power was kept have none until the daily bulk refresh.
+        ...(card?.power ? { power: card.power } : {}),
         ...((card?.loyalty || loyalties.get(entry.identifier.name)) ? { loyalty: card?.loyalty || loyalties.get(entry.identifier.name) } : {}),
         // Older catalog entries have no token list; the table looks those up when a card is hovered.
         ...(card?.all_parts ? { tokens: card.all_parts.slice(0, 12) } : {}),

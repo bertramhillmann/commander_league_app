@@ -178,7 +178,8 @@
                 @mousemove="onMouseMove($event)"
                 @mouseleave="onPlayerLeave"
                 @contextmenu.prevent="onPlayerContextMenu(row, $event)"
-              >{{ displayName(row.name) }}</NuxtLink>
+                @click="claimForgottenKing(row.name, user)"
+              >{{ trueName(row.name) }}</NuxtLink>
             </span>
           </td>
           <td
@@ -899,8 +900,9 @@ import type { LoosterPurchaseRecord } from '~/utils/loosterPurchases'
 import { formatEuro } from '~/utils/prizePoolDebt'
 import { contributedEuroByPlayer, contributorLabel, type PrizePoolItemRecord } from '~/utils/prizePoolItems'
 import { prizePoolItemLabel } from '~/utils/prizePoolProducts'
+import { claimForgottenKing } from '~/composables/useForgottenKing'
 
-const { displayName, withKnownDisplayNames } = usePlayerNames()
+const { displayName, trueName, withKnownDisplayNames } = usePlayerNames()
 
 const { gameRecords, games, leagueSnapshots, players, standings, leagueEndStandings, isDormant, loading, loaded, progress, checkNewGames } = useLeagueState()
 const { settings } = useLeagueSettings()

@@ -14,7 +14,7 @@
 </template>
 
 <script setup lang="ts">
-import { UNLOCKS, UNLOCK_IDS, type UnlockId } from '~/utils/unlocks'
+import { UNLOCKS, UNLOCK_IDS, unlockNumber, type UnlockId } from '~/utils/unlocks'
 import { iconUrl } from '~/composables/usePlayerIcons'
 
 // Each icon picture → its unlock. Every player picture is an <img> with one of these urls (usePlayerIcons).
@@ -58,22 +58,26 @@ function hide() {
 
 async function show(img: HTMLImageElement, id: UnlockId) {
   anchor = img
-  lore.value = { id, number: UNLOCK_IDS.indexOf(id) + 1, label: UNLOCKS[id].label, how: UNLOCKS[id].how ?? '' }
+  lore.value = { id, number: unlockNumber(id), label: UNLOCKS[id].label, how: UNLOCKS[id].how ?? '' }
   position.value = { visibility: 'hidden' }
   await nextTick()
   place()
 }
 
-// Above the icon, or below it when there is no room; kept inside the window.
+// Beside the cursor, below and to the right of it like a tooltip; flipped to the left or above
+// where the window ends, and kept inside it. Follows the cursor while it stays on the icon.
 function place() {
-  if (!anchor || !card.value) return
-  const GAP = 10
+  if (!pointer || !card.value) return
+  const OFFSET_X = 16
+  const OFFSET_Y = 20
   const MARGIN = 8
-  const box = anchor.getBoundingClientRect()
   const { width, height } = card.value.getBoundingClientRect()
-  const left = Math.min(Math.max(MARGIN, box.left + box.width / 2 - width / 2), window.innerWidth - width - MARGIN)
-  const above = box.top - GAP - height
-  const top = above >= MARGIN ? above : Math.min(box.bottom + GAP, window.innerHeight - height - MARGIN)
+  let left = pointer.x + OFFSET_X
+  if (left + width > window.innerWidth - MARGIN) left = pointer.x - OFFSET_X - width
+  let top = pointer.y + OFFSET_Y
+  if (top + height > window.innerHeight - MARGIN) top = pointer.y - OFFSET_Y / 2 - height
+  left = Math.min(Math.max(MARGIN, left), window.innerWidth - width - MARGIN)
+  top = Math.min(Math.max(MARGIN, top), window.innerHeight - height - MARGIN)
   position.value = { left: `${Math.round(left)}px`, top: `${Math.round(top)}px` }
 }
 
@@ -84,6 +88,7 @@ function onPointerMove(event: PointerEvent) {
   const box = anchor.getBoundingClientRect()
   const inside = pointer.x >= box.left && pointer.x <= box.right && pointer.y >= box.top && pointer.y <= box.bottom
   if (!inside || !anchor.isConnected) hide()
+  else place()
 }
 
 function onKeydown(event: KeyboardEvent) {

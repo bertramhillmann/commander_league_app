@@ -9,6 +9,8 @@ import type { PlayerCommanderStats } from '~/composables/usePlayerCommanderStats
 import type { FeaturedPlayerSignal } from '~/utils/featuredPlayer'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { winRatePercent } from '~/utils/winRate'
+import { iconUrl } from '~/composables/usePlayerIcons'
+import { rollHerobrine, vanishWithHerobrine } from '~/composables/useHerobrine'
 
 const props = defineProps<{
   /** Ordered by rank. */
@@ -48,6 +50,24 @@ const cards = computed(() => props.entries.map((entry) => {
 const hasSignals = computed(() => props.entries.some(entry => entry.signal || entry.player.provisional))
 
 const STATUS_LABELS = { you: 'You', ...PRESENCE_LABELS }
+
+// THE MISSING PLAYER (composables/useHerobrine): now and then at night, one card more.
+const { user } = useAuth()
+const herobrineAt = ref<number | null>(null)
+const herobrineShown = computed(() => (herobrineAt.value !== null && !isUnlockFound('herobrine') ? herobrineAt.value : null))
+const herobrinePortrait = iconUrl('herobrine')
+// The cards, with his in its place when he is there (`card` null).
+const slots = computed(() => {
+  const list: Array<{ card: typeof cards.value[number] | null }> = cards.value.map(card => ({ card }))
+  if (herobrineShown.value !== null) list.splice(herobrineShown.value, 0, { card: null })
+  return list
+})
+onMounted(() => {
+  if (!props.pick && user.value) herobrineAt.value = rollHerobrine(props.entries.length)
+})
+function followHerobrine() {
+  if (user.value) void vanishWithHerobrine(normalizeDeckIdentityKey(user.value))
+}
 
 // ── Scrolling ──────────────────────────────────────────────────────────────────
 
@@ -109,6 +129,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => resizeObserver?.disconnect())
 watch(() => props.entries.length, measure, { flush: 'post' })
+watch(herobrineShown, measure, { flush: 'post' })
 </script>
 
 <template>
@@ -125,7 +146,31 @@ watch(() => props.entries.length, measure, { flush: 'post' })
       :class="{ 'carousel__track--more-before': !atStart, 'carousel__track--more-after': !atEnd }"
       @scroll.passive="measure" @scrollend.passive="onScrollEnd" @wheel="onWheel"
     >
-      <li v-for="card in cards" :key="card.player.name" class="carousel__item">
+      <template v-for="{ card } in slots" :key="card?.player.name ?? 'herobrine'">
+      <li v-if="!card" class="carousel__item">
+        <button type="button" class="pcard" @click="followHerobrine">
+          <span class="pcard__portrait">
+            <img v-if="herobrinePortrait" :src="herobrinePortrait" alt="" class="pcard__img" draggable="false">
+            <span v-else class="pcard__fallback" aria-hidden="true">??</span>
+          </span>
+          <span class="pcard__seal">?</span>
+          <span class="pcard__body">
+            <span class="pcard__name">???</span>
+            <span class="pcard__status pcard__status--offline"><i aria-hidden="true" />???</span>
+            <span class="pcard__rating"><IconsPlayerRatingIcon :size="22" />???</span>
+            <span v-if="hasSignals" class="pcard__signal">???</span>
+            <span class="pcard__stats">
+              <span class="pcard__stat"><span>Games</span><b>???</b></span>
+              <span class="pcard__stat"><span>Win %</span><b>???</b></span>
+              <span class="pcard__stat"><span>Pod diff</span><b>???</b></span>
+              <span class="pcard__stat pcard__stat--mmr"><span>Avg Cmdr MMR</span><b>???</b></span>
+              <span class="pcard__stat pcard__stat--mmr"><span>Top Cmdr MMR</span><b>???</b></span>
+            </span>
+            <span class="pcard__signature"><span>???</span></span>
+          </span>
+        </button>
+      </li>
+      <li v-else class="carousel__item">
         <component
           :is="pick ? 'button' : NuxtLink"
           class="pcard"
@@ -140,7 +185,7 @@ watch(() => props.entries.length, measure, { flush: 'post' })
           <span class="pcard__seal" :title="`Placement ${card.player.rank}`">{{ card.player.rank }}</span>
 
           <span class="pcard__body">
-            <span class="pcard__name">{{ card.name }}</span>
+            <span class="pcard__name">{{ card.name }}<UIRingMark :name="card.player.name" /></span>
             <span
               class="pcard__status" :class="[`pcard__status--${card.status}`, { 'pcard__status--unknown': card.status !== 'you' && !connected }]"
             ><i aria-hidden="true" />{{ STATUS_LABELS[card.status] }}</span>
@@ -175,6 +220,7 @@ watch(() => props.entries.length, measure, { flush: 'post' })
           </span>
         </component>
       </li>
+      </template>
     </ol>
 
     <button

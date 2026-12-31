@@ -2,13 +2,13 @@ import { randomInt, randomUUID } from 'node:crypto'
 import {
   AREA_TEXT_MAX, END_STEP_MS, LIBRARY_TOP, MAX_AREAS, MAX_DIE_SIDES, PLAY_ZONES, TURN_TIMER_MINUTES, canHandle, isBasicLandCard, scryfallImage,
   type EndStep, type FinishVote, type LiveTable, type LogPart, type PlayPlacement, type PlayZone, type RestartVote, type TableArea, type TableCard,
-  type TableEvent, type TableLogEntry, type TablePlayer, type TableSleeve, type TableView,
+  type TableEvent, type TableLogEntry, type TablePlayer, type TableSleeve, type TableView, type RingEvent,
   PT_VALUE,
 } from '../../utils/play'
 import { commanderIdentityName } from '../../utils/deckLinks'
 import { normalizeGameComment } from '../../utils/gameComments'
 import { formatPlayerName } from '../../utils/playerNames'
-import { beforeAction, finalTally, tallyAction, tallyChanges, tallyCommanderEntry, tallyCommanderRemoval, tallyCommanderReturn, tallyGraveyardCard, tallyLandTap, type PlayerTally, type TallyState } from './playTally'
+import { beforeAction, finalTally, tallyAction, tallyChanges, tallyCommanderEntry, tallyCommanderRemoval, tallyCommanderReturn, tallyGraveyardCard, tallyLandTap, tallyTokenDeleted, isCreatureToken, type PlayerTally, type TallyState } from './playTally'
 import { knownTokenFace } from './playTokens'
 import { noteOwnCommanderDamage } from './brute'
 import { noteCommanderDamage } from './sniper'
@@ -23,13 +23,17 @@ import { noteIslandDiscarded } from './castAway'
 import { hideFblthp } from './fblthp'
 import { noteFieldDrag } from './wanderer'
 import { noteCommanderRoundTrip } from './norin'
+import { noteGodo } from './godo'
+import { noteBlink } from './kitten'
 import { noteWhiteCommander } from './wrynn'
 import { noteScried } from './aminatou'
 import type { TableUnlockNote } from './tableUnlocks'
 import { noteDiscardedHand } from './tinybones'
+import { noteCoinFlip } from './manacrypt'
+import { dropRing, maybeDrawRing, viewRingEvent } from './oneRing'
 
 export type TablePrefs = { playmat: string, tapLeft: boolean, manualLands: boolean, sleeve?: TableSleeve }
-export type ImportedCard = Pick<TableCard, 'name' | 'image' | 'backImage' | 'text' | 'typeLine' | 'tokens' | 'commander' | 'foil' | 'loyalty' | 'set' | 'colorIdentity' | 'manaCost'> & { name: string }
+export type ImportedCard = Pick<TableCard, 'name' | 'image' | 'backImage' | 'text' | 'typeLine' | 'tokens' | 'commander' | 'foil' | 'loyalty' | 'set' | 'colorIdentity' | 'manaCost' | 'power'> & { name: string }
 export type LiveCard = TableCard & { name: string }
 type Seat = Omit<TablePlayer, 'handCount' | 'libraryCount'> & {
   commanderName: string
@@ -111,6 +115,10 @@ export type PlayTable = {
   turnTimer?: number
   // When the current turn began, for the turn timer: the turn it belongs to, by player and number.
   turnClock?: { key: string, turn: number, at: number }
+  // THE ONE RING (server/utils/oneRing): what became of it, for a few seconds. In memory only.
+  ringEvent?: RingEvent & { at: number }
+  // THERE IS NO COW LEVEL (server/utils/cowLevel): no unlock is noted or handed out at this table.
+  noUnlocks?: true
 }
 type HandReveal = { by: string, to: string, cards: string[] }
 
@@ -418,6 +426,15 @@ function makeCard(owner: string, card: ImportedCard, zone: PlayZone): LiveCard {
   return { ...card, id: randomUUID(), owner, controller: owner, zone, tapped: false, faceDown: false, transformed: false }
 }
 
+/** A card put straight onto `owner`'s battlefield at x/y (THERE IS NO COW LEVEL, server/utils/cowLevel). */
+export function addBattlefieldCard(table: PlayTable, owner: string, card: ImportedCard, x: number, y: number) {
+  const made = makeCard(owner, card, 'battlefield')
+  made.x = Math.min(FIELD_MAX_X, Math.max(0, x))
+  made.y = Math.min(FIELD_MAX_Y, Math.max(0, y))
+  table.cards.set(made.id, made)
+  return made
+}
+
 // A planeswalker, card or token, enters the battlefield with its printed loyalty in loyalty counters.
 // A printed 0 (the Jace token, which the card making it puts counters on) still shows the loyalty
 // shield, at 0, ready to count up; an X loyalty is left to the player.
@@ -506,7 +523,7 @@ function restartPlayTable(table: PlayTable, by: Seat) {
   const cards = [...table.cards.values()]
   table.cards = new Map()
   for (const seat of table.players) {
-    const own = [...seat.library, ...cards.filter(card => card.owner === seat.key && !card.token)]
+    const own = [...seat.library, ...cards.filter(card => card.owner === seat.key && !card.token && !card.ring)]
     seat.library = []
     for (const card of own) {
       const fresh: LiveCard = {
@@ -679,6 +696,7 @@ export function viewPlayTable(
       id, at, by, parts, ...(kind ? { kind } : {}), ...(turn ? { turn } : {}), ...(active ? { active } : {}),
     })),
     areas: table.areas ?? [],
+    ...(viewRingEvent(table) ? { ringEvent: viewRingEvent(table) } : {}),
     ...(table.restartVote ? { restartVote: table.restartVote } : {}),
     ...(table.finishVote ? { finishVote: table.finishVote } : {}),
     ...(table.endStep ? { endStep: viewEndStep(table.endStep) } : {}),
@@ -774,9 +792,13 @@ function moveCard(table: PlayTable, actor: Seat, card: LiveCard, action: Record<
   if (zone === 'command' && !card.commander) return false
   if (actor.bottomRemaining && (card.zone !== 'hand' || zone !== 'library' || action.bottom !== true)) return false
   if (zone === card.zone && zone !== 'battlefield' && zone !== 'library') return true
+  // THE ONE RING (server/utils/oneRing): out of the hand in time, it burns; never lands anywhere.
+  if (card.ring && dropRing(table, card, zone)) return true
   const from = card.zone
   // As it was before the move (CAST AWAY, server/utils/castAway; THE DARK WANDERER, server/utils/wanderer).
   const before = { from, controller: card.controller, faceDown: card.faceDown, x: card.x, y: card.y }
+  // Read before the move changes it (SKULLCLAMP, server/utils/tallyUnlocks).
+  const creatureToken = isCreatureToken(card)
   const owner = table.players.find(player => player.key === card.owner)!
   const field = table.players.find(player => player.key === action.controller && !player.conceded)
   if (zone === 'battlefield' && action.controller !== undefined && !field) return false
@@ -815,6 +837,8 @@ function moveCard(table: PlayTable, actor: Seat, card: LiveCard, action: Record<
   noteCommanderRoundTrip(table, actor, card, from, zone)
   // Your own mono-white commander played from the command zone: ANDUIN WRYNN (server/utils/wrynn).
   noteWhiteCommander(table, actor, card, from, zone)
+  // One card from the battlefield into exile and back, the third time: DISPLACER KITTEN (server/utils/kitten).
+  noteBlink(table, actor, card, from, zone)
   // Counted for THE IMMORTAL, saved with the game (server/utils/gameUnlocks).
   if (zone === 'command' && from !== 'command' && card.commander && !card.token) tallyCommanderReturn(table, card.owner)
   // Counted for LORD OF TERROR, saved with the game (server/utils/gameUnlocks).
@@ -833,6 +857,8 @@ function moveCard(table: PlayTable, actor: Seat, card: LiveCard, action: Record<
   // A token lives on the battlefield or the stack (a copied spell); anywhere else it is gone.
   // An entry put on the stack by name lives only on the stack.
   if (card.token && (card.ability ? zone !== 'stack' : zone !== 'battlefield' && zone !== 'stack')) {
+    // A creature token gone from the battlefield: counted for SKULLCLAMP (server/utils/tallyUnlocks).
+    if (creatureToken) tallyTokenDeleted(table, actor.key)
     if (card.ability) addLog(table, actor, ['took ', cardPart(card), ' off the stack'])
     return true
   }
@@ -928,10 +954,12 @@ export function applyTableAction(table: PlayTable, actorKey: string, payload: un
     if (seat && before && table.stats?.endedAt === undefined) tallyAction(table, seat, payload, before)
     // What is on the board may bring unlocks, most of them at once (server/utils/boardUnlocks).
     noteBoard(table)
-    // Cards drawn, tokens made, lands tapped: JACE BELEREN, MOB BOSS, NISSA REVANE (server/utils/tallyUnlocks).
+    // Cards drawn, tokens made, lands and Swamps tapped, tokens removed: JACE BELEREN, MOB BOSS, NISSA REVANE, DARK RITUAL, SKULLCLAMP (server/utils/tallyUnlocks).
     noteTallyUnlocks(table)
     // The first player at 0 life before round 6: LEEEEEROY JENKIIIINS! (server/utils/leeroy).
     noteLeeroy(table)
+    // A creature card and three Equipment in one pile: GODO, BANDIT WARLORD (server/utils/godo).
+    noteGodo(table)
   }
   return applied
 }
@@ -947,7 +975,8 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
   switch (action.type) {
     case 'draw':
       if (seat.bottomRemaining || !seat.library.length) return false
-      draw(table, seat, 1)
+      // THE ONE RING (server/utils/oneRing): now and then it comes instead, and the library keeps its card.
+      if (!maybeDrawRing(table, seat)) draw(table, seat, 1)
       countDraw(table, seat)
       logCount(table, seat, 'draw', count => `drew ${cardsWord(count)}`)
       return true
@@ -990,6 +1019,8 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
       if (seat.kept) return false
       for (const card of hand()) {
         table.cards.delete(card.id)
+        // The One Ring was never in the deck (server/utils/oneRing).
+        if (card.ring) continue
         card.zone = 'library'
         seat.library.push(card)
       }
@@ -1088,6 +1119,8 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
       logSetting(table, seat, sides === 2
         ? `flipped a coin: ${randomInt(2) ? 'heads' : 'tails'}`
         : `rolled a d${sides}: ${randomInt(sides) + 1}`)
+      // The first coin flip ever (MANACRYPT: server/utils/manacrypt, right away).
+      if (sides === 2) noteCoinFlip(table, seat)
       return true
     }
     case 'rollStart': {
@@ -1219,6 +1252,7 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
       const token = makeCard(seat.key, {
         name, ...(image ? { image } : {}),
         ...(face?.typeLine ? { typeLine: face.typeLine } : {}), ...(face?.loyalty ? { loyalty: face.loyalty } : {}),
+        ...(face?.power ? { power: face.power } : {}),
       }, 'battlefield')
       token.token = true
       token.note = typeof action.note === 'string' ? action.note.trim().slice(0, 500) : ''
@@ -1245,9 +1279,9 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
       // the stack, as a copied spell does.
       const source = table.cards.get(typeof action.id === 'string' ? action.id : '')
       if (!source || !visibleTo(source, seat.key) || tokenCount(table, seat) >= MAX_TOKENS) return false
-      const { name, image, backImage, text, typeLine, tokens, ability, loyalty, manaCost } = source
+      const { name, image, backImage, text, typeLine, tokens, ability, loyalty, manaCost, power } = source
       const onStack = action.zone === 'stack'
-      const copy = makeCard(seat.key, { name, image, backImage, text, typeLine, tokens, loyalty, manaCost }, onStack ? 'stack' : 'battlefield')
+      const copy = makeCard(seat.key, { name, image, backImage, text, typeLine, tokens, loyalty, manaCost, power }, onStack ? 'stack' : 'battlefield')
       copy.token = true
       copy.copy = true
       copy.transformed = Boolean(source.transformed && backImage)
@@ -1337,13 +1371,22 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
   const id = typeof action.id === 'string' ? action.id : ''
   if (id === LIBRARY_TOP) {
     const top = seat.library[0]
-    return action.type === 'move' && Boolean(top) && moveCard(table, seat, top!, action, true)
+    if (action.type !== 'move' || !top) return false
+    // Drawn by hand: the One Ring may come instead, as for the draw action (server/utils/oneRing).
+    if (action.zone === 'hand' && !seat.bottomRemaining && maybeDrawRing(table, seat)) {
+      countDraw(table, seat)
+      logCount(table, seat, 'draw', count => `drew ${cardsWord(count)}`)
+      return true
+    }
+    return moveCard(table, seat, top, action, true)
   }
   const card = table.cards.get(id) ?? (seat.searching ? seat.library.find(entry => entry.id === id) : undefined)
   if (!card || !canHandle(card, seat.key)) return false
   if (action.type === 'move') return moveCard(table, seat, card, action)
   if (action.type === 'delete') {
     if (!card.token) return false
+    // Counted for SKULLCLAMP (server/utils/tallyUnlocks).
+    if (isCreatureToken(card)) tallyTokenDeleted(table, seat.key)
     table.cards.delete(card.id)
     return true
   }

@@ -10,7 +10,7 @@ import { connectToDatabase } from './mongoose'
 import { finalPlayStats, summarizePlayTable, type LiveCard, type PlayTable } from './playTable'
 import { awardRecordedGame } from './gameUnlocks'
 import { endBoardNotes } from './boardUnlocks'
-import { spectatorNotes } from './jackson'
+import { spectatorNotes, tableSpectators } from './jackson'
 
 type Snapshot = Omit<PlayTable, 'cards'> & { cards: Array<[string, LiveCard]> }
 
@@ -201,7 +201,7 @@ export async function recordFinishedPlayTable(table: PlayTable, input: unknown):
         return gameId
       })
       // Recorded now (not before): what the game and the table bring in unlocks (server/utils/gameUnlocks).
-      if (created) awardRecordedGame(gameId, [...table.stats?.unlocks ?? [], ...endBoardNotes(table), ...spectatorNotes(table)])
+      if (created) awardRecordedGame(gameId, [...table.stats?.unlocks ?? [], ...endBoardNotes(table), ...spectatorNotes(table)], tableSpectators(table))
       return gameId
     } catch (error) {
       if ((error as { code?: number }).code !== 11000 || attempt === 4) throw error

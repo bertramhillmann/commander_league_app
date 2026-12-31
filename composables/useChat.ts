@@ -5,7 +5,12 @@ import { adminTaskKey, type AdminTask } from '~/utils/adminTasks'
 import type { ChatNote } from '~/utils/chatNotes'
 import { FBLTHP, fblthpGreeting, fblthpReply } from '~/utils/fblthp'
 import { TOM, TOM_DECLINED, TOM_GONE, TOM_REQUEST_LINES, TOM_THANKS, tomGreeting, tomReply } from '~/utils/tom'
-import { befriendTom, tomState } from '~/composables/useUnlocks'
+import { befriendTom, isUnlockFound, tomState } from '~/composables/useUnlocks'
+import { SAMARA, TAPE_TEXT } from '~/utils/samara'
+import { COW_LEVEL_WORDS } from '~/utils/cowLevel'
+import { enterCowLevel } from '~/composables/useReadyPod'
+import { DEADPOOL, DEADPOOL_APP, DEADPOOL_CHANCE, DEADPOOL_DONE, DEADPOOL_HELLO, deadpoolCommentary } from '~/utils/deadpool'
+import { deadpoolTerminal } from '~/composables/useDeadpool'
 
 /**
  * Chats with other players. The server only passes messages on (server/utils/chat): what was
@@ -16,7 +21,7 @@ import { befriendTom, tomState } from '~/composables/useUnlocks'
  * state: only on your own messages, until they arrived. lost: there was no connection.
  * note: not a message but the answer to a command, which only this browser has.
  */
-export type StoredChatMessage = ChatMessage & { state?: 'sending' | 'lost' | ChatFailure, note?: ChatNote, friend?: FriendRequest }
+export type StoredChatMessage = ChatMessage & { state?: 'sending' | 'lost' | ChatFailure, note?: ChatNote, friend?: FriendRequest, tape?: true }
 /** Tom's friend request (utils/tom), a card in his chat. gone: it came too late, he has moved on. */
 export type FriendRequest = { status: 'open' | 'accepted' | 'declined' | 'gone' }
 /** Messages by the other player's key, oldest first. */
@@ -85,9 +90,9 @@ const setState = (key: string, id: string, state: StoredChatMessage['state']) =>
 
 const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`
 
-/** Who is no player but writes back in the browser: Fblthp (utils/fblthp) and Tom (utils/tom). */
+/** Who is no player but writes in the browser: Fblthp (utils/fblthp), Tom (utils/tom) and Samara (utils/samara). */
 type Partner = { key: string, name: string }
-const isPartner = (key: string) => key === FBLTHP.key || key === TOM.key
+const isPartner = (key: string) => key === FBLTHP.key || key === TOM.key || key === SAMARA.key || key === DEADPOOL.key
 
 /** Writes a message of such a partner's into their chat. A greeting takes the place of one nobody answered. */
 function partnerSays(partner: Partner, text: string, greeting = false, extra: Partial<StoredChatMessage> = {}) {
@@ -101,6 +106,54 @@ function partnerSays(partner: Partner, text: string, greeting = false, extra: Pa
 export const fblthpSays = (text: string, greeting = false) => partnerSays(FBLTHP, text, greeting)
 /** Writes a message of Tom's (utils/tom) into his chat. */
 export const tomSays = (text: string, greeting = false) => partnerSays(TOM, text, greeting)
+
+/** Writes Samara's message (utils/samara) into her chat. */
+export const samaraSays = (text: string) => partnerSays(SAMARA, text)
+
+/**
+ * YOU ARE DEAD (composables/useSamara): the tape, seemingly sent by `fromName` (internal name), who
+ * is online. Only this browser has it, nothing goes to the server or to them. Opens their chat
+ * and pings like a message that arrived.
+ */
+export function receiveTape(fromName: string) {
+  const from = normalizeDeckIdentityKey(fromName)
+  if (!owner || !from || from === owner) return
+  update(from, list => [...list, { id: `tape-${newId()}`, from, to: owner, fromName, text: TAPE_TEXT, sentAt: new Date().toISOString(), tape: true }])
+  addTab(from, fromName)
+  chat.open.value = true
+  activate(from)
+  playPingSound()
+}
+
+/** Closes the chat with `key`: the whole window when it is the one shown, else only its tab. */
+export function closeChatWith(key: string) {
+  if (chat.active.value !== key) {
+    chat.tabs.value = chat.tabs.value.filter(tab => tab.key !== key)
+    return
+  }
+  chat.closed.value = { tabs: chat.tabs.value.filter(tab => tab.key !== key), active: chat.tabs.value.find(tab => tab.key !== key)?.key ?? '' }
+  chat.open.value = false
+  chat.tabs.value = chat.tabs.value.filter(tab => tab.key !== key && chat.unread.value[tab.key])
+  chat.active.value = chat.tabs.value[0]?.key ?? ''
+}
+
+/** THE FOURTH WALL (utils/deadpool): Deadpool is in the chat right now (until he unlocked himself). */
+let deadpoolHere = false
+const DEADPOOL_REPLY_MS = 1400
+
+/** Deadpool's encounter is over (components/UI/DeadpoolTerminal): his chat closes. */
+export function endDeadpool() {
+  deadpoolHere = false
+  closeChatWith(DEADPOOL.key)
+}
+
+/** Opens the chat with Samara (utils/samara). */
+export function openSamaraChat() {
+  if (!owner) return
+  addTab(SAMARA.key, SAMARA.name)
+  activate(SAMARA.key)
+  chat.open.value = true
+}
 
 /** Who keeps the player company when nobody else does: Tom once he is their friend, else Fblthp. */
 export const systemPartner = (): Partner => (tomState() === 'friend' ? TOM : FBLTHP)
@@ -271,14 +324,40 @@ export function useChat() {
   const messages = computed(() => conversations.value[active.value] ?? [])
   const activeTab = computed(() => tabs.value.find(tab => tab.key === active.value))
 
+  // Deadpool's third message reads the league out (utils/deadpool deadpoolCommentary).
+  const { standings, games } = useLeagueState()
+  const { displayName } = usePlayerNames()
+
   /** Opens the chat with this player (internal name), next to the ones open already. */
   function openChat(name: string) {
     const key = normalizeDeckIdentityKey(name)
     if (!owner || !key || key === owner) return
+    // THE FOURTH WALL: now and then somebody else answers.
+    if (!deadpoolHere && !isUnlockFound('deadpool') && Math.random() < DEADPOOL_CHANCE) return openDeadpool(name)
+    showChat(key, name)
+  }
+
+  function showChat(key: string, name: string) {
     addTab(key, name)
     activate(key)
     open.value = true
     focusRequests.value++
+  }
+
+  /** Deadpool's chat in place of the one with `name`; the server is asked whether he may stay. */
+  function openDeadpool(name: string) {
+    const player = owner
+    deadpoolHere = true
+    update(DEADPOOL.key, () => [])
+    showChat(DEADPOOL.key, DEADPOOL.name)
+    setTimeout(() => {
+      if (owner === player && deadpoolHere) partnerSays(DEADPOOL, DEADPOOL_HELLO)
+    }, 700)
+    void $fetch<{ free: boolean }>('/api/unlocks/deadpool').then(({ free }) => free, () => false).then((free) => {
+      if (free || owner !== player) return
+      endDeadpool()
+      showChat(normalizeDeckIdentityKey(name), name)
+    })
   }
 
   /** The next (1) or previous (-1) open chat, going round. */
@@ -327,6 +406,8 @@ export function useChat() {
     if (!owner || !to || !text) return false
     const id = newId()
     const message: StoredChatMessage = { id, from: owner, to, fromName: ownName, text, sentAt: new Date().toISOString() }
+    // THERE IS NO COW LEVEL (server/utils/cowLevel), in any chat, from anywhere but a table.
+    if (COW_LEVEL_WORDS.test(text) && !window.location.pathname.startsWith('/play/table') && !isUnlockFound('cowking')) enterCowLevel()
     if (to === FBLTHP.key) {
       const player = owner
       update(to, list => [...list, message])
@@ -334,6 +415,28 @@ export function useChat() {
         if (owner !== player) return
         fblthpSays(fblthpReply(chat.conversations.value[to]?.findLast(entry => entry.from === to)?.text))
       }, FBLTHP_REPLY_MS)
+      return true
+    }
+    if (to === DEADPOOL.key) {
+      update(to, list => [...list, message])
+      if (!deadpoolHere) return true
+      const player = owner
+      const answers = (chat.conversations.value[to] ?? []).filter(entry => entry.from === player).length
+      const reply = answers === 1 ? DEADPOOL_APP
+        : answers === 2 ? deadpoolCommentary(standings.value, games.value.length, ownName, displayName)
+        : answers === 3 ? DEADPOOL_DONE : ''
+      if (!reply) return true
+      setTimeout(() => {
+        if (owner !== player || !deadpoolHere) return
+        partnerSays(DEADPOOL, reply)
+        // He does it himself (components/UI/DeadpoolTerminal).
+        if (answers === 3) setTimeout(() => (deadpoolTerminal.value = true), 1200)
+      }, DEADPOOL_REPLY_MS)
+      return true
+    }
+    if (to === SAMARA.key) {
+      // She has said all she had to say.
+      update(to, list => [...list, message])
       return true
     }
     if (to === TOM.key) {

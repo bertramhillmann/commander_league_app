@@ -3,6 +3,7 @@ import { Settings } from '../../models/Settings'
 import { getPlayerSession } from '../../utils/playerAuth'
 import { getShopCards, storedShopCards } from '../../utils/shopCards'
 import { getStartedSeasonCount, type ShopCards } from '~/utils/shopOptions'
+import { withMimic } from '../../utils/mimic'
 
 /** The shop's single cards by season: the ones on sale, and those later seasons bring. */
 export default defineEventHandler(async (event): Promise<ShopCards> => {
@@ -12,5 +13,7 @@ export default defineEventHandler(async (event): Promise<ShopCards> => {
 
   await connectToDatabase()
   const settingsDoc = await Settings.findOne({ key: 'league' }).lean()
-  return getShopCards(storedShopCards(settingsDoc), getStartedSeasonCount(settingsDoc))
+  const started = getStartedSeasonCount(settingsDoc)
+  // YOU SHOULD'VE CHECKED FOR TRAPS (server/utils/mimic).
+  return await withMimic(getShopCards(storedShopCards(settingsDoc), started), started)
 })

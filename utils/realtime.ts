@@ -77,3 +77,5 @@ export type RealtimeEvent =
   | { version: 1, type: 'unlocks.changed' }
   /** Somebody found an unlock (utils/unlocks), to everyone connected: it is nobody else's to find any more. */
   | { version: 1, type: 'unlock.found', data: { unlock: string, name: string } }
+  /** THE FORGOTTEN KING (server/utils/forgottenKing): who is forgotten now (internal name), null: nobody. */
+  | { version: 1, type: 'king.changed', data: { name: string | null } }

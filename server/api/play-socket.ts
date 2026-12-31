@@ -24,6 +24,14 @@ import { notePresenceTick } from '../utils/stillHere'
 import { catchFblthp } from '../utils/fblthp'
 import { forgetFieldSizes, noteFieldSize } from '../utils/wanderer'
 import { forgetCommanderTrips } from '../utils/norin'
+import { noteDuelStarted } from '../utils/yugi'
+import { provideOnlinePlayers } from '../utils/onlinePlayers'
+import { ringDueIn, settleRing } from '../utils/oneRing'
+import { noticeKingPresence } from '../utils/forgottenKing'
+import { COW_KING_TURN_MS, COW_LEAVE_MS, COW_LEVEL_ACTIONS, createCowLevel } from '../utils/cowLevel'
+import { grantUnlock } from '../utils/unlocks'
+import { Unlock } from '../models/Unlock'
+import { COW_KING } from '../../utils/cowLevel'
 import { checkFirstGameDeadline, firstGameDeadlineMessage } from '../utils/firstGameDeadline'
 import {
   CheckpointConflictError, PlayStateError, deletePlayCheckpoint, findRecordedPlayGame, insertPlayCheckpoint,
@@ -52,6 +60,11 @@ const recentTable = new Map<string, string>()
 const checkpoints = new Map<string, LiveTable>()
 const pendingWrites = new Set<string>()
 const finishedIds = new Set<string>()
+// THERE IS NO COW LEVEL (server/utils/cowLevel): its tables by id → the player visiting, with the
+// timers that end it after they left and that pass the Cow King's turns. In memory only.
+const cowLevels = new Map<string, { key: string, name: string }>()
+const cowLeaving = new Map<string, ReturnType<typeof setTimeout>>()
+const cowTurns = new Map<string, ReturnType<typeof setTimeout>>()
 const PRESENCE_TTL = 35_000
 const POD_TTL = 30 * 60_000
 const MAX_POD = 5
@@ -101,7 +114,7 @@ voiceVisibility.allowed = (id, key) => {
 
 function liveTables() {
   const now = Date.now()
-  const summaries = [...tables.values()].map((table) => {
+  const summaries = [...tables.values()].filter(table => !cowLevels.has(table.id)).map((table) => {
     const summary = summarizePlayTable(table, audienceOf(table))
     const listed = isPlayTableRunning(table) && (summary.players.some(player => player.online) || now - table.updatedAt < LISTED_IDLE)
     return { summary, listed }
@@ -210,11 +223,21 @@ function isOnline(key: string) {
   return [...peers.values()].some(entry => !entry.table && entry.key === key && isActive(entry))
 }
 
+// Online as the players widget counts it, for other server code (server/utils/onlinePlayers).
+provideOnlinePlayers(() => {
+  const online = new Map<string, string>()
+  for (const state of peers.values()) {
+    if (!online.has(state.key) && (isOnline(state.key) || isPlaying(state.key))) online.set(state.key, state.name)
+  }
+  return [...online].map(([key, name]) => ({ key, name }))
+})
+
 // STILL HERE? (server/utils/stillHere): who is in the app, sampled once a minute.
 let presenceTimer: ReturnType<typeof setInterval> | undefined
 function samplePresence() {
   const keys = new Set([...connectedPlayerKeys(), ...[...peers.values()].map(state => state.key)])
   notePresenceTick(new Map([...keys].map(key => [key, isOnline(key) || isPlaying(key) ? 'online' as const : 'away' as const])))
+  noticeKingPresence()
 }
 
 function prune() {
@@ -295,10 +318,26 @@ function hideCursor(state: PlayPeer) {
 
 function broadcastTable(table: PlayTable) {
   syncTurnClock(table)
+  // THE ONE RING (server/utils/oneRing): kept past its time, it is taken now.
+  settleRing(table)
   const audience = audienceOf(table)
   for (const state of peers.values()) {
     if (state.table === table.id) send(state.peer, { type: 'table', state: viewPlayTable(table, state.key, audience) })
   }
+  scheduleRing(table)
+}
+
+// THE ONE RING: the table is shown again when its ring's time is up, and when the red board or
+// the flames are over.
+const ringTimers = new Map<string, ReturnType<typeof setTimeout>>()
+function scheduleRing(table: PlayTable) {
+  const due = ringDueIn(table)
+  if (due === null || ringTimers.has(table.id)) return
+  ringTimers.set(table.id, setTimeout(() => {
+    ringTimers.delete(table.id)
+    const current = tables.get(table.id)
+    if (current) broadcastTable(current)
+  }, due + 20))
 }
 
 // A table that ended, recorded or deleted, never comes back from memory or a stale list.
@@ -316,6 +355,69 @@ function closeTable(id: string, event: PlayEvent) {
   for (const state of peers.values()) {
     if (state.table === id) send(state.peer, event)
   }
+}
+
+// THERE IS NO COW LEVEL: the visitor is taken to a table of their own (an existing one again).
+async function enterCowLevel(state: PlayPeer) {
+  const { key, name } = state
+  for (const [id, visitor] of cowLevels) {
+    if (visitor.key === key) return send(state.peer, { type: 'cow-level', table: id })
+  }
+  if (isPlaying(key)) return
+  try {
+    if (await Unlock.exists({ key: 'cowking', ownerKey: { $ne: null } })) return
+  } catch (error) {
+    return console.error('Could not look up THERE IS NO COW LEVEL', error)
+  }
+  if ([...cowLevels.values()].some(visitor => visitor.key === key)) return
+  const table = createCowLevel({ key, name })
+  tables.set(table.id, table)
+  cowLevels.set(table.id, { key, name })
+  send(state.peer, { type: 'cow-level', table: table.id })
+}
+
+// Nothing at the cow level is saved: what the visitor may do is applied in memory, and leaving
+// the game in any way ends it.
+function cowLevelMessage(state: PlayPeer, table: PlayTable, payload: Record<string, unknown>) {
+  if (state.spectator) return
+  if (payload.type === 'finish' || payload.type === 'discard' || payload.type === 'finishVote') return endCowLevel(table.id)
+  const action = payload.action as Record<string, unknown> | undefined
+  if (payload.type !== 'action' || typeof action?.type !== 'string') return
+  if (action.type === 'concede') return endCowLevel(table.id)
+  if (!COW_LEVEL_ACTIONS.has(action.type) || !applyTableAction(table, state.key, action, audienceOf(table).online)) {
+    return send(state.peer, { type: 'error', message: 'There is no cow level.' })
+  }
+  table.updatedAt = Date.now()
+  broadcastTable(table)
+  cowKingTurn(table)
+}
+
+// The Cow King does nothing on his turn but give it back.
+function cowKingTurn(table: PlayTable) {
+  if (table.players[table.turnIndex]?.key !== COW_KING.key || cowTurns.has(table.id)) return
+  cowTurns.set(table.id, setTimeout(() => {
+    cowTurns.delete(table.id)
+    const current = tables.get(table.id)
+    if (!current || !cowLevels.has(current.id) || !applyTableAction(current, COW_KING.key, { type: 'pass' })) return
+    current.updatedAt = Date.now()
+    broadcastTable(current)
+  }, COW_KING_TURN_MS))
+}
+
+// The table closes, and the visitor gets the unlock (if it is still free).
+function endCowLevel(id: string) {
+  const visitor = cowLevels.get(id)
+  if (!visitor) return
+  cowLevels.delete(id)
+  clearTimeout(cowLeaving.get(id))
+  cowLeaving.delete(id)
+  clearTimeout(cowTurns.get(id))
+  cowTurns.delete(id)
+  closeTable(id, { type: 'finished' })
+  publishPresence()
+  grantUnlock('cowking', { name: visitor.name, nameKey: visitor.key }).catch((error) => {
+    console.error('Could not hand out THERE IS NO COW LEVEL', error)
+  })
 }
 
 function finishedTable(id: string, gameId?: string) {
@@ -555,10 +657,13 @@ async function handlePod(state: PlayPeer, payload: Record<string, unknown>) {
     // Online on the league's first day (I AM PREPARED: server/utils/illidan).
     if (state.active) noticeLeagueOpening(key, state.name)
     publishPresence()
+    // Gone AWAY: the app remembers the forgotten player (THE FORGOTTEN KING, server/utils/forgottenKing).
+    noticeKingPresence()
     send(peer, { type: 'pong' })
     return
   }
   if (payload.type === 'delete-table') return await deleteTable(state, payload.id)
+  if (payload.type === 'cow-level') return await enterCowLevel(state)
   const pod = pods.get(key)
   if (payload.type === 'invite') {
     // The pod is built one player at a time, by anyone in it; each invitee decides for themselves.
@@ -683,6 +788,8 @@ async function handlePod(state: PlayPeer, payload: Record<string, unknown>) {
         recentTable.set(player, table.id)
         send(entry.peer, { type: 'launched', table: table.id })
       }
+      // IT'S TIME TO D-D-DUEL! (server/utils/yugi): whoever invited someone to this game.
+      noteDuelStarted([...pod.members.values()])
       removePod(pod)
     } catch (error) {
       const expected = error instanceof Error && picks.some(pick => error.message.startsWith(pick.name + ' '))
@@ -754,6 +861,11 @@ async function admit(peer: Peer) {
     const room = tables.get(table)
     if (!room) return peer.close(1008, 'Table unavailable')
     room.updatedAt = Date.now()
+    // Back at the cow level before it ended (a reload).
+    if (!spectator && cowLeaving.has(room.id)) {
+      clearTimeout(cowLeaving.get(room.id))
+      cowLeaving.delete(room.id)
+    }
     if (!spectator) recentTable.set(key, room.id)
     // Back at a table nobody had open: the time it stood empty is not part of anyone's turn.
     if (!spectator && ![...audienceOf(room).online].some(other => other !== key)) restartTurnClock(room)
@@ -832,11 +944,12 @@ export default defineWebSocketHandler({
       table.updatedAt = Date.now()
       // A table keeps its own connection, without the lobby's presence (Myspace Tom, server/utils/tom).
       if (!state.spectator) noticeActivePlayer(state.key, state.name)
-      // Their own play area's size on screen, for THE DARK WANDERER (server/utils/wanderer).
-      if (!state.spectator) noteFieldSize(table.id, state.key, payload.field)
+      // Their own play area's size on screen, and a card's on it, for THE DARK WANDERER (server/utils/wanderer) and GODO (server/utils/godo).
+      if (!state.spectator) noteFieldSize(table.id, state.key, payload.field, payload.card)
       noticeEarlyHour(state.key, state.name)
       return send(peer, { type: 'pong' })
     }
+    if (cowLevels.has(table.id)) return cowLevelMessage(state, table, payload)
     // Fblthp clicked on a card's back (ARE YOU LOST TOO?, server/utils/fblthp); spectators may too.
     if (payload.type === 'fblthp') {
       const card = typeof payload.id === 'string' ? table.cards.get(payload.id) : undefined
@@ -892,6 +1005,18 @@ export default defineWebSocketHandler({
     const pod = pods.get(state.key)
     if (pod?.ready.get(state.key) === state) pod.ready.delete(state.key)
     const room = state.table ? tables.get(state.table) : undefined
+    // The visitor left the cow level: unless they are back soon (a reload), it is over.
+    if (room && cowLevels.has(room.id)) {
+      if (!state.spectator && !audienceOf(room).online.has(state.key) && !cowLeaving.has(room.id)) {
+        cowLeaving.set(room.id, setTimeout(() => {
+          cowLeaving.delete(room.id)
+          if (!audienceOf(room).online.has(state.key)) endCowLevel(room.id)
+        }, COW_LEAVE_MS))
+      }
+      broadcastTable(room)
+      publishPresence()
+      return noticeKingPresence()
+    }
     if (room) {
       if (state.spectator) noteSpectatorLeft(room.id, state.key)
       // Their last connection to the table: they dropped out (NO INTERNET, server/utils/noInternet).
@@ -916,5 +1041,7 @@ export default defineWebSocketHandler({
       void settleEndStep(room.id)
     }
     publishPresence()
+    // Left: the app remembers the forgotten player (THE FORGOTTEN KING, server/utils/forgottenKing).
+    noticeKingPresence()
   },
 })

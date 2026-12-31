@@ -3,6 +3,7 @@ import { Unlock } from '../models/Unlock'
 import { isInLeagueScope, loadLeagueGameScope } from './leagueGames'
 import { grantFirstUnlocks, type UnlockCandidate } from './unlocks'
 import { noteCardpoolGrown } from './urza'
+import { cardNameKey } from '~/utils/cardpool'
 
 /**
  * The trade unlocks (utils/unlocks), both from completed trades in the order they closed:
@@ -15,6 +16,10 @@ import { noteCardpoolGrown } from './urza'
  *   the requester comes first, in a cross trade the participants' order. Only this way.
  * - VAMPIRIC TUTOR ('vampiric'): the first player to receive a card off their wantlist in a trade
  *   in which they gave L-Points and no cards (`onlyPoints`, worked out where the trade settles).
+ * - KHAJIIT HAS WARES, IF YOU HAVE COIN ('khajiit'): the first player to have received
+ *   `KHAJIIT_POINTS` L-Points over all their trades together.
+ * - I REMEMBER YOU ('witness'): the first player to receive a card (by name, any printing) they had
+ *   given away in an earlier trade (with anyone).
  * - TIME IS MONEY, MY FRIEND ('money'): the first player whose quick trade (offered with @trade in
  *   the chat, server/utils/quickTrades) was accepted and completed.
  * A completed cross trade is stored as the two-player trades it splits into, so it counts too.
@@ -92,7 +97,52 @@ export function firstPointGiver(trades: readonly TradeSides[]) {
   return firstWithPartners(trades, (trade, side) => Number(side === 'owner' ? trade.requestedPoints : trade.offeredPoints) > 0, 'giver')
 }
 
-const TRADE_UNLOCKS = ['bugsbunny', 'robinhood', 'rhystic'] as const
+/** KHAJIIT HAS WARES, IF YOU HAVE COIN: L-Points received over all trades together. */
+export const KHAJIIT_POINTS = 1111
+
+/** KHAJIIT HAS WARES: who first received KHAJIIT_POINTS L-Points over their trades. Trades in the order they closed. */
+export function firstPointCollector(trades: readonly TradeSides[]) {
+  const received = new Map<string, number>()
+  for (const trade of trades) {
+    const points = (side: 'owner' | 'requester') => Number((side === 'owner' ? trade.requestedPoints : trade.offeredPoints) ?? 0)
+    for (const [giver, receiver] of handovers(trade, side => points(side) > 0)) {
+      if (giver.nameKey === receiver.nameKey) continue
+      // The owner gives the requested points, the requester the offered ones.
+      const total = (received.get(receiver.nameKey) ?? 0) + points(giver.nameKey === trade.ownerKey ? 'owner' : 'requester')
+      received.set(receiver.nameKey, total)
+      if (total >= KHAJIIT_POINTS - 1e-6) return receiver
+    }
+  }
+  return null
+}
+
+/** A card's name as I REMEMBER YOU compares it: case-insensitive, the front face of a double-faced card. */
+const tradedName = (card: unknown) => {
+  const name = typeof (card as { name?: unknown } | null)?.name === 'string' ? (card as { name: string }).name : ''
+  return name.trim() ? cardNameKey(name.split(' // ')[0] ?? name) : ''
+}
+
+/** I REMEMBER YOU: who first got back, in a trade, a card they gave away in an earlier one. Trades in the order they closed. */
+export function firstReturnedCard(trades: readonly TradeSides[]) {
+  const given = new Map<string, Set<string>>()
+  const cardsOf = (trade: TradeSides, side: 'owner' | 'requester') => ((side === 'owner' ? trade.requestedCards : trade.offeredCards) ?? []).map(tradedName).filter(Boolean)
+  for (const trade of trades) {
+    const pairs = handovers(trade, side => cardsOf(trade, side).length > 0)
+      .map(([giver, receiver]) => ({ giver, receiver, cards: cardsOf(trade, giver.nameKey === trade.ownerKey ? 'owner' : 'requester') }))
+    // What came back first, against earlier trades only: then what this trade gives away.
+    for (const { giver, receiver, cards } of pairs) {
+      if (giver.nameKey !== receiver.nameKey && cards.some(card => given.get(receiver.nameKey)?.has(card))) return receiver
+    }
+    for (const { giver, cards } of pairs) {
+      const gave = given.get(giver.nameKey) ?? new Set<string>()
+      for (const card of cards) gave.add(card)
+      given.set(giver.nameKey, gave)
+    }
+  }
+  return null
+}
+
+const TRADE_UNLOCKS = ['bugsbunny', 'robinhood', 'rhystic', 'khajiit', 'witness'] as const
 
 // Once all are owned, nothing more to watch.
 let settled = false
@@ -170,6 +220,10 @@ export async function checkTradeUnlocks(wanted: ReadonlyArray<WantedReceiver> = 
   if (giver) candidates.push({ id: 'robinhood', player: giver })
   const one = firstOnePointReceiver(trades)
   if (one) candidates.push({ id: 'rhystic', player: one })
+  const merchant = firstPointCollector(trades)
+  if (merchant) candidates.push({ id: 'khajiit', player: merchant })
+  const returned = firstReturnedCard(trades)
+  if (returned) candidates.push({ id: 'witness', player: returned })
   // First, so the trade's own order decides who of its two is served first.
   candidates.unshift(...live)
   if (!candidates.length) return

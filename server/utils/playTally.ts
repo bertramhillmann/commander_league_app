@@ -1,6 +1,7 @@
 import { isLandCard, type PlayZone } from '../../utils/play'
 import type { PlayTable } from './playTable'
 import { noteTurnEnded } from './forrest'
+import { isBasicSwamp, isCreature, type BoardCard } from './boardUnlocks'
 
 // What the online table counts for each player during a game, saved with the result
 // (server/models/Game.ts, players[].playStats) for the records on /statistics (utils/tableStats).
@@ -34,6 +35,10 @@ export type PlayerTally = {
   commanderTurn?: number
   /** Lands the player tapped (untapped to tapped, lands they control; "NISSA REVANE", server/utils/gameUnlocks). */
   landsTapped?: number
+  /** Basic Swamps among them (Snow-Covered too; no tokens or face-down cards; "DARK RITUAL", server/utils/tallyUnlocks). */
+  swampsTapped?: number
+  /** Creature tokens the player removed from the battlefield, deleted or moved away ("SKULLCLAMP", server/utils/tallyUnlocks). */
+  tokensDeleted?: number
   /** Times one of the player's commanders went back to the command zone from another zone ("THE IMMORTAL", server/utils/gameUnlocks). */
   commanderReturns?: number
   /** The player's own cards (no tokens) put into their graveyard from any other zone, milled ones too ("LORD OF TERROR", server/utils/gameUnlocks). */
@@ -59,6 +64,9 @@ export type TallyState = {
   redSpells?: Record<string, number>
   /** The different cards each player had in their scry zone, up to 21 ("THE FATE SHIFTER", server/utils/aminatou). */
   scried?: Record<string, string[]>
+  /** Cards gone from the battlefield into exile and not out again; and how often each came back onto the battlefield ("DISPLACER KITTEN", server/utils/kitten). */
+  blinking?: string[]
+  blinks?: Record<string, number>
 }
 
 type Seat = PlayTable['players'][number]
@@ -135,10 +143,23 @@ export function tallyCommanderEntry(table: PlayTable, ownerKey: string) {
 }
 
 /** A card was just tapped (it was untapped): a land counts for its controller while the game runs. */
-export function tallyLandTap(table: PlayTable, card: { controller: string, zone: PlayZone, name?: string, typeLine?: string, faceDown: boolean, transformed: boolean }) {
+export function tallyLandTap(table: PlayTable, card: BoardCard & { zone: PlayZone, faceDown: boolean, transformed: boolean }) {
   if (card.zone !== 'battlefield' || !isLandCard(card) || !table.stats || table.stats.endedAt !== undefined) return
   const tally = tallyOf(tallyState(table), card.controller)
   tally.landsTapped = (tally.landsTapped ?? 0) + 1
+  if (isBasicSwamp(card)) tally.swampsTapped = (tally.swampsTapped ?? 0) + 1
+}
+
+/** A token on the battlefield as a creature, before it is deleted or moved where it ceases to exist. */
+export function isCreatureToken(card: BoardCard) {
+  return Boolean(card.token) && !card.ability && card.zone === 'battlefield' && isCreature(card)
+}
+
+/** A creature token left the battlefield for good, by this player's hand (delete, or moved off it), while the game runs. */
+export function tallyTokenDeleted(table: PlayTable, actorKey: string) {
+  if (!table.stats || table.stats.endedAt !== undefined) return
+  const tally = tallyOf(tallyState(table), actorKey)
+  tally.tokensDeleted = (tally.tokensDeleted ?? 0) + 1
 }
 
 /** A card went into its owner's graveyard from another zone (a token does not count), while the game runs. */

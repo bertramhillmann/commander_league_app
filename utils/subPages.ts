@@ -16,6 +16,8 @@ export const SUB_PAGES = [
 
 export const SUB_PAGES_LEFT_OUT = [
   'index', 'games', 'commanders', 'login', 'prize-pool',
+  // THE BACKROOMS: nobody goes there on purpose.
+  'level-0',
   'admin-createPlayer', 'admin-dates', 'admin-log', 'admin-login', 'admin-players', 'admin-returns', 'admin-settings', 'admin-shop',
 ] as const
 

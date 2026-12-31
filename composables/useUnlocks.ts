@@ -27,10 +27,24 @@ export function clearUnlocks() {
  * Somebody found `unlock` (realtime `unlock.found`, sent to every connected player the moment it is
  * granted). Its mechanic stops asking the server for it; the server decides either way.
  */
-export function noteUnlockFound(unlock: UnlockId) {
+export function noteUnlockFound(unlock: UnlockId, name?: string) {
   if (status.value.found.includes(unlock)) return
-  status.value = { ...status.value, found: [...status.value.found, unlock] }
+  status.value = {
+    ...status.value, found: [...status.value.found, unlock],
+    // NAZGUL's owner kept the One Ring: their ring shows on player cards (components/UI/RingMark).
+    ...(unlock === 'nazgul' && name ? { ringBearer: name } : {}),
+    // THE FORGOTTEN KING: found, nobody is forgotten any more.
+    ...(unlock === 'king' ? { forgottenKing: null } : {}),
+  }
 }
+
+/** THE FORGOTTEN KING (composables/useForgottenKing): who the app has forgotten now (realtime `king.changed`). */
+export function noteForgottenKing(name: string | null) {
+  status.value = { ...status.value, forgottenKing: name }
+}
+
+/** The forgotten player's internal name, if any. Reactive. */
+export const forgottenKingName = () => status.value.forgottenKing ?? null
 
 /** Whether anybody owns `unlock` already, as far as this page knows. Readable from timers and handlers. */
 export const isUnlockFound = (unlock: UnlockId) => status.value.found.includes(unlock)
@@ -56,6 +70,10 @@ export function useUnlocks() {
   const found = computed(() => status.value.found)
   const icon = computed(() => status.value.icon)
   const tom = computed(() => status.value.tom)
+  /** Until when (ms) their icon is locked (NAZGUL), or null. */
+  const iconLockedUntil = computed(() => status.value.iconLockedUntil ?? null)
+  /** Who kept the One Ring (internal name), or null. */
+  const ringBearer = computed(() => status.value.ringBearer ?? null)
 
   /** Shows `next` instead of their portrait ('' for the portrait). Throws the server's refusal. */
   async function chooseIcon(next: UnlockId | '') {
@@ -64,5 +82,5 @@ export function useUnlocks() {
     return result.icon
   }
 
-  return { owned, found, icon, tom, refresh: refreshUnlocks, chooseIcon }
+  return { owned, found, icon, tom, iconLockedUntil, ringBearer, refresh: refreshUnlocks, chooseIcon }
 }

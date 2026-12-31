@@ -39,6 +39,8 @@ export interface ScryfallCard {
   oracle_text?: string
   // A planeswalker's starting loyalty ("4", "X"); '' once looked up for a card without one.
   loyalty?: string
+  // Printed power of the front face ("5", "*"), kept by the card catalog (server/utils/scryfallCatalog).
+  power?: string
   // The card catalog keeps only the tokens a card makes: { id, name }.
   all_parts?: Array<{ id: string, name: string }>
   colors?: string[]

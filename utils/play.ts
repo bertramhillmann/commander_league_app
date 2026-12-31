@@ -123,13 +123,22 @@ export type TableCard = {
   // Printed mana cost, e.g. '{2}{B}{B}'; ' // ' between the faces of a card with two (from Scryfall,
   // server/utils/playDecks). For devotion (server/utils/boardUnlocks).
   manaCost?: string
+  // Printed power of the front face ("5", "*", "1+*"), from Scryfall (server/utils/playDecks; a
+  // token's from its face, server/utils/playTokens). For CRATERHOOF BEHEMOTH (server/utils/boardUnlocks).
+  power?: string
   // Base power and toughness set at the table ("3", "*", "X"…), shown over the printed box.
   // Gone once the card leaves the battlefield.
   pt?: { power: string, toughness: string }
   // Fblthp hides on its back (unlock ARE YOU LOST TOO?, server/utils/fblthp): only while it lies
   // face down after a flip, and everyone sees him.
   fblthp?: boolean
+  // THE ONE RING (server/utils/oneRing): when it was drawn in place of a card. Only in its
+  // drawer's hand, and only for a few seconds.
+  ring?: number
 }
+
+/** What became of the One Ring (server/utils/oneRing), shown to the whole table for a few seconds. */
+export type RingEvent = { id: string, outcome: 'dropped' | 'kept', by: string, image: string }
 
 /** The table page's handler for a click on Fblthp (TableCard.fblthp), for components/games/PlayCard. */
 export const FBLTHP_CLICK: InjectionKey<(cardId: string) => void> = Symbol('play:fblthp')
@@ -298,6 +307,8 @@ export type TableView = {
   // The game log, oldest first.
   log?: TableLogEntry[]
   areas?: TableArea[]
+  // The One Ring was just dropped or kept (components/games/OneRingEvent).
+  ringEvent?: RingEvent
   restartVote?: RestartVote
   finishVote?: FinishVote
   // leftMs: what is left of the time to answer, as of this message.
@@ -362,6 +373,8 @@ export type PlayEvent =
   // active: the app is open and visible. playing: keys of players at the table of a running game.
   | { type: 'presence', active: PlayPresence[], playing: string[], pod: ReadyPod | null, pods?: LobbyPod[], recent?: string, tables?: LiveTable[] }
   | { type: 'launched', table: string }
+  // THERE IS NO COW LEVEL (server/utils/cowLevel): the table the visitor is taken to.
+  | { type: 'cow-level', table: string }
   | { type: 'table', state: TableView }
   // No gameId: the game ended without a record (fewer than MIN_RECORDED_PLAYERS players).
   | { type: 'finished', gameId?: string }

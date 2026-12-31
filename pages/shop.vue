@@ -821,6 +821,7 @@
         :style="{ left: `${cardPreview.x}px`, top: `${cardPreview.y}px` }"
       />
     </Teleport>
+    <UIMimicTrap v-if="mimicTrap" />
   </div>
 </template>
 
@@ -843,6 +844,8 @@ import { relativeDay } from '~/utils/leagueTimeline'
 import { awaitsWitness } from '~/utils/loosterWitness'
 import { cardNameKey, type CardpoolResponse } from '~/utils/cardpool'
 import { formatValueCents } from '~/utils/cardValue'
+import { MIMIC_IMAGE, MIMIC_QUESTION, MIMIC_TYPE, TRAP_MS } from '~/utils/mimic'
+import { isUnlockFound } from '~/composables/useUnlocks'
 
 const { displayName } = usePlayerNames()
 
@@ -1047,7 +1050,10 @@ const shopItems = computed(() => getShopItems(settings.value, loosterCost.value)
 const cardsBySeason = computed(() => [
   ...shopCards.value.released.map((group) => ({ ...group, upcoming: false })),
   ...shopCards.value.upcoming.map((group) => ({ ...group, upcoming: true })),
-].filter((group) => group.items.length))
+]
+  // Mimic (utils/mimic) is gone the moment anybody fell for it.
+  .map((group) => ({ ...group, items: group.items.filter((item) => item.purchaseType !== MIMIC_TYPE || !isUnlockFound('mimic')) }))
+  .filter((group) => group.items.length))
 
 /** Copies in the signed-in player's cardpool, by card name (front face for double-faced cards). */
 const ownCardCopies = ref(new Map<string, number>())
@@ -1564,6 +1570,7 @@ async function submitPurchaseAndClose() {
  */
 async function buyShopItem(item: ShopItem) {
   if (isShopItemActionDisabled(item) || !currentPlayerName.value) return
+  if (item.purchaseType === MIMIC_TYPE) return await openMimicChest()
 
   const isCard = item.category === 'card'
   // The dialog covers the card, so it gets no pointerleave.
@@ -1608,6 +1615,26 @@ async function buyShopItem(item: ShopItem) {
   } finally {
     savingPurchase.value = false
   }
+}
+
+/**
+ * YOU SHOULD'VE CHECKED FOR TRAPS (utils/mimic): Mimic is no card. The app freezes, black, for
+ * TRAP_MS; then the server is asked for the unlock. Nothing is bought, nothing joins the cardpool.
+ */
+const mimicTrap = ref(false)
+async function openMimicChest() {
+  hoveredShopCard.url = ''
+  const confirmed = await askConfirm({ eyebrow: 'Single card', title: MIMIC_QUESTION, confirmLabel: 'Open it', cancelLabel: 'Leave it' })
+  if (!confirmed || mimicTrap.value) return
+  mimicTrap.value = true
+  await new Promise((resolve) => setTimeout(resolve, TRAP_MS))
+  try {
+    await $fetch('/api/unlocks/mimic', { method: 'POST' })
+  } catch {
+    // Nothing to tell: the chest was empty.
+  }
+  mimicTrap.value = false
+  void loadShopCards()
 }
 
 type PurchasesResponse = { purchases: LoosterPurchaseRecord[], tradedPoints: Record<string, number> }
@@ -1656,7 +1683,11 @@ async function loadShopCards() {
 }
 
 async function loadShopCardImages() {
-  let missing = [...shopCards.value.released, ...shopCards.value.upcoming].flatMap((group) => group.items.map((item) => item.name))
+  const items = [...shopCards.value.released, ...shopCards.value.upcoming].flatMap((group) => group.items)
+  // Mimic shows its own printing (utils/mimic).
+  const mimic = items.find((item) => item.purchaseType === MIMIC_TYPE)
+  if (mimic) shopCardImages.value = { ...shopCardImages.value, [mimic.name]: MIMIC_IMAGE }
+  let missing = items.filter((item) => item.purchaseType !== MIMIC_TYPE).map((item) => item.name)
   // Cards the catalog has not seen yet are queued by the first lookup and there a little later.
   for (let attempt = 0; attempt < 4 && missing.length; attempt++) {
     if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 2000 * attempt))

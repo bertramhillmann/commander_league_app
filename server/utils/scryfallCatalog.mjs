@@ -73,10 +73,11 @@ export async function findCardLoyalty(db, name) {
 // and remembered apart.
 export async function findTokenFace(db, id) {
   const tokens = db.collection('scryfalltokens')
-  const known = await tokens.findOne({ _id: id }, { projection: { type_line: 1, loyalty: 1 } })
-  if (known) return { type_line: known.type_line, loyalty: known.loyalty }
+  // Faces saved before power was kept are asked of Scryfall once more.
+  const known = await tokens.findOne({ _id: id, power: { $exists: true } }, { projection: { type_line: 1, loyalty: 1, power: 1 } })
+  if (known) return { type_line: known.type_line, loyalty: known.loyalty, power: known.power }
   const card = await upstream(db, '/cards/' + encodeURIComponent(id), undefined, true)
-  const face = { type_line: card?.type_line ?? '', loyalty: card ? loyaltyOf(card) ?? '' : '' }
+  const face = { type_line: card?.type_line ?? '', loyalty: card ? loyaltyOf(card) ?? '' : '', power: card ? powerOf(card) ?? '' : '' }
   if (card) await tokens.updateOne({ _id: id }, { $set: face }, { upsert: true })
   return face
 }

@@ -14,7 +14,10 @@
         : `${standings.length} players competing. Do you have what it takes to stop Franz this year?`"
     />
 
-    <DatesLeagueProgress v-if="preseason" link />
+    <template v-if="preseason">
+      <UIMaritLageIce v-if="iceShown" @gone="iceGone = true" />
+      <DatesLeagueProgress v-else link />
+    </template>
     <section v-if="preseason" class="starting-sets" aria-labelledby="starting-sets-title">
       <header class="starting-sets__head">
         <div>
@@ -110,7 +113,8 @@
     </section>
 
     <PlayersPlayerRoster v-else embers>
-      <DatesLeagueProgress link />
+      <UIMaritLageIce v-if="iceShown" @gone="iceGone = true" />
+      <DatesLeagueProgress v-else link />
     </PlayersPlayerRoster>
   </div>
 </template>
@@ -119,6 +123,7 @@
 import { buildLeagueSeasonRanges, hasActiveSeasons } from '~/utils/leagueSettings'
 import { initialSetWindowOpen, type InitialSetSummary } from '~/utils/cardSourceOptions'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
+import { isUnlockFound } from '~/composables/useUnlocks'
 
 const { standings, games } = useLeagueState()
 const { settings } = useLeagueSettings()
@@ -179,6 +184,16 @@ const ownSet = computed(() => sets.value?.players.find((entry) => isSelf(entry.p
 const now = ref(Date.now())
 let clock: ReturnType<typeof setInterval> | undefined
 onMounted(() => (clock = setInterval(() => (now.value = Date.now()), 60_000)))
+
+// THE FORGOTTEN GOD (components/UI/MaritLageIce, server/utils/maritlage): on 1 visit in 100 the
+// time bars are ice. Rolled in the browser once per visit; the server decides whether it may show.
+const ICE_CHANCE = 1 / 100
+const iceRolled = ref(false)
+const iceGone = ref(false)
+const iceShown = computed(() => iceRolled.value && !iceGone.value && !isUnlockFound('maritlage'))
+onMounted(() => {
+  if (user.value && !isUnlockFound('maritlage') && Math.random() < ICE_CHANCE) iceRolled.value = true
+})
 onBeforeUnmount(() => clearInterval(clock))
 
 const canScanInitialSet = computed(() =>

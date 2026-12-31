@@ -685,6 +685,7 @@ function feedback() {
 
 function onHit(hit: ScanHit): PrintingSearch {
   feedback()
+  noteFirstScan()
   const uid = `scan-${++uidCounter}`
   const card: ScannedCard = { uid, name: hit.name, thumbnail: hit.thumbnail, status: 'resolving' }
   const rescanning = Boolean(rescanUid.value)
@@ -757,6 +758,15 @@ function noteBanana(result: { name: string, printing: { set: string, collectorNu
   if (result.printing.set.toLowerCase() !== 'trk' || result.printing.collectorNumber?.replace(/^0+/, '') !== '391') return
   bananaAsked = true
   void $fetch('/api/unlocks/ragavan', { method: 'POST' }).catch(() => { bananaAsked = false })
+}
+
+// IN THE BEGINNING... (unlock 'richard', server/api/unlocks/richard.post.ts): a card read on the
+// starting set opening day; the server knows the day. Asked once per scanner session.
+let firstScanAsked = false
+function noteFirstScan() {
+  if (firstScanAsked || isUnlockFound('richard')) return
+  firstScanAsked = true
+  void $fetch('/api/unlocks/richard', { method: 'POST' }).catch(() => { firstScanAsked = false })
 }
 
 // IS THIS A MAGIC CARD? (unlock 'gavin'): one card in view for 7 s that the scanner cannot read

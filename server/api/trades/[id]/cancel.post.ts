@@ -1,6 +1,7 @@
 import { connectToDatabase } from '../../../utils/mongoose'
 import { Trade } from '../../../models/Trade'
 import { formatTrade, isUnannounced, loadTradeForParticipant, requireOpenTrade, tradeEvent } from '../../../utils/trades'
+import { noteTradeCancelled } from '../../../utils/denied'
 
 // Either player can call a trade off. No cards move. One opened empty in which nothing
 // happened yet goes away without a word: the other player never heard of it.
@@ -40,6 +41,8 @@ export default defineEventHandler(async (event) => {
     { new: true },
   ).lean()
   if (!updated) requireOpenTrade({ status: 'closed' })
+  // Cards on both sides, called off (DENIED: server/utils/denied).
+  noteTradeCancelled(updated!, me)
 
   return { trade: formatTrade(updated!) }
 })

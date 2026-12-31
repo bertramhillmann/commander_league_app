@@ -92,6 +92,8 @@ export interface IPlayer extends Document {
   pushPreferences?: Record<string, boolean>
   // An unlock they own (utils/unlocks), shown instead of their portrait; missing: their portrait.
   playerIcon?: string
+  // Until then the icon cannot be changed (NAZGUL, server/utils/oneRing).
+  iconLockedUntil?: Date | null
   createdAt: Date
   updatedAt: Date
 }
@@ -163,6 +165,7 @@ const PlayerSchema = new Schema<IPlayer>(
     dormantSince: { type: Date, default: null },
     pushPreferences: { type: Schema.Types.Mixed, default: undefined },
     playerIcon: { type: String },
+    iconLockedUntil: { type: Date, default: undefined },
     initialSet: {
       type: new Schema<IPlayerInitialSet>({
         set: { type: String, default: '' },

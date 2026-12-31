@@ -784,6 +784,7 @@
 </template>
 
 <script setup lang="ts">
+import { rollForgottenKing } from '~/composables/useForgottenKing'
 import { RATING_FACTOR_COLORS } from '~/utils/ratingFactorColors'
 import { podDiffSummary, POD_DIFF_TITLE, ratingFactorPoints } from '~/utils/ratingFactorPoints'
 import { groupCommanderRecords, summarizeCommanderRecords } from '~/utils/league/engine'
@@ -855,6 +856,15 @@ const isOwnProfile = computed(() =>
   Boolean(user.value) && formatPlayerName(user.value ?? '').toLowerCase() === displayPlayerName.value.toLowerCase(),
 )
 const canEditCommanderSlots = computed(() => isOwnProfile.value || isAdmin.value)
+
+// THE FORGOTTEN KING (composables/useForgottenKing): opening your own profile, 1 in 100, the app
+// forgets you. Once per profile visit; the server decides (league games, nobody else forgotten).
+let kingRolled = false
+watch(isOwnProfile, (own) => {
+  if (!import.meta.client || !own || kingRolled) return
+  kingRolled = true
+  rollForgottenKing()
+}, { immediate: true })
 
 const player = computed(() => players.value[playerId.value] ?? null)
 

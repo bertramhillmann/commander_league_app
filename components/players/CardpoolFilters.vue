@@ -182,21 +182,29 @@
       <fieldset class="filters__group" :class="{ 'filters__group--narrowed': colors.size > 0 }">
         <legend class="filters__legend">Colour</legend>
         <div class="filters__symbols">
-          <button
-            v-for="option in colorOptions"
-            :key="option.key"
-            type="button"
-            class="filters__symbol"
-            :class="{ 'filters__symbol--active': colors.has(option.key) }"
-            :title="option.label"
-            :aria-label="option.label"
-            :aria-pressed="colors.has(option.key)"
-            :disabled="disabled"
-            @click="toggle('colors', option.key)"
-          >
-            <span v-if="option.key === 'M'" class="filters__multicolor" />
-            <img v-else :src="manaSymbolUrl(option.key)" alt="" class="filters__symbol-img" draggable="false" />
-          </button>
+          <template v-for="(option, index) in colorOptions" :key="option.key">
+            <!-- LLANOWAR ELVES (server/utils/elves): now and then a second green symbol, which filters nothing. -->
+            <button
+              v-if="index === elfAt && elfShown"
+              type="button" class="filters__symbol" title="Green" aria-label="Green" aria-pressed="false"
+              :disabled="disabled" @click="claimElves"
+            >
+              <img :src="manaSymbolUrl('G')" alt="" class="filters__symbol-img" draggable="false" />
+            </button>
+            <button
+              type="button"
+              class="filters__symbol"
+              :class="{ 'filters__symbol--active': colors.has(option.key) }"
+              :title="option.label"
+              :aria-label="option.label"
+              :aria-pressed="colors.has(option.key)"
+              :disabled="disabled"
+              @click="toggle('colors', option.key)"
+            >
+              <span v-if="option.key === 'M'" class="filters__multicolor" />
+              <img v-else :src="manaSymbolUrl(option.key)" alt="" class="filters__symbol-img" draggable="false" />
+            </button>
+          </template>
         </div>
       </fieldset>
 
@@ -357,6 +365,7 @@ import {
   type CardpoolSortKey,
   type CardpoolTypeFilter,
 } from '~/utils/cardpool'
+import { isUnlockFound } from '~/composables/useUnlocks'
 
 const props = withDefaults(defineProps<{
   query: string
@@ -412,6 +421,26 @@ const TYPE_PLURALS: Record<CardpoolTypeFilter, string> = {
   Land: 'Lands',
 }
 const typeOptions = CARDPOOL_TYPE_FILTERS.map((key) => ({ key, label: TYPE_PLURALS[key] }))
+
+// LLANOWAR ELVES (server/utils/elves): 1 time in ELF_CHANCE a cardpool's colours have a second
+// green symbol, at a random place; clicking it unlocks. The server notes the offer before it shows.
+const ELF_CHANCE = 1 / 150
+const elfAt = ref(-1)
+const elfClaimed = ref(false)
+const elfShown = computed(() => elfAt.value >= 0 && !elfClaimed.value && !isUnlockFound('elves'))
+onMounted(async () => {
+  if (!useAuth().user.value || isUnlockFound('elves') || Math.random() >= ELF_CHANCE) return
+  try {
+    const { free } = await $fetch<{ free: boolean }>('/api/unlocks/elves')
+    if (free) elfAt.value = Math.floor(Math.random() * colorOptions.length)
+  } catch {
+    // No elf today.
+  }
+})
+function claimElves() {
+  elfClaimed.value = true
+  void $fetch('/api/unlocks/elves', { method: 'POST' }).catch(() => {})
+}
 
 const colorOptions: Array<{ key: CardpoolColorFilter, label: string }> = [
   { key: 'W', label: 'White' },

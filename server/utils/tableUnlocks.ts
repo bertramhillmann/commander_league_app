@@ -16,7 +16,7 @@ import type { UnlockId } from '~/utils/unlocks'
  */
 export type TableUnlockNote = { id: UnlockId, key: string, name: string, ifWinner?: true }
 
-type NotedTable = { stats?: { endedAt?: number, unlocks?: TableUnlockNote[] } }
+type NotedTable = { stats?: { endedAt?: number, unlocks?: TableUnlockNote[] }, noUnlocks?: true }
 
 /** Whether this player already has this unlock noted at this table. */
 export function hasTableUnlock(table: NotedTable, id: UnlockId, key: string) {
@@ -26,6 +26,8 @@ export function hasTableUnlock(table: NotedTable, id: UnlockId, key: string) {
 /** Notes that a player did what an unlock asks, while the game runs; once per player and unlock. */
 export function noteTableUnlock(table: NotedTable, id: UnlockId, player: { key: string, name: string }) {
   const stats = table.stats
+  // THERE IS NO COW LEVEL (server/utils/cowLevel): not a league game.
+  if (table.noUnlocks) return
   if (!stats || stats.endedAt !== undefined || hasTableUnlock(table, id, player.key)) return
   if (IMMEDIATE_TABLE_UNLOCKS.has(id)) {
     grantTableUnlockNow(id, player)

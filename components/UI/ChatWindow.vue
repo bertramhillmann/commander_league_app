@@ -33,6 +33,7 @@
           <UIChatFriendRequest v-if="message.friend" :message="message" />
           <UIChatTrade v-else-if="message.trade" :message="message" :own="message.from !== active" :other-name="shownName" />
           <UIChatOffer v-else-if="message.deck || message.reminders" :message="message" :own="message.from !== active" :other-name="shownName" />
+          <p v-else-if="message.tape" class="chat__text"><UIChatTape :text="message.text" /></p>
           <p v-else class="chat__text"><GamesGameCommentText :text="message.text" /></p>
           <p class="chat__meta">
             <span v-if="message.state && message.state !== 'sending'" class="chat__failed">{{ failureText(message.state) }}</span>
@@ -59,6 +60,8 @@ import { splitCardReferences } from '~/utils/cardpool'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { FBLTHP } from '~/utils/fblthp'
 import { TOM } from '~/utils/tom'
+import { SAMARA } from '~/utils/samara'
+import { DEADPOOL } from '~/utils/deadpool'
 import { withQuickTradeCard, startsQuickTrade } from '~/utils/quickTrade'
 import type { StoredChatMessage } from '~/composables/useChat'
 
@@ -81,7 +84,7 @@ const shownName = computed(() => displayName(name.value))
 const { tom } = useUnlocks()
 // Fblthp is always there; Tom while he waits for the player tonight, or as their friend.
 const presence = computed(() => {
-  if (active.value === FBLTHP.key) return 'online'
+  if (active.value === FBLTHP.key || active.value === SAMARA.key || active.value === DEADPOOL.key) return 'online'
   if (active.value === TOM.key) return tom.value ? 'online' : 'offline'
   return presenceOf(name.value)
 })

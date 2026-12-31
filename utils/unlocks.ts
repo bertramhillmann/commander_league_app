@@ -10,7 +10,7 @@
  * To add one: see .claude/skills/unlocks/SKILL.md.
  */
 
-export type UnlockId = 'rhystic' | 'sniper' | 'gimli' | 'vegeta' | 'fuuu' | 'krabs' | 'bond' | 'trek_2' | 'data' | 'time' | 'brute' | 'ash' | 'mirror' | 'gollum' | 'forrest' | 'bugsbunny' | 'robinhood' | 'homer' | 'thisisfine' | 'gandalf' | 'spongebob' | 'rick' | 'shrek' | 'keanu' | 'rick_2' | 'jace' | 'liliana' | 'chandra' | 'nissa' | 'clippy' | 'gideon' | 'ajani' | 'teferi' | 'nicol' | 'emrakul' | 'garruk' | 'edgar' | 'sorin' | 'karn' | 'aminatou' | 'atraxa' | 'fortytwo' | 'elesh' | 'krenko' | 'squee' | 'sidisi' | 'gisa' | 'bria' | 'ygra' | 'sparkles' | 'pony' | 'jeff' | 'fullmoon' | 'gitrog' | 'colossal' | 'leo' | 'travolta' | 'chrome' | 'hackerman' | 'nedry' | 'glados' | 'sauron' | 'jackson' | 'leo_2' | 'el' | 'laura' | 'mellon' | 'diablo' | 'beetlejuice' | 'grievous' | 'starshiptroopers' | 'arbiter' | 'hearthstone' | 'batman' | 'offer' | 'wilson' | 'gremlin' | 'stillhere' | 'gangban' | 'fblthp' | 'thanos' | 'dovin' | 'urza' | 'sheoldred' | 'wanderer' | 'ragavan' | 'norin' | 'pennywise' | 'hans' | 'cat' | 'tom' | 'trek_1' | 'demonic' | 'demonic_2' | 'gavin' | 'vampiric' | 'leeroy' | 'sylvanas' | 'wrynn' | 'greed' | 'ring' | 'money' | 'peon' | 'ragnaros' | 'sparta' | 'tamiyo' | 'frodo' | 'lotus' | 'sisay' | 'spiderman' | 'mother' | 'geralt' | 'masterpiece' | 'illidan' | 'navi' | 'tinybones' | 'smaug' | 'gray'
+export type UnlockId = 'rhystic' | 'sniper' | 'gimli' | 'vegeta' | 'fuuu' | 'krabs' | 'bond' | 'trek_2' | 'data' | 'time' | 'brute' | 'ash' | 'mirror' | 'gollum' | 'forrest' | 'bugsbunny' | 'robinhood' | 'homer' | 'thisisfine' | 'gandalf' | 'spongebob' | 'rick' | 'shrek' | 'keanu' | 'rick_2' | 'jace' | 'liliana' | 'chandra' | 'nissa' | 'clippy' | 'gideon' | 'ajani' | 'teferi' | 'nicol' | 'emrakul' | 'garruk' | 'edgar' | 'sorin' | 'karn' | 'aminatou' | 'atraxa' | 'fortytwo' | 'elesh' | 'krenko' | 'squee' | 'sidisi' | 'gisa' | 'bria' | 'ygra' | 'sparkles' | 'pony' | 'jeff' | 'fullmoon' | 'gitrog' | 'colossal' | 'leo' | 'travolta' | 'chrome' | 'hackerman' | 'nedry' | 'glados' | 'sauron' | 'jackson' | 'leo_2' | 'el' | 'laura' | 'mellon' | 'diablo' | 'beetlejuice' | 'grievous' | 'starshiptroopers' | 'arbiter' | 'hearthstone' | 'batman' | 'offer' | 'wilson' | 'gremlin' | 'stillhere' | 'gangban' | 'fblthp' | 'thanos' | 'dovin' | 'urza' | 'sheoldred' | 'wanderer' | 'ragavan' | 'norin' | 'pennywise' | 'hans' | 'cat' | 'tom' | 'trek_1' | 'demonic' | 'demonic_2' | 'gavin' | 'vampiric' | 'leeroy' | 'sylvanas' | 'wrynn' | 'greed' | 'ring' | 'money' | 'peon' | 'ragnaros' | 'sparta' | 'tamiyo' | 'frodo' | 'lotus' | 'sisay' | 'spiderman' | 'mother' | 'geralt' | 'masterpiece' | 'illidan' | 'navi' | 'tinybones' | 'smaug' | 'gray' | 'richard' | 'yugi' | 'samara' | 'herobrine' | 'khajiit' | 'samwise' | 'nazgul' | 'cowking' | 'mimic' | 'zobel' | 'maritlage' | 'ditto' | 'king' | 'backrooms' | 'deadpool' | 'solring' | 'manacrypt' | 'elves' | 'hornet' | 'mancer' | 'taty' | 'sadrobot' | 'thassa' | 'wanderer_2' | 'urdragon' | 'bloodartist' | 'counterspell' | 'witness' | 'darkritual' | 'skullclamp' | 'kitten' | 'godo' | 'sphinx' | 'crater'
 
 export interface UnlockDefinition {
   id: UnlockId
@@ -1426,9 +1426,432 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
       message: 'Ten black mana symbols on your battlefield. The Gray Merchant would drain the whole table for that. Nobody was this devoted before you, so this icon is yours alone. Choose it on your account page.',
     },
   },
+  // IN THE BEGINNING...: the first card read by the card scanner on the starting set opening day,
+  // 2027-01-09 (server/api/unlocks/richard.post.ts). Number 0 on purpose
+  // (`unlockNumber`), though it comes last in the priority order.
+  richard: {
+    id: 'richard',
+    label: 'IN THE BEGINNING...',
+    file: 'richard.webp',
+    how: 'First to scan a card with the card scanner on the day the starting sets were opened.',
+    missive: {
+      title: 'Unlocked: IN THE BEGINNING...',
+      message: 'In the beginning there was a scanner, and you were the first to hold a card in front of it on the day the starting sets were opened. Every league starts with a first card, and this one was yours, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // IT'S TIME TO D-D-DUEL!: invited someone to a pod in /play and the game started, from the
+  // league's start on (server/utils/yugi, from play-socket `launch`).
+  yugi: {
+    id: 'yugi',
+    label: 'IT\'S TIME TO D-D-DUEL!',
+    file: 'yugi.webp',
+    how: 'First to invite others to a game on the Play page and actually get it started, once the league had begun.',
+    missive: {
+      title: 'Unlocked: IT\'S TIME TO D-D-DUEL!',
+      message: 'You called them out, they answered, and the cards hit the table. Nobody started a duel by invitation before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // YOU ARE DEAD: late at night a tape in the chat, a phone call, and seven days later the second
+  // tape (server/utils/samara, composables/useSamara, components/UI/SamaraCurse).
+  samara: {
+    id: 'samara',
+    label: 'YOU ARE DEAD',
+    file: 'samara.webp',
+    how: 'First to watch the tape, answer the call, and come back seven days later.',
+    missive: {
+      title: 'Unlocked: YOU ARE DEAD',
+      message: 'You watched the tape. You took the call. Seven days later, she came for you. Nobody else lived through it before you, sort of, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // THE MISSING PLAYER: at night, now and then, one card too many in /players' carousel; clicking it
+  // closes the tab, and the next visit unlocks (composables/useHerobrine, server/api/unlocks/herobrine.post.ts).
+  herobrine: {
+    id: 'herobrine',
+    label: 'THE MISSING PLAYER',
+    file: 'herobrine.webp',
+    how: 'First to click the player at night who should not be there, and come back after he took them away.',
+    missive: {
+      title: 'Unlocked: THE MISSING PLAYER',
+      message: 'There was one player too many on the players page. You clicked him, and everything went dark. You came back anyway. Nobody else saw him, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // KHAJIIT HAS WARES, IF YOU HAVE COIN: 1111 L-Points received over all trades together
+  // (server/utils/tradeUnlocks firstPointCollector).
+  khajiit: {
+    id: 'khajiit',
+    label: 'KHAJIIT HAS WARES, IF YOU HAVE COIN',
+    file: 'khajiit.webp',
+    how: 'First to receive 1111 L-Points in trades, all of them added up.',
+    missive: {
+      title: 'Unlocked: KHAJIIT HAS WARES, IF YOU HAVE COIN',
+      message: '1111 L-Points have crossed the table into your purse, trade by trade. Khajiit approves of such a merchant. Nobody collected that much coin before you, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // THE CURSE OF THE ONE RING: the ring, drawn 1 in 1000 at a table, let go within 5 s
+  // (server/utils/oneRing). Only one of samwise and nazgul is ever found.
+  samwise: {
+    id: 'samwise',
+    label: 'SAMWISE THE BRAVE',
+    file: 'samwise.webp',
+    how: 'First to draw the One Ring at a table and let it go in time.',
+    missive: {
+      title: 'Unlocked: SAMWISE THE BRAVE',
+      message: 'The One Ring came into your hand, and you let it go before it could take hold. It burned, and the curse is broken for good. Nobody else will ever be offered it, so this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // THE CURSE OF THE ONE RING: the ring kept in the hand for 5 s (server/utils/oneRing). Becomes
+  // their icon, locked for 9 days, and a ring follows their name on player cards.
+  nazgul: {
+    id: 'nazgul',
+    label: 'NAZGUL',
+    file: 'nazgul.webp',
+    how: 'First to draw the One Ring at a table and keep it for themselves.',
+    missive: {
+      title: 'Unlocked: NAZGUL',
+      message: 'You kept the One Ring for yourself, and now it keeps you. This is your face for the next nine days, whether you like it or not, and the ring follows your name. Nobody else will ever be offered it, so this icon is yours alone.',
+    },
+  },
+  // THERE IS NO COW LEVEL: the words in a chat, away from a table, open a table against the Cow
+  // King and his 100 Holy Cows; closing it unlocks (server/utils/cowLevel, play-socket 'cow-level').
+  cowking: {
+    id: 'cowking',
+    label: 'THERE IS NO COW LEVEL',
+    file: 'cowking.webp',
+    how: 'First to find the cow level and leave it again.',
+    missive: {
+      title: 'Unlocked: THERE IS NO COW LEVEL',
+      message: 'There is no cow level. You were never there, you never saw a hundred Holy Cows, and the Cow King never looked at you. Still, his icon is yours now, and yours alone. Choose it on your account page.',
+    },
+  },
+  // YOU SHOULD'VE CHECKED FOR TRAPS: from Season 2 the shop has Mimic for 0 L-Points; opening the
+  // chest freezes the app for 7 s, then unlocks (utils/mimic, server/utils/mimic, pages/shop).
+  mimic: {
+    id: 'mimic',
+    label: "YOU SHOULD'VE CHECKED FOR TRAPS",
+    file: 'mimic.webp',
+    how: 'First to open the chest nobody announced.',
+    missive: {
+      title: "Unlocked: YOU SHOULD'VE CHECKED FOR TRAPS",
+      message: 'Free cards are never free. The chest had teeth, and it kept the card too. What it left you is its face: this icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // BRONZE ZOBEL: 7 copies of one card in uncommon printings in the cardpool
+  // (server/utils/urza.ts checkPool, with urza/mother/smaug).
+  zobel: {
+    id: 'zobel',
+    label: 'BRONZE ZOBEL',
+    file: 'zobel.webp',
+    how: 'First to have seven copies of the same uncommon in their cardpool.',
+    missive: {
+      title: 'Unlocked: BRONZE ZOBEL',
+      message: 'Seven copies of the same uncommon. Nobody needs seven, and you have them anyway. Bronze Zobel approves, and its icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // THE FORGOTTEN GOD: on 1 dashboard visit in 100 the time bars are 20 ice markers; breaking
+  // them all unlocks (components/UI/MaritLageIce, server/utils/maritlage).
+  maritlage: {
+    id: 'maritlage',
+    label: 'THE FORGOTTEN GOD',
+    file: 'maritlage.webp',
+    how: 'First to break all the ice that once covered the dashboard.',
+    missive: {
+      title: 'Unlocked: THE FORGOTTEN GOD',
+      message: 'Twenty seals of ice, and you broke every one. Something old and very large is awake now, and it remembers who woke it. Its icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // THE IMPOSTER: in the top three of a league with 50+ games, 1 dashboard visit in 50 shows a
+  // copy of your own podium card; clicking it unlocks (composables/useImposter, server/utils/ditto).
+  ditto: {
+    id: 'ditto',
+    label: 'THE IMPOSTER',
+    file: 'ditto.webp',
+    how: 'First to unmask the player on the podium who was not who they seemed.',
+    missive: {
+      title: 'Unlocked: THE IMPOSTER',
+      message: 'You looked at the podium and saw yourself twice. Only one of you was real, and you caught the other. Its icon is yours alone, whatever face it wears. Choose it on your account page.',
+    },
+  },
+  // THE FORGOTTEN KING: in a league with 30+ games, opening your own profile (1 in 100) makes the
+  // app forget you for everyone, but the tables; clicking your true name there unlocks
+  // (server/utils/forgottenKing, composables/useForgottenKing).
+  king: {
+    id: 'king',
+    label: 'THE FORGOTTEN KING',
+    file: 'king.webp',
+    how: 'First to find their own name where the app still remembered it.',
+    missive: {
+      title: 'Unlocked: THE FORGOTTEN KING',
+      message: 'The app had forgotten you: no face, no name, only [REDACTED]. But the tables remembered, and so did you. The crown of the forgotten is yours alone. Choose it on your account page.',
+    },
+  },
+  // THE BACKROOMS: five page changes through links within a second lead to /level-0, a yellow
+  // page with no way out but this missive (composables/useBackrooms, pages/level-0).
+  backrooms: {
+    id: 'backrooms',
+    label: 'THE BACKROOMS',
+    file: 'backrooms.webp',
+    how: 'First to move through the app so fast that they slipped out of it.',
+    missive: {
+      title: 'Unlocked: THE BACKROOMS',
+      message: 'You clipped out of reality and landed in level 0: old carpet, humming lights, endless yellow. This message is your only way out. Take the icon with you, it is yours alone, and choose it on your account page.',
+    },
+  },
+  // THE FOURTH WALL: 1 chat opened in 100 is one with Deadpool, who unlocks himself in a fake
+  // terminal after three answers (utils/deadpool, composables/useChat, components/UI/DeadpoolTerminal).
+  deadpool: {
+    id: 'deadpool',
+    label: 'THE FOURTH WALL',
+    file: 'deadpool.webp',
+    how: 'First to chat with someone who knew this was all just an app.',
+    missive: {
+      title: 'Unlocked: THE FOURTH WALL',
+      message: 'He saw you. He told you none of this is real. Then he did your job for you. Rude, but effective: his icon is yours alone. Choose it on your account page, if you still believe in pages.',
+    },
+  },
+  // FIRST TURN SOL RING: on the day's first visit, 1 in 100, your own picture is Sol Ring until you
+  // change the page or go AWAY; clicking it unlocks (server/utils/solRing, composables/useSolRing).
+  solring: {
+    id: 'solring',
+    label: 'FIRST TURN SOL RING',
+    file: 'solring.webp',
+    how: 'First to notice what they were holding before their first turn, and play it.',
+    missive: {
+      title: 'Unlocked: FIRST TURN SOL RING',
+      message: 'Your face was a Sol Ring for a moment, and you did not let it slip by. Everyone at the table groans. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // MANACRYPT: the first coin flip at a table (server/utils/manacrypt, from playTable's `roll`).
+  manacrypt: {
+    id: 'manacrypt',
+    label: 'MANACRYPT',
+    file: 'manacrypt.webp',
+    how: 'First to flip a coin at the table.',
+    missive: {
+      title: 'Unlocked: MANACRYPT',
+      message: 'Heads or tails, it does not matter: you were the first to flip a coin at the table. Somewhere a Mana Crypt nods approvingly. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // LLANOWAR ELVES: 1 cardpool in 150 shows a second green mana symbol among the colour filters;
+  // clicking it unlocks (components/players/CardpoolFilters, server/utils/elves).
+  elves: {
+    id: 'elves',
+    label: 'LLANOWAR ELVES',
+    file: 'elves.webp',
+    how: 'First to tap the green mana that should not have been there.',
+    missive: {
+      title: 'Unlocked: LLANOWAR ELVES',
+      message: 'One green mana too many, and you were the one to tap it. Turn one, an elf, and the icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // HORNET QUEEN: 1 page load in 250 a hornet flies over the page; each one clicked becomes four;
+  // at 300 the swarm is gone and it unlocks (components/UI/HornetSwarm, server/utils/hornet).
+  hornet: {
+    id: 'hornet',
+    label: 'HORNET QUEEN',
+    file: 'hornet.webp',
+    how: 'First to swat one hornet so often that a swarm of three hundred came for them.',
+    missive: {
+      title: 'Unlocked: HORNET QUEEN',
+      message: 'You swatted one hornet, and four came back. You kept swatting until three hundred filled the screen, and then the queen herself took notice. Her icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // ARCHAEOMANCER: 300 instant or sorcery copies in the cardpool (server/utils/urza.ts checkPool).
+  mancer: {
+    id: 'mancer',
+    label: 'ARCHAEOMANCER',
+    file: 'mancer.webp',
+    how: 'First to own three hundred instants and sorceries in their cardpool.',
+    missive: {
+      title: 'Unlocked: ARCHAEOMANCER',
+      message: 'Three hundred instants and sorceries, dug up and kept. Every spell you ever cast could come back now. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // LANDFALL: 16 lands under the player's control on the battlefield at once; handed out right
+  // away (server/utils/boardUnlocks, IMMEDIATE_TABLE_UNLOCKS).
+  taty: {
+    id: 'taty',
+    label: 'LANDFALL',
+    file: 'taty.webp',
+    how: 'First to control sixteen lands on the battlefield in a game.',
+    missive: {
+      title: 'Unlocked: LANDFALL',
+      message: 'Sixteen lands on your battlefield, and every one of them a trigger waiting to happen. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // SOLEMN SIMULACRUM: last place in 30 league games (game rule in server/utils/gameUnlocks).
+  sadrobot: {
+    id: 'sadrobot',
+    label: 'SOLEMN SIMULACRUM',
+    file: 'sadrobot.webp',
+    how: 'First to finish last in thirty league games.',
+    missive: {
+      title: 'Unlocked: SOLEMN SIMULACRUM',
+      message: 'Thirty games in last place. You kept showing up anyway, ramping everyone else and drawing a card on your way out. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // I KNOW HOW IT ENDS: 5 cards or fewer left in the library during a game; handed out right away
+  // (server/utils/boardUnlocks, IMMEDIATE_TABLE_UNLOCKS).
+  thassa: {
+    id: 'thassa',
+    label: 'I KNOW HOW IT ENDS',
+    file: 'thassa.webp',
+    how: 'First to be down to five cards in their library during a game.',
+    missive: {
+      title: 'Unlocked: I KNOW HOW IT ENDS',
+      message: 'Five cards left in your library, and you could see the bottom of it. Some call that losing, others call it a win condition. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // PLANESWALKING: cards from 12 different sets in the cardpool (server/utils/urza.ts checkPool).
+  wanderer_2: {
+    id: 'wanderer_2',
+    label: 'PLANESWALKING',
+    file: 'wanderer_2.webp',
+    how: 'First to own cards from twelve different sets in their cardpool.',
+    missive: {
+      title: 'Unlocked: PLANESWALKING',
+      message: 'Twelve sets, twelve planes, one cardpool. You have been around. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // THE UR-DRAGON: the colour rule fulfilled, all five colours across the commanders with enough
+  // games (game rule in server/utils/gameUnlocks, `fiveColorPlayers`).
+  urdragon: {
+    id: 'urdragon',
+    label: 'THE UR-DRAGON',
+    file: 'urdragon.webp',
+    how: 'First to cover all five colours with their commanders, as the colour rule asks.',
+    missive: {
+      title: 'Unlocked: THE UR-DRAGON',
+      message: 'White, blue, black, red and green: your commanders have walked every colour of Magic. The first of all dragons approves. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // DEATH IS AN ART: present (seated or watching) at the game with the league's 111th elimination,
+  // when it is recorded (game rule in server/utils/gameUnlocks; spectators from server/utils/jackson).
+  bloodartist: {
+    id: 'bloodartist',
+    label: 'DEATH IS AN ART',
+    file: 'bloodartist.webp',
+    how: "First to witness the league's hundred-and-eleventh elimination.",
+    missive: {
+      title: 'Unlocked: DEATH IS AN ART',
+      message: 'One hundred and eleven players have fallen in this league, and you were there to see the last of them go. A true connoisseur. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // DENIED: calling off a trade with cards on both sides (server/utils/denied, from the cancel endpoint).
+  counterspell: {
+    id: 'counterspell',
+    label: 'DENIED',
+    file: 'counterspell.webp',
+    how: 'First to call off a trade in which both sides had cards.',
+    missive: {
+      title: 'Unlocked: DENIED',
+      message: 'Cards on both sides of the table, a deal almost done, and you said no. Counterspell. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // I REMEMBER YOU: a card (by name) received in a trade that the player gave away in an earlier
+  // one (server/utils/tradeUnlocks.ts firstReturnedCard).
+  witness: {
+    id: 'witness',
+    label: 'I REMEMBER YOU',
+    file: 'witness.webp',
+    how: 'First to get a card back in a trade that they once traded away.',
+    missive: {
+      title: 'Unlocked: I REMEMBER YOU',
+      message: 'You traded it away, and it found its way back to you. Some cards just know where they belong. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // DARK RITUAL: 400 basic Swamps tapped over the league's table games, read live
+  // (server/utils/tallyUnlocks, `swampsTapped` from playTally tallyLandTap; game rule as fallback).
+  darkritual: {
+    id: 'darkritual',
+    label: 'DARK RITUAL',
+    file: 'darkritual.webp',
+    how: 'First to tap 400 basic Swamps over the league\'s games.',
+    missive: {
+      title: 'Unlocked: DARK RITUAL',
+      message: 'Four hundred Swamps tapped, and every drop of that black mana went somewhere dark. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // SKULLCLAMP: 444 creature tokens removed from the battlefield (deleted, or moved off it) over the
+  // league's table games, read live (server/utils/tallyUnlocks, `tokensDeleted` from playTally).
+  skullclamp: {
+    id: 'skullclamp',
+    label: 'SKULLCLAMP',
+    file: 'skullclamp.webp',
+    how: 'First to get rid of 444 creature tokens over the league\'s games.',
+    missive: {
+      title: 'Unlocked: SKULLCLAMP',
+      message: 'Four hundred and forty-four creature tokens, gone. Hopefully you drew a card for each of them. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // DISPLACER KITTEN: one card from the battlefield into exile and back onto it, the third time in
+  // one table game (server/utils/kitten, from moveCard; handed out at once).
+  kitten: {
+    id: 'kitten',
+    label: 'DISPLACER KITTEN',
+    file: 'kitten.webp',
+    how: 'First to exile one card from the battlefield and bring it back three times in one game.',
+    missive: {
+      title: 'Unlocked: DISPLACER KITTEN',
+      message: 'Now you see it, now you don\'t, now you see it again. Three times. The kitten approves. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // GODO, BANDIT WARLORD: a pile on the player's battlefield with a creature card and three
+  // Equipment (server/utils/godo, after every table action; handed out at once).
+  godo: {
+    id: 'godo',
+    label: 'GODO, BANDIT WARLORD',
+    file: 'godo.webp',
+    how: 'First to pile three Equipment together with a creature on their battlefield.',
+    missive: {
+      title: 'Unlocked: GODO, BANDIT WARLORD',
+      message: 'One creature, three pieces of gear, all in one heap. Armed to the teeth and then some. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // CONSECRATED SPHINX: in a recorded four-player table game, more cards drawn than the three
+  // opponents together (game rule, server/utils/gameUnlocks).
+  sphinx: {
+    id: 'sphinx',
+    label: 'CONSECRATED SPHINX',
+    file: 'sphinx.webp',
+    how: 'First to draw more cards in a four-player game than their three opponents together.',
+    missive: {
+      title: 'Unlocked: CONSECRATED SPHINX',
+      message: 'Your opponents drew a card, and you drew two. Then again. And again. More than the three of them together. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // CRATERHOOF BEHEMOTH: 10 creatures with power 5 or more under the player's control at once
+  // (server/utils/boardUnlocks `creaturePower`; handed out at once).
+  crater: {
+    id: 'crater',
+    label: 'CRATERHOOF BEHEMOTH',
+    file: 'crater.webp',
+    how: 'First to control ten creatures with power 5 or more at once.',
+    missive: {
+      title: 'Unlocked: CRATERHOOF BEHEMOTH',
+      message: 'Ten creatures, each hitting for five or more. Nobody at that table is surviving the next attack. The icon is yours alone. Choose it on your account page.',
+    },
+  },
 }
 
 export const UNLOCK_IDS = Object.keys(UNLOCKS) as UnlockId[]
+
+/**
+ * Unlocks with a number of their own (the user's choice), though they keep their place in the
+ * priority order: IN THE BEGINNING... is 0, SOLEMN SIMULACRUM is 301.
+ */
+const FIXED_NUMBERS: Partial<Record<UnlockId, number>> = { richard: 0, sadrobot: 301 }
+
+/** The registry without them: an unlock's number is its place in this, from 1. */
+const NUMBERED_IDS = UNLOCK_IDS.filter(id => FIXED_NUMBERS[id] === undefined)
+
+/**
+ * An unlock's number as players see it (picker, Alt hover card): its place in the registry from 1,
+ * skipping those with a fixed number. So nothing before them changes, and the unlock added after
+ * one is the next number, without a gap.
+ */
+export function unlockNumber(id: UnlockId) {
+  return FIXED_NUMBERS[id] ?? NUMBERED_IDS.indexOf(id) + 1
+}
 
 export function isUnlockId(value: unknown): value is UnlockId {
   return typeof value === 'string' && Object.hasOwn(UNLOCKS, value)
@@ -1444,4 +1867,10 @@ export interface UnlockStatus {
   icon: UnlockId | ''
   /** Tom: 'host' while he waits for them tonight, 'friend' once they accepted him. */
   tom: 'host' | 'friend' | null
+  /** Until when (ms) their icon cannot be changed (NAZGUL); missing when it can. */
+  iconLockedUntil?: number
+  /** Who kept the One Ring (NAZGUL's owner, internal name): a ring after their name on player cards. */
+  ringBearer?: string | null
+  /** THE FORGOTTEN KING: the player the app has forgotten right now (internal name), if any. */
+  forgottenKing?: string | null
 }

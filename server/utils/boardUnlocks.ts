@@ -29,6 +29,10 @@ import type { UnlockId } from '~/utils/unlocks'
  * - GRAY MERCHANT OF ASPHODEL ('gray'): devotion to black of 10 or more: black mana symbols in the mana costs of the
  *   permanents the player controls (TableCard.manaCost, the face shown; hybrid and Phyrexian black count, tokens that
  *   are copies too; face-down cards and cards without a known cost count none).
+ * - I KNOW HOW IT ENDS ('thassa'): 5 cards or fewer left in the player's library, from a real deck (more than 5 of the
+ *   player's own non-token cards at the table, library included), so an empty test deck does not count.
+ * - LANDFALL ('taty'): 16 lands the player controls (the face shown is a Land; land tokens too; name-only cards and
+ *   tokens by a basic land's name; face-down cards are no lands).
  *
  * Read off the final board when the game is recorded (endBoardNotes), for the sole winner only:
  * - COLOSSAL DREADMAW ('colossal'): the card Colossal Dreadmaw (no token copy) on the winner's battlefield, under their control.
@@ -39,7 +43,7 @@ import type { UnlockId } from '~/utils/unlocks'
  * usual noncreature tokens.
  */
 
-export const BOARD = { DEVOTION: 10, TOKEN_ARMY: 17, SWAMPS: 10, ARTIFACTS: 21, KEANU: { life: 69, hand: 7, library: 42 }, GRAVEYARD: 70, ZOMBIES: 14, GRAVEYARD_LANDS: 18 }
+export const BOARD = { DEVOTION: 10, TOKEN_ARMY: 17, SWAMPS: 10, ARTIFACTS: 21, KEANU: { life: 69, hand: 7, library: 42 }, GRAVEYARD: 70, ZOMBIES: 14, GRAVEYARD_LANDS: 18, LANDS: 16, LIBRARY_LEFT: 5, HUGE_POWER: 5, HUGE_CREATURES: 10 }
 const SULTAI = new Set(['U', 'B', 'G'])
 
 const ARTIFACT_TOKENS = new Set(['treasure', 'clue', 'food', 'blood', 'gold', 'map', 'powerstone', 'incubator', 'junk', 'shard', 'lander', 'mutagen'])
@@ -48,7 +52,7 @@ const NONCREATURE_TOKENS = new Set([
   'day', 'night', 'energy', 'poison', 'experience',
 ])
 
-export type BoardCard = Pick<TableCard, 'owner' | 'controller' | 'zone' | 'token' | 'ability' | 'typeLine' | 'name' | 'faceDown' | 'transformed' | 'set' | 'commander' | 'colorIdentity' | 'foil' | 'manaCost'>
+export type BoardCard = Pick<TableCard, 'owner' | 'controller' | 'zone' | 'token' | 'ability' | 'typeLine' | 'name' | 'faceDown' | 'transformed' | 'set' | 'commander' | 'colorIdentity' | 'foil' | 'manaCost' | 'power' | 'pt' | 'counters'>
 type BoardSeat = { key: string, name: string, life: number, library: readonly unknown[], conceded?: boolean }
 
 function shownFace(card: BoardCard) {
@@ -82,6 +86,13 @@ export function isArtifact(card: BoardCard) {
   return Boolean(card.token) && ARTIFACT_TOKENS.has(tokenName(card))
 }
 
+/** A land on the battlefield: the face it shows is a Land, or (no type line) a basic land's name. */
+export function isLand(card: BoardCard) {
+  if (card.faceDown) return false
+  if (card.typeLine) return /\bLand\b/i.test(shownFace(card))
+  return Boolean(card.name) && isBasicLandCard({ name: card.name! })
+}
+
 export function isBasicSwamp(card: BoardCard) {
   if (card.token || card.faceDown || !card.name || !isBasicLandCard({ name: card.name, typeLine: card.typeLine })) return false
   return card.typeLine ? /\bSwamp\b/.test(card.typeLine) : /^(snow-covered )?swamp$/i.test(card.name.trim())
@@ -108,9 +119,23 @@ export const isLandCardInGraveyard = (card: BoardCard) => !card.token
 const isColossalDreadmaw = (card: BoardCard) => !card.token && !card.faceDown && card.name?.trim().toLowerCase() === 'colossal dreadmaw'
 const isImprisonedInTheMoon = (card: BoardCard) => !card.token && !card.faceDown && card.name?.trim().toLowerCase() === 'imprisoned in the moon'
 
+const WHOLE_NUMBER = /^[+-]?\d+$/
+/**
+ * A creature's power as it stands, or null when it cannot be told: the base power set at the
+ * table, else the printed one (a face-down card is a 2/2; a back face's is not known), plus its
+ * +1/+1 counters and minus its -1/-1 counters. "*" and X count as unknown.
+ */
+export function creaturePower(card: BoardCard) {
+  if (!isCreature(card)) return null
+  const base = card.pt?.power ?? (card.faceDown ? '2' : card.transformed ? undefined : card.power)
+  if (!base || !WHOLE_NUMBER.test(base.trim())) return null
+  const counter = (name: string) => (card.counters ?? []).filter(entry => entry.name === name).reduce((sum, entry) => sum + entry.value, 0)
+  return Number(base.trim()) + counter('+1/+1') - counter('-1/-1')
+}
+
 /** What each player has on the battlefield, by controller. */
 function countBoard(cards: Iterable<BoardCard>) {
-  const board = new Map<string, { tokenCreatures: number, realCreatures: number, swamps: number, artifacts: number, zombies: number, devotion: number }>()
+  const board = new Map<string, { tokenCreatures: number, realCreatures: number, swamps: number, artifacts: number, zombies: number, devotion: number, lands: number, huge: number }>()
   const trekOwners = new Set<string>()
   const moonOwners = new Set<string>()
   const vampireOwners = new Set<string>()
@@ -121,12 +146,14 @@ function countBoard(cards: Iterable<BoardCard>) {
   const werewolfOwners = new Set<string>()
   for (const card of cards) {
     if (card.zone !== 'battlefield' || card.ability) continue
-    const entry = board.get(card.controller) ?? { tokenCreatures: 0, realCreatures: 0, swamps: 0, artifacts: 0, zombies: 0, devotion: 0 }
+    const entry = board.get(card.controller) ?? { tokenCreatures: 0, realCreatures: 0, swamps: 0, artifacts: 0, zombies: 0, devotion: 0, lands: 0, huge: 0 }
     if (isCreature(card)) {
       if (card.token) entry.tokenCreatures++
       else entry.realCreatures++
     }
     if (isBasicSwamp(card)) entry.swamps++
+    if (isLand(card)) entry.lands++
+    if ((creaturePower(card) ?? 0) >= BOARD.HUGE_POWER) entry.huge++
     if (isArtifact(card)) entry.artifacts++
     if (isZombie(card)) entry.zombies++
     entry.devotion += blackDevotion(card)
@@ -151,9 +178,12 @@ export function boardUnlocksOf(table: { cards: Map<string, BoardCard>, players: 
   const hands = new Map<string, number>()
   const graveyards = new Map<string, number>()
   const graveyardLands = new Map<string, number>()
+  // Own cards outside the library (no tokens): with the library, how big the deck is.
+  const ownCards = new Map<string, number>()
   const identities = new Map<string, Set<string>>()
   for (const card of table.cards.values()) {
     if (card.zone === 'hand') hands.set(card.owner, (hands.get(card.owner) ?? 0) + 1)
+    if (!card.token) ownCards.set(card.owner, (ownCards.get(card.owner) ?? 0) + 1)
     if (card.zone === 'graveyard') graveyards.set(card.owner, (graveyards.get(card.owner) ?? 0) + 1)
     if (card.zone === 'graveyard' && isLandCardInGraveyard(card)) graveyardLands.set(card.owner, (graveyardLands.get(card.owner) ?? 0) + 1)
     if (card.commander && !card.token) {
@@ -173,6 +203,11 @@ export function boardUnlocksOf(table: { cards: Map<string, BoardCard>, players: 
     if (own && own.artifacts >= BOARD.ARTIFACTS) found.push({ id: 'rick_2', player })
     if (own && own.zombies >= BOARD.ZOMBIES) found.push({ id: 'gisa', player })
     if (own && own.devotion >= BOARD.DEVOTION) found.push({ id: 'gray', player })
+    if (own && own.lands >= BOARD.LANDS) found.push({ id: 'taty', player })
+    if (own && own.huge >= BOARD.HUGE_CREATURES) found.push({ id: 'crater', player })
+    if (player.library.length <= BOARD.LIBRARY_LEFT && player.library.length + (ownCards.get(player.key) ?? 0) > BOARD.LIBRARY_LEFT) {
+      found.push({ id: 'thassa', player })
+    }
     if (foodOwners.has(player.key)) found.push({ id: 'ygra', player })
     if (foilOwners.has(player.key)) found.push({ id: 'sparkles', player })
     if (horseOwners.has(player.key)) found.push({ id: 'pony', player })

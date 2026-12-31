@@ -480,7 +480,7 @@ function isReady(name: string) {
           </span>
           <span v-if="isSelected(opt.name)" class="mm__pcard-seal" aria-hidden="true">✓</span>
           <span class="mm__pcard-body">
-            <span class="mm__pcard-name">{{ displayName(opt.name) }}</span>
+            <span class="mm__pcard-name">{{ displayName(opt.name) }}<UIRingMark :name="opt.name" /></span>
             <span v-if="playerStatus(opt.name)" class="mm__pcard-status" :class="`mm__pcard-status--${playerStatus(opt.name)!.kind}`">
               <i aria-hidden="true" />{{ playerStatus(opt.name)!.label }}
             </span>

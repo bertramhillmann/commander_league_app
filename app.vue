@@ -18,6 +18,12 @@
       <UICardpoolShortcut />
       <!-- Alt over an unlocked player icon: how it was found. -->
       <UIUnlockLore />
+      <!-- A tape, a phone call, and seven days (unlock YOU ARE DEAD, composables/useSamara). -->
+      <UISamaraCurse v-if="user" />
+      <!-- Deadpool unlocks himself (unlock THE FOURTH WALL, utils/deadpool). -->
+      <UIDeadpoolTerminal v-if="user" />
+      <!-- One hornet, then four, then more (unlock HORNET QUEEN, server/utils/hornet). -->
+      <UIHornetSwarm v-if="user" />
     </ClientOnly>
 
     <Transition name="app-boot">
@@ -57,6 +63,12 @@ useTabAlertTitle()
 useHackerman()
 // Every page of the app, one after another (unlock SUB PAGE RAIDER).
 useSubPageRaider()
+// Back after Herobrine closed the tab (unlock THE MISSING PLAYER).
+useHerobrineReturn()
+// Five page changes in a second, and you noclip out of reality (unlock THE BACKROOMS).
+useBackrooms()
+// The day's first visit may bring a Sol Ring in place of your picture (unlock FIRST TURN SOL RING).
+useSolRing()
 
 // Pages with `definePageMeta({ standalone: true })` (the introduction) fill the screen on their own:
 // no bars, footer or chat, signed in or not.

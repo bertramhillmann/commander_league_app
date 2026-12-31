@@ -153,8 +153,9 @@ export function startRealtimeNotifications() {
             setIcon(message.data.name, message.data.icon)
           }
           if (message.version === 1 && message.type === 'unlocks.changed' && !stopped) void refreshUnlocks()
+          if (message.version === 1 && message.type === 'king.changed' && !stopped) noteForgottenKing(message.data.name)
           if (message.version === 1 && message.type === 'unlock.found' && !stopped && isUnlockId(message.data.unlock)) {
-            noteUnlockFound(message.data.unlock)
+            noteUnlockFound(message.data.unlock, message.data.name)
           }
           if (message.version === 1 && message.type === 'league.changed' && !stopped) {
             bumpLeague([message.data.topic])
