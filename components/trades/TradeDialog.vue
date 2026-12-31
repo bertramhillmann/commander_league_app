@@ -652,9 +652,9 @@ const statusTone = computed(() => {
   return theirConfirmed.value && !myConfirmed.value ? 'turn' : 'neutral'
 })
 
-const playerPortraits = import.meta.glob('../../assets/img/*.webp', { eager: true, import: 'default' }) as Record<string, string>
+const { portraitOf } = usePlayerIcons()
 function portrait(name: string) {
-  return name ? playerPortraits[`../../assets/img/${name.toLowerCase()}.webp`] ?? null : null
+  return name ? portraitOf(name) : null
 }
 
 function cardpoolRoute(name: string) {

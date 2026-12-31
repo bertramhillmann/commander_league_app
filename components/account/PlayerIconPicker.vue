@@ -1,0 +1,180 @@
+<template>
+  <!-- The picture other players see (utils/unlocks): the portrait, or an unlocked icon. -->
+  <div class="icon-picker">
+    <button
+      type="button"
+      class="icon-picker__current"
+      :aria-label="`Player icon: ${currentLabel}. Choose another`"
+      title="Choose your player icon"
+      @click="dialogOpen = true"
+    >
+      <PlayersPlayerPortrait :name="loginName" :src="currentUrl" :size="72" alt="" />
+    </button>
+    <div class="icon-picker__text">
+      <span class="account-field__label">Player icon</span>
+      <strong class="icon-picker__name">{{ currentLabel }}</strong>
+      <span class="account-field__hint">
+        What other players see next to your name. Click it to choose another.
+      </span>
+    </div>
+
+    <AdminDialog id="player-icon-dialog" :open="dialogOpen" eyebrow="Identity" title="Choose your player icon" @close="dialogOpen = false">
+      <p class="admin-dialog__note">
+        Some icons are hidden in the league. Each one can be found only once: whoever finds it first keeps it.
+      </p>
+      <ul class="icon-picker__grid" role="listbox" aria-label="Your player icons">
+        <li v-for="option in options" :key="option.id || 'portrait'">
+          <button
+            type="button"
+            role="option"
+            class="icon-picker__option"
+            :class="{ 'icon-picker__option--chosen': option.id === icon }"
+            :aria-selected="option.id === icon"
+            :disabled="saving"
+            @click="choose(option.id)"
+          >
+            <PlayersPlayerPortrait :name="loginName" :src="option.url" :size="64" :tone="option.id === icon ? 'gold' : 'default'" alt="" />
+            <span class="icon-picker__option-label">{{ option.label }}</span>
+          </button>
+        </li>
+      </ul>
+      <p v-if="!owned.length" class="admin-dialog__note icon-picker__empty">You have not found any icons yet.</p>
+      <p v-if="error" class="icon-picker__error" role="alert">{{ error }}</p>
+      <template #actions>
+        <button type="button" class="admin-dialog__btn" @click="dialogOpen = false">Close</button>
+      </template>
+    </AdminDialog>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { UNLOCKS, type UnlockId } from '~/utils/unlocks'
+import { iconUrl, ownPortraitOf } from '~/composables/usePlayerIcons'
+
+const props = defineProps<{ loginName: string }>()
+
+const { owned, icon, refresh, chooseIcon } = useUnlocks()
+const { setIcon } = usePlayerIcons()
+onMounted(() => void refresh())
+
+const dialogOpen = ref(false)
+const saving = ref(false)
+const error = ref('')
+
+const options = computed(() => [
+  { id: '' as const, label: 'Your portrait', url: ownPortraitOf(props.loginName) },
+  ...owned.value.map(id => ({ id, label: UNLOCKS[id].label, url: iconUrl(id) })),
+])
+const current = computed(() => options.value.find(option => option.id === icon.value) ?? options.value[0]!)
+const currentUrl = computed(() => current.value.url)
+const currentLabel = computed(() => current.value.label)
+
+async function choose(next: UnlockId | '') {
+  if (saving.value) return
+  if (next === icon.value) {
+    dialogOpen.value = false
+    return
+  }
+  saving.value = true
+  error.value = ''
+  try {
+    const saved = await chooseIcon(next)
+    setIcon(props.loginName, saved || null)
+    dialogOpen.value = false
+  } catch (failure: any) {
+    error.value = failure?.data?.statusMessage ?? 'Could not change your icon. Try again.'
+  } finally {
+    saving.value = false
+  }
+}
+</script>
+
+<style lang="scss" scoped>
+@use './account-form.scss';
+
+.icon-picker {
+  display: flex;
+  align-items: center;
+  gap: $spacing-4;
+  margin-bottom: $spacing-6;
+}
+
+.icon-picker__current {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  transition: transform $transition-fast, filter $transition-fast;
+
+  &:hover,
+  &:focus-visible {
+    transform: scale(1.06);
+    filter: drop-shadow(0 0 10px rgba($color-accent, 0.45));
+  }
+}
+
+.icon-picker__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.icon-picker__name {
+  color: $color-text;
+  font-size: $font-size-sm;
+}
+
+.icon-picker__grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: $spacing-4;
+  margin: $spacing-6 0 $spacing-2;
+  padding: 0;
+  list-style: none;
+}
+
+.icon-picker__option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: $spacing-2;
+  width: 7rem;
+  padding: $spacing-3 $spacing-2;
+  border: 1px solid transparent;
+  background: none;
+  color: $color-text-muted;
+  cursor: pointer;
+  transition: border-color $transition-fast, color $transition-fast;
+
+  &:hover:not(:disabled),
+  &:focus-visible {
+    border-color: rgba($color-accent, 0.4);
+    color: $color-text;
+  }
+
+  &--chosen {
+    border-color: rgba($color-accent, 0.7);
+    color: $color-accent-light;
+  }
+
+  &:disabled {
+    cursor: default;
+  }
+}
+
+.icon-picker__option-label {
+  @include ui-label(0.62rem);
+}
+
+.icon-picker__empty {
+  margin-top: 0;
+}
+
+.icon-picker__error {
+  color: #e06a5c;
+  font-size: $font-size-xs;
+  text-align: center;
+}
+</style>

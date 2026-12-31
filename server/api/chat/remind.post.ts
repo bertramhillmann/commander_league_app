@@ -5,12 +5,25 @@ import { chatObstacle, publishChat } from '../../utils/chat'
 import { requireChatPartner } from '../../utils/chatPartner'
 import { cardList, ownSide } from '../../utils/tasks'
 import { formatTrade } from '../../utils/trades'
+import { grantUnlock } from '../../utils/unlocks'
 import { cardsExchanged, type TradeRecord } from '~/utils/cardpool'
 import type { TradeReminder } from '~/utils/chat'
 import { formatLoosterPoints } from '~/utils/loosterPoints'
 import { leagueDayOf } from '~/utils/timeZone'
 
 const MAX_REMINDERS = 10
+
+// YOU DIDN'T SAY THE MAGIC WORD ('nedry'): the first reminder that went out. Once handed out
+// (here or before this process started), nothing more to do.
+let nedrySettled = false
+function noteReminderSent(me: { name: string, nameKey: string }) {
+  if (nedrySettled) return
+  nedrySettled = true
+  grantUnlock('nedry', { name: me.name, nameKey: me.nameKey }).catch((error) => {
+    nedrySettled = false
+    console.error('[unlocks] Could not hand out nedry', error)
+  })
+}
 
 /** What the player still has to do in a trade, or null. */
 function reminderFor(trade: TradeRecord, playerKey: string): TradeReminder | null {
@@ -48,6 +61,7 @@ export default defineEventHandler(async (event) => {
     const message = publishChat({
       id: randomUUID(), from: me.nameKey, to: other.nameKey, fromName: me.name, text: 'Trade reminder', reminders,
     })
+    noteReminderSent(me)
     return { message }
   }
 
@@ -67,5 +81,6 @@ export default defineEventHandler(async (event) => {
     { upsert: true },
   )
   if (!written.upsertedCount) throw createError({ statusCode: 409, statusMessage: `${other.name} is offline and has your reminder of today already` })
+  noteReminderSent(me)
   return { message: null }
 })

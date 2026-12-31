@@ -56,6 +56,8 @@ export interface CardpoolCardRecord {
   irregular?: boolean
   /** The owner marked this copy as foil. */
   foil?: boolean
+  /** When it was marked foil (server only; copies marked before this was kept have none). Goes along in trades. */
+  foilAt?: Date
   purchaseId?: string
   /**
    * The copy was in the pool before its purchase was tracked, so it may have

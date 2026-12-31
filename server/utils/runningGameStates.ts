@@ -8,6 +8,9 @@ import { Game } from '../models/Game'
 import { nextGameId } from './gameIds'
 import { connectToDatabase } from './mongoose'
 import { finalPlayStats, summarizePlayTable, type LiveCard, type PlayTable } from './playTable'
+import { awardRecordedGame } from './gameUnlocks'
+import { endBoardNotes } from './boardUnlocks'
+import { spectatorNotes } from './jackson'
 
 type Snapshot = Omit<PlayTable, 'cards'> & { cards: Array<[string, LiveCard]> }
 
@@ -176,7 +179,9 @@ export async function recordFinishedPlayTable(table: PlayTable, input: unknown):
   await connectToDatabase()
   for (let attempt = 0; attempt < 5; attempt++) {
     try {
-      return await mongoose.connection.transaction(async session => {
+      let created = false
+      const gameId = await mongoose.connection.transaction(async session => {
+        created = false
         const existing = await Game.findOne({ sourceTableId: table.id }).select('gameId').session(session).lean()
         if (existing) return existing.gameId
         const first = players.filter(p => p.placement === 1)
@@ -192,8 +197,12 @@ export async function recordFinishedPlayTable(table: PlayTable, input: unknown):
           gameId, sourceTableId: table.id, date: new Date(table.startedAt), players, playStats: stats.game,
           ...(table.finishVote?.comments?.length ? { comments: table.finishVote.comments } : {}),
         }], { session })
+        created = true
         return gameId
       })
+      // Recorded now (not before): what the game and the table bring in unlocks (server/utils/gameUnlocks).
+      if (created) awardRecordedGame(gameId, [...table.stats?.unlocks ?? [], ...endBoardNotes(table), ...spectatorNotes(table)])
+      return gameId
     } catch (error) {
       if ((error as { code?: number }).code !== 11000 || attempt === 4) throw error
     }

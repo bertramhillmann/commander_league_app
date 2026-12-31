@@ -39,8 +39,8 @@ export default defineEventHandler(async (event) => {
     }
     const next = cards.map((card) => {
       if (card !== target) return card
-      const { foil: _foil, ...rest } = card
-      return foil ? { ...rest, foil: true } : rest
+      const { foil: _foil, foilAt: _foilAt, ...rest } = card
+      return foil ? { ...rest, foil: true, foilAt: new Date() } : rest
     })
     result = {
       cardName: target.name,

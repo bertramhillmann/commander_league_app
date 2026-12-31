@@ -32,6 +32,8 @@ const CardpoolCardSchema = new Schema(
     irregular: { type: Boolean },
     // Foil copy, chosen by the owner.
     foil: { type: Boolean },
+    // When the owner marked it foil; admins can ask for proof (GET /api/admin/foils).
+    foilAt: { type: Date },
     purchaseId: { type: String },
     claimed: { type: Boolean },
   },

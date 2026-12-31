@@ -1836,8 +1836,39 @@ function foilMenuItems(entry: CardpoolEntry): CardMenuItem[] {
 
 const foilBusyKey = ref<string | null>(null)
 
+/** When the player last chose not to be warned about foils: in this browser only, for a week. */
+const FOIL_WARNING_STORAGE_KEY = 'cardpool:foil-warning-off'
+const FOIL_WARNING_OFF_MS = 7 * 24 * 60 * 60 * 1000
+
+function foilWarningOff() {
+  try {
+    const since = Number(localStorage.getItem(FOIL_WARNING_STORAGE_KEY))
+    return since > 0 && Date.now() - since < FOIL_WARNING_OFF_MS
+  } catch {
+    return false
+  }
+}
+
+/** Foil only for copies the player owns in foil: says so before marking one, unless turned off. */
+async function confirmFoil(entry: CardpoolEntry) {
+  if (foilWarningOff()) return true
+  const { confirmed, checked } = await askConfirmWithCheckbox({
+    eyebrow: 'Foil',
+    title: `Mark ${entry.name} as foil?`,
+    message: 'Only mark a copy as foil if you own it physically in foil.',
+    notice: 'An admin can ask you to show the foil card as proof.',
+    checkbox: 'Don\'t warn me again',
+    confirmLabel: 'Mark as foil',
+  })
+  if (confirmed && checked) {
+    try { localStorage.setItem(FOIL_WARNING_STORAGE_KEY, String(Date.now())) } catch { /* warned again next time */ }
+  }
+  return confirmed
+}
+
 async function setFoil(entry: CardpoolEntry, foil: boolean) {
   if (foilBusyKey.value) return
+  if (foil && !await confirmFoil(entry)) return
   foilBusyKey.value = entry.id
   try {
     const result = await $fetch<{ foil: number }>(`/api/players/${encodeURIComponent(props.playerName)}/cardpool/foil`, {
@@ -3003,7 +3034,7 @@ function copyDeck(key: string) {
 }
 
 const deletingKey = ref<string | null>(null)
-const { askConfirm } = useConfirmDialog()
+const { askConfirm, askConfirmWithCheckbox } = useConfirmDialog()
 
 async function deleteDeck(key: string) {
   const deck = decks.value.find((entry) => entry.commanderNameKey === key)

@@ -275,10 +275,10 @@ function isActive(tab: ProfileTab) {
   return current === tab
 }
 
-const playerPortraits = import.meta.glob('../../assets/img/*.webp', { eager: true, import: 'default' }) as Record<string, string>
+const { portraitOf } = usePlayerIcons()
 
 function portrait(name: string) {
-  return playerPortraits[`../../assets/img/${name.toLowerCase()}.webp`] ?? null
+  return portraitOf(name)
 }
 
 const portraitUrl = computed(() => (user.value ? portrait(user.value) : null))

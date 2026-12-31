@@ -97,6 +97,10 @@ export type TableCard = {
   commander?: boolean
   // A foil copy from the owner's cardpool. Not shown while the card is face down.
   foil?: boolean
+  // Set code (lowercase) of the owner's printing, e.g. 'trk' (server/utils/trek).
+  set?: string
+  // Color identity from Scryfall, e.g. ['B', 'R'] (server/utils/chandra).
+  colorIdentity?: string[]
   token?: boolean
   // An entry put on the stack by name, like "Death trigger #1": it only exists on the stack
   // and is gone once it leaves it. Always a token too.

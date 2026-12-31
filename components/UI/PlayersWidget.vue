@@ -35,9 +35,25 @@
           :key="player.name"
           class="players-widget__row"
           :class="`players-widget__row--${player.presence}`"
-          @contextmenu.prevent="openMenu(player.name, $event)"
+          @contextmenu.prevent="!player.fake && openMenu(player.name, $event)"
         >
+          <!-- Tom (utils/tom) has no profile: a click opens his chat. -->
+          <button
+            v-if="player.fake"
+            type="button"
+            class="players-widget__player players-widget__player--button"
+            :title="`Chat with ${player.shownName}`"
+            :aria-label="`Chat with ${player.shownName}`"
+            @click="openChat(player.name); open = false"
+          >
+            <span class="players-widget__portrait">
+              <PlayersPlayerPortrait :name="player.name" :size="32" alt="" />
+              <span class="players-widget__dot players-widget__dot--portrait players-widget__dot--online" aria-hidden="true" />
+            </span>
+            <span class="players-widget__name">{{ player.shownName }}</span>
+          </button>
           <NuxtLink
+            v-else
             :to="player.path"
             class="players-widget__player"
             :class="{ 'players-widget__player--active': isActive(player.path, 'commanders') }"
@@ -55,6 +71,7 @@
             </span>
           </NuxtLink>
           <NuxtLink
+            v-if="!player.fake"
             :to="{ path: player.path, query: { tab: 'cardpool' } }"
             class="players-widget__cardpool"
             :class="{ 'players-widget__cardpool--active': isActive(player.path, 'cardpool') }"
@@ -90,12 +107,14 @@
 <script setup lang="ts">
 import type { CardMenuItem } from '~/utils/cardpool'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
+import { TOM } from '~/utils/tom'
 
 const route = useRoute()
 const { user } = useAuth()
 const { displayName } = usePlayerNames()
 const { standings } = useLeagueState()
 const { presenceOf } = usePlayerPresence()
+const { tom } = useUnlocks()
 
 const listId = useId()
 const root = ref<HTMLElement | null>(null)
@@ -104,7 +123,7 @@ const root = ref<HTMLElement | null>(null)
 // The order is fixed, so rows do not move under the pointer as players come and go.
 const players = computed(() => {
   const own = normalizeDeckIdentityKey(user.value ?? '')
-  return standings.value
+  const rows = standings.value
     .map(({ name }) => ({ name, key: normalizeDeckIdentityKey(name) }))
     .filter(({ key }) => key !== own)
     .map(({ name }) => {
@@ -115,9 +134,12 @@ const players = computed(() => {
         path: `/players/${encodeURIComponent(name)}`,
         presence,
         status: presence === 'offline' ? '' : PRESENCE_LABELS[presence],
+        fake: false,
       }
     })
-    .sort((left, right) => left.shownName.localeCompare(right.shownName))
+  // Tom (utils/tom): while he waits for this player tonight, and for good once he is their friend.
+  if (tom.value) rows.push({ name: TOM.name, shownName: TOM.name, path: '', presence: 'online', status: PRESENCE_LABELS.online, fake: true })
+  return rows.sort((left, right) => left.shownName.localeCompare(right.shownName))
 })
 // Someone at a table is online too, only busy.
 const onlineCount = computed(() => players.value.filter(({ presence }) => presence === 'online' || presence === 'playing').length)
@@ -416,6 +438,14 @@ $rail-from: 1560px;
 
   &:hover {
     color: $color-accent-light;
+  }
+
+  // Tom's row (no profile to link to) looks like the others.
+  &--button {
+    border: 0;
+    background: none;
+    cursor: pointer;
+    text-align: inherit;
   }
 
   &:focus-visible {

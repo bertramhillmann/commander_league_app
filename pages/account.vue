@@ -18,7 +18,8 @@
 
       <template v-else-if="account">
         <AccountPanel id="account-name" eyebrow="Identity" title="Your name">
-          <template #intro>Pick how your name appears to other players across the league.</template>
+          <template #intro>Pick how your name and picture appear to other players across the league.</template>
+          <AccountPlayerIconPicker :login-name="account.user" />
           <AccountDisplayNameForm :login-name="account.user" :display-name="account.displayName" @saved="onDisplayNameSaved" />
         </AccountPanel>
 

@@ -13,6 +13,7 @@ export interface AppNotification {
    * shop.return-reviewed: an admin confirmed or denied the player's return.
    * looster.witness-requested: a player named this one as the witness of their Looster (see server/utils/loosterWitness).
    * looster.witness-reviewed: the Looster's buyer (and, when the witness declined, admins) learn what was decided.
+   * foil.proof-requested: an admin asks the player to show the foil copy of a card they marked foil (see server/api/admin/foils).
    * discord.invited: a player asks this one to join the league's Discord server (link).
    * game.submitted: a player entered a paper game that waits for approval (to admins, see server/utils/pendingGames).
    * game.reviewed: an admin approved or declined the paper game the player entered.
@@ -23,18 +24,22 @@ export interface AppNotification {
    * cross-trade.created: a cross trade involving the player was created.
    * cross-trade.updated: a cross trade involving the player changed.
    * play.open-lobby: someone opened a lobby anyone can join; only to players who allow it (see server/utils/openLobbyAlerts).
+   * unlock.gained: the player found a hidden unlock, a player icon only they can have (see server/utils/unlocks grantUnlock).
    */
   type: 'trade.created' | 'trade.updated' | 'announcement' | 'admin.log' | 'cardpool.reviewed' | 'date.reminder' | 'season.started'
     | 'prize-pool.reminder' | 'shop.return-requested' | 'shop.return-reviewed'
-    | 'looster.witness-requested' | 'looster.witness-reviewed' | 'placement.changed' | 'discord.invited'
+    | 'looster.witness-requested' | 'looster.witness-reviewed' | 'foil.proof-requested' | 'placement.changed' | 'discord.invited'
     | 'game.submitted' | 'game.reviewed' | 'game-night.reminder' | 'game-night.registered'
     | 'wantlist.gained' | 'cross-trade.created' | 'cross-trade.updated' | 'play.open-lobby'
+    | 'unlock.gained'
   title: string
   message: string
   createdAt: string
   tradeId?: string
   /** Where a missive leads outside the app (discord.invited). */
   link?: string
+  /** unlock.gained: which unlock (utils/unlocks), whose icon the missive shows. */
+  unlock?: string
   /** Internal names of the players the text mentions, to show their display names. */
   players?: string[]
 }
@@ -66,3 +71,7 @@ export type RealtimeEvent =
   | { version: 1, type: 'chat.deck-opened', data: { id: string, from: string, to: string } }
   /** A player set or cleared their display name. name stays the identifier. */
   | { version: 1, type: 'player.renamed', data: { name: string, displayName: string | null } }
+  /** A player chose another icon (utils/unlocks), null for their portrait. name stays the identifier. */
+  | { version: 1, type: 'player.icon', data: { name: string, icon: string | null } }
+  /** The player's unlocks changed (one found, Tom came or went): their pages load them again (composables/useUnlocks). */
+  | { version: 1, type: 'unlocks.changed' }

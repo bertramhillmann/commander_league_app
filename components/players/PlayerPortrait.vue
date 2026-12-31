@@ -42,18 +42,12 @@ const props = withDefaults(defineProps<{
   alt: undefined,
 })
 
-const portraitModules = import.meta.glob('../../assets/img/*.webp', { eager: true, import: 'default' }) as Record<string, string>
-
-const portraits: Record<string, string> = Object.fromEntries(
-  Object.entries(portraitModules).map(([path, url]) => [
-    path.split('/').pop()?.replace(/\.webp$/i, '').toLowerCase() ?? '',
-    url,
-  ]),
-)
+// The player's portrait, or the unlocked icon they show instead (composables/usePlayerIcons).
+const { portraitOf } = usePlayerIcons()
 
 const imageUrl = computed(() => {
   if (props.src !== undefined) return props.src
-  return portraits[props.name.trim().toLowerCase()] ?? null
+  return portraitOf(props.name)
 })
 
 // Images are found by internal name; initials and labels use the display name.

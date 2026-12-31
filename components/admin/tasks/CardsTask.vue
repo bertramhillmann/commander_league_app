@@ -29,10 +29,10 @@
 </template>
 
 <script setup lang="ts">
-import type { AdminTask, IrregularCard } from '~/utils/adminTasks'
+import type { AdminTask, IrregularCard, PlayerAdminTask } from '~/utils/adminTasks'
 import { describeLogCards } from '~/utils/adminLog'
 
-const props = defineProps<{ task: AdminTask }>()
+const props = defineProps<{ task: Extract<PlayerAdminTask, { kind: 'cards' }> }>()
 const emit = defineEmits<{ changed: [task: AdminTask], done: [task: AdminTask, text: string] }>()
 
 // The server decides at most this many at once (server/utils/adminLog: MAX_REVIEW_CARDS).

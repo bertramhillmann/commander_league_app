@@ -14,7 +14,9 @@ export interface ConfirmQuestion {
   confirmLabel?: string
   /** The cancel button's text; "Cancel" by default. */
   cancelLabel?: string
-  resolve: (confirmed: boolean) => void
+  /** A checkbox under the text with this label, e.g. "Don't warn me again" (askConfirmWithCheckbox). */
+  checkbox?: string
+  resolve: (confirmed: boolean, checked: boolean) => void
 }
 
 // Client only: questions are asked after a click, never during the server render.
@@ -25,17 +27,27 @@ const question = shallowRef<ConfirmQuestion | null>(null)
  * false when they cancel. One dialog for the whole app (components/UI/ConfirmDialog.vue, in app.vue).
  */
 export function useConfirmDialog() {
-  function askConfirm(options: Omit<ConfirmQuestion, 'resolve'>) {
-    question.value?.resolve(false)
-    return new Promise<boolean>((resolve) => {
+  function ask(options: Omit<ConfirmQuestion, 'resolve'>) {
+    question.value?.resolve(false, false)
+    return new Promise<{ confirmed: boolean, checked: boolean }>((resolve) => {
       question.value = {
         ...options,
-        resolve: (confirmed) => {
+        resolve: (confirmed, checked) => {
           question.value = null
-          resolve(confirmed)
+          resolve({ confirmed, checked })
         },
       }
     })
   }
-  return { question, askConfirm }
+
+  async function askConfirm(options: Omit<ConfirmQuestion, 'resolve' | 'checkbox'>) {
+    return (await ask(options)).confirmed
+  }
+
+  /** The same with a checkbox: also says whether it was ticked. */
+  function askConfirmWithCheckbox(options: Omit<ConfirmQuestion, 'resolve'> & { checkbox: string }) {
+    return ask(options)
+  }
+
+  return { question, askConfirm, askConfirmWithCheckbox }
 }

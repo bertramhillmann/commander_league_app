@@ -1,5 +1,6 @@
 import { isLandCard, type PlayZone } from '../../utils/play'
 import type { PlayTable } from './playTable'
+import { noteTurnEnded } from './forrest'
 
 // What the online table counts for each player during a game, saved with the result
 // (server/models/Game.ts, players[].playStats) for the records on /statistics (utils/tableStats).
@@ -26,6 +27,15 @@ export type PlayerTally = {
   searches: number
   /** Times one of the player's commanders left the battlefield for another zone. */
   commanderRemovals: number
+  /**
+   * The player's own turn (1 = their first) in which one of their commanders first came onto the
+   * battlefield; between their turns, the turn they last took. Unset while none has.
+   */
+  commanderTurn?: number
+  /** Lands the player tapped (untapped to tapped, lands they control; "NISSA REVANE", server/utils/gameUnlocks). */
+  landsTapped?: number
+  /** Times one of the player's commanders went back to the command zone from another zone ("THE IMMORTAL", server/utils/gameUnlocks). */
+  commanderReturns?: number
 }
 
 export type TallyState = {
@@ -36,6 +46,15 @@ export type TallyState = {
   life: Record<string, number>
   /** Whose turn it is, and the play time it began at. */
   turn?: { key: string, since: number }
+  /** Each player's turns in a row of 30 seconds or less ("RUN FORREST RUN", server/utils/forrest). */
+  quickTurns?: Record<string, number>
+  /** Creatures each player moved from their graveyard onto the battlefield ("LILIANA VESS", server/utils/liliana). */
+  reanimated?: Record<string, number>
+  /** Red instants and sorceries cast from hand, by card id, until they reach the graveyard; and how many did, per owner ("CHANDRA NALAAR", server/utils/chandra). */
+  castFromHand?: string[]
+  redSpells?: Record<string, number>
+  /** The different cards each player had in their scry zone, up to 21 ("THE FATE SHIFTER", server/utils/aminatou). */
+  scried?: Record<string, string[]>
 }
 
 type Seat = PlayTable['players'][number]
@@ -94,6 +113,7 @@ export function tallyChanges(table: PlayTable, running: boolean) {
     tally.turnsTaken++
     tally.turnMs += ms
     tally.longestTurnMs = Math.max(tally.longestTurnMs, ms)
+    noteTurnEnded(table, state, table.players.find(player => player.key === state.turn!.key), ms)
   }
   state.turn = current ? { key: current, since: playedMs } : undefined
 }
@@ -101,6 +121,27 @@ export function tallyChanges(table: PlayTable, running: boolean) {
 /** A commander left the battlefield for another zone (its clock moved on, see trackStats). */
 export function tallyCommanderRemoval(table: PlayTable, ownerKey: string) {
   tallyOf(tallyState(table), ownerKey).commanderRemovals++
+}
+
+/** One of the player's commanders came onto the battlefield: the first time, notes the turn. */
+export function tallyCommanderEntry(table: PlayTable, ownerKey: string) {
+  const state = tallyState(table)
+  const tally = tallyOf(state, ownerKey)
+  tally.commanderTurn ??= tally.turnsTaken + (state.turn?.key === ownerKey ? 1 : 0)
+}
+
+/** A card was just tapped (it was untapped): a land counts for its controller while the game runs. */
+export function tallyLandTap(table: PlayTable, card: { controller: string, zone: PlayZone, name?: string, typeLine?: string, faceDown: boolean, transformed: boolean }) {
+  if (card.zone !== 'battlefield' || !isLandCard(card) || !table.stats || table.stats.endedAt !== undefined) return
+  const tally = tallyOf(tallyState(table), card.controller)
+  tally.landsTapped = (tally.landsTapped ?? 0) + 1
+}
+
+/** One of a player's commanders went back to the command zone, while the game runs. */
+export function tallyCommanderReturn(table: PlayTable, ownerKey: string) {
+  if (!table.stats || table.stats.endedAt !== undefined) return
+  const tally = tallyOf(tallyState(table), ownerKey)
+  tally.commanderReturns = (tally.commanderReturns ?? 0) + 1
 }
 
 /** Where the cards an action names are now, and the actor's library, before it is applied. */

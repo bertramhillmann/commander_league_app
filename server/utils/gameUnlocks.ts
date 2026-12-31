@@ -1,0 +1,389 @@
+import { loadLeagueInput } from './leagueGames'
+import { grantFirstUnlocks, type UnlockCandidate } from './unlocks'
+import type { TableUnlockNote } from './tableUnlocks'
+import { resolveCatalogCards } from './cardCatalog'
+import { splitCommanderNames } from '~/utils/cardpool'
+import { commanderIdentityName, normalizeDeckIdentityKey } from '~/utils/deckLinks'
+import { onlineGameLengthMs } from '~/utils/gameTypes'
+import { buildLeagueStandings, compareGamesChronological, computeLeagueState } from '~/utils/league/engine'
+import type { UnlockId } from '~/utils/unlocks'
+
+/**
+ * Every unlock a game can bring is handed out here, once the game is recorded, and only then
+ * (server/utils/runningGameStates recordFinishedPlayTable for table games, server/utils/gameEntry
+ * saveGameEntry for games entered by hand or approved). A table that is never recorded brings
+ * nothing. Only games the league counts are looked at (server/utils/leagueGames: league window,
+ * or the demo year; hidden games never), so older games neither unlock nor count towards a streak.
+ *
+ * What happened at the table during the game (a one-shot, 17 tokens, 10 Swamps …) was noted on
+ * the table as it happened (server/utils/tableUnlocks) and arrives here as `tableNotes`. The
+ * rules below read the recorded game and the league's games up to it.
+ *
+ * A player gets at most one unlock per recorded game: the first in the registry's order
+ * (utils/unlocks) of those they qualify for that is still free (grantFirstUnlocks).
+ */
+
+type RawPlayer = {
+  name: string
+  commander?: string
+  placement: number
+  eliminatedBy?: string | null
+  playStats?: {
+    cardsDrawn?: number | null
+    landsTapped?: number | null
+    lifeLost?: number | null
+    lifeGained?: number | null
+    turnMs?: number | null
+    tokensCreated?: number | null
+    commanderReturns?: number | null
+    lowestLife?: number | null
+    commanderTurn?: number | null
+    commanders?: ReadonlyArray<{ name?: string, damageDealt?: number | null, zoneMs?: { battlefield?: number } | null }>
+  } | null
+}
+type RawGame = { gameId: string, date: string | Date, players?: RawPlayer[], playStats?: Parameters<typeof onlineGameLengthMs>[0] | null }
+type LeaguePlayer = { name: string, commander: string, placement: number }
+type LeagueGame = { gameId: string, hidden?: boolean, players: LeaguePlayer[] }
+type Standing = { name: string, playerRating?: number, provisional?: boolean }
+
+export type GameContext = {
+  /** The recorded game, as saved: eliminations and what the table tracked (playStats). */
+  raw: RawGame
+  /** The recorded game as the league counts it: names, commanders, placements. */
+  game: LeagueGame
+  /** The league's games up to and including this one, oldest first, as the league counts them. */
+  history: LeagueGame[]
+  /** The same games as saved (for playStats), oldest first. */
+  rawHistory: RawGame[]
+  standings: Standing[]
+  /** The league's members (the roster, dormant players left out). */
+  members?: string[]
+  /** Type lines of the sole winner's commanders (catalog cards), by lowercased card name ('' when unknown). */
+  commanderTypes?: Map<string, string>
+}
+
+const key = (name: string) => normalizeDeckIdentityKey(name)
+const soleWinner = <T extends { placement: number }>(players: readonly T[]) => {
+  const first = players.filter(player => player.placement === 1)
+  return first.length === 1 ? first[0]! : null
+}
+/** The single cards a league commander stands for: "Atraxa (2)" is Atraxa, partners are both. */
+const commanderCards = (commander: string) => splitCommanderNames(commanderIdentityName(commander))
+/** Whether a type line's front face is a creature of one of the creature types asked for. */
+export const hasCreatureType = (typeLine: string, types: readonly string[]) => {
+  const [front = ''] = typeLine.split(' // ')
+  const subtypes = front.split(/\s+[—-]\s+/)[1] ?? ''
+  return /\bCreature\b/i.test(front) && types.some(type => new RegExp(`\\b${type}\\b`, 'i').test(subtypes))
+}
+
+export const RULES = {
+  GIMLI_PLAYERS: 4,
+  VEGETA_RATING: 2000,
+  FUUU_STREAK: 5,
+  TIME_MS: 33 * 60 * 60 * 1000,
+  ASH_COMMANDERS: 10,
+  GOLLUM_STREAK: 17,
+  WIZARD_TURN: 11,
+  JACE_DRAWN: 42,
+  NISSA_TAPPED: 111,
+  GIDEON_LOST: 60,
+  AJANI_GAINED: 100,
+  TEFERI_SHARE: 0.5,
+  NICOL_WINS: 3,
+  GARRUK_DAMAGE: 77,
+  /** Players in a game → different commanders that must have won such a game. */
+  ATRAXA: { 3: 3, 4: 4 } as Record<number, number>,
+  FORTY_TWO: 42,
+  KRENKO_TOKENS: 100,
+  SQUEE_RETURNS: 101,
+  BLOOMBURROW_TYPES: ['Raccoon', 'Rat', 'Otter', 'Mouse', 'Bird', 'Bat', 'Frog'],
+  LEO_SECONDS: 8,
+}
+
+type Rule = (context: GameContext) => Array<{ name: string }>
+
+/** Who qualifies with this game, per unlock. Each returns players of this game. */
+export const GAME_RULES: Partial<Record<UnlockId, Rule>> = {
+  // That still counts as one: a sole win in a four-player game, all three others eliminated by the winner.
+  gimli: ({ raw }) => {
+    const players = raw.players ?? []
+    const winner = soleWinner(players)
+    if (players.length !== RULES.GIMLI_PLAYERS || !winner) return []
+    const others = players.filter(player => player !== winner)
+    return others.every(player => player.eliminatedBy && key(player.eliminatedBy) === key(winner.name)) ? [winner] : []
+  },
+
+  // OVER 2000: a rounded rating over 2000 after this game, no longer provisional.
+  vegeta: ({ game, standings }) => game.players.filter((player) => {
+    const entry = standings.find(standing => key(standing.name) === key(player.name))
+    return entry && !entry.provisional && typeof entry.playerRating === 'number' && Math.round(entry.playerRating) > RULES.VEGETA_RATING
+  }),
+
+  // FUCK YOU ALL: last place (a shared one too, not when everyone shares 1st) five games in a row, this one included.
+  fuuu: ({ game, history }) => game.players.filter((player) => {
+    let streak = 0
+    for (const past of history) {
+      const own = past.players.find(entry => key(entry.name) === key(player.name))
+      if (!own) continue
+      const last = Math.max(...past.players.map(entry => entry.placement))
+      streak = last > 1 && own.placement === last ? streak + 1 : 0
+    }
+    return streak >= RULES.FUUU_STREAK
+  }),
+
+  // FOLLOW THE WHITE RABBIT: 33 hours of play time at the Commander table, this game included.
+  time: ({ raw, rawHistory }) => (raw.players ?? []).filter((player) => {
+    let total = 0
+    for (const past of rawHistory) {
+      if (!past.playStats || !past.players?.some(entry => key(entry.name) === key(player.name))) continue
+      total += onlineGameLengthMs(past.playStats) ?? 0
+    }
+    return total >= RULES.TIME_MS
+  }),
+
+  // Gotta catch 'em all: a sole win with a commander that never won for this player before, the tenth to win.
+  ash: ({ game, history }) => {
+    const winner = soleWinner(game.players)
+    if (!winner) return []
+    const before = new Set<string>()
+    for (const past of history) {
+      if (past.gameId === game.gameId) continue
+      const pastWinner = soleWinner(past.players)
+      if (pastWinner && key(pastWinner.name) === key(winner.name)) before.add(key(pastWinner.commander))
+    }
+    const commander = key(winner.commander)
+    return commander && !before.has(commander) && before.size + 1 >= RULES.ASH_COMMANDERS ? [winner] : []
+  },
+
+  // MIRROR: a sole win against another player with the same commander.
+  mirror: ({ game }) => {
+    const winner = soleWinner(game.players)
+    const commander = winner && key(winner.commander)
+    return winner && commander && game.players.some(player => player !== winner && key(player.commander) === commander) ? [winner] : []
+  },
+
+  // MY PRECIOUS: 17 of the player's games in a row with one commander, this one included.
+  gollum: ({ game, history }) => game.players.filter((player) => {
+    const commander = key(player.commander)
+    if (!commander) return false
+    let streak = 0
+    for (const past of history) {
+      const own = past.players.find(entry => key(entry.name) === key(player.name))
+      if (own) streak = key(own.commander) === commander ? streak + 1 : 0
+    }
+    return streak >= RULES.GOLLUM_STREAK
+  }),
+
+  // Homer: a sole table win, none of the winner's commanders ever on the battlefield (zoneMs null: tracked only partly).
+  homer: ({ raw }) => {
+    const winner = soleWinner(raw.players ?? [])
+    const commanders = winner?.playStats?.commanders ?? []
+    return winner && commanders.length && commanders.every(commander => commander.zoneMs != null && (commander.zoneMs.battlefield ?? 0) === 0) ? [winner] : []
+  },
+
+  // THIS IS FINE: a sole table win after being down to 1 life or below.
+  thisisfine: ({ raw }) => {
+    const winner = soleWinner(raw.players ?? [])
+    const lowest = winner?.playStats?.lowestLife
+    return winner && typeof lowest === 'number' && lowest <= 1 ? [winner] : []
+  },
+
+  // A WIZARD IS NEVER LATE: a sole table win, the commander first on the battlefield in the winner's 11th turn or later.
+  gandalf: ({ raw }) => {
+    const winner = soleWinner(raw.players ?? [])
+    const turn = winner?.playStats?.commanderTurn
+    return winner && typeof turn === 'number' && turn >= RULES.WIZARD_TURN ? [winner] : []
+  },
+
+  // JACE BELEREN: 42 cards drawn from the library in this table game (opening hands and mulligans not counted; null: tracked only partly).
+  jace: ({ raw }) => (raw.players ?? []).filter(player => (player.playStats?.cardsDrawn ?? 0) >= RULES.JACE_DRAWN),
+
+  // NISSA REVANE: 111 lands tapped over the league's table games, this one included.
+  nissa: ({ raw, rawHistory }) => (raw.players ?? []).filter((player) => {
+    let tapped = 0
+    for (const past of rawHistory) {
+      const own = past.players?.find(entry => key(entry.name) === key(player.name))
+      tapped += own?.playStats?.landsTapped ?? 0
+    }
+    return tapped >= RULES.NISSA_TAPPED
+  }),
+
+  // GIDEON JURA: a sole table win after losing more than 60 life over the game (life gained back does not undo it; commander damage counts).
+  gideon: ({ raw }) => {
+    const winner = soleWinner(raw.players ?? [])
+    const lost = winner?.playStats?.lifeLost
+    return winner && typeof lost === 'number' && lost > RULES.GIDEON_LOST ? [winner] : []
+  },
+
+  // AJANI GOLDMANE: more than 100 life gained in this table game, won or not.
+  ajani: ({ raw }) => (raw.players ?? []).filter(player => (player.playStats?.lifeGained ?? 0) > RULES.AJANI_GAINED),
+
+  // BEND TIME: the player's turns took more than half of this table game's time (all players' turn times added up).
+  teferi: ({ raw }) => {
+    const players = raw.players ?? []
+    if (players.length < 2 || !players.every(player => typeof player.playStats?.turnMs === 'number')) return []
+    const total = players.reduce((sum, player) => sum + player.playStats!.turnMs!, 0)
+    return total > 0 ? players.filter(player => player.playStats!.turnMs! > total * RULES.TEFERI_SHARE) : []
+  },
+
+  // NICOL BOLAS: the player's last three league games, this one included, are sole wins, each with a different commander.
+  nicol: ({ game, history }) => {
+    const winner = soleWinner(game.players)
+    if (!winner) return []
+    const own = history.filter(past => past.players.some(entry => key(entry.name) === key(winner.name))).slice(-RULES.NICOL_WINS)
+    if (own.length < RULES.NICOL_WINS) return []
+    const commanders = new Set<string>()
+    for (const past of own) {
+      const pastWinner = soleWinner(past.players)
+      if (!pastWinner || key(pastWinner.name) !== key(winner.name)) return []
+      commanders.add(key(pastWinner.commander))
+    }
+    return commanders.size === RULES.NICOL_WINS ? [winner] : []
+  },
+
+  // APEX PREDATOR: 77 commander damage dealt by one of the player's commanders (by name) over the league's table games, one they played in this one.
+  garruk: ({ raw, rawHistory }) => (raw.players ?? []).filter((player) => {
+    const playing = new Set((player.playStats?.commanders ?? []).map(commander => key(commander.name ?? '')).filter(Boolean))
+    const dealt = new Map<string, number>()
+    for (const past of rawHistory) {
+      const own = past.players?.find(entry => key(entry.name) === key(player.name))
+      for (const commander of own?.playStats?.commanders ?? []) {
+        const name = key(commander.name ?? '')
+        if (playing.has(name)) dealt.set(name, (dealt.get(name) ?? 0) + (commander.damageDealt ?? 0))
+      }
+    }
+    return [...dealt.values()].some(total => total >= RULES.GARRUK_DAMAGE)
+  }),
+
+  // GRAND UNIFIER: 3 different commanders with a sole win in a 3-player game each, and 4 with a sole win in a 4-player game each; complete with this game, not before.
+  atraxa: ({ game, history }) => {
+    const winner = soleWinner(game.players)
+    if (!winner || !(game.players.length in RULES.ATRAXA)) return []
+    const complete = (games: readonly LeagueGame[]) => {
+      const winners = new Map<number, Set<string>>()
+      for (const past of games) {
+        const pastWinner = soleWinner(past.players)
+        if (!pastWinner || key(pastWinner.name) !== key(winner.name)) continue
+        const commanders = winners.get(past.players.length) ?? new Set<string>()
+        commanders.add(key(pastWinner.commander))
+        winners.set(past.players.length, commanders)
+      }
+      return Object.entries(RULES.ATRAXA).every(([players, needed]) => (winners.get(Number(players))?.size ?? 0) >= needed)
+    }
+    return complete(history) && !complete(history.filter(past => past.gameId !== game.gameId)) ? [winner] : []
+  },
+
+  // FORTY-TWO: this is the player's 42nd league game. Several at once: only the best placed of them (the winner, if among them).
+  fortytwo: ({ game, history }) => {
+    const reached = game.players.filter(player =>
+      history.filter(past => past.players.some(entry => key(entry.name) === key(player.name))).length === RULES.FORTY_TWO)
+    const best = Math.min(...reached.map(player => player.placement))
+    return reached.filter(player => player.placement === best)
+  },
+
+  // ALL WILL BE ONE: with one commander (one they play in this game), the player has eliminated every other league member at least once over the league's games.
+  elesh: ({ raw, rawHistory, members = [] }) => (raw.players ?? []).filter((player) => {
+    const others = new Set(members.map(key).filter(member => member !== key(player.name)))
+    const commander = key(player.commander ?? '')
+    if (!others.size || !commander) return false
+    const victims = new Set<string>()
+    for (const past of rawHistory) {
+      const killer = past.players?.find(entry => key(entry.name) === key(player.name))
+      if (!killer || key(killer.commander ?? '') !== commander) continue
+      for (const entry of past.players ?? []) {
+        if (entry.eliminatedBy && key(entry.eliminatedBy) === key(player.name)) victims.add(key(entry.name))
+      }
+    }
+    return [...others].every(member => victims.has(member))
+  }),
+
+  // MOB BOSS: 100 or more tokens created in this table game (tokens and token copies put onto the battlefield), won or not.
+  krenko: ({ raw }) => (raw.players ?? []).filter(player => (player.playStats?.tokensCreated ?? 0) >= RULES.KRENKO_TOKENS),
+
+  // THE IMMORTAL: the player's commanders (any of them) went back to the command zone 101 times over the league's table games, this one included.
+  squee: ({ raw, rawHistory }) => (raw.players ?? []).filter((player) => {
+    let returns = 0
+    for (const past of rawHistory) {
+      const own = past.players?.find(entry => key(entry.name) === key(player.name))
+      returns += own?.playStats?.commanderReturns ?? 0
+    }
+    return returns >= RULES.SQUEE_RETURNS
+  }),
+
+  // BLOOMBURROW: the sole winner's commander (one of them, with partners) is a Raccoon, Rat, Otter,
+  // Mouse, Bird, Bat or Frog creature: the front face's creature types, as the card catalog has them.
+  bria: ({ game, commanderTypes }) => {
+    const winner = soleWinner(game.players)
+    if (!winner || !commanderTypes) return []
+    return commanderCards(winner.commander)
+      .some(name => hasCreatureType(commanderTypes.get(name.toLowerCase()) ?? '', RULES.BLOOMBURROW_TYPES)) ? [winner] : []
+  },
+
+  // FINALLY: a sole win with a commander that the same player had finished second with 8 times or
+  // more in the league's earlier games ("Atraxa (2)" is Atraxa). Earlier wins with it do not matter.
+  leo: ({ game, history }) => {
+    const winner = soleWinner(game.players)
+    if (!winner) return []
+    const commander = key(commanderIdentityName(winner.commander))
+    let seconds = 0
+    for (const past of history) {
+      if (past.gameId === game.gameId) continue
+      const entry = past.players.find(player => key(player.name) === key(winner.name))
+      if (entry?.placement === 2 && key(commanderIdentityName(entry.commander)) === commander) seconds++
+    }
+    return seconds >= RULES.LEO_SECONDS ? [winner] : []
+  },
+}
+
+/** Type lines of the sole winner's commanders, by lowercased card name. A card the catalog cannot find is ''. */
+async function winnerCommanderTypes(game: LeagueGame) {
+  const winner = soleWinner(game.players)
+  const names = winner ? commanderCards(winner.commander) : []
+  if (!names.length) return new Map<string, string>()
+  try {
+    const { cards } = await resolveCatalogCards(names.map(name => ({ name })), true)
+    return new Map(names.map((name, index) => [name.toLowerCase(), String((cards[index] as { type_line?: string } | null)?.type_line ?? '')]))
+  } catch (error) {
+    console.error('[unlocks] Commander types for game', game.gameId, 'could not be looked up', error)
+    return new Map<string, string>()
+  }
+}
+
+/**
+ * Every unlock the recorded game qualifies its players for: table notes first, in the order they
+ * happened. A note read off the final board (`ifWinner`) counts only for the game's sole winner.
+ */
+export function gameCandidates(context: GameContext, tableNotes: readonly TableUnlockNote[] = []): UnlockCandidate[] {
+  const winner = soleWinner(context.game.players)
+  const candidates: UnlockCandidate[] = tableNotes
+    .filter(note => !note.ifWinner || (winner && key(winner.name) === note.key))
+    .map(note => ({ id: note.id, player: { name: note.name, nameKey: note.key } }))
+  for (const [id, rule] of Object.entries(GAME_RULES) as Array<[UnlockId, Rule]>) {
+    for (const player of rule(context)) candidates.push({ id, player: { name: player.name, nameKey: key(player.name) } })
+  }
+  return candidates
+}
+
+/** After a game was recorded. Never throws. */
+export function awardRecordedGame(gameId: string, tableNotes: readonly TableUnlockNote[] = []) {
+  void (async () => {
+    const { input, players } = await loadLeagueInput()
+    const rawGames = [...input.rawGames as RawGame[]].sort(compareGamesChronological)
+    const at = rawGames.findIndex(game => game.gameId === gameId)
+    // Not a game the league counts (outside the league window, hidden): nothing to hand out.
+    if (at < 0) return
+
+    const state = await computeLeagueState(input, { yieldEvery: 5 })
+    const leagueGames = [...state.games].sort(compareGamesChronological) as LeagueGame[]
+    const game = leagueGames.find(entry => entry.gameId === gameId)
+    if (!game) return
+    const standings = buildLeagueStandings(state.players, input.rawSettings, { games: leagueGames as typeof state.games, gameRecords: state.gameRecords }) as Standing[]
+    const rawHistory = rawGames.slice(0, at + 1)
+    const ids = new Set(rawHistory.map(entry => entry.gameId))
+    const history = leagueGames.filter(entry => !entry.hidden && ids.has(entry.gameId))
+
+    const members = players.filter(player => !player.dormant).map(player => player.name)
+    const commanderTypes = await winnerCommanderTypes(game)
+    await grantFirstUnlocks(gameCandidates({ raw: rawGames[at]!, game, history, rawHistory, standings, members, commanderTypes }, tableNotes))
+  })().catch(error => console.error('[unlocks] Unlocks for game', gameId, 'could not be handed out', error))
+}

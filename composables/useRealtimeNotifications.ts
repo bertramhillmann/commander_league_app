@@ -56,6 +56,7 @@ export function startRealtimeNotifications() {
   const { notifications, tradeRevision, loosterRevision, cardpoolChange, onlinePlayers, leagueRevision } = useRealtimeNotifications()
   const { revision: crossTradeRevision } = useCrossTrade()
   const { displayName, setDisplayName, withDisplayNames } = usePlayerNames()
+  const { setIcon } = usePlayerIcons()
 
   // Pings need sound already allowed in this tab: any click or key press here allows it.
   for (const type of ['pointerdown', 'keydown'] as const) {
@@ -65,6 +66,7 @@ export function startRealtimeNotifications() {
   watch(user, (username, _, onCleanup) => {
     notifications.value = []
     onlinePlayers.value = []
+    clearUnlocks()
     if (!username) return
 
     let stopped = false
@@ -127,6 +129,8 @@ export function startRealtimeNotifications() {
         if (connectedBefore) bumpLeague(LEAGUE_TOPICS)
         connectedBefore = true
         void sync()
+        // Tom may have come or gone while the connection was lost (utils/unlocks).
+        void refreshUnlocks()
       }
       connection.onmessage = ({ data }) => {
         try {
@@ -144,6 +148,10 @@ export function startRealtimeNotifications() {
           if (message.version === 1 && message.type === 'player.renamed' && !stopped) {
             setDisplayName(message.data.name, message.data.displayName)
           }
+          if (message.version === 1 && message.type === 'player.icon' && !stopped) {
+            setIcon(message.data.name, message.data.icon)
+          }
+          if (message.version === 1 && message.type === 'unlocks.changed' && !stopped) void refreshUnlocks()
           if (message.version === 1 && message.type === 'league.changed' && !stopped) {
             bumpLeague([message.data.topic])
           }

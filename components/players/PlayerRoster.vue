@@ -105,7 +105,7 @@
                 :tone="rankTone(row.player.rank)"
               />
               <span class="roster__identity">
-                <NuxtLink class="roster__name" :to="playerRoute(row.player.name)" @click.stop>{{ displayName(row.player.name) }}</NuxtLink>
+                <NuxtLink class="roster__name" :to="playerRoute(row.player.name)" @click.stop="claimLead(row.player)">{{ displayName(row.player.name) }}</NuxtLink>
                 <span v-if="row.signal" class="roster__signal" :title="row.signal.summary">{{ row.signal.title }}</span>
                 <span v-else-if="row.player.provisional" class="roster__signal roster__signal--muted">Provisional</span>
               </span>
@@ -186,28 +186,28 @@ const { displayName } = usePlayerNames()
 
 // embers: the leader's card burns (dashboard only).
 // carousel: a card for every player instead of the podium (/players only).
-defineProps<{ embers?: boolean, carousel?: boolean }>()
+const props = defineProps<{ embers?: boolean, carousel?: boolean }>()
 
 const { standings, gameRecords, games } = useLeagueState()
 const { settings } = useLeagueSettings()
 const { user } = useAuth()
 
 const loggedInPlayerName = computed(() => (user.value ? formatPlayerName(user.value) : ''))
+
+// THAT'S ME (unlock 'leo_2'): the leader clicks their own name in the dashboard's table. The
+// server checks the lead itself (server/api/unlocks/leo_2.post.ts).
+function claimLead(player: { name: string, rank: number }) {
+  if (!props.embers || player.rank !== 1 || player.name !== loggedInPlayerName.value) return
+  void $fetch('/api/unlocks/leo_2', { method: 'POST' }).catch(() => {})
+}
 const now = Date.now()
 
 // ── Portrait images ────────────────────────────────────────────────────────────
 
-const portraitModules = import.meta.glob('../../assets/img/*.webp', { eager: true, import: 'default' }) as Record<string, string>
-
-const portraits = Object.fromEntries(
-  Object.entries(portraitModules).map(([path, url]) => {
-    const name = path.split('/').pop()?.replace(/\.webp$/i, '').toLowerCase() ?? ''
-    return [name, url]
-  }),
-)
+const { portraitOf } = usePlayerIcons()
 
 function getPortrait(playerName: string): string | null {
-  return portraits[playerName.toLowerCase()] ?? null
+  return portraitOf(playerName)
 }
 
 function rankTone(rank: number): 'gold' | 'silver' | 'bronze' | 'default' {

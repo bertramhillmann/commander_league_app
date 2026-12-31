@@ -1,0 +1,197 @@
+import { noteTableUnlock, type TableUnlockNote } from './tableUnlocks'
+import { isBasicLandCard, type TableCard } from '~/utils/play'
+import type { UnlockId } from '~/utils/unlocks'
+
+/**
+ * Unlocks read off the board after every table action (server/utils/playTable applyTableAction),
+ * while the game runs (two players or more still in) and for players who have not conceded.
+ * They are only noted on the table (server/utils/tableUnlocks) and handed out when the game is
+ * recorded (server/utils/gameUnlocks). Cards count for the player who controls them, except:
+ * - Engage! ('trek_2'): one of the player's own TRK (Star Trek) cards on the battlefield, whoever controls it.
+ * - DEFY REALITY ('spongebob'): 17 token creatures and no real (non-token) creature.
+ * - GET OUT OF MY SWAMP ('shrek'): 10 basic Swamps (Snow-Covered too; no nonbasic Swamp types, tokens or face-down cards).
+ * - YOU'RE BREATHTAKING ('keanu'): exactly 69 life, 7 cards in hand and 42 in the library at once.
+ * - WUBBA LUBBA DUB DUB ('rick_2'): 21 artifacts, tokens included.
+ * - IMPRISONED IN THE MOON ('emrakul'): the card Imprisoned in the Moon on the battlefield, whoever controls it: goes to its owner.
+ * - EDGAR MARKOV THE FIRST VAMPIRE ('edgar'): one of the player's commanders on the battlefield as a Vampire creature (the face it shows), whoever controls it.
+ * - ROTTEN SULTAI ('sidisi'): 70 of the player's cards in their graveyard at once, their commanders' color identity only blue, black and/or green
+ *   (from TableCard.colorIdentity: decks loaded before it was kept have none and do not count).
+ * - GHOUL CALLER ('gisa'): 14 Zombie creatures, tokens included (a name-only token counts when its name says Zombie).
+ * - EATER OF ALL ('ygra'): a Food token on the battlefield: goes to the player who made it (its owner), whoever controls it.
+ * - IT SPARKLES ('sparkles'): one of the player's own foil cards (TableCard.foil, from their cardpool) on their own battlefield
+ *   as a creature, face up. A card someone else took control of does not count.
+ * - MY LITTLE PONY ('pony'): a Horse creature on the battlefield, tokens included (a name-only token counts when its name
+ *   says Horse): goes to its owner (who cast it or made it), whoever controls it.
+ * - LIFE FINDS A WAY ('jeff'): a Dinosaur creature card (no token) on the battlefield: goes to its owner, whoever controls it.
+ * - FULLMOON ('fullmoon'): a Werewolf creature on the battlefield, tokens included: goes to its owner, whoever controls it.
+ * - THE GITROG MONSTER ('gitrog'): 18 of the player's land cards in their graveyard at once (front face a Land, land creatures too).
+ *
+ * Read off the final board when the game is recorded (endBoardNotes), for the sole winner only:
+ * - COLOSSAL DREADMAW ('colossal'): the card Colossal Dreadmaw (no token copy) on the winner's battlefield, under their control.
+ *
+ * A card's types are those of the face it shows; a face-down card is a 2/2 creature and nothing
+ * else. A token made by name alone has no type line: it is an artifact if its name is one of the
+ * usual artifact tokens (Treasure, Clue, Food …), and a creature unless its name is one of the
+ * usual noncreature tokens.
+ */
+
+export const BOARD = { TOKEN_ARMY: 17, SWAMPS: 10, ARTIFACTS: 21, KEANU: { life: 69, hand: 7, library: 42 }, GRAVEYARD: 70, ZOMBIES: 14, GRAVEYARD_LANDS: 18 }
+const SULTAI = new Set(['U', 'B', 'G'])
+
+const ARTIFACT_TOKENS = new Set(['treasure', 'clue', 'food', 'blood', 'gold', 'map', 'powerstone', 'incubator', 'junk', 'shard', 'lander', 'mutagen'])
+const NONCREATURE_TOKENS = new Set([
+  ...ARTIFACT_TOKENS, 'walker', 'emblem', 'the monarch', 'monarch', 'the initiative', 'initiative', 'city\'s blessing',
+  'day', 'night', 'energy', 'poison', 'experience',
+])
+
+export type BoardCard = Pick<TableCard, 'owner' | 'controller' | 'zone' | 'token' | 'ability' | 'typeLine' | 'name' | 'faceDown' | 'transformed' | 'set' | 'commander' | 'colorIdentity' | 'foil'>
+type BoardSeat = { key: string, name: string, life: number, library: readonly unknown[], conceded?: boolean }
+
+function shownFace(card: BoardCard) {
+  const faces = card.typeLine!.split(' // ')
+  return (card.transformed ? faces[1] : undefined) ?? faces[0]!
+}
+const tokenName = (card: BoardCard) => card.name?.trim().toLowerCase() ?? ''
+
+export function isCreature(card: BoardCard) {
+  if (card.faceDown) return true
+  if (card.typeLine) return /\bCreature\b/i.test(shownFace(card))
+  return Boolean(card.token) && !NONCREATURE_TOKENS.has(tokenName(card))
+}
+
+/** A face-up creature with this creature type (the shown face's subtypes), or a name-only token whose name says it. */
+function isCreatureOfType(card: BoardCard, type: string) {
+  if (!isCreature(card) || card.faceDown) return false
+  const word = new RegExp(`\\b${type}\\b`, 'i')
+  if (card.typeLine) return word.test(shownFace(card).split(/\s+[—-]\s+/)[1] ?? '')
+  return word.test(card.name ?? '')
+}
+export const isZombie = (card: BoardCard) => isCreatureOfType(card, 'Zombie')
+export const isHorse = (card: BoardCard) => isCreatureOfType(card, 'Horse')
+export const isWerewolf = (card: BoardCard) => isCreatureOfType(card, 'Werewolf')
+/** A Dinosaur creature card: tokens do not count. */
+export const isDinosaurCard = (card: BoardCard) => !card.token && isCreatureOfType(card, 'Dinosaur')
+
+export function isArtifact(card: BoardCard) {
+  if (card.faceDown) return false
+  if (card.typeLine) return /\bArtifact\b/i.test(shownFace(card))
+  return Boolean(card.token) && ARTIFACT_TOKENS.has(tokenName(card))
+}
+
+export function isBasicSwamp(card: BoardCard) {
+  if (card.token || card.faceDown || !card.name || !isBasicLandCard({ name: card.name, typeLine: card.typeLine })) return false
+  return card.typeLine ? /\bSwamp\b/.test(card.typeLine) : /^(snow-covered )?swamp$/i.test(card.name.trim())
+}
+
+const isTrek = (card: BoardCard) => !card.token && card.set?.trim().toLowerCase() === 'trk'
+const isVampireCommander = (card: BoardCard) => Boolean(card.commander) && !card.token && !card.faceDown && Boolean(card.typeLine)
+  && /\bCreature\b/i.test(shownFace(card)) && /\bVampire\b/i.test(shownFace(card).split(/\s+[—-]\s+/)[1] ?? '')
+/** A Food token: Food among its subtypes, or a name-only token called Food. Copies of a Food count: they are made too. */
+export const isFoodToken = (card: BoardCard) => Boolean(card.token) && !card.faceDown
+  && (card.typeLine ? /\bFood\b/i.test(shownFace(card).split(/\s+[—-]\s+/)[1] ?? '') : tokenName(card) === 'food')
+const isFoilCreature = (card: BoardCard) => Boolean(card.foil) && !card.token && !card.faceDown && card.owner === card.controller && isCreature(card)
+/** A land card, as it lies in a graveyard: its front face (a modal card with a land back is no land card there). */
+export const isLandCardInGraveyard = (card: BoardCard) => !card.token
+  && (card.typeLine ? /\bLand\b/i.test(card.typeLine.split(' // ')[0]!) : Boolean(card.name) && isBasicLandCard({ name: card.name! }))
+const isColossalDreadmaw = (card: BoardCard) => !card.token && !card.faceDown && card.name?.trim().toLowerCase() === 'colossal dreadmaw'
+const isImprisonedInTheMoon = (card: BoardCard) => !card.token && !card.faceDown && card.name?.trim().toLowerCase() === 'imprisoned in the moon'
+
+/** What each player has on the battlefield, by controller. */
+function countBoard(cards: Iterable<BoardCard>) {
+  const board = new Map<string, { tokenCreatures: number, realCreatures: number, swamps: number, artifacts: number, zombies: number }>()
+  const trekOwners = new Set<string>()
+  const moonOwners = new Set<string>()
+  const vampireOwners = new Set<string>()
+  const foodOwners = new Set<string>()
+  const foilOwners = new Set<string>()
+  const horseOwners = new Set<string>()
+  const dinosaurOwners = new Set<string>()
+  const werewolfOwners = new Set<string>()
+  for (const card of cards) {
+    if (card.zone !== 'battlefield' || card.ability) continue
+    const entry = board.get(card.controller) ?? { tokenCreatures: 0, realCreatures: 0, swamps: 0, artifacts: 0, zombies: 0 }
+    if (isCreature(card)) {
+      if (card.token) entry.tokenCreatures++
+      else entry.realCreatures++
+    }
+    if (isBasicSwamp(card)) entry.swamps++
+    if (isArtifact(card)) entry.artifacts++
+    if (isZombie(card)) entry.zombies++
+    if (isTrek(card)) trekOwners.add(card.owner)
+    if (isImprisonedInTheMoon(card)) moonOwners.add(card.owner)
+    if (isVampireCommander(card)) vampireOwners.add(card.owner)
+    if (isFoodToken(card)) foodOwners.add(card.owner)
+    if (isFoilCreature(card)) foilOwners.add(card.owner)
+    if (isHorse(card)) horseOwners.add(card.owner)
+    if (isDinosaurCard(card)) dinosaurOwners.add(card.owner)
+    if (isWerewolf(card)) werewolfOwners.add(card.owner)
+    board.set(card.controller, entry)
+  }
+  return { board, trekOwners, moonOwners, vampireOwners, foodOwners, foilOwners, horseOwners, dinosaurOwners, werewolfOwners }
+}
+
+/** Which board unlocks each seat qualifies for right now, in seat order. */
+export function boardUnlocksOf(table: { cards: Map<string, BoardCard>, players: readonly BoardSeat[] }) {
+  const playing = table.players.filter(player => !player.conceded)
+  if (playing.length < 2) return []
+  const { board, trekOwners, moonOwners, vampireOwners, foodOwners, foilOwners, horseOwners, dinosaurOwners, werewolfOwners } = countBoard(table.cards.values())
+  const hands = new Map<string, number>()
+  const graveyards = new Map<string, number>()
+  const graveyardLands = new Map<string, number>()
+  const identities = new Map<string, Set<string>>()
+  for (const card of table.cards.values()) {
+    if (card.zone === 'hand') hands.set(card.owner, (hands.get(card.owner) ?? 0) + 1)
+    if (card.zone === 'graveyard') graveyards.set(card.owner, (graveyards.get(card.owner) ?? 0) + 1)
+    if (card.zone === 'graveyard' && isLandCardInGraveyard(card)) graveyardLands.set(card.owner, (graveyardLands.get(card.owner) ?? 0) + 1)
+    if (card.commander && !card.token) {
+      const identity = identities.get(card.owner) ?? new Set<string>()
+      for (const color of card.colorIdentity ?? []) identity.add(color)
+      identities.set(card.owner, identity)
+    }
+  }
+  // A commander without a known color identity (an older deck) leaves it unknown: no Sultai.
+  const unknown = new Set([...table.cards.values()].filter(card => card.commander && !card.token && !card.colorIdentity?.length).map(card => card.owner))
+  const found: Array<{ id: UnlockId, player: BoardSeat }> = []
+  for (const player of playing) {
+    const own = board.get(player.key)
+    if (trekOwners.has(player.key)) found.push({ id: 'trek_2', player })
+    if (own && own.tokenCreatures >= BOARD.TOKEN_ARMY && !own.realCreatures) found.push({ id: 'spongebob', player })
+    if (own && own.swamps >= BOARD.SWAMPS) found.push({ id: 'shrek', player })
+    if (own && own.artifacts >= BOARD.ARTIFACTS) found.push({ id: 'rick_2', player })
+    if (own && own.zombies >= BOARD.ZOMBIES) found.push({ id: 'gisa', player })
+    if (foodOwners.has(player.key)) found.push({ id: 'ygra', player })
+    if (foilOwners.has(player.key)) found.push({ id: 'sparkles', player })
+    if (horseOwners.has(player.key)) found.push({ id: 'pony', player })
+    if (dinosaurOwners.has(player.key)) found.push({ id: 'jeff', player })
+    if (werewolfOwners.has(player.key)) found.push({ id: 'fullmoon', player })
+    if ((graveyardLands.get(player.key) ?? 0) >= BOARD.GRAVEYARD_LANDS) found.push({ id: 'gitrog', player })
+    if (moonOwners.has(player.key)) found.push({ id: 'emrakul', player })
+    if (vampireOwners.has(player.key)) found.push({ id: 'edgar', player })
+    const identity = identities.get(player.key)
+    if ((graveyards.get(player.key) ?? 0) >= BOARD.GRAVEYARD && identity?.size && !unknown.has(player.key) && [...identity].every(color => SULTAI.has(color))) {
+      found.push({ id: 'sidisi', player })
+    }
+    if (player.life === BOARD.KEANU.life && (hands.get(player.key) ?? 0) === BOARD.KEANU.hand && player.library.length === BOARD.KEANU.library) {
+      found.push({ id: 'keanu', player })
+    }
+  }
+  return found
+}
+
+/**
+ * When the game is recorded: what the final board shows, as notes that count only for the
+ * game's sole winner (server/utils/gameUnlocks gameCandidates). The table as it was finished.
+ */
+export function endBoardNotes(table: { cards: Map<string, BoardCard>, players: readonly BoardSeat[] }): TableUnlockNote[] {
+  const notes: TableUnlockNote[] = []
+  for (const player of table.players) {
+    const dreadmaw = [...table.cards.values()].some(card => card.zone === 'battlefield' && card.controller === player.key && isColossalDreadmaw(card))
+    if (dreadmaw) notes.push({ id: 'colossal', key: player.key, name: player.name, ifWinner: true })
+  }
+  return notes
+}
+
+/** After every table action. One pass over the cards. */
+export function noteBoard(table: { cards: Map<string, BoardCard>, players: readonly BoardSeat[], stats?: Parameters<typeof noteTableUnlock>[0]['stats'] }) {
+  for (const { id, player } of boardUnlocksOf(table)) noteTableUnlock(table, id, player)
+}

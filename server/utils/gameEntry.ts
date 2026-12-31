@@ -4,6 +4,7 @@ import type { IPendingGamePlayer } from '../models/PendingGame'
 import { fetchArchidektDeck } from './archidekt'
 import { loadDecklistsByPlayer } from './decklists'
 import { nextGameId } from './gameIds'
+import { awardRecordedGame } from './gameUnlocks'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { normalizeGameComment } from '~/utils/gameComments'
 import { MAX_RECORDED_PLAYERS, MIN_RECORDED_PLAYERS } from '~/utils/play'
@@ -116,7 +117,7 @@ export async function saveGameEntry(entry: GameEntry, claim?: (session: ClientSe
   const players = await withDecklists(entry.players)
   for (let attempt = 0; ; attempt++) {
     try {
-      return await mongoose.connection.transaction(async (session) => {
+      const gameId = await mongoose.connection.transaction(async (session) => {
         await claim?.(session)
         const gameId = await nextGameId(session)
         await Game.create([{
@@ -127,6 +128,9 @@ export async function saveGameEntry(entry: GameEntry, claim?: (session: ClientSe
         }], { session })
         return gameId
       })
+      // Recorded: what the game brings in unlocks (server/utils/gameUnlocks).
+      awardRecordedGame(gameId)
+      return gameId
     } catch (error) {
       // Another game took the ID meanwhile: try the next one.
       if ((error as { code?: number }).code !== 11000 || attempt === 4) throw error

@@ -90,6 +90,8 @@ export interface IPlayer extends Document {
   dormantSince?: Date | null
   // Missives allowed as push notifications, by category; ones not chosen yet are missing (see utils/missives).
   pushPreferences?: Record<string, boolean>
+  // An unlock they own (utils/unlocks), shown instead of their portrait; missing: their portrait.
+  playerIcon?: string
   createdAt: Date
   updatedAt: Date
 }
@@ -160,6 +162,7 @@ const PlayerSchema = new Schema<IPlayer>(
     dormant: { type: Boolean, default: false },
     dormantSince: { type: Date, default: null },
     pushPreferences: { type: Schema.Types.Mixed, default: undefined },
+    playerIcon: { type: String },
     initialSet: {
       type: new Schema<IPlayerInitialSet>({
         set: { type: String, default: '' },

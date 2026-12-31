@@ -822,6 +822,8 @@ const leagueSettings = computed(() => getResolvedLeagueSettings())
 const { settings: reactiveLeagueSettings } = useLeagueSettings()
 const leagueSeasons = computed(() => buildLeagueSeasonRanges(reactiveLeagueSettings.value.seasons))
 const playerId = computed(() => route.params.playerId as string)
+// Every other player's profile in one session (unlock ALWAYS WATCHING, composables/useSauron).
+useSauron(() => playerId.value)
 // The internal name from the URL: the key for every request on this page.
 const displayPlayerName = computed(() => formatPlayerName(playerId.value))
 // What people read.
@@ -830,15 +832,8 @@ const { user, isAdmin, ensureSession } = useAuth()
 
 await ensureSession()
 
-const playerPortraitModules = import.meta.glob('../../assets/img/*.webp', { eager: true, import: 'default' })
-const playerPortraits = Object.fromEntries(
-  Object.entries(playerPortraitModules).map(([path, url]) => {
-    const fileName = path.split('/').pop() ?? ''
-    const key = fileName.replace(/\.webp$/i, '').toLowerCase()
-    return [key, url as string]
-  }),
-)
-const playerPortraitUrl = computed(() => playerPortraits[playerId.value.toLowerCase()] ?? '')
+const { portraitOf } = usePlayerIcons()
+const playerPortraitUrl = computed(() => portraitOf(playerId.value) ?? '')
 const ratingSidebarOpen = ref(false)
 const detailSidebarMode = ref<'rating' | 'compare'>('rating')
 

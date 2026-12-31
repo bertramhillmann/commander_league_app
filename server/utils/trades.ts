@@ -3,6 +3,7 @@ import type { H3Event } from 'h3'
 import { Cardpool } from '../models/Cardpool'
 import { Decklist } from '../models/Decklist'
 import { Trade, type ITrade, type TradeEvent, type TradeEventKind } from '../models/Trade'
+import { noteTradeCompleted } from './tradeUnlocks'
 import { getPlayerSession } from './playerAuth'
 import { normalizeStoredCards } from './cardpoolCards'
 import { findOneWayTradesToday, findPaperHalf, giverField, joinPaperHalf, matchPaperCards } from './paperTrades'
@@ -206,7 +207,7 @@ export async function sendPaperTrade(
 ) {
   const session = await mongoose.startSession()
   try {
-    return await session.withTransaction(async () => {
+    const sent = await session.withTransaction(async () => {
       const [giverSide, receiverSide] = await Promise.all([
         loadSide(giver.name, giver.nameKey, session),
         loadSide(receiver.name, receiver.nameKey, session),
@@ -263,6 +264,8 @@ export async function sendPaperTrade(
       }], { session })
       return { trade: created!.toObject(), matched: false }
     })
+    noteTradeCompleted()
+    return sent
   } finally {
     await session.endSession()
   }
@@ -295,7 +298,9 @@ export async function settleTrade(tradeId: unknown, actor: { name: string, nameK
 
   const session = await mongoose.startSession()
   try {
-    return await session.withTransaction(() => settleReadyTrade(tradeId, actor, earned, session))
+    const settled = await session.withTransaction(() => settleReadyTrade(tradeId, actor, earned, session))
+    if (settled) noteTradeCompleted()
+    return settled
   } finally {
     await session.endSession()
   }

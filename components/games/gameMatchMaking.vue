@@ -33,11 +33,8 @@ const openFor = (id: string) => {
 }
 const { presenceOf, isReachable } = usePlayerPresence()
 
-const portraitModules = import.meta.glob('../../assets/img/*.webp', { eager: true, import: 'default' }) as Record<string, string>
-const portraits = Object.fromEntries(
-  Object.entries(portraitModules).map(([path, url]) => [path.split('/').pop()?.replace(/\.webp$/i, '').toLowerCase() ?? '', url]),
-)
-const getPortrait = (name: string) => portraits[name.toLowerCase()] ?? null
+const { portraitOf } = usePlayerIcons()
+const getPortrait = (name: string) => portraitOf(name)
 const initials = (name: string) => displayName(name).slice(0, 2).toUpperCase()
 // Partners are joined with " / "; the first one stands for the seat.
 const leadCommander = (commander: string) => commander.split(' / ')[0] ?? ''

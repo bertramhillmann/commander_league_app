@@ -10,6 +10,7 @@ import { formatPlayerName } from '~/utils/playerNames'
 import { assertStandardSet } from '../../utils/standardSetRestriction'
 import { resolveLoosterCost } from '../../utils/loosterCost'
 import { saveLoosterPullValue } from '../../utils/loosterValues'
+import { checkTrekBoosters } from '../../utils/trek'
 
 type PurchaseImportEntry = {
   player?: string
@@ -107,6 +108,9 @@ export default defineEventHandler(async (event) => {
 
     importedCount += 1
   }
+
+  // A Star Trek booster among them may unlock trek_1 (server/utils/trek).
+  if (entries.some((entry) => /^trk$/i.test(String(entry.set ?? '').trim()))) void checkTrekBoosters()
 
   return {
     ok: true,

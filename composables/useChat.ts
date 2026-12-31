@@ -3,7 +3,9 @@ import { normalizeChatText, type ChatFailure, type ChatMessage } from '~/utils/c
 import type { QuickTradeStatus } from '~/utils/quickTrade'
 import { adminTaskKey, type AdminTask } from '~/utils/adminTasks'
 import type { ChatNote } from '~/utils/chatNotes'
-import { FBLTHP, fblthpReply } from '~/utils/fblthp'
+import { FBLTHP, fblthpGreeting, fblthpReply } from '~/utils/fblthp'
+import { TOM, TOM_DECLINED, TOM_GONE, TOM_REQUEST_LINES, TOM_THANKS, tomGreeting, tomReply } from '~/utils/tom'
+import { befriendTom, tomState } from '~/composables/useUnlocks'
 
 /**
  * Chats with other players. The server only passes messages on (server/utils/chat): what was
@@ -14,7 +16,9 @@ import { FBLTHP, fblthpReply } from '~/utils/fblthp'
  * state: only on your own messages, until they arrived. lost: there was no connection.
  * note: not a message but the answer to a command, which only this browser has.
  */
-export type StoredChatMessage = ChatMessage & { state?: 'sending' | 'lost' | ChatFailure, note?: ChatNote }
+export type StoredChatMessage = ChatMessage & { state?: 'sending' | 'lost' | ChatFailure, note?: ChatNote, friend?: FriendRequest }
+/** Tom's friend request (utils/tom), a card in his chat. gone: it came too late, he has moved on. */
+export type FriendRequest = { status: 'open' | 'accepted' | 'declined' | 'gone' }
 /** Messages by the other player's key, oldest first. */
 type Conversations = Record<string, StoredChatMessage[]>
 type ChatTab = { key: string, name: string }
@@ -22,6 +26,7 @@ type ChatTab = { key: string, name: string }
 const MAX_KEPT = 300
 const RECEIPT_MS = 10_000
 const FBLTHP_REPLY_MS = 700
+const TOM_REPLY_MS = 900
 
 // One chat window for the app. Filled in the browser only.
 const chat = {
@@ -80,18 +85,58 @@ const setState = (key: string, id: string, state: StoredChatMessage['state']) =>
 
 const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`
 
-/** Writes a message of Fblthp's (utils/fblthp) into his chat. A greeting takes the place of one nobody answered. */
-export function fblthpSays(text: string, greeting = false) {
+/** Who is no player but writes back in the browser: Fblthp (utils/fblthp) and Tom (utils/tom). */
+type Partner = { key: string, name: string }
+const isPartner = (key: string) => key === FBLTHP.key || key === TOM.key
+
+/** Writes a message of such a partner's into their chat. A greeting takes the place of one nobody answered. */
+function partnerSays(partner: Partner, text: string, greeting = false, extra: Partial<StoredChatMessage> = {}) {
   const isGreeting = (message?: StoredChatMessage) => Boolean(message?.id.startsWith('greeting-'))
-  update(FBLTHP.key, list => [...(greeting && isGreeting(list.at(-1)) ? list.slice(0, -1) : list), {
-    id: `${greeting ? 'greeting-' : ''}${newId()}`, from: FBLTHP.key, to: owner, fromName: FBLTHP.name, text, sentAt: new Date().toISOString(),
+  update(partner.key, list => [...(greeting && isGreeting(list.at(-1)) ? list.slice(0, -1) : list), {
+    id: `${greeting ? 'greeting-' : ''}${newId()}`, from: partner.key, to: owner, fromName: partner.name, text, sentAt: new Date().toISOString(), ...extra,
   }])
+}
+
+/** Writes a message of Fblthp's (utils/fblthp) into his chat. */
+export const fblthpSays = (text: string, greeting = false) => partnerSays(FBLTHP, text, greeting)
+/** Writes a message of Tom's (utils/tom) into his chat. */
+export const tomSays = (text: string, greeting = false) => partnerSays(TOM, text, greeting)
+
+/** Who keeps the player company when nobody else does: Tom once he is their friend, else Fblthp. */
+export const systemPartner = (): Partner => (tomState() === 'friend' ? TOM : FBLTHP)
+
+/** Tom answers his host (not yet his friend): with a friend request, which takes the place of an open one. */
+function tomAsksForFriendship() {
+  const asked = chat.conversations.value[TOM.key]?.some(message => message.friend)
+  const line = TOM_REQUEST_LINES[asked ? 2 : Math.floor(Math.random() * 2)]!
+  update(TOM.key, list => list.filter(message => message.friend?.status !== 'open'))
+  tomSays(line)
+  partnerSays(TOM, `${TOM.name} wants to be your friend`, false, { id: `friend-${newId()}`, friend: { status: 'open' } })
+}
+
+/**
+ * The player answered Tom's friend request `id`. Accepting unlocks him (POST /api/unlocks/tom).
+ * Returns a problem to show, or '' once it is answered.
+ */
+export async function answerFriendRequest(id: string, accept: boolean) {
+  const settle = (status: FriendRequest['status']) =>
+    update(TOM.key, list => list.map(message => (message.id === id && message.friend ? { ...message, friend: { status } } : message)))
+  if (!accept) {
+    settle('declined')
+    setTimeout(() => tomSays(TOM_DECLINED), TOM_REPLY_MS)
+    return ''
+  }
+  const result = await befriendTom()
+  if (result === 'error') return 'Could not reach Tom. Try again.'
+  settle(result === 'friend' ? 'accepted' : 'gone')
+  setTimeout(() => tomSays(result === 'friend' ? TOM_THANKS : TOM_GONE), TOM_REPLY_MS)
+  return ''
 }
 
 /** The player this browser keeps the newest messages with, if any. */
 function latestChat(): ChatTab | undefined {
   const [latest] = Object.entries(chat.conversations.value)
-    .filter(([key, messages]) => key !== FBLTHP.key && messages.length)
+    .filter(([key, messages]) => !isPartner(key) && messages.length)
     .sort(([, left], [, right]) => Date.parse(right.at(-1)!.sentAt) - Date.parse(left.at(-1)!.sentAt))
   if (!latest) return undefined
   const [key, messages] = latest
@@ -254,21 +299,23 @@ export function useChat() {
 
   /**
    * Opens the window as it was when it was closed. If it was not closed this session, with the
-   * latest chat kept in this browser, or else with Fblthp, who says `greeting`. `alone` (no other
-   * player is online): always with Fblthp, next to the chats of the closed window. False if it is open.
+   * latest chat kept in this browser, or else with Fblthp (Tom, once he is their friend), who
+   * greets `player` (their shown name). `alone` (no other player is online): always with him,
+   * next to the chats of the closed window. False if it is open.
    */
-  function reopen(greeting: string, alone: boolean) {
+  function reopen(player: string, alone: boolean) {
     if (!owner || open.value) return false
     const last = chat.closed.value
+    const partner = systemPartner()
     if (last) tabs.value = last.tabs
     if (last && !alone) {
       activate(last.active)
     } else {
-      const { key, name } = (alone ? undefined : latestChat()) ?? FBLTHP
+      const { key, name } = (alone ? undefined : latestChat()) ?? partner
       addTab(key, name)
       activate(key)
     }
-    if (active.value === FBLTHP.key) fblthpSays(greeting, true)
+    if (active.value === partner.key) partnerSays(partner, (partner === TOM ? tomGreeting : fblthpGreeting)(player, alone), true)
     open.value = true
     focusRequests.value++
     return true
@@ -287,6 +334,18 @@ export function useChat() {
         if (owner !== player) return
         fblthpSays(fblthpReply(chat.conversations.value[to]?.findLast(entry => entry.from === to)?.text))
       }, FBLTHP_REPLY_MS)
+      return true
+    }
+    if (to === TOM.key) {
+      const player = owner
+      update(to, list => [...list, message])
+      setTimeout(() => {
+        if (owner !== player) return
+        const tom = tomState()
+        if (tom === 'friend') tomSays(tomReply(chat.conversations.value[to]?.findLast(entry => entry.from === to)?.text))
+        else if (tom === 'host') tomAsksForFriendship()
+        else tomSays(TOM_GONE)
+      }, TOM_REPLY_MS)
       return true
     }
     update(to, list => [...list, { ...message, state: 'sending' }])

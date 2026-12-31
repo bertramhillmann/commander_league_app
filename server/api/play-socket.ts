@@ -14,6 +14,11 @@ import { authenticateRealtimeMessage, authorizeRealtime, clearRealtimeAuthTimer,
 import { isAdminUser } from '../utils/playerAuth'
 import { pushInvitation } from '../utils/push'
 import { notifyOpenLobby } from '../utils/openLobbyAlerts'
+import { noticeActivePlayer } from '../utils/tom'
+import { noticeEarlyHour } from '../utils/earlyBird'
+import { noteAloneAtTable } from '../utils/travolta'
+import { forgetTableConnections, noteTableLeft, noteTableRejoined } from '../utils/noInternet'
+import { forgetSpectators, noteSpectatorJoined, noteSpectatorLeft } from '../utils/jackson'
 import { checkFirstGameDeadline, firstGameDeadlineMessage } from '../utils/firstGameDeadline'
 import {
   CheckpointConflictError, PlayStateError, deletePlayCheckpoint, findRecordedPlayGame, insertPlayCheckpoint,
@@ -287,6 +292,8 @@ function broadcastTable(table: PlayTable) {
 // A table that ended, recorded or deleted, never comes back from memory or a stale list.
 function closeTable(id: string, event: PlayEvent) {
   finishedIds.add(id)
+  forgetTableConnections(id)
+  forgetSpectators(id)
   tables.delete(id)
   checkpoints.delete(id)
   for (const [key, recent] of recentTable) {
@@ -527,6 +534,10 @@ async function handlePod(state: PlayPeer, payload: Record<string, unknown>) {
   const fail = (message: string) => send(peer, { type: 'error', message })
   if (payload.type === 'presence') {
     state.active = payload.active === true
+    // Looking at the app: maybe the first player online tonight (Myspace Tom, server/utils/tom).
+    if (state.active) noticeActivePlayer(key, state.name)
+    // Up between 4 and 5 am (THAT'S INTERESTING..., server/utils/earlyBird).
+    if (state.active) noticeEarlyHour(key, state.name)
     publishPresence()
     send(peer, { type: 'pong' })
     return
@@ -730,6 +741,10 @@ async function admit(peer: Peer) {
     if (!spectator) recentTable.set(key, room.id)
     // Back at a table nobody had open: the time it stood empty is not part of anyone's turn.
     if (!spectator && ![...audienceOf(room).online].some(other => other !== key)) restartTurnClock(room)
+    // Back after dropping out of the running game (NO INTERNET, server/utils/noInternet).
+    if (!spectator) noteTableRejoined(room, key)
+    // Watching it (I'M JUST HERE FOR THE DRAMA, server/utils/jackson).
+    if (spectator) noteSpectatorJoined(room.id, key, name)
     // Everyone at the table sees who came back or who is watching now.
     broadcastTable(room)
     publishPresence()
@@ -798,6 +813,9 @@ export default defineWebSocketHandler({
     if (!table) return peer.close(1008, 'Table unavailable')
     if (payload.type === 'ping') {
       table.updatedAt = Date.now()
+      // A table keeps its own connection, without the lobby's presence (Myspace Tom, server/utils/tom).
+      if (!state.spectator) noticeActivePlayer(state.key, state.name)
+      noticeEarlyHour(state.key, state.name)
       return send(peer, { type: 'pong' })
     }
     if (pendingWrites.has(table.id)) return send(peer, { type: 'error', message: 'The table is saving. Try the action again in a moment.' })
@@ -849,6 +867,13 @@ export default defineWebSocketHandler({
     if (pod?.ready.get(state.key) === state) pod.ready.delete(state.key)
     const room = state.table ? tables.get(state.table) : undefined
     if (room) {
+      if (state.spectator) noteSpectatorLeft(room.id, state.key)
+      // Their last connection to the table: they dropped out (NO INTERNET, server/utils/noInternet).
+      if (!state.spectator && ![...peers.values()].some(other => other.table === room.id && other.key === state.key && !other.spectator)) {
+        noteTableLeft(room, state.key)
+      }
+      // Maybe one player is left alone at the table now (WHERE IS EVERYBODY?, server/utils/travolta).
+      noteAloneAtTable(room, audienceOf(room).online)
       broadcastTable(room)
       // A restart or a result waiting on a player who just left goes on without them: it goes
       // through if they were the last one, and otherwise waits on fewer players.

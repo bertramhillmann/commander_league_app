@@ -121,6 +121,8 @@ export async function importPlayDecks(picks: PodPick[]) {
         commander: isCommanderCard(card.name, commanderName),
         quantity: deckCardQuantity(card),
         foil: poolCard.foil,
+        // The printing the player owns, even when a skin shows another one.
+        set: poolCard.printing?.set,
       }
     })
     if (!entries.some(entry => entry.commander) || !entries.some(entry => !entry.commander)) {
@@ -159,10 +161,12 @@ export async function importPlayDecks(picks: PodPick[]) {
         commander: entry.commander,
         // The first copies are the owner's foil ones.
         ...(copy < entry.foil ? { foil: true } : {}),
+        ...(entry.set ? { set: entry.set.toLowerCase() } : {}),
         image: card?.image_uris?.normal ?? card?.card_faces?.[0]?.image_uris?.normal,
         backImage: card?.card_faces?.[1]?.image_uris?.normal,
         text: card?.oracle_text,
         typeLine: card?.type_line,
+        ...(card?.color_identity?.length ? { colorIdentity: card.color_identity } : {}),
         ...((card?.loyalty || loyalties.get(entry.identifier.name)) ? { loyalty: card?.loyalty || loyalties.get(entry.identifier.name) } : {}),
         // Older catalog entries have no token list; the table looks those up when a card is hovered.
         ...(card?.all_parts ? { tokens: card.all_parts.slice(0, 12) } : {}),

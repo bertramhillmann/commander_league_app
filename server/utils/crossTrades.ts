@@ -7,6 +7,7 @@ import { Wantlist } from '../models/Wantlist'
 import { Trade } from '../models/Trade'
 import { Notification } from '../models/Notification'
 import { CrossTrade, type CrossTradeEventKind, type ICrossTrade, type ICrossTradeCard } from '../models/CrossTrade'
+import { noteTradeCompleted } from './tradeUnlocks'
 import { getPlayerSession } from './playerAuth'
 import { normalizeStoredCards } from './cardpoolCards'
 import { formatCardpoolDeck } from './decklists'
@@ -306,7 +307,7 @@ export async function settleCrossTradeNow(id: unknown, actor: { name: string, na
 
   const session = await mongoose.startSession()
   try {
-    return await session.withTransaction(async () => {
+    const settled = await session.withTransaction(async () => {
       const filter = { _id: id, status: 'open', 'participants.confirmed': { $ne: false } }
       const ready = await CrossTrade.findOne(filter).session(session).lean()
       if (!ready) return null
@@ -373,6 +374,8 @@ export async function settleCrossTradeNow(id: unknown, actor: { name: string, na
         },
       }, { new: true, session }).lean()
     })
+    if (settled) noteTradeCompleted()
+    return settled
   } finally {
     await session.endSession()
   }

@@ -31,10 +31,11 @@
         v-for="item in notifications.slice(0, MAX_SHOWN)"
         :key="item.id"
         class="notice"
-        :class="[`notice--${tone(item)}`, { 'notice--link': MISSIVE_PAGES[item.type] }]"
+        :class="[`notice--${tone(item)}`, { 'notice--link': MISSIVE_PAGES[item.type], 'notice--clippy': item.unlock === 'clippy' }]"
         @click="openPage(item)"
       >
-        <span class="notice__icon" aria-hidden="true"><span>{{ icon(item) }}</span></span>
+        <span v-if="unlockIcon(item)" class="notice__picture" aria-hidden="true"><img :src="unlockIcon(item)!" alt=""></span>
+        <span v-else class="notice__icon" aria-hidden="true"><span>{{ icon(item) }}</span></span>
         <div class="notice__body">
           <p class="notice__title">
             {{ withDisplayNames(item.title, item.players) }}
@@ -73,6 +74,7 @@
 <script setup lang="ts">
 import { MISSIVE_PAGES } from '~/utils/missives'
 import type { AppNotification } from '~/utils/realtime'
+import { isUnlockId } from '~/utils/unlocks'
 
 const { withDisplayNames } = usePlayerNames()
 
@@ -127,13 +129,20 @@ function tone(item: AppNotification) {
   if (item.type === 'date.reminder' || item.type === 'prize-pool.reminder' || item.type === 'game-night.reminder' || item.type === 'game-night.registered') return 'date'
   if (item.type === 'cardpool.reviewed' || item.type === 'game.reviewed') return /declined/i.test(item.title) ? 'muted' : 'done'
   if (item.type === 'looster.witness-requested') return 'admin'
+  if (item.type === 'foil.proof-requested') return 'admin'
   if (item.type === 'looster.witness-reviewed') return /declined/i.test(item.title) ? 'muted' : 'done'
   if (item.type === 'placement.changed') return /climbed/i.test(item.title) ? 'done' : 'muted'
   if (item.type === 'wantlist.gained') return 'done'
+  if (item.type === 'unlock.gained') return 'done'
   if (item.type === 'play.open-lobby') return 'announcement'
   if (/completed/i.test(item.title)) return 'done'
   if (/cancelled|taken out|withdrawn/i.test(item.title)) return 'muted'
   return 'trade'
+}
+
+/** An unlock's missive shows the icon it unlocked (utils/unlocks). */
+function unlockIcon(item: AppNotification) {
+  return item.type === 'unlock.gained' && isUnlockId(item.unlock) ? iconUrl(item.unlock) : null
 }
 
 function icon(item: AppNotification) {
@@ -148,10 +157,12 @@ function icon(item: AppNotification) {
   if (item.type === 'cardpool.reviewed' || item.type === 'game.reviewed') return /declined/i.test(item.title) ? '×' : '✓'
   if (item.type === 'game.submitted') return '?'
   if (item.type === 'looster.witness-requested') return '?'
+  if (item.type === 'foil.proof-requested') return '?'
   if (item.type === 'looster.witness-reviewed') return /declined/i.test(item.title) ? '×' : '✓'
   if (item.type === 'placement.changed') return /climbed/i.test(item.title) ? '▲' : '▼'
   if (item.type === 'discord.invited') return '✦'
   if (item.type === 'wantlist.gained') return '★'
+  if (item.type === 'unlock.gained') return '✧'
   if (item.type === 'play.open-lobby') return '⚔\uFE0E'
   if (/comment/i.test(item.title)) return '❝'
   if (/completed|confirmed|accepted/i.test(item.title)) return '✓'
@@ -347,8 +358,78 @@ $done-color: #8fbf73;
   }
 }
 
+// The icon an unlock brought, in place of the glyph.
+.notice__picture {
+  width: 30px;
+  height: 30px;
+  overflow: hidden;
+  border: 1px solid rgba($done-color, 0.6);
+  border-radius: 50%;
+
+  img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+}
+
 .notice__body {
   min-width: 0;
+}
+
+// Clippy turns up as he did in the office: a bigger paper clip beside a pale yellow speech bubble.
+.notice--clippy {
+  grid-template-columns: 56px minmax(0, 1fr) auto;
+  align-items: start;
+
+  .notice__picture {
+    width: 56px;
+    height: 56px;
+    border: 0;
+    border-radius: 0;
+
+    img {
+      object-fit: contain;
+    }
+  }
+
+  .notice__body {
+    position: relative;
+    padding: $spacing-2 $spacing-3;
+    border: 1px solid #000;
+    border-radius: 8px;
+    background: #ffffe1;
+    color: #000;
+
+    // The bubble's tail, pointing at Clippy.
+    &::before {
+      content: '';
+      position: absolute;
+      top: 18px;
+      left: -8px;
+      border: 8px solid transparent;
+      border-right-color: #000;
+      border-left: 0;
+    }
+
+    &::after {
+      content: '';
+      position: absolute;
+      top: 19px;
+      left: -6px;
+      border: 7px solid transparent;
+      border-right-color: #ffffe1;
+      border-left: 0;
+    }
+  }
+
+  .notice__title,
+  .notice__message,
+  .notice__time {
+    color: #000;
+    font-family: Tahoma, Verdana, $font-family-ui;
+  }
 }
 
 .notice__title {

@@ -22,6 +22,7 @@ import {
   type CardpoolCardRecord,
   type CardSource,
 } from '~/utils/cardpool'
+import { checkTrekBoosters } from './trek'
 
 // Cards a player adds by hand (scanner, pasted list) always say where they came
 // from: a Looster, an Event-Set (boosters of a league draft or sealed event, stored
@@ -288,6 +289,8 @@ async function addAllowedCards(playerName: string, cards: SourcedCard[], choice:
     if (finalized) {
       await Player.updateOne({ _id: player._id, 'initialSet.finalizedAt': null }, { $set: { 'initialSet.finalizedAt': new Date() } })
     }
+    // A Star Trek booster may unlock trek_1 (server/utils/trek).
+    if (/^trk$/i.test(display.set ?? '')) void checkTrekBoosters()
     return { added, initial: initialProgress(display, boostersAdded, finalized, overshoot.length) }
   }
 
@@ -301,6 +304,8 @@ async function addAllowedCards(playerName: string, cards: SourcedCard[], choice:
         'initialSet.finalizedAt': choice.finalize ? new Date() : null,
       },
     })
+    // A Star Trek booster may unlock trek_1 (server/utils/trek).
+    if (/^trk$/i.test(set ?? '')) void checkTrekBoosters()
   }
 
   return { added }

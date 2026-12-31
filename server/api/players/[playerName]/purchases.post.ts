@@ -16,6 +16,7 @@ import { notifyLoosterWitness, resolveLoosterWitness } from '../../../utils/loos
 import { saveLoosterPullValue } from '../../../utils/loosterValues'
 import { formatPlayerName } from '~/utils/playerNames'
 import { getShopItemByType, getStartedSeasonCount, isOnceOnlyShopCard, isShopReleased, shopReleaseMoment } from '~/utils/shopOptions'
+import { checkTrekBoosters } from '../../../utils/trek'
 
 type PurchaseBody = {
   name?: string
@@ -151,6 +152,8 @@ export default defineEventHandler(async (event) => {
     await syncPurchaseCards(playerName, purchaseId.toString(), cards, (name) => loosterCardPrinting(name, cardPrintings, set))
   }
   if (shopItem.purchaseType === 'looster' && cards.length > 0) await saveLoosterPullValue(purchaseId)
+  // A Star Trek booster may unlock trek_1 (server/utils/trek).
+  if (/^trk$/i.test(set ?? '')) void checkTrekBoosters()
 
   const player = await Player.findOne({ name: playerName }).lean()
   const cardpool = player?.nameKey ? await loadCardpoolCards(player.nameKey) : []

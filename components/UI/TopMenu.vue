@@ -11,9 +11,14 @@
     <!-- Desktop nav links -->
     <div class="top-menu__links">
       <!-- Players are in the widget at the right edge (UIPlayersWidget). -->
+      <template v-for="(item, index) in desktopItems" :key="item.to">
+      <!-- Now and then, a cake (THERE IS NO CAKE, composables/useCake). -->
+      <div v-if="index === slotIn(desktopItems.length)" class="top-menu__item">
+        <button type="button" class="top-menu__link top-menu__cake" aria-label="Cake" title="Cake" @click="eatCake">
+          <svg class="menu-icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="CAKE_ICON" /></svg>
+        </button>
+      </div>
       <div
-        v-for="item in desktopItems"
-        :key="item.to"
         class="top-menu__item"
         @pointerenter="onItemEnter($event, item)"
         @pointerleave="onItemLeave"
@@ -63,6 +68,7 @@
           </div>
         </Transition>
       </div>
+      </template>
     </div>
 
     <!-- Desktop auth -->
@@ -205,9 +211,17 @@
               </button>
             </div>
             <div class="drawer-pane__body">
+              <template v-for="(item, index) in navItems" :key="item.to">
+              <button
+                v-if="index === slotIn(navItems.length)"
+                type="button"
+                class="top-menu__drawer-link top-menu__cake"
+                @click="() => { eatCake(); menuOpen = false }"
+              >
+                <svg class="menu-icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="CAKE_ICON" /></svg>
+                <span>Cake</span>
+              </button>
               <NuxtLink
-                v-for="item in navItems"
-                :key="item.to"
                 :to="item.to"
                 class="top-menu__drawer-link"
                 :class="{ 'top-menu__drawer-link--active': isActive(item), 'top-menu__play': item.to === '/play' }"
@@ -233,6 +247,7 @@
                   :title="witnessLabel"
                 >{{ witnessCount }}</span>
               </NuxtLink>
+              </template>
               <template v-if="!user">
                 <div class="top-menu__drawer-divider" />
                 <button type="button" class="top-menu__drawer-logout" @click="() => { signOut(); menuOpen = false }">
@@ -281,13 +296,9 @@ watch(() => route.fullPath, () => {
 // The page behind the open drawer stays put.
 useScrollLock(menuOpen)
 
-const playerImages = import.meta.glob('../../assets/img/*.webp', { eager: true, import: 'default' }) as Record<string, string>
+const { portraitOf } = usePlayerIcons()
 
-const userImageUrl = computed(() => {
-  if (!user.value) return null
-  const key = `../../assets/img/${user.value.toLowerCase()}.webp`
-  return playerImages[key] ?? null
-})
+const userImageUrl = computed(() => (user.value ? portraitOf(user.value) : null))
 
 interface NavItem {
   label: string
@@ -319,6 +330,9 @@ const adminItem: NavItem = {
 }
 
 const navItems = computed(() => (isAdmin.value ? [...items, adminItem] : items))
+
+// THERE IS NO CAKE: on 1 page load in 200, a cake between the entries (composables/useCake).
+const { slotIn, eat: eatCake } = useCake()
 
 // Open trades the player takes part in, as a small count next to "Trades";
 // beside it, in red, completed trades whose cards they still have to hand over.
@@ -802,6 +816,14 @@ async function signOut() {
   }
 }
 
+// The cake (composables/useCake): a menu entry like the others, as a button.
+.top-menu__cake {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
 // Dropdown below a link, styled like the player menu's panel. It touches the link,
 // so the pointer can move into it without leaving the entry.
 .top-menu__submenu {
@@ -1146,6 +1168,11 @@ $lp-light: #c0a2fb;
       border-left-color: $color-primary-light;
       background: rgba($color-primary, 0.14);
     }
+  }
+
+  .top-menu__drawer-link.top-menu__cake {
+    width: 100%;
+    text-align: left;
   }
 
   .top-menu__drawer-divider {

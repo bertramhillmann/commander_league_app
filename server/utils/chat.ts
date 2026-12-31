@@ -1,5 +1,6 @@
 import type { Peer } from 'crossws'
 import { isPlayerConnected, publishToPlayer, sendRealtime } from './realtime'
+import { noteChatText } from './mellon'
 import { normalizeChatText, type ChatFailure, type ChatMessage } from '~/utils/chat'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 
@@ -42,6 +43,8 @@ export function relayChat(peer: Peer, payload: { id?: unknown, to?: unknown, tex
   const to = typeof payload.to === 'string' ? normalizeDeckIdentityKey(payload.to) : ''
   const text = normalizeChatText(payload.text)
   if (!id || !text || !to || to === from) return
+  // Said the word (SPEAK FRIEND AND ENTER, server/utils/mellon), whether it gets through or not.
+  noteChatText({ name: peer.context.playerName as string, nameKey: from }, text)
 
   const reason = chatObstacle(from, to)
   if (reason) return sendRealtime(peer, { version: 1, type: 'chat.failed', data: { id, to, reason } })

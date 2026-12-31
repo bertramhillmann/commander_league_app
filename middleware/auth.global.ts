@@ -14,7 +14,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
 
   if (!user) return isPublic ? undefined : navigateTo('/login')
 
-  await usePlayerNames().ensureLoaded()
+  await Promise.all([usePlayerNames().ensureLoaded(), usePlayerIcons().ensureLoaded()])
 
   // A temporary password from an admin has to be replaced before anything else.
   if (mustChangePassword.value && !isPublic && to.path !== '/account') return navigateTo('/account')

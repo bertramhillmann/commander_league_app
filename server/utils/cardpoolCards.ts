@@ -29,12 +29,14 @@ export function normalizeStoredCards(cards: unknown): CardpoolCardRecord[] {
     const printing = normalizePrinting(card.printing)
     const purchaseId = typeof card.purchaseId === 'string' && card.purchaseId ? card.purchaseId : undefined
     const source = CARD_SOURCES.includes(card.source) ? card.source as CardSource : undefined
+    const foilAt = card.foil === true && card.foilAt ? new Date(card.foilAt) : undefined
     return [{
       name: formatCardName(card.name),
       ...(printing ? { printing } : {}),
       ...(source ? { source } : {}),
       ...(card.irregular === true ? { irregular: true } : {}),
       ...(card.foil === true ? { foil: true } : {}),
+      ...(foilAt && !Number.isNaN(foilAt.getTime()) ? { foilAt } : {}),
       ...(purchaseId ? { purchaseId } : {}),
       ...(purchaseId && card.claimed === true ? { claimed: true } : {}),
     }]

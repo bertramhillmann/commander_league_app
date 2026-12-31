@@ -42,6 +42,7 @@ const COMMANDS = [
   { name: 'admin', hint: 'Open admin work', admin: true },
   { name: 'player', hint: 'How the other player stands', admin: true },
   { name: 'approve', hint: 'Decide what the other player waits for', admin: true },
+  { name: 'foils', hint: 'All foils by the date they were marked, to ask players for proof', admin: true },
   { name: 'announce', hint: 'Sends a missive to every player', usage: '@announce: Your text', admin: true },
 ] as const satisfies readonly ChatCommand[]
 

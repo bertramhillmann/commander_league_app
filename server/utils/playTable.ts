@@ -8,11 +8,20 @@ import {
 import { commanderIdentityName } from '../../utils/deckLinks'
 import { normalizeGameComment } from '../../utils/gameComments'
 import { formatPlayerName } from '../../utils/playerNames'
-import { beforeAction, finalTally, tallyAction, tallyChanges, tallyCommanderRemoval, type PlayerTally, type TallyState } from './playTally'
+import { beforeAction, finalTally, tallyAction, tallyChanges, tallyCommanderEntry, tallyCommanderRemoval, tallyCommanderReturn, tallyLandTap, type PlayerTally, type TallyState } from './playTally'
 import { knownTokenFace } from './playTokens'
+import { noteOwnCommanderDamage } from './brute'
+import { noteCommanderDamage } from './sniper'
+import { noteBoard } from './boardUnlocks'
+import { noteCommanderMove } from './rick'
+import { noteReanimation } from './liliana'
+import { noteSpellMove } from './chandra'
+import { noteCommanderExile } from './karn'
+import { noteScried } from './aminatou'
+import type { TableUnlockNote } from './tableUnlocks'
 
 export type TablePrefs = { playmat: string, tapLeft: boolean, manualLands: boolean, sleeve?: TableSleeve }
-export type ImportedCard = Pick<TableCard, 'name' | 'image' | 'backImage' | 'text' | 'typeLine' | 'tokens' | 'commander' | 'foil' | 'loyalty'> & { name: string }
+export type ImportedCard = Pick<TableCard, 'name' | 'image' | 'backImage' | 'text' | 'typeLine' | 'tokens' | 'commander' | 'foil' | 'loyalty' | 'set' | 'colorIdentity'> & { name: string }
 export type LiveCard = TableCard & { name: string }
 type Seat = Omit<TablePlayer, 'handCount' | 'libraryCount'> & {
   commanderName: string
@@ -57,6 +66,8 @@ export type TableStats = {
   commanders: Record<string, CommanderClock>
   // Turns, life, spells and more per player (server/utils/playTally). Older tables have none.
   tally?: TallyState
+  // Unlocks players earned during this game, handed out once it is recorded (server/utils/tableUnlocks).
+  unlocks?: TableUnlockNote[]
 }
 
 export type PlayTable = {
@@ -297,6 +308,7 @@ function trackStats(table: PlayTable, now = Date.now()) {
     const clock = stats.commanders[card.id] ??= { zone, since: stats.playedMs, ms: {} }
     if (clock.zone) clock.ms[clock.zone] = (clock.ms[clock.zone] ?? 0) + Math.max(0, stats.playedMs - clock.since)
     if (clock.zone === 'battlefield' && zone && zone !== 'battlefield') tallyCommanderRemoval(table, card.owner)
+    if (zone === 'battlefield' && clock.zone !== 'battlefield') tallyCommanderEntry(table, card.owner)
     clock.zone = zone
     clock.since = stats.playedMs
   }
@@ -759,6 +771,7 @@ function moveCard(table: PlayTable, actor: Seat, card: LiveCard, action: Record<
   const field = table.players.find(player => player.key === action.controller && !player.conceded)
   if (zone === 'battlefield' && action.controller !== undefined && !field) return false
   const staysOnField = zone === 'battlefield' && card.zone === 'battlefield'
+  const castsBefore = card.casts ?? 0
   // Casting a commander from the command zone raises its tax by 2 the next time.
   if (card.commander && card.zone === 'command' && (zone === 'stack' || zone === 'battlefield')) {
     card.casts = Math.min(99, (card.casts ?? 0) + 1)
@@ -779,6 +792,20 @@ function moveCard(table: PlayTable, actor: Seat, card: LiveCard, action: Record<
   // A card on the battlefield sits on the battlefield it was dropped on; its owner can still move it.
   card.controller = zone === 'battlefield' ? field?.key ?? actor.key : zone === 'stack' ? actor.key : owner.key
   card.zone = zone
+  // A commander cast for 8 tax or more that reaches the battlefield may unlock rick (server/utils/rick).
+  noteCommanderMove({ table, card, from, to: zone, castsBefore, owner })
+  // A creature from your own graveyard onto the battlefield counts towards LILIANA VESS (server/utils/liliana).
+  noteReanimation(table, actor, card, from, zone)
+  // A red instant or sorcery cast from hand that reaches the graveyard counts towards CHANDRA NALAAR (server/utils/chandra).
+  noteSpellMove(table, card, from, zone)
+  // Your own commander into exile, by your own hand, may unlock KARN (server/utils/karn).
+  noteCommanderExile(table, actor, card, from, zone)
+  // Counted for THE IMMORTAL, saved with the game (server/utils/gameUnlocks).
+  if (zone === 'command' && from !== 'command' && card.commander && !card.token) tallyCommanderReturn(table, card.owner)
+  if (zone === 'look' && from !== 'look') {
+    const owner = table.players.find(player => player.key === card.owner)
+    if (owner) noteScried(table, owner, [card.id])
+  }
   if (!staysOnField) enterWithLoyalty(card)
   card.x = zone === 'battlefield' ? percent(action.x, FIELD_MAX_X) : undefined
   card.y = zone === 'battlefield' ? percent(action.y, FIELD_MAX_Y) : undefined
@@ -878,6 +905,8 @@ export function applyTableAction(table: PlayTable, actorKey: string, payload: un
     trackStats(table)
     // Counted for the game's statistics while it runs (server/utils/playTally).
     if (seat && before && table.stats?.endedAt === undefined) tallyAction(table, seat, payload, before)
+    // What is on the board may bring unlocks once the game is recorded (server/utils/boardUnlocks).
+    noteBoard(table)
   }
   return applied
 }
@@ -902,6 +931,8 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
       if (seat.bottomRemaining || !seat.library.length || typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > 100) return false
       // Scry and surveil take cards to the private scry zone, top card first.
       const taken = draw(table, seat, count, 'look')
+      // Different cards in the scry zone count towards THE FATE SHIFTER (server/utils/aminatou).
+      noteScried(table, seat, taken.map(card => card.id))
       const look: LookResult = { mode: action.mode === 'surveil' ? 'surveil' : 'scry', count: taken.length, top: 0, bottom: 0, hand: 0, yard: [], other: [] }
       addLog(table, seat, renderLook(look), `look:${seat.key}`).look = look
       return true
@@ -1011,6 +1042,13 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
         player.damage[commander.id] = next
         player.life = Math.min(9999, Math.max(-9999, player.life - (next - previous)))
         logDamage(table, seat, player, commander, next - previous, next)
+        // A one-shot may unlock Sniper for the commander's owner (server/utils/sniper), 21 from
+        // your own commander "Et tu, Brute?" (server/utils/brute).
+        const owner = table.players.find(entry => entry.commanders.some(own => own.id === commander.id))
+        if (owner) {
+          noteCommanderDamage({ table, target: player.key, commander: commander.id, owner, previous, next })
+          noteOwnCommanderDamage({ table, target: player, owner: owner.key, previous, next })
+        }
       }
       return true
     }
@@ -1254,6 +1292,7 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
       if (action.type === 'tapMany') {
         if (card.zone !== 'battlefield' || typeof action.tapped !== 'boolean') continue
         changed = card.tapped !== action.tapped || changed
+        if (!card.tapped && action.tapped) tallyLandTap(table, card)
         card.tapped = action.tapped
       } else {
         changed = moveCard(table, seat, card, {
@@ -1314,6 +1353,7 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
   if (card.zone !== 'battlefield') return false
   if (action.type === 'tap') {
     card.tapped = !card.tapped
+    if (card.tapped) tallyLandTap(table, card)
     return true
   }
   if (action.type === 'counter' && typeof action.name === 'string' && validDelta(action.delta)) {

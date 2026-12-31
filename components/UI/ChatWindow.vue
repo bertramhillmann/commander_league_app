@@ -29,8 +29,9 @@
           @card="addCard"
           @decided="(decision, done) => markDecided(message.id, decision, done)"
         />
-        <div v-else class="chat__message" :class="{ 'chat__message--own': message.from !== active, 'chat__message--trade': message.trade || message.deck || message.reminders }">
-          <UIChatTrade v-if="message.trade" :message="message" :own="message.from !== active" :other-name="shownName" />
+        <div v-else class="chat__message" :class="{ 'chat__message--own': message.from !== active, 'chat__message--trade': message.trade || message.deck || message.reminders || message.friend }">
+          <UIChatFriendRequest v-if="message.friend" :message="message" />
+          <UIChatTrade v-else-if="message.trade" :message="message" :own="message.from !== active" :other-name="shownName" />
           <UIChatOffer v-else-if="message.deck || message.reminders" :message="message" :own="message.from !== active" :other-name="shownName" />
           <p v-else class="chat__text"><GamesGameCommentText :text="message.text" /></p>
           <p class="chat__meta">
@@ -56,7 +57,8 @@ import { mistypedCommand, parseChatCommand, unavailableCommand } from '~/utils/c
 import type { NoteDecision } from '~/utils/chatNotes'
 import { splitCardReferences } from '~/utils/cardpool'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
-import { FBLTHP, fblthpGreeting } from '~/utils/fblthp'
+import { FBLTHP } from '~/utils/fblthp'
+import { TOM } from '~/utils/tom'
 import { withQuickTradeCard, startsQuickTrade } from '~/utils/quickTrade'
 import type { StoredChatMessage } from '~/composables/useChat'
 
@@ -76,7 +78,13 @@ const field = ref<{ focus: (caret?: number) => void } | null>(null)
 // The league's spelling of the name, which portraits go by.
 const name = computed(() => standings.value.find(player => normalizeDeckIdentityKey(player.name) === active.value)?.name ?? activeTab.value?.name ?? '')
 const shownName = computed(() => displayName(name.value))
-const presence = computed(() => (active.value === FBLTHP.key ? 'online' : presenceOf(name.value)))
+const { tom } = useUnlocks()
+// Fblthp is always there; Tom while he waits for the player tonight, or as their friend.
+const presence = computed(() => {
+  if (active.value === FBLTHP.key) return 'online'
+  if (active.value === TOM.key) return tom.value ? 'online' : 'offline'
+  return presenceOf(name.value)
+})
 const position = computed(() => tabs.value.findIndex(tab => tab.key === active.value) + 1)
 const waiting = computed(() => Object.values(unread.value).reduce((sum, count) => sum + count, 0))
 
@@ -258,7 +266,7 @@ function onWindowKeydown(event: KeyboardEvent) {
   if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || usesEnter(event.target)) return
   // Neither clicks the focused control nor starts a new line in the text field.
   const alone = isAlone()
-  if (reopen(fblthpGreeting(displayName(user.value), alone), alone)) event.preventDefault()
+  if (reopen(displayName(user.value), alone)) event.preventDefault()
 }
 
 onMounted(() => {

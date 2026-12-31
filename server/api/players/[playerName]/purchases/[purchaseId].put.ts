@@ -8,6 +8,7 @@ import { assertStandardSet, standardSetsOnly } from '../../../../utils/standardS
 import { saveLoosterPullValue } from '../../../../utils/loosterValues'
 import { formatPlayerName } from '~/utils/playerNames'
 import { isLoosterPending } from '~/utils/loosterWitness'
+import { checkTrekBoosters } from '../../../../utils/trek'
 
 type PurchaseBody = {
   name?: string
@@ -87,6 +88,8 @@ export default defineEventHandler(async (event) => {
     await syncPurchaseCards(playerName, purchaseId, cards, (name) => loosterCardPrinting(name, cardPrintings, set))
   }
   await saveLoosterPullValue(purchaseId)
+  // Its set may only now be known: a Star Trek booster may unlock trek_1 (server/utils/trek).
+  if (/^trk$/i.test(set ?? '')) void checkTrekBoosters()
 
   return {
     ok: true,

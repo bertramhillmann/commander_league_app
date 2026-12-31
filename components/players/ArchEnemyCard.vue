@@ -44,17 +44,13 @@ const props = defineProps<{
   summary: ArchEnemySummary
 }>()
 
-const playerImages = import.meta.glob('../../assets/img/*.webp', { eager: true, import: 'default' }) as Record<string, string>
+const { portraitOf } = usePlayerIcons()
 
 const enemyLabel = computed(() =>
   props.summary.enemyName ? displayName(formatPlayerName(props.summary.enemyName)) : '',
 )
 
-const enemyImageUrl = computed(() => {
-  if (!props.summary.enemyName) return null
-  const key = `../../assets/img/${props.summary.enemyName.toLowerCase()}.webp`
-  return playerImages[key] ?? null
-})
+const enemyImageUrl = computed(() => (props.summary.enemyName ? portraitOf(props.summary.enemyName) : null))
 
 function formatMmr(value: number | null | undefined) {
   if (!Number.isFinite(value)) return '0'

@@ -12,6 +12,7 @@ export function formatNotification(doc: Omit<AppNotification, 'id' | 'createdAt'
     tradeId: doc.tradeId,
     ...(doc.type !== 'discord.invited' && doc.link ? { link: doc.link } : {}),
     ...(doc.players?.length ? { players: doc.players } : {}),
+    ...(doc.type === 'unlock.gained' && doc.unlock ? { unlock: doc.unlock } : {}),
     createdAt: doc.createdAt.toISOString(),
   }
 }

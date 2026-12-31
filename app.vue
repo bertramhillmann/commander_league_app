@@ -51,6 +51,10 @@ const { user } = useAuth()
 const { init, loaded, error } = useLeagueState()
 // Messages, trades and invitations show in the tab's title while the player is away.
 useTabAlertTitle()
+// The keys that open the browser's developer tools (unlock HACKERMAN).
+useHackerman()
+// Every page of the app, one after another (unlock SUB PAGE RAIDER).
+useSubPageRaider()
 
 // Pages with `definePageMeta({ standalone: true })` (the introduction) fill the screen on their own:
 // no bars, footer or chat, signed in or not.

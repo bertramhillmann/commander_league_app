@@ -3826,6 +3826,9 @@ onBeforeUnmount(() => {
 
 :is(.commander-table, .end-step) button.tbtn--primary {
   @include button-major(0.64rem, 0.16em);
+
+  // Keeps its red plate: the brown hover above is for the plain buttons.
+  &:hover:not(:disabled) { background: linear-gradient(180deg, #7a0b0b, #4a0606); }
 }
 
 // The keyboard shortcut after a button's label: lighter and quieter than the label itself.
@@ -4857,25 +4860,92 @@ kbd {
 
   &:disabled { opacity: 0.55; }
 
-  // Your turn: a glowing gold button that is hard to miss.
+  // Your turn: the red plate burns like the "Play a game" button, a smouldering glow
+  // and a tongue of fire running round the border.
   &.pass-turn--active {
     @include button-major(0.95rem, 0.16em);
+    position: relative;
     min-height: calc(var(--card-w) * 0.9);
     padding: 10px 18px;
-    animation: pass-glow 2.4s ease-in-out infinite;
+    border-color: rgba($color-primary-light, 0.55);
+    color: $color-accent-light;
+    animation: pass-smoulder 2.4s ease-in-out infinite;
+    // A layer of its own: the fire repaints every frame, the table around it should not.
+    will-change: transform;
+
+    &::before {
+      content: '';
+      position: absolute;
+      inset: -1px;
+      z-index: 2;
+      padding: 1px;
+      background: conic-gradient(
+        from var(--pass-flame-angle),
+        transparent 0deg,
+        transparent 160deg,
+        rgba($color-primary-dark, 0.6) 230deg,
+        rgba($color-primary, 0.9) 290deg,
+        $color-primary-light 330deg,
+        #f48034 352deg,
+        transparent 360deg
+      );
+      -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+      -webkit-mask-composite: xor;
+      mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+      animation: pass-flame 2.6s linear infinite;
+      pointer-events: none;
+    }
+
+    .pass-turn__label,
+    small {
+      position: relative;
+      z-index: 1;
+      text-shadow: 0 0 6px rgba(0, 0, 0, 0.8);
+    }
 
     small { color: inherit; }
+
+    // Like the other red buttons, brighter (the plate is restated over the table's brown
+    // hover), with the hot orange edge of "Play a game".
+    &:hover:not(:disabled),
+    &:focus-visible {
+      border-color: #f48034;
+      background: linear-gradient(180deg, #7a0b0b, #4a0606);
+      color: $color-text;
+    }
   }
 }
 
-@keyframes pass-glow {
-  0%, 100% { box-shadow: 0 0 14px -2px rgba($color-accent, 0.45), 0 8px 18px -8px rgba(0, 0, 0, 0.9); }
-  50% { box-shadow: 0 0 28px 2px rgba($color-accent, 0.7), 0 8px 18px -8px rgba(0, 0, 0, 0.9); }
+@property --pass-flame-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
 }
 
-// Past the turn timer: the glow turns to a slow ember pulse.
+@keyframes pass-flame {
+  to { --pass-flame-angle: 360deg; }
+}
+
+@keyframes pass-smoulder {
+  0%, 100% {
+    box-shadow: inset 0 0 6px rgba($color-primary-light, 0.25), 0 0 8px rgba($color-primary, 0.35), 0 8px 18px -8px rgba(0, 0, 0, 0.9);
+  }
+  30% {
+    box-shadow: inset 0 0 12px rgba($color-primary-light, 0.45), 0 0 20px rgba($color-primary-light, 0.5), 0 8px 18px -8px rgba(0, 0, 0, 0.9);
+  }
+  45% {
+    box-shadow: inset 0 0 8px rgba($color-primary-light, 0.3), 0 0 10px rgba($color-primary, 0.4), 0 8px 18px -8px rgba(0, 0, 0, 0.9);
+  }
+  70% {
+    box-shadow: inset 0 0 14px rgba(#f48034, 0.35), 0 0 22px rgba($color-primary-light, 0.55), 0 8px 18px -8px rgba(0, 0, 0, 0.9);
+  }
+}
+
+// Past the turn timer: the forge flares, the glow pulses harder and the fire runs faster.
 .commander-table button.pass-turn.pass-turn--active.pass-turn--overtime {
   animation: pass-overtime 1.4s ease-in-out infinite;
+
+  &::before { animation-duration: 1.3s; }
 }
 
 @keyframes pass-overtime {
@@ -4884,7 +4954,8 @@ kbd {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .commander-table button.pass-turn.pass-turn--active { animation: none; }
+  .commander-table button.pass-turn.pass-turn--active,
+  .commander-table button.pass-turn.pass-turn--active::before { animation: none; }
 }
 
 // ── Emotes ──────────────────────────────────────────────────────────────────

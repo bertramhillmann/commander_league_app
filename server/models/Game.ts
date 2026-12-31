@@ -47,6 +47,12 @@ export interface IGamePlayerPlayStats {
   searches?: number | null
   /** Times one of the player's commanders left the battlefield. */
   commanderRemovals?: number | null
+  /** The player's own turn in which one of their commanders first came onto the battlefield; null if none did. */
+  commanderTurn?: number | null
+  /** Lands the player tapped. */
+  landsTapped?: number | null
+  /** Times one of the player's commanders went back to the command zone. */
+  commanderReturns?: number | null
 }
 
 export interface IGamePlayStats {
@@ -126,6 +132,7 @@ const CommanderStatsSchema = new Schema<IGameCommanderStats>(
 const TALLY_FIELDS = [
   'mulligans', 'turnsTaken', 'turnMs', 'longestTurnMs', 'lifeLost', 'lifeGained', 'biggestHit', 'lowestLife',
   'spellsCast', 'landsPlayed', 'tokensCreated', 'cardsLooked', 'searches', 'commanderRemovals',
+  'commanderTurn', 'landsTapped', 'commanderReturns',
 ] as const
 
 const PlayerPlayStatsSchema = new Schema<IGamePlayerPlayStats>(

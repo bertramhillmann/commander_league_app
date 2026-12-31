@@ -14,12 +14,14 @@ export const MISSIVE_PAGES: Partial<Record<MissiveType, { path: string, label: s
   'prize-pool.reminder': { path: '/statistics', label: 'Open prize pool' },
   'looster.witness-requested': { path: '/shop', label: 'Open the shop to confirm' },
   'looster.witness-reviewed': { path: '/shop?view=history', label: 'Open shop history' },
+  'foil.proof-requested': { path: '/cardpool', label: 'Open your cardpool' },
   'placement.changed': { path: '/statistics', label: 'Open standings' },
   'game.submitted': { path: '/gameList', label: 'Review the game' },
   'game.reviewed': { path: '/gameList', label: 'Open games' },
   // The wantlist is a view inside the cardpool page (no URL of its own).
   'wantlist.gained': { path: '/cardpool', label: 'Open your cardpool' },
   'play.open-lobby': { path: '/play', label: 'Open Play' },
+  'unlock.gained': { path: '/account', label: 'Choose your player icon' },
 }
 
 /** Where a notification about a pod invitation leads. */
@@ -37,6 +39,7 @@ export const PUSH_CATEGORIES = [
   { id: 'admin', label: 'Admin notes', hint: 'Announcements and decisions about your cards, returns and paper games', byDefault: true },
   { id: 'loosters', label: 'Looster witnesses', hint: 'You are asked as a witness, or yours has answered', byDefault: true },
   { id: 'prizePool', label: 'Prize pool', hint: 'Reminders while you owe the prize pool', byDefault: true },
+  { id: 'unlocks', label: 'Unlocks', hint: 'You found something hidden in the league', byDefault: true },
   { id: 'adminWork', label: 'Admin log', hint: 'Cardpool changes, return requests and paper games that wait for an admin', byDefault: false, adminOnly: true },
 ] as const satisfies ReadonlyArray<{ id: string, label: string, hint: string, byDefault: boolean, adminOnly?: boolean }>
 
@@ -58,6 +61,7 @@ export const PUSH_CATEGORY_OF: Record<MissiveType, PushCategory> = {
   'shop.return-reviewed': 'admin',
   'looster.witness-requested': 'loosters',
   'looster.witness-reviewed': 'loosters',
+  'foil.proof-requested': 'admin',
   'prize-pool.reminder': 'prizePool',
   'admin.log': 'adminWork',
   'shop.return-requested': 'adminWork',
@@ -67,6 +71,7 @@ export const PUSH_CATEGORY_OF: Record<MissiveType, PushCategory> = {
   'cross-trade.created': 'trades',
   'cross-trade.updated': 'trades',
   'play.open-lobby': 'openLobbies',
+  'unlock.gained': 'unlocks',
 }
 
 /** The stored choices, with the default for every category the player has not touched. */

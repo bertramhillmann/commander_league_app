@@ -5,6 +5,7 @@ import { Settings } from '../models/Settings'
 import { toPublicSettings } from './leagueSettingsDocument'
 import type { LeagueComputationInput, RawLeagueGame, SavedCommanderTitle } from '~/utils/league/engine'
 import { getLeagueWindow, getResolvedLeagueSettings } from '~/utils/leagueSettings'
+import { leagueYearOf } from '~/utils/timeZone'
 
 /**
  * Which games the league counts and shows:
@@ -43,6 +44,19 @@ export function filterGamesToScope<T extends { date?: unknown }>(games: T[], sco
     if (!Number.isFinite(time)) return false
     return (startMs === null || time >= startMs) && (endMs === null || time <= endMs)
   })
+}
+
+/**
+ * Whether something that is not a game (a trade, an opened booster) happened in the league's
+ * time as the scope sees it: in demo mode, in the demo year (German time); otherwise inside the
+ * league window. Used by the unlocks, so that only what happens in the league counts.
+ */
+export function isInLeagueScope(value: unknown, scope: LeagueGameScope) {
+  if (value === null || value === undefined) return false
+  const time = new Date(value as string | number | Date).getTime()
+  if (!Number.isFinite(time)) return false
+  if (scope.kind === 'demo') return leagueYearOf(time) === scope.year
+  return (scope.startMs === null || time >= scope.startMs) && (scope.endMs === null || time <= scope.endMs)
 }
 
 /** What the browser replays the league from (composables/useLeagueState), for replaying it on the server. */

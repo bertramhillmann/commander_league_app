@@ -7,7 +7,7 @@
           <header class="admin-popup__head">
             <span class="admin-popup__badge">Admin</span>
             <h2 id="admin-popup-title" class="admin-popup__title">{{ ADMIN_TASK_TITLES[task.kind] }}</h2>
-            <span class="admin-popup__player">{{ displayName(task.player) }}</span>
+            <span v-if="'player' in task" class="admin-popup__player">{{ displayName(task.player) }}</span>
             <button type="button" class="admin-popup__close" aria-label="Close" @click="closeAdminTask">×</button>
           </header>
 
@@ -21,7 +21,7 @@
             <component :is="PANELS[task.kind]" v-else :key="adminTaskKey(task)" :task="task" @changed="onChanged" @done="onDone" />
           </div>
 
-          <footer class="admin-popup__foot">
+          <footer v-if="page" class="admin-popup__foot">
             <NuxtLink :to="page.path" :target="atTable ? '_blank' : undefined" class="admin-popup__link" @click="closeAdminTask">{{ page.label }} →</NuxtLink>
           </footer>
         </section>
@@ -34,6 +34,7 @@
 import type { Component } from 'vue'
 import { ADMIN_TASK_TITLES, adminTaskKey, adminTaskPage, type AdminTask, type AdminTaskKind } from '~/utils/adminTasks'
 import CardsTask from './tasks/CardsTask.vue'
+import FoilsTask from './tasks/FoilsTask.vue'
 import GameTask from './tasks/GameTask.vue'
 import LoosterTask from './tasks/LoosterTask.vue'
 import ReturnTask from './tasks/ReturnTask.vue'
@@ -49,6 +50,7 @@ const PANELS: Record<AdminTaskKind, Component> = {
   game: GameTask,
   ticket: TicketTask,
   looster: LoosterTask,
+  foils: FoilsTask,
 }
 
 const { isAdmin } = useAuth()
@@ -60,7 +62,7 @@ const route = useRoute()
 const atTable = computed(() => route.path.startsWith('/play/table/'))
 
 const task = computed(() => (isAdmin.value ? openedTask.value : null))
-const page = computed(() => (task.value ? adminTaskPage(task.value) : { path: '/', label: '' }))
+const page = computed(() => (task.value ? adminTaskPage(task.value) : null))
 
 const panel = ref<HTMLElement>()
 const closeButton = ref<HTMLButtonElement>()

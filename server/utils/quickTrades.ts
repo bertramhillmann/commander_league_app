@@ -1,6 +1,7 @@
 import mongoose from 'mongoose'
 import { QuickTrade, QUICK_TRADE_LIFETIME_S, type IQuickTrade } from '../models/QuickTrade'
 import { Trade } from '../models/Trade'
+import { noteTradeCompleted } from './tradeUnlocks'
 import { loadCardpoolWithDecks } from './decklists'
 import { loadEarnedLoosterPoints } from './loosterBalance'
 import { publishToPlayer } from './realtime'
@@ -72,7 +73,7 @@ export async function acceptQuickTrade(offer: StoredQuickTrade) {
   const earned = offer.offeredPoints || offer.requestedPoints ? await loadEarnedLoosterPoints() : new Map<string, number>()
   const session = await mongoose.startSession()
   try {
-    return await session.withTransaction(async () => {
+    const trade = await session.withTransaction(async () => {
       const tradeId = new mongoose.Types.ObjectId()
       const claimed = await QuickTrade.updateOne(
         { _id: offer._id, status: 'open' },
@@ -98,6 +99,8 @@ export async function acceptQuickTrade(offer: StoredQuickTrade) {
       await settleReadyTrade(tradeId, { name: offer.to, nameKey: offer.toKey }, earned, session)
       return await Trade.findById(tradeId).session(session).lean()
     })
+    if (trade) noteTradeCompleted()
+    return trade
   } finally {
     await session.endSession()
   }

@@ -18,7 +18,9 @@
         :aria-label="card.gameId ? `${card.title}: open the game` : undefined"
         @pointermove="tiltCard"
         @pointerleave="resetTilt"
-        @click="card.gameId && emit('open-game', card.gameId)"
+        @pointerenter="noteInteraction"
+        @focusin="noteInteraction"
+        @click="noteInteraction(); card.gameId && emit('open-game', card.gameId)"
         @keydown.enter="card.gameId && emit('open-game', card.gameId)"
       >
         <div class="tcard__tilt">
@@ -153,6 +155,15 @@ function barWidth(rate: number, seats: NonNullable<TableStatCard['seats']>) {
 // The article stays flat and is measured; only the card inside it turns. Styles are set on the
 // element itself, so moving the mouse does not re-render. The foil and glare follow the pointer
 // through --mx/--my.
+// The first player ever to touch one of these cards unlocks Data (server/utils/dataUnlock).
+// Told once per page; the server decides.
+let interactionNoted = false
+function noteInteraction() {
+  if (interactionNoted) return
+  interactionNoted = true
+  void $fetch('/api/unlocks/data', { method: 'POST' }).catch(() => { interactionNoted = false })
+}
+
 function tiltCard(event: PointerEvent) {
   if (event.pointerType !== 'mouse' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
   const frame = event.currentTarget as HTMLElement

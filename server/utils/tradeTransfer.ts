@@ -96,7 +96,7 @@ function moveCards(giver: TradeSideState, receiver: TradeSideState, cards: Trade
       name: pick.name,
       ...(printing ? { printing } : {}),
       ...(pick.irregular ? { source: 'irregular' as const, irregular: true } : {}),
-      ...(pick.foil ? { foil: true } : {}),
+      ...(pick.foil ? { foil: true, ...(pick.foilAt ? { foilAt: pick.foilAt } : {}) } : {}),
     })
 
     if (copies.length === 1) {

@@ -89,14 +89,14 @@ watch(active, async (isActive) => {
 
 // ── Who gets the cards ───────────────────────────────────────────────────────
 
-const portraits = import.meta.glob('../../assets/img/*.webp', { eager: true, import: 'default' }) as Record<string, string>
+const { portraitOf } = usePlayerIcons()
 
 const others = computed(() => [...standings.value]
   .filter((player) => normalizeDeckIdentityKey(player.name) !== normalizeDeckIdentityKey(user.value ?? ''))
   .sort((left, right) => left.rank - right.rank)
   .map((player) => ({
     player,
-    portrait: portraits[`../../assets/img/${player.name.toLowerCase()}.webp`] ?? null,
+    portrait: portraitOf(player.name),
     signal: null,
     topCommander: commanderStats.value.get(player.name)?.topCommander ?? null,
     averageMmr: commanderStats.value.get(player.name)?.averageMmr ?? { value: 0, estimated: false },

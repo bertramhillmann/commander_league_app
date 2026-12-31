@@ -5,6 +5,7 @@ import { lastGameGroups, rankGroups, versusGroups } from '~/utils/chatRecord'
 import { cardNameKey } from '~/utils/cardpool'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { FBLTHP, FBLTHP_REFUSALS } from '~/utils/fblthp'
+import { TOM, TOM_REFUSALS } from '~/utils/tom'
 import { parseGameNightCommand, registeredText } from '~/utils/gameNights'
 import { isLeagueOver } from '~/composables/usePlayerColorCoverage'
 import { buildGameStakes, type GameStakes } from '~/utils/league/stakes'
@@ -31,6 +32,7 @@ export function useChatCommands() {
   const { init, loaded, games, gameRecords, standings, players, commanders, isDormant } = useLeagueState()
   const { rawSettings, settings } = useLeagueSettings()
   const tablePod = useTablePod()
+  const { openAdminTask } = useAdminPopup()
 
   /** The groups of a private answer to a command in the chat with `other` (internal name). */
   async function answer(name: ParsedChatCommand['name'], other: string): Promise<Omit<ChatNote, 'command'>> {
@@ -164,14 +166,25 @@ export function useChatCommands() {
    */
   async function runChatCommand({ name, rest, error }: ParsedChatCommand, text: string, other: string): Promise<Outcome> {
     if (error) return { done: false, error }
-    const refusal = normalizeDeckIdentityKey(other) === FBLTHP.key && FBLTHP_REFUSALS[name]
+    const otherKey = normalizeDeckIdentityKey(other)
+    const refusal = otherKey === FBLTHP.key && FBLTHP_REFUSALS[name]
     if (refusal) {
       fblthpSays(refusal)
+      return { done: true }
+    }
+    const tomRefusal = otherKey === TOM.key && TOM_REFUSALS[name]
+    if (tomRefusal) {
+      tomSays(tomRefusal)
       return { done: true }
     }
     if (name === 'game') {
       const failure = startQuickGame(text)
       return { done: !failure, error: failure }
+    }
+    // A list too long for a note: it opens in the admin popup.
+    if (name === 'foils') {
+      openAdminTask({ kind: 'foils' })
+      return { done: true }
     }
     // Written into this chat, whichever is open by the time the answer is there.
     const write = noteWriter()
