@@ -123,7 +123,7 @@ function expectMoves(entries: ReadonlyArray<{ id: string, x?: number, y?: number
     const battlefield = move.zone === 'battlefield'
     next.set(entry.id, {
       zone: move.zone,
-      controller: battlefield ? move.controller ?? you.value : move.zone === 'stack' ? you.value : undefined,
+      controller: battlefield ? move.controller ?? you.value : move.zone === 'stack' || move.zone === 'highlight' ? you.value : undefined,
       x: battlefield ? entry.x : undefined,
       y: battlefield ? entry.y : undefined,
       faceDown: move.faceDown === true && ['battlefield', 'exile', 'stack'].includes(move.zone),
@@ -176,7 +176,12 @@ const cards = computed(() => {
   const moved: TableCard[] = []
   const place = (card: TableCard, move: PendingMove) => {
     // As on the table: a token lives on the battlefield or the stack, a stack entry only on the stack.
-    if (move.zone === 'library' || (card.token && (card.ability ? move.zone !== 'stack' : move.zone !== 'battlefield' && move.zone !== 'stack'))) return
+    if (move.zone === 'library' || (card.token && (card.ability ? move.zone !== 'stack' : move.zone !== 'battlefield' && move.zone !== 'stack' && move.zone !== 'highlight'))) return
+    // Held up in your highlight zone: as it is, only upright.
+    if (move.zone === 'highlight' && card.zone !== 'highlight') {
+      moved.push({ ...card, zone: 'highlight', controller: move.controller ?? card.owner, x: undefined, y: undefined, tapped: false })
+      return
+    }
     if (card.zone === 'battlefield' && move.zone === 'battlefield') {
       kept.push({ ...card, controller: move.controller ?? card.controller, x: move.x, y: move.y })
       return
@@ -268,15 +273,6 @@ const openingNote = computed(() => {
 function zoneSide(row: unknown[], index: number) {
   return players.value.length >= 3 && row.length > 1 && index === 0 ? 'left' : 'right'
 }
-// Each life tile keeps to the side of its battlefield nearest the middle of the table: a seat
-// left of the middle has it on its right, one right of it on its left, and one in the middle
-// (alone in its row, or the centre of three) has it centred. With two players both tiles keep
-// to the left border instead, out of the way of the battlefield's middle.
-function lifeSide(row: unknown[], index: number) {
-  if (players.value.length === 2) return 'left'
-  const middle = (row.length - 1) / 2
-  return index < middle ? 'right' : index > middle ? 'left' : 'center'
-}
 // Oldest first: each spell cascades over the one below it, the top of the stack last and fully visible.
 const stack = computed(() => cards.value.filter(card => card.zone === 'stack'))
 // Anyone at the table can put any spell in another place on the stack, 0 being the bottom.
@@ -322,11 +318,22 @@ function threats(player: TablePlayer) {
     ...commanders.value.filter(commander => commander.ownerKey === player.key),
   ]
 }
-// Under your name: just the commanders. Their tax shows on the command cards themselves.
-const selfCommanderLine = computed(() => (self.value?.commanders ?? []).map(commander => commander.name).join(' / '))
 
 function changeLife(player: TablePlayer, delta: number) {
   act({ type: 'life', player: player.key, delta })
+}
+// Others cannot touch a locked life total; its player always can.
+function canTouchLife(player: TablePlayer) {
+  return canPlay.value && !player.conceded && (!player.lifeLocked || player.key === you.value)
+}
+// Ping all: every player still in the game gains or loses life. Locked while anyone still in
+// the game has locked their life total, you too.
+const pingLocked = computed(() => players.value.some(player => !player.conceded && player.lifeLocked))
+const pingTargets = computed(() => players.value.filter(player => !player.conceded))
+const canPing = computed(() => canPlay.value && !pingLocked.value && pingTargets.value.length > 0)
+function pingAll(sign: 1 | -1, event: MouseEvent) {
+  if (!canPing.value) return
+  for (const player of pingTargets.value) changeLife(player, sign * (event.shiftKey ? 5 : 1))
 }
 function changeDamage(player: TablePlayer, commander: string, delta: number) {
   act({ type: 'damage', player: player.key, commander, delta })
@@ -471,6 +478,8 @@ const CONTROL_GROUPS: { title: string, rows: ControlRow[] }[] = [
       { keys: ['F'], text: 'Flip the hovered card face down · in your hand, show its back' },
       { keys: ['Shift+F'], text: 'Transform the hovered card' },
       { keys: ['G'], text: 'Put the hovered card into the graveyard · with cards selected, all of them' },
+      { keys: ['H'], text: 'Highlight the hovered card: it floats large over your battlefield for everyone to see · over your library, its top card · on a highlighted card, put it back where it was' },
+      { keys: ['Drag'], text: 'Drop a card in the middle of the table to highlight it · drag a highlighted card to any zone' },
       { keys: ['+'], text: 'Click the + on a hovered card\'s right edge to create its token' },
       { keys: ['Ctrl+C'], text: 'Copy the hovered card' },
       { keys: ['Ctrl+V'], text: 'Put a copy on your battlefield' },
@@ -512,11 +521,13 @@ const CONTROL_GROUPS: { title: string, rows: ControlRow[] }[] = [
   {
     title: 'Table & view',
     rows: [
-      { keys: ['Wheel'], text: 'Zoom the table' },
-      { keys: ['Right-drag'], text: 'Pan the table' },
-      { keys: ['0'], text: 'Reset the zoom' },
+      { keys: ['Wheel', 'Pinch'], text: 'Zoom the table' },
+      { keys: ['Right-drag', 'Middle-drag'], text: 'Move the table (one finger on a touch screen)' },
+      { keys: ['0'], text: 'Fit the whole table on screen' },
+      { keys: ['A'], text: 'Centre the table, every portrait just on screen' },
       { keys: ['P', 'Middle-click'], text: 'Ping the spot under your pointer for everyone' },
-      { keys: ['Drag'], text: 'Create area, then drag on your battlefield to mark it' },
+      { keys: ['Drag'], text: 'Area (at the left edge), then drag on your battlefield to mark it' },
+      { keys: ['Drag'], text: 'Draw (at the left edge), then drag on any battlefield: lines lie under the cards' },
       { keys: ['Drag'], text: 'Move a popup by its title' },
     ],
   },
@@ -529,7 +540,7 @@ const CONTROL_GROUPS: { title: string, rows: ControlRow[] }[] = [
     ],
   },
 ]
-const MOUSE_INPUT = /click|drag|wheel|hold/i
+const MOUSE_INPUT = /click|drag|wheel|hold|pinch/i
 // "Shift+Click" → Shift, Click; a lone "+" stays one key.
 const comboParts = (combo: string) => combo.split(/(?<=.)\+(?=.)/)
 // Personal view settings live in this browser only; other players keep their own.
@@ -1157,44 +1168,240 @@ function markRevealed(card: TableCard) {
   act({ type: 'markHandCard', id: card.id })
 }
 
-// ── Camera ──────────────────────────────────────────────────────────────────
+// ── The table and its camera ────────────────────────────────────────────────
 
-// The seats fill the board at 100%; the wheel zooms in towards the pointer and,
-// once zoomed, right- or middle-dragging the table pans. The camera never shows past the edges.
+// One fixed table for everyone, as in a tabletop simulator: every battlefield, zone column and
+// card has the same size in table pixels on every screen, and the camera only scales and moves
+// the whole table. So a card laid out on a big screen lands in the same place, at the same size
+// against its battlefield, on a tablet. Card places stay percentages of the battlefield.
+const TABLE = {
+  // One battlefield, and the zone column beside it (command zone, library, graveyard, exile).
+  fieldW: 1200,
+  fieldH: 660,
+  dockW: 104,
+  // A seat's frame (padding and border), the seams between seats, the rim around them.
+  frame: 4,
+  seam: 3,
+  pad: 28,
+  // Outside the rim: above and below the table the strips where players hold their hands and
+  // their name plates lie (portrait, name, life), and room at the sides for the portraits.
+  handStrip: 108,
+  handGap: 26,
+  side: 64,
+} as const
+const SEAT_W = TABLE.fieldW + TABLE.dockW + TABLE.frame
+// The widest row sets the table's width, at least two seats. Alone in every row (two players)
+// each battlefield takes that whole width; a row with fewer seats has them in its middle.
+// Above the table lie the hands and name plates of the seats across it, below it those of your
+// row (your hand is in the HUD). `width` and `height` are the whole: what the camera fits.
+const tableLayout = computed(() => {
+  const rows = [upper.value, lower.value].filter(row => row.length)
+  const cols = Math.max(1, ...rows.map(row => row.length))
+  const across = Math.max(2, cols)
+  const inner = across * SEAT_W + (across - 1) * TABLE.seam
+  const count = Math.max(1, rows.length)
+  const table = count * (TABLE.fieldH + TABLE.frame) + (count - 1) * TABLE.seam + 2 * TABLE.pad
+  const top = upper.value.length ? TABLE.handStrip : 0
+  const bottom = lower.value.length ? TABLE.handStrip : 0
+  const fieldW = cols === 1 ? inner - TABLE.dockW - TABLE.frame : TABLE.fieldW
+  return {
+    fieldW,
+    // A seat alone in a row narrower than the table (three players): how far its cloth reaches
+    // out on either side, to the table's rim.
+    spread: cols > 1 ? (inner - (fieldW + TABLE.dockW + TABLE.frame)) / 2 : 0,
+    width: inner + 2 * TABLE.pad + 2 * TABLE.side,
+    table,
+    top,
+    height: top + table + bottom,
+  }
+})
+const worldStyle = computed(() => ({
+  'width': `${tableLayout.value.width}px`,
+  'height': `${tableLayout.value.height}px`,
+  'padding': `${tableLayout.value.top}px ${TABLE.side}px 0`,
+  'transform': `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`,
+  '--field-w': `${tableLayout.value.fieldW}px`,
+  '--field-h': `${TABLE.fieldH}px`,
+  '--dock-w': `${TABLE.dockW}px`,
+  '--seam': `${TABLE.seam}px`,
+  '--hand-gap': `${TABLE.handGap}px`,
+  // From a seat's edge to the table's outer edge: its padding and the 1px rim.
+  '--rim': `${TABLE.pad + 1}px`,
+}))
+const tableStyle = computed(() => ({ height: `${tableLayout.value.table}px`, padding: `${TABLE.pad}px` }))
+
+// The table fits the screen above the HUD (your hand, Pass turn, the scry zone), so the HUD
+// covers no card until you zoom in or drag the table under it. The wheel (or a pinch) zooms
+// towards the pointer, right- or middle-dragging the felt (one finger on a touch screen) moves
+// the table. Until you do either, it keeps fitting the screen when the window changes size.
 const viewport = ref<HTMLElement>()
+const hudEl = ref<HTMLElement>()
+const zoomToolsEl = ref<HTMLElement>()
+const turnDockEl = ref<HTMLElement>()
 const camera = reactive({ x: 0, y: 0, zoom: 1 })
+// How the camera follows the screen: 'table' fits the whole table above the HUD, 'anchor' the
+// table and every portrait at its corners on the whole board; null after you zoom or drag.
+const fitMode = ref<'table' | 'anchor' | null>('table')
+const fitted = computed(() => fitMode.value === 'table')
+const anchored = computed(() => fitMode.value === 'anchor')
 let pan: { x: number, y: number, startX: number, startY: number, pointer: number } | undefined
 const panning = ref(false)
+// The board's size on screen, and the part of it the table fits into: above the HUD.
+// `reserve`: room kept free at either side of the table's body for the turn panel at the right.
+const board = reactive({ width: 0, height: 0, room: 0, reserve: 0 })
+const CAMERA_MARGIN = 8
 
+function measureView() {
+  const bounds = viewport.value?.getBoundingClientRect()
+  if (!bounds?.width) return
+  const hud = hudEl.value?.getBoundingClientRect()
+  board.width = bounds.width
+  board.height = bounds.height
+  board.room = Math.max(120, hud?.height ? Math.min(bounds.height, hud.top - bounds.top) : bounds.height)
+  const dock = turnDockEl.value?.getBoundingClientRect()
+  board.reserve = dock?.width ? bounds.right - dock.left + 8 : 0
+}
+const fitZoom = computed(() => {
+  if (!board.width || !board.room) return 1
+  return Math.max(0.05, Math.min(
+    (board.width - 2 * CAMERA_MARGIN) / tableLayout.value.width,
+    (board.room - 2 * CAMERA_MARGIN) / tableLayout.value.height,
+    // The table's body (without the margins at its sides) clear of the turn panel.
+    (board.width - 2 * Math.max(CAMERA_MARGIN, board.reserve)) / (tableLayout.value.width - 2 * TABLE.side),
+  ))
+})
+const zoomRange = computed(() => ({ min: fitZoom.value * 0.75, max: Math.max(2.5, fitZoom.value * 4) }))
+// The zoom shown in the top bar: 100% is the whole table on screen.
+const zoomPercent = computed(() => Math.round(camera.zoom / fitZoom.value * 100))
+
+// A table smaller than the room can move anywhere inside it; a larger one as far as its edges,
+// its foot up to the HUD.
 function clampCamera() {
-  const width = viewport.value?.clientWidth ?? 0
-  const height = viewport.value?.clientHeight ?? 0
-  camera.zoom = Math.min(3, Math.max(1, camera.zoom))
-  camera.x = Math.min(0, Math.max(width * (1 - camera.zoom), camera.x))
-  camera.y = Math.min(0, Math.max(height * (1 - camera.zoom), camera.y))
+  camera.zoom = Math.min(zoomRange.value.max, Math.max(zoomRange.value.min, camera.zoom))
+  const keep = (offset: number, size: number, space: number) => {
+    const far = space - size - CAMERA_MARGIN
+    return Math.min(Math.max(CAMERA_MARGIN, far), Math.max(Math.min(CAMERA_MARGIN, far), offset))
+  }
+  camera.x = keep(camera.x, tableLayout.value.width * camera.zoom, board.width)
+  camera.y = keep(camera.y, tableLayout.value.height * camera.zoom, board.room)
 }
 
-function resetZoom() {
-  camera.x = 0
-  camera.y = 0
-  camera.zoom = 1
+function fitTable() {
+  measureView()
+  camera.zoom = fitZoom.value
+  camera.x = (board.width - tableLayout.value.width * camera.zoom) / 2
+  camera.y = (board.room - tableLayout.value.height * camera.zoom) / 2
+  fitMode.value = 'table'
+}
+const resetZoom = fitTable
+
+// The table and all portraits exactly on screen, centred, on the whole board: the HUD floats
+// over the table's foot. Measured in table pixels from the seat grid and the portraits.
+function anchorTable() {
+  measureView()
+  const boardEl = viewport.value
+  const grid = boardEl?.querySelector('.seat-grid')
+  if (!boardEl || !grid || !board.width) return fitTable()
+  const origin = boardEl.getBoundingClientRect()
+  const box = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity }
+  for (const el of [grid, ...boardEl.querySelectorAll('.seat__crest')]) {
+    const rect = el.getBoundingClientRect()
+    box.left = Math.min(box.left, (rect.left - origin.left - camera.x) / camera.zoom)
+    box.top = Math.min(box.top, (rect.top - origin.top - camera.y) / camera.zoom)
+    box.right = Math.max(box.right, (rect.right - origin.left - camera.x) / camera.zoom)
+    box.bottom = Math.max(box.bottom, (rect.bottom - origin.top - camera.y) / camera.zoom)
+  }
+  // Clear of the zoom column at the left, on both sides so the table stays centred.
+  const margin = 4
+  const side = (zoomToolsEl.value?.getBoundingClientRect().right ?? 0) - origin.left + margin
+  const gridRect = grid.getBoundingClientRect()
+  const gridWidth = gridRect.width / camera.zoom
+  const zoom = Math.max(0.05, Math.min(
+    (board.width - 2 * Math.max(margin, side)) / (box.right - box.left),
+    // The table's body clear of the turn panel; the portraits at its corners may reach past it.
+    (board.width - 2 * Math.max(margin, board.reserve)) / gridWidth,
+    (board.height - 2 * margin) / (box.bottom - box.top),
+  ))
+  camera.zoom = Math.min(zoomRange.value.max, zoom)
+  camera.x = (board.width - (box.right - box.left) * camera.zoom) / 2 - box.left * camera.zoom
+  camera.y = (board.height - (box.bottom - box.top) * camera.zoom) / 2 - box.top * camera.zoom
+  fitMode.value = 'anchor'
+}
+
+// Zooms to `next`, keeping the table point under (x, y) on the board where it is.
+function zoomAt(next: number, x: number, y: number) {
+  const zoom = Math.min(zoomRange.value.max, Math.max(zoomRange.value.min, next))
+  const ratio = zoom / camera.zoom
+  camera.x = x - (x - camera.x) * ratio
+  camera.y = y - (y - camera.y) * ratio
+  camera.zoom = zoom
+  fitMode.value = null
+  clampCamera()
 }
 
 function zoom(event: WheelEvent) {
   if (!viewport.value || event.shiftKey) return
   event.preventDefault()
   const bounds = viewport.value.getBoundingClientRect()
-  const x = event.clientX - bounds.left
-  const y = event.clientY - bounds.top
-  const next = Math.max(1, Math.min(3, camera.zoom * Math.exp(-event.deltaY * 0.0014)))
-  const ratio = next / camera.zoom
-  camera.x = x - (x - camera.x) * ratio
-  camera.y = y - (y - camera.y) * ratio
-  camera.zoom = next
+  zoomAt(camera.zoom * Math.exp(-event.deltaY * 0.0014), event.clientX - bounds.left, event.clientY - bounds.top)
+}
+
+// The top bar's − and + zoom towards the middle of the room above the HUD.
+function zoomStep(factor: number) {
+  zoomAt(camera.zoom * factor, board.width / 2, board.room / 2)
+}
+
+// Two fingers on the board pinch the table, whatever they first touched.
+const touches = new Map<number, { x: number, y: number }>()
+let pinch: { distance: number, zoom: number, x: number, y: number, mid: { x: number, y: number } } | undefined
+function touchSpread() {
+  const [a, b] = [...touches.values()]
+  if (!a || !b) return undefined
+  const bounds = viewport.value?.getBoundingClientRect()
+  return {
+    distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+    mid: { x: (a.x + b.x) / 2 - (bounds?.left ?? 0), y: (a.y + b.y) / 2 - (bounds?.top ?? 0) },
+  }
+}
+function startPinch(event: PointerEvent) {
+  if (event.pointerType !== 'touch') return false
+  touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
+  if (touches.size !== 2) return false
+  const spread = touchSpread()
+  if (!spread) return false
+  // The first finger was panning, drawing a rectangle or a line: the pinch takes over.
+  pan = undefined
+  panning.value = false
+  marquee.value = undefined
+  pencil.drop()
+  for (const pointer of touches.keys()) {
+    try { viewport.value?.setPointerCapture(pointer) } catch {}
+  }
+  pinch = { ...spread, zoom: camera.zoom, x: camera.x, y: camera.y }
+  return true
+}
+function movePinch(event: PointerEvent) {
+  if (!touches.has(event.pointerId)) return false
+  touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
+  const spread = pinch && touchSpread()
+  if (!pinch || !spread) return false
+  const zoom = Math.min(zoomRange.value.max, Math.max(zoomRange.value.min, pinch.zoom * spread.distance / pinch.distance))
+  // The table point that lay between the fingers stays between them.
+  camera.x = spread.mid.x - (pinch.mid.x - pinch.x) / pinch.zoom * zoom
+  camera.y = spread.mid.y - (pinch.mid.y - pinch.y) / pinch.zoom * zoom
+  camera.zoom = zoom
+  fitMode.value = null
   clampCamera()
+  return true
+}
+function endPinch(event?: PointerEvent) {
+  if (event) touches.delete(event.pointerId)
+  else touches.clear()
+  if (touches.size < 2) pinch = undefined
 }
 
 function startPan(event: PointerEvent) {
+  if (startPinch(event) || pinch) return
   const target = event.target as Element
   leftClick = undefined
   // A middle click that does not drag pings the spot; a middle drag still pans.
@@ -1203,6 +1410,11 @@ function startPan(event: PointerEvent) {
   if (event.button === 0 && nodeMode.value) {
     if (canPlay.value && target.closest('.seat--self .seat__field') && !target.closest('.table-card, button, input, select, textarea, a')) startNode(event)
     return
+  }
+  // The pencil or its eraser: a left-drag (or a finger) on any battlefield, cards included.
+  if (event.button === 0 && drawTool.value && canPlay.value && target.closest('.seat__field') && !target.closest('button, input, select, textarea, a')) {
+    closeMenu()
+    return pencil.start(event)
   }
   const control = target.closest('.table-card, button, input, select, textarea, a, .zone, .life-tile, .node-area__label')
   // Left-dragging empty battlefield draws a selection rectangle, zoomed or not. A finger has
@@ -1234,17 +1446,22 @@ function blockNextMenu() {
 }
 
 function movePan(event: PointerEvent) {
+  if (movePinch(event)) return
   moveMarquee(event)
   moveNode(event)
+  pencil.move(event)
   if (pan?.pointer !== event.pointerId) return
+  if (Math.abs(event.clientX - pan.startX) + Math.abs(event.clientY - pan.startY) > 3) fitMode.value = null
   camera.x = event.clientX - pan.x
   camera.y = event.clientY - pan.y
   clampCamera()
 }
 
 function stopPan(event?: PointerEvent) {
+  endPinch(event)
   endMarquee()
   endNode(event)
+  pencil.end(event)
   const still = (x: number, y: number) => event && Math.abs(event.clientX - x) < 4 && Math.abs(event.clientY - y) < 4
   // A left click (or a tap) on empty felt, not a drag, still clears the selection.
   const click = event?.button !== 0 ? undefined
@@ -1262,29 +1479,27 @@ function stopPan(event?: PointerEvent) {
   panning.value = false
 }
 
-// ── One play area shape for every battlefield ───────────────────────────────
-
-// The narrowest battlefield on screen sets the shape of every seat's play area, so cards
-// laid out on a wide battlefield land in the same places on everyone else's screen.
-const playRatio = ref(0)
-let fieldObserver: ResizeObserver | undefined
-function measurePlayArea() {
-  let ratio = Infinity
-  for (const field of viewport.value?.querySelectorAll<HTMLElement>('.seat__field') ?? []) {
-    if (field.clientWidth && field.clientHeight) ratio = Math.min(ratio, field.clientWidth / field.clientHeight)
-  }
-  if (Number.isFinite(ratio)) playRatio.value = Math.round(ratio * 1000) / 1000
-  measureHandReach()
+// The board and the HUD change size with the window, the HUD also with your hand's size and the
+// screen's breakpoints: a fitted table fits again, a zoomed one stays inside the room.
+let viewObserver: ResizeObserver | undefined
+function onViewResize() {
+  measureView()
+  if (fitted.value) fitTable()
+  else if (anchored.value) anchorTable()
+  else clampCamera()
 }
-watch(playRatio, () => nextTick(measureHandReach))
-watch(() => [Boolean(state.value), players.value.map(player => player.key).join()], async () => {
+watch([viewport, hudEl, turnDockEl], ([boardEl, hud, dock]) => {
   if (!import.meta.client) return
-  await nextTick()
-  fieldObserver?.disconnect()
-  fieldObserver = new ResizeObserver(measurePlayArea)
-  for (const field of viewport.value?.querySelectorAll<HTMLElement>('.seat__field') ?? []) fieldObserver.observe(field)
-  measurePlayArea()
-}, { immediate: true })
+  viewObserver?.disconnect()
+  viewObserver = new ResizeObserver(onViewResize)
+  if (boardEl) viewObserver.observe(boardEl)
+  if (hud) viewObserver.observe(hud)
+  if (dock) viewObserver.observe(dock)
+  onViewResize()
+})
+// Someone joins or leaves the table, or you sit down: the table's shape changes.
+// Compared as one string: the layout is recomputed with every table update.
+watch(() => `${tableLayout.value.width}x${tableLayout.value.height}x${tableLayout.value.fieldW}`, () => nextTick(() => anchored.value ? anchorTable() : fitTable()))
 
 // A point on screen as a position on your own play area, or nothing outside it.
 function ownAreaPoint(clientX: number, clientY: number) {
@@ -1319,6 +1534,31 @@ const nodeDraftStyle = computed(() => {
     width: `${clampX(Math.max(draft.x0, draft.x1)) - left}px`, height: `${clampY(Math.max(draft.y0, draft.y1)) - top}px`,
   }
 })
+// While a new area is being named, the rectangle just drawn stays on your battlefield. Your
+// battlefield's place on the table is taken when the form opens (in table pixels); the camera
+// then places the rectangle, so it follows the table if you zoom or move it meanwhile.
+const nodeFieldWorld = ref<{ left: number, top: number, width: number, height: number, originX: number, originY: number }>()
+function measureNodeField() {
+  const origin = viewport.value?.getBoundingClientRect()
+  const bounds = viewport.value?.querySelector<HTMLElement>('.seat--self .seat__area')?.getBoundingClientRect()
+  nodeFieldWorld.value = origin && bounds?.width
+    ? {
+        left: (bounds.left - origin.left - camera.x) / camera.zoom, top: (bounds.top - origin.top - camera.y) / camera.zoom,
+        width: bounds.width / camera.zoom, height: bounds.height / camera.zoom, originX: origin.left, originY: origin.top,
+      }
+    : undefined
+}
+const nodePendingStyle = computed(() => {
+  const form = nodeForm.value
+  const field = nodeFieldWorld.value
+  if (!form || form.id || !field) return undefined
+  const left = field.originX + camera.x + (field.left + form.x / 100 * field.width) * camera.zoom
+  const top = field.originY + camera.y + (field.top + form.y / 100 * field.height) * camera.zoom
+  return {
+    left: `${left}px`, top: `${top}px`,
+    width: `${form.w / 100 * field.width * camera.zoom}px`, height: `${form.h / 100 * field.height * camera.zoom}px`,
+  }
+})
 const areasOf = (player: string) => (state.value?.areas ?? []).filter(area => area.owner === player)
 
 function startNode(event: PointerEvent) {
@@ -1351,6 +1591,7 @@ async function endNode(event?: PointerEvent) {
   if (w < 2 || h < 2) return
   nodeMode.value = false
   const round = (value: number) => Math.round(value * 100) / 100
+  measureNodeField()
   openNodeForm({ x: round(x), y: round(y), w: round(w), h: round(h), text: '' }, draft.x1, draft.y1)
 }
 
@@ -1384,6 +1625,30 @@ function saveNode() {
   else act({ type: 'area', x: form.x, y: form.y, w: form.w, h: form.h, text: form.text })
   nodeForm.value = undefined
 }
+
+function toggleNodeMode() {
+  nodeMode.value = !nodeMode.value
+  nodeForm.value = undefined
+  if (nodeMode.value) drawTool.value = null
+}
+
+// ── The pencil: freehand lines on the battlefields ──────────────────────────
+
+// Lines lie under the cards and over the areas, for everyone (composables/useTablePencil).
+// While the pencil or its eraser is picked, a left-drag on any battlefield draws or wipes
+// instead of selecting, and the cards let the pointer through, so a line can start on one.
+const pencil = useTablePencil({
+  viewport, camera, canPlay: () => canPlay.value, act,
+  you: () => you.value,
+  lines: () => state.value?.lines,
+})
+const { tool: drawTool, color: drawColor, width: drawWidth, linesBySeat } = pencil
+// One thing is drawn at a time: the pencil puts a waiting area away.
+watch(drawTool, (tool) => {
+  if (!tool) return pencil.drop()
+  nodeMode.value = false
+  nodeDraft.value = undefined
+})
 
 // ── Selection: several of your battlefield cards handled at once ───────────
 
@@ -1666,21 +1931,10 @@ function lifeBoxOf(player: string) {
   const life = seat?.querySelector<HTMLElement>('.seat__life')
   return area && life ? boxOnArea(life.getBoundingClientRect(), area.getBoundingClientRect(), area.classList.contains('seat__area--mirrored')) : undefined
 }
-// How far your hand reaches up into your own play area, in percent of its height: the row of
-// your lands keeps clear of it. Measured with the camera at rest, so zooming leaves the row be.
-const handReach = ref(0)
-function measureHandReach() {
-  if (camera.zoom !== 1 || camera.x || camera.y) return
-  const area = viewport.value?.querySelector<HTMLElement>('.seat--self .seat__area')?.getBoundingClientRect()
-  const fan = handFan.value
-  if (!area?.height || !fan) return
-  const top = fan.getBoundingClientRect().top + (Number.parseFloat(getComputedStyle(fan).paddingTop) || 0)
-  handReach.value = Math.round(Math.max(0, Math.min(50, (area.bottom - top) / area.height * 100)) * 10) / 10
-}
-watch(() => camera.zoom === 1 && !camera.x && !camera.y, rest => rest && nextTick(measureHandReach))
-// Room below a player's row of lands, in percent of their play area's height.
-function landBottom(player: string) {
-  return player === you.value ? Math.max(2, handReach.value + 1) : 2
+// Room below a player's row of lands, in percent of their play area's height. The HUD lies
+// outside the table, so your own row keeps the same room as everyone else's.
+function landBottom(_player: string) {
+  return 2
 }
 
 // A land dropped on a row only takes its place in the order, counted from where it was let
@@ -2053,7 +2307,6 @@ let fanObserver: ResizeObserver | undefined
 function measureFan() {
   const element = handFan.value
   if (!element) return
-  measureHandReach()
   fanRoom.value = element.clientWidth
   const slot = element.querySelector<HTMLElement>('.hand-fan__slot')
   if (slot?.offsetWidth) fanCardWidth.value = slot.offsetWidth
@@ -2136,7 +2389,7 @@ function dragTurned(el: HTMLElement, event: DragEvent) {
 
 // Everyone at the table sees where the others point and the cards they carry. A card from
 // your hand, library or scry travels face down until it lands.
-const PUBLIC_ZONES: readonly PlayZone[] = ['battlefield', 'graveyard', 'exile', 'command', 'stack']
+const PUBLIC_ZONES: readonly PlayZone[] = ['battlefield', 'graveyard', 'exile', 'command', 'stack', 'highlight']
 const cursorLayer = ref<{ receive: (event: Extract<PlayEvent, { type: 'cursor' }>) => void, clear: () => void }>()
 const cursorShare = useCursorShare({
   send,
@@ -2158,8 +2411,12 @@ const stillCards = computed<ReadonlySet<string>>(() => landing.value.size
   ? new Set([...landing.value, ...remoteLifted.value])
   : remoteLifted.value)
 
+// The middle of the table takes a dragged card into your highlight zone; it lights up under it.
+const highlightOver = ref(false)
+
 // Dropped somewhere that takes no cards, or cancelled with Esc: everything returns to how it was.
 function endDrag() {
+  highlightOver.value = false
   dragging.value = undefined
   dragGroup = []
   hoveredId.value = ''
@@ -2203,7 +2460,7 @@ function dropCard(event: DragEvent, zone: PlayZone, player?: string) {
   if (!mine(card)) return
   // A selection goes to each card's owner's pile, wherever it is dropped.
   if (group.length && zone !== 'battlefield') return moveSelected(zone)
-  if (player && zone !== 'battlefield' && player !== card.owner) return
+  if (player && zone !== 'battlefield' && zone !== 'highlight' && player !== card.owner) return
   // Dropped on the hand: it takes the place in the fan it was dropped on.
   if (zone === 'hand' && card.id !== LIBRARY_TOP) {
     placeInHand(card.id, handIndexAt(event.clientX, card.id))
@@ -2387,21 +2644,6 @@ const pile = computed(() => {
     library: false,
     // Cards enter a zone at the end of the list, so the newest is the top card.
     cards: cards.value.filter(card => card.zone === showing.zone && card.owner === showing.player).reverse(),
-  }
-})
-
-// The life tiles fold down to their bare totals, on your screen only. Kept for every game in this browser.
-const LIFE_BOARD_KEY = 'lcl-life-board-folded'
-const lifeBoardFolded = ref(false)
-onMounted(() => {
-  lifeBoardFolded.value = localStorage.getItem(LIFE_BOARD_KEY) === '1'
-})
-watch(lifeBoardFolded, (folded) => {
-  try {
-    if (folded) localStorage.setItem(LIFE_BOARD_KEY, '1')
-    else localStorage.removeItem(LIFE_BOARD_KEY)
-  } catch {
-    // Storage blocked: it stays folded until the page reloads.
   }
 })
 
@@ -2596,6 +2838,43 @@ function selectPlayerMenu(item: string) {
 // from spectators. They pass through the table and are gone: nothing is saved or logged.
 const emoteLayer = ref<{ receive: (event: TableEmote) => void, clear: () => void }>()
 const emoteTrayOpen = ref(false)
+
+// The HUD rests after three seconds without a move, a click, a key or the wheel: everything
+// but your hand fades out; three seconds later the hand goes too. The next input brings it all
+// back. It stays while you drag a card, scry or surveil, have cards selected, or have a menu
+// or the emotes open.
+const HUD_IDLE_MS = 3000
+const hudIdle = ref(false)
+const hudAsleep = ref(false)
+let hudIdleTimer: ReturnType<typeof setTimeout> | undefined
+let hudSleepTimer: ReturnType<typeof setTimeout> | undefined
+function wakeHud() {
+  hudIdle.value = false
+  hudAsleep.value = false
+  clearTimeout(hudIdleTimer)
+  clearTimeout(hudSleepTimer)
+  hudIdleTimer = setTimeout(() => { hudIdle.value = true }, HUD_IDLE_MS)
+  hudSleepTimer = setTimeout(() => { hudAsleep.value = true }, 2 * HUD_IDLE_MS)
+}
+const hudResting = computed(() => hudIdle.value && !dragging.value && !looking.value.length && !selectedCards.value.length
+  && !handMenu.value && !emoteTrayOpen.value)
+// How far the hand sinks while the HUD rests: from the foot of its column to the HUD's foot.
+const hudSink = ref(0)
+watch(hudResting, (resting) => {
+  if (!resting || !hudEl.value) return
+  const fan = hudEl.value.querySelector('.hand-fan')?.getBoundingClientRect()
+  if (fan) hudSink.value = Math.max(0, Math.round(hudEl.value.getBoundingClientRect().bottom - fan.bottom))
+})
+const HUD_WAKERS = ['pointermove', 'pointerdown', 'keydown', 'wheel', 'dragover', 'touchstart'] as const
+onMounted(() => {
+  for (const type of HUD_WAKERS) window.addEventListener(type, wakeHud, { passive: true, capture: true })
+  wakeHud()
+})
+onBeforeUnmount(() => {
+  for (const type of HUD_WAKERS) window.removeEventListener(type, wakeHud, { capture: true })
+  clearTimeout(hudIdleTimer)
+  clearTimeout(hudSleepTimer)
+})
 // The server drops a flood anyway; this keeps a double click from sending twice.
 const EMOTE_GAP_MS = 400
 let emotedAt = 0
@@ -2629,6 +2908,32 @@ const turnTimer = computed(() => state.value?.turnTimer)
 const overtime = ref(false)
 watch(() => `${state.value?.turnNumber}:${state.value?.turn}:${turnTimer.value?.minutes ?? 0}`, () => { overtime.value = false })
 const canNudge = computed(() => connected.value && Boolean(self.value && !self.value.conceded && !yourTurn.value))
+
+// How long the current turn has run, timer or not: counted here from the server's figure,
+// moved only when the turn changes or the figure drifts by more than message latency.
+const turnNow = ref(Date.now())
+let turnStartedAt = 0
+let turnClockId = ''
+watch(() => [state.value?.turn, state.value?.turnNumber, state.value?.turnElapsedMs] as const, ([turn, number, elapsed]) => {
+  if (elapsed === undefined) return
+  const id = `${turn}:${number}`
+  const base = Date.now() - elapsed
+  if (id !== turnClockId || Math.abs(base - turnStartedAt) > 1500) {
+    turnClockId = id
+    turnStartedAt = base
+  }
+  turnNow.value = Date.now()
+}, { immediate: true })
+let turnTicker: ReturnType<typeof setInterval> | undefined
+onMounted(() => { turnTicker = setInterval(() => { turnNow.value = Date.now() }, 1000) })
+onBeforeUnmount(() => clearInterval(turnTicker))
+const turnRunning = computed(() => {
+  if (!turnStartedAt) return '—'
+  const seconds = Math.floor(Math.max(0, turnNow.value - turnStartedAt) / 1000)
+  const hours = Math.floor(seconds / 3600)
+  const mmss = `${Math.floor(seconds / 60) % 60}:${String(seconds % 60).padStart(2, '0')}`
+  return hours ? `${hours}:${mmss.padStart(5, '0')}` : mmss
+})
 function onTimeUp() {
   if (!yourTurn.value || spectating.value) return
   overtime.value = true
@@ -2753,6 +3058,31 @@ function pasteCard(at?: { clientX: number, clientY: number }) {
   act({ type: 'clone', id: clipboard.value.id, ...place })
 }
 
+// H holds a card up in your highlight zone: large over the middle of your battlefield, for the
+// whole table to see (the cards a spell exiles from your library to pick from, say). H on a card
+// held up puts it back where it was taken from, as it lay there.
+function highlightCard(card: TableCard) {
+  if (!canPlay.value || !mine(card) || card.ability || state.value?.bottomRemaining) return
+  if (randomDiscard.value && card.zone === 'hand') return
+  if (menu.value.id === card.id) closeMenu()
+  act({ type: 'highlight', id: card.id })
+  hoveredId.value = ''
+}
+// The key: the hovered card; over a selection or nothing, the whole selection; over your library, its top card.
+function highlightHovered(card?: TableCard) {
+  if (!canPlay.value || state.value?.bottomRemaining) return
+  if (selected.value.size && (!card || selected.value.has(card.id))) {
+    closeMenu()
+    moveSelected('highlight')
+  } else if (card) {
+    highlightCard(card)
+  } else {
+    const over = document.elementFromPoint(pointer.x, pointer.y)
+    const onLibrary = over?.closest('.zone--library') && over.closest<HTMLElement>('[data-seat]')?.dataset.seat === you.value
+    if (onLibrary && self.value?.libraryCount) act({ type: 'highlight', id: LIBRARY_TOP })
+  }
+}
+
 const typing = (target: EventTarget | null) => Boolean((target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable]'))
 
 function onKey(event: KeyboardEvent) {
@@ -2768,6 +3098,7 @@ function onKey(event: KeyboardEvent) {
     nodeMode.value = false
     nodeDraft.value = undefined
     nodeForm.value = undefined
+    drawTool.value = null
     clearSelection()
     return
   }
@@ -2793,6 +3124,7 @@ function onKey(event: KeyboardEvent) {
   else if (key === 'd') act({ type: 'draw' })
   else if (key === 'u') act({ type: 'untap' })
   else if (key === '0') resetZoom()
+  else if (key === 'a') anchorTable()
   else if (key === 's' && event.shiftKey) sortField()
   else if (key === 't' && selected.value.size && (!card || selected.value.has(card.id))) tapSelected()
   // G: into the graveyard, the hovered card or, over a selection or nothing, the whole selection.
@@ -2805,13 +3137,14 @@ function onKey(event: KeyboardEvent) {
   }
   // F or Shift+F on a double-faced card in your hand shows its back, to you alone.
   else if (key === 'f' && card?.zone === 'hand' && card.backImage) toggleBack(card)
+  else if (key === 'h') highlightHovered(card)
   else if (card && mine(card)) {
     if (key === 't' && card.zone === 'battlefield') act({ type: 'tap', id: card.id })
     if ((key === 'delete' || key === 'backspace') && card.token) {
       act({ type: 'delete', id: card.id })
       hoveredId.value = ''
     }
-    if (key === 'f' && ['battlefield', 'stack', 'exile'].includes(card.zone)) {
+    if (key === 'f' && (['battlefield', 'stack', 'exile'].includes(card.zone) || (card.zone === 'highlight' && !event.shiftKey))) {
       act({ type: event.shiftKey ? 'transform' : 'flip', id: card.id })
     }
     if (key === 'g' && canPlay.value && card.zone !== 'graveyard') {
@@ -2831,7 +3164,8 @@ function blur() {
   stopPan()
 }
 
-// The token form opens right above the button that asked for it.
+// The token form opens right beside the button that asked for it, at the board's left edge:
+// about level with it (the form is some 215px tall and grows upwards from its foot).
 const tokenPosition = ref({ left: 0, bottom: 0 })
 const tokenForm = ref<HTMLFormElement>()
 async function toggleToken(event: MouseEvent) {
@@ -2842,8 +3176,8 @@ async function toggleToken(event: MouseEvent) {
   const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect()
   const width = Math.min(300, window.innerWidth - 20)
   tokenPosition.value = {
-    left: Math.max(10, Math.min(bounds.left + bounds.width / 2 - width / 2, window.innerWidth - width - 10)),
-    bottom: window.innerHeight - bounds.top + 8,
+    left: Math.max(10, Math.min(bounds.right + 10, window.innerWidth - width - 10)),
+    bottom: Math.max(10, window.innerHeight - (bounds.top + bounds.height / 2) - 108),
   }
   tokenOpen.value = true
   await nextTick()
@@ -2923,7 +3257,6 @@ onMounted(() => {
   window.addEventListener('keydown', onKey)
   window.addEventListener('keyup', releaseKey)
   window.addEventListener('blur', blur)
-  window.addEventListener('resize', clampCamera)
   window.addEventListener('mousemove', trackPointer, { passive: true })
   window.addEventListener('dragover', trackPointer, { passive: true })
 })
@@ -2931,10 +3264,9 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKey)
   window.removeEventListener('keyup', releaseKey)
   window.removeEventListener('blur', blur)
-  window.removeEventListener('resize', clampCamera)
   window.removeEventListener('mousemove', trackPointer)
   window.removeEventListener('dragover', trackPointer)
-  fieldObserver?.disconnect()
+  viewObserver?.disconnect()
   clearTimeout(landingTimer)
 })
 </script>
@@ -2945,25 +3277,58 @@ onBeforeUnmount(() => {
     @click="closeMenu(); sidePanel = null; emoteTrayOpen = false" @dragend="endDrag(); cursorShare.now()"
   >
     <header class="table-bar">
-      <NuxtLink to="/play" class="table-bar__back">‹ Play</NuxtLink>
+      <NuxtLink to="/play" class="table-bar__back">‹ LCL</NuxtLink>
       <h1>Commander Table</h1>
 
-      <div v-if="state" class="table-bar__turn">
-        <span class="table-bar__eyebrow">Turn {{ state.turnNumber }}</span>
-        <strong>{{ displayName(turnPlayer?.name) }}</strong>
-        <span v-if="yourTurn" class="table-bar__yours">Your turn</span>
-      </div>
-      <GamesPlayTurnClock
-        v-if="state && turnTimer" :minutes="turnTimer.minutes" :elapsed-ms="turnTimer.elapsedMs" :turn-key="state.turn" :turn-number="state.turnNumber"
-        :yours="yourTurn && !spectating" :can-nudge="canNudge" :player-name="turnPlayer?.name ?? ''"
-        @nudge="nudge" @time-up="onTimeUp"
-      />
       <span v-if="spectating" class="table-bar__spectating">Spectating</span>
       <span v-if="state?.spectators" class="table-bar__eyebrow" data-emote-spectators>{{ state.spectators }} watching</span>
 
       <p v-if="!connected && !gameOver && !deletedGame" class="table-status" role="status">Connecting to the table…</p>
       <p v-else-if="message && !finishOpen" class="table-status" role="status">{{ message }}</p>
       <span v-else-if="savedTime" class="table-bar__eyebrow">Saved {{ savedTime }}</span>
+
+      <!-- Every player's portrait, in turn order: click for one life less, right-click for one
+           more (Shift: 5); pointing at one drops down their commander damage. Ping all
+           does the same to everyone at once. -->
+      <div v-if="state" class="bar-players" role="group" aria-label="Players' life" @click.stop>
+        <button
+          type="button" class="bar-players__ping" :class="{ 'bar-players__ping--locked': pingLocked }" :disabled="!canPing"
+          :title="pingLocked ? 'Ping all is locked while a player has locked their life total' : 'Ping all: every player loses 1 life · right-click: every player gains 1 · Shift: 5'"
+          @click="pingAll(-1, $event)" @contextmenu.prevent="pingAll(1, $event)"
+        >
+          <span v-if="pingLocked" aria-hidden="true">🔒</span>
+          <!-- A drop of blood. -->
+          <svg v-else class="bar-players__drop" viewBox="0 0 12 16" aria-hidden="true">
+            <path d="M6 0.8C6 0.8 1.2 7 1.2 10.2a4.8 4.8 0 0 0 9.6 0C10.8 7 6 0.8 6 0.8Z" fill="#b3120d" stroke="#ff6b57" stroke-width="0.7" />
+            <path d="M3.6 10.4c0 1.3 0.9 2.3 2 2.5" fill="none" stroke="#ffb3a6" stroke-width="0.9" stroke-linecap="round" opacity="0.8" />
+          </svg>&nbsp;Ping all
+        </button>
+        <div class="bar-players__icons">
+        <div
+          v-for="player in players" :key="player.key" class="bar-player"
+          :class="{ 'bar-player--current': state.turn === player.key, 'bar-player--out': player.conceded }"
+        >
+          <button
+            type="button" class="bar-player__icon" :disabled="!canTouchLife(player)"
+            :aria-label="`${displayName(player.name)}: ${player.life} life. Click to take one, right-click to give one (Shift: 5).`"
+            @click="changeLife(player, $event.shiftKey ? -5 : -1)" @contextmenu.prevent="canTouchLife(player) && changeLife(player, $event.shiftKey ? 5 : 1)"
+          >
+            <PlayersPlayerPortrait
+              :name="player.name" :size="34" alt="" :tone="state.turn === player.key ? 'gold' : 'default'"
+              :muted="player.conceded || player.online === false"
+            />
+            <span class="bar-player__life">{{ player.life }}</span>
+          </button>
+          <div v-if="commanders.length" class="bar-player__drop">
+            <GamesPlayLifeTile
+              row :player="player" :threats="commanders" :current="state.turn === player.key" :can-play="canPlay" :you="you"
+              @life="changeLife(player, $event)" @damage="(commander, delta) => changeDamage(player, commander, delta)"
+              @lock="act({ type: 'lockLife', locked: $event })" @inspect="chipCard = $event ?? undefined"
+            />
+          </div>
+        </div>
+        </div>
+      </div>
 
       <div v-if="state" class="table-bar__tools">
         <!-- Spectators cheer from the stands; seated players have their button by their portrait. -->
@@ -2986,7 +3351,6 @@ onBeforeUnmount(() => {
           type="button" class="stack-toggle" :class="{ 'stack-toggle--open': logOpen }" :aria-pressed="logOpen"
           title="Show the game log: turns, life, draws, scry results and more" @click.stop="logOpen = !logOpen"
         >Log <span>{{ log.length }}</span></button>
-        <button v-if="camera.zoom > 1" type="button" title="Reset zoom (0)" @click="resetZoom">Zoom {{ Math.round(camera.zoom * 100) }}% · Reset</button>
         <button
           type="button" class="side-toggle" data-side-toggle :class="{ 'side-toggle--on': sidePanel }"
           :aria-expanded="Boolean(sidePanel)" aria-controls="table-side" title="Settings, and the mouse and keyboard controls"
@@ -3092,13 +3456,70 @@ onBeforeUnmount(() => {
     </div>
     <template v-else>
       <div class="table-board">
+        <!-- Whose turn it is, its clocks and Pass turn, at the board's right edge, halfway down.
+             Pass turn only on your turn. -->
+        <aside v-if="state" ref="turnDockEl" class="turn-dock" aria-label="Turn" @click.stop>
+          <div class="turn-dock__panel">
+            <p class="turn-dock__who">
+              <span class="turn-dock__eyebrow">Turn {{ state.turnNumber }}</span>
+              <strong>{{ displayName(turnPlayer?.name) || '—' }}</strong>
+              <span v-if="yourTurn" class="turn-dock__yours">Your turn</span>
+            </p>
+            <GamesPlayTurnClock
+              v-if="turnTimer" :minutes="turnTimer.minutes" :elapsed-ms="turnTimer.elapsedMs" :turn-key="state.turn" :turn-number="state.turnNumber"
+              :yours="yourTurn && !spectating" :can-nudge="canNudge" :player-name="turnPlayer?.name ?? ''"
+              @nudge="nudge" @time-up="onTimeUp"
+            />
+            <!-- Only on your turn: otherwise it folds away and the rest closes up. -->
+            <div v-if="!spectating" class="turn-dock__pass" :class="{ 'turn-dock__pass--shown': yourTurn }" :inert="!yourTurn">
+              <div>
+                <button
+                  type="button" class="pass-turn" :class="{ 'pass-turn--active': yourTurn && canPlay, 'pass-turn--overtime': overtime && yourTurn && canPlay }"
+                  :disabled="!canPlay || !yourTurn || endStep?.open" @click.stop="act({ type: 'pass' })"
+                >
+                  <span class="pass-turn__label">{{ passLabel }}</span>
+                  <small>Next: {{ displayName(nextPlayer?.name) || '—' }}</small>
+                </button>
+              </div>
+            </div>
+          </div>
+          <p class="turn-dock__running" role="timer" title="How long this turn has run">
+            <span class="turn-dock__eyebrow">This turn</span>
+            <strong>{{ turnRunning }}</strong>
+          </p>
+        </aside>
+        <!-- The camera, floating at the board's top left under the menu. -->
+        <div ref="zoomToolsEl" class="zoom-tools" role="group" aria-label="Zoom" @click.stop @pointerdown.stop>
+          <button type="button" aria-label="Zoom in" title="Zoom in (wheel or pinch)" :disabled="camera.zoom >= zoomRange.max - 0.001" @click="zoomStep(1.25)">+</button>
+          <button
+            type="button" class="zoom-tools__fit" :class="{ 'zoom-tools__fit--off': !fitted }" :aria-pressed="fitted"
+            :title="fitted ? 'The whole table fits the screen' : 'Fit the whole table on screen (0)'" @click="fitTable"
+          >{{ zoomPercent }}%</button>
+          <button type="button" aria-label="Zoom out" title="Zoom out (wheel or pinch)" :disabled="camera.zoom <= zoomRange.min + 0.001" @click="zoomStep(1 / 1.25)">−</button>
+          <button
+            type="button" class="zoom-tools__anchor" :class="{ 'zoom-tools__anchor--on': anchored }" :aria-pressed="anchored"
+            aria-label="Centre the table" title="Centre the table, every portrait just on screen (A)" @click="anchorTable"
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="5" r="2.4" /><path d="M12 7.4V21M7 11h10M4.5 14.5C5 18.5 8.2 21 12 21s7-2.5 7.5-6.5" />
+            </svg>
+          </button>
+        </div>
+        <!-- Table tools, halfway down the board's left edge: a token, a labelled area, the pencil.
+             Part of the HUD: they rest with it. -->
+        <GamesPlayTableTools
+          v-if="!spectating" v-model:tool="drawTool" v-model:color="drawColor" v-model:width="drawWidth"
+          :can-play="canPlay" :token-open="tokenOpen" :area-mode="nodeMode" :can-clear="pencil.wipeable.value.length > 0" :idle="hudResting"
+          @token="toggleToken" @area="toggleNodeMode" @clear="pencil.clear()"
+        />
         <div
           ref="viewport" class="board-viewport"
-          :class="{ 'board-viewport--panning': panning, 'board-viewport--drawing': nodeMode }"
+          :class="{ 'board-viewport--panning': panning, 'board-viewport--drawing': nodeMode, 'board-viewport--pen': drawTool === 'pen', 'board-viewport--eraser': drawTool === 'eraser' }"
           @wheel="zoom" @pointerdown="startPan" @pointermove="movePan" @pointerup="stopPan"
           @pointercancel="stopPan" @lostpointercapture="stopPan" @contextmenu.prevent
         >
-          <div class="seat-grid" :style="{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`, '--play-ratio': playRatio || undefined }">
+          <div class="table-world" :style="worldStyle">
+          <div class="seat-grid" :style="tableStyle">
             <!-- Upper row first, then the lower one with your own seat. Seats across the table are
                  mirrored so their front row faces yours. Each life total lies in its own seat's
                  corner nearest the middle of the table; with two players, at the left border. -->
@@ -3108,15 +3529,15 @@ onBeforeUnmount(() => {
                   v-for="(player, index) in row" :key="player.key" :top="rowIndex === 0" :mirrored="rowIndex === 0" :turned="turnOpponents && rowIndex === 0" :hand-in-dock="player.key === you"
                   :zones="zoneSide(row, index)" :player="player" :you="you" :cards="cards"
                   :current="state.turn === player.key" :can-play="canPlay" :felt="felt" :playmat="playmatOf(player)" :selected="selected"
-                  :land-bottom="landBottom(player.key)" :areas="areasOf(player.key)" :dragging-id="dragging?.id" :lifted="remoteLifted" :still="stillCards" :tokens-of="tokensOf"
-                  :upkeep="player.key === you ? upkeepReminder : undefined" :life-side="lifeSide(row, index)"
+                  :land-bottom="landBottom(player.key)" :areas="areasOf(player.key)" :lines="linesBySeat.get(player.key)" :dragging-id="dragging?.id" :lifted="remoteLifted" :still="stillCards" :tokens-of="tokensOf"
+                  :upkeep="player.key === you ? upkeepReminder : undefined" :spread="row.length === 1 ? tableLayout.spread : 0"
                   @menu="openMenu" @hover="hover" @drag="startDrag" @drop="drop" @view="viewFromSeat" @drag-top="startTopDrag" @library-menu="openLibraryMenu" @select-pile="selectPile" @select-stack="selectStack" @player-menu="openPlayerMenu"
                   @token="createTokenFrom" @counter="bumpCounter" @area-edit="editArea" @area-delete="act({ type: 'areaDelete', id: $event })"
                   @area-move="(id, x, y) => act({ type: 'areaMove', id, x, y })"
                 >
                   <template #life>
                     <GamesPlayLifeTile
-                      board :mini="lifeBoardFolded" :player="player" :threats="threats(player)" :current="state.turn === player.key" :can-play="canPlay" :you="you"
+                      row :player="player" :threats="threats(player)" :current="state.turn === player.key" :can-play="canPlay" :you="you"
                       @life="changeLife(player, $event)" @damage="(commander, delta) => changeDamage(player, commander, delta)"
                       @lock="act({ type: 'lockLife', locked: $event })" @inspect="chipCard = $event ?? undefined"
                     />
@@ -3124,13 +3545,19 @@ onBeforeUnmount(() => {
                 </GamesPlaySeat>
               </div>
             </template>
-            <!-- Where the seats meet: folds every life tile down to its bare total, on your screen only. -->
-            <button
-              type="button" class="life-toggle" :class="{ 'life-toggle--left': players.length === 2 }" :aria-expanded="!lifeBoardFolded"
-              :aria-label="lifeBoardFolded ? 'Show the full life tiles' : 'Fold the life tiles to their totals'"
-              :title="lifeBoardFolded ? 'Show life and commander damage' : 'Only the life totals'"
-              @click.stop="lifeBoardFolded = !lifeBoardFolded"
-            >{{ lifeBoardFolded ? '+' : '−' }}</button>
+            <!-- The middle of the table, while you drag a card of yours: let go here, it is held up
+                 in your highlight zone, large over your battlefield for everyone to see. -->
+            <div
+              v-if="!spectating" class="highlight-drop"
+              :class="{ 'highlight-drop--open': dragging && canPlay && mine(dragging) && !dragging.ability, 'highlight-drop--over': highlightOver }"
+              aria-label="Highlight zone"
+              @dragenter="highlightOver = true" @dragover.prevent="highlightOver = true" @dragleave="highlightOver = false"
+              @drop.prevent.stop="drop($event, 'highlight')"
+            >
+              <strong>Highlight</strong>
+              <small>Drop here to show it to the table</small>
+            </div>
+          </div>
           </div>
 
         </div>
@@ -3165,7 +3592,7 @@ onBeforeUnmount(() => {
 
       </div>
 
-      <section v-if="!spectating" class="hand-dock" aria-label="Your hand" @dragover.prevent @drop.prevent.stop="drop($event, 'hand', you)">
+      <section v-if="!spectating" ref="hudEl" class="hand-dock" :class="{ 'hand-dock--idle': hudResting, 'hand-dock--asleep': hudResting && hudAsleep }" :style="{ '--hud-sink': `${hudSink}px` }" aria-label="Your hand" @dragover.prevent @drop.prevent.stop="drop($event, 'hand', you)">
         <div
           v-if="selectedCards.length" ref="selectionBar" class="selection-bar" :class="{ 'selection-bar--placed': selectionSpot }"
           :style="selectionSpot ? { left: `${selectionSpot.left}px`, top: `${selectionSpot.top}px` } : undefined"
@@ -3199,50 +3626,38 @@ onBeforeUnmount(() => {
           </span>
         </div>
 
-        <!-- Your portrait and name, left of the fan. Your life is on the life board. -->
-        <section v-if="self" class="self-panel" aria-label="You" @click.stop>
-          <header class="self-panel__head">
-            <div class="self-panel__crest" :class="{ 'self-panel__crest--turn': yourTurn && !self.conceded }">
-              <PlayersPlayerPortrait class="self-panel__portrait" :data-emote-anchor="self.key" :name="self.name" :size="88" alt="" :tone="yourTurn ? 'gold' : 'default'" :muted="self.conceded" />
-              <!-- A tag across the portrait's foot when it matters: conceded or on turn. It is the
-                   only portrait here, so it needs no "You". -->
-              <span v-if="self.conceded" class="self-panel__tag">Conceded</span>
-              <span v-else-if="yourTurn" class="self-panel__tag self-panel__tag--turn">On turn</span>
-              <div class="emote-spot emote-spot--self">
-                <button
-                  type="button" class="emote-spot__toggle" :class="{ 'emote-spot__toggle--open': emoteTrayOpen }" :aria-expanded="emoteTrayOpen"
-                  :disabled="!canEmote" aria-label="Emotes" title="Emotes (E)" @click="emoteTrayOpen = !emoteTrayOpen"
-                >
-                  <!-- A little red devil: horns, scowling brows, gold eyes and a fanged grin. -->
-                  <svg viewBox="0 0 32 32" aria-hidden="true">
-                    <defs>
-                      <radialGradient id="emote-devil-face" cx="38%" cy="32%" r="75%">
-                        <stop offset="0" stop-color="#ef5a48" />
-                        <stop offset="0.55" stop-color="#c0392b" />
-                        <stop offset="1" stop-color="#6e140c" />
-                      </radialGradient>
-                    </defs>
-                    <path d="M7.2 11.5 C5.2 8.6 5 5.2 6.2 2.6 C7.4 5.4 9.4 7.4 11.8 8.4 Z" fill="#8e1f15" stroke="#2a0704" stroke-width="0.9" stroke-linejoin="round" />
-                    <path d="M24.8 11.5 C26.8 8.6 27 5.2 25.8 2.6 C24.6 5.4 22.6 7.4 20.2 8.4 Z" fill="#8e1f15" stroke="#2a0704" stroke-width="0.9" stroke-linejoin="round" />
-                    <circle cx="16" cy="18" r="12" fill="url(#emote-devil-face)" stroke="#2a0704" stroke-width="1" />
-                    <path d="M8.6 13.2 L14 15.6 M23.4 13.2 L18 15.6" stroke="#2a0704" stroke-width="1.9" stroke-linecap="round" />
-                    <path d="M10.4 16.6 L14 17.4 L13.2 19.2 Q11.2 19.2 10.4 16.6 Z" fill="#f0c35a" />
-                    <path d="M21.6 16.6 L18 17.4 L18.8 19.2 Q20.8 19.2 21.6 16.6 Z" fill="#f0c35a" />
-                    <path d="M9.4 21.4 Q16 23.4 22.6 21.4 Q20.6 27.6 16 27.6 Q11.4 27.6 9.4 21.4 Z" fill="#2a0704" />
-                    <path d="M11.6 22.2 L12.8 24.6 L13.8 22.6 Z M20.4 22.2 L19.2 24.6 L18.2 22.6 Z" fill="#f6ead2" />
-                  </svg>
-                </button>
-                <GamesPlayEmoteTray
-                  v-if="emoteTrayOpen" class="emote-spot__tray" :players="players" :you="you" :spectator="false" :disabled="!canEmote"
-                  @send="sendEmote" @close="emoteTrayOpen = false"
-                />
-              </div>
-            </div>
-            <div class="self-panel__who">
-              <h2>{{ displayName(self.name) }}</h2>
-              <p :title="selfCommanderLine">{{ selfCommanderLine }}</p>
-            </div>
-          </header>
+        <!-- The HUD's corner: your portrait, name and life are on your seat. The devil opens every
+             emote, aimed ones too. -->
+        <section v-if="self" class="self-panel" aria-label="Emotes" @click.stop>
+          <div class="emote-spot emote-spot--self">
+          <button
+            type="button" class="emote-spot__toggle" :class="{ 'emote-spot__toggle--open': emoteTrayOpen }" :aria-expanded="emoteTrayOpen"
+            :disabled="!canEmote" aria-label="Emotes" title="Emotes (E)" @click="emoteTrayOpen = !emoteTrayOpen"
+          >
+            <!-- A little red devil: horns, scowling brows, gold eyes and a fanged grin. -->
+            <svg viewBox="0 0 32 32" aria-hidden="true">
+              <defs>
+                <radialGradient id="emote-devil-face" cx="38%" cy="32%" r="75%">
+                  <stop offset="0" stop-color="#ef5a48" />
+                  <stop offset="0.55" stop-color="#c0392b" />
+                  <stop offset="1" stop-color="#6e140c" />
+                </radialGradient>
+              </defs>
+              <path d="M7.2 11.5 C5.2 8.6 5 5.2 6.2 2.6 C7.4 5.4 9.4 7.4 11.8 8.4 Z" fill="#8e1f15" stroke="#2a0704" stroke-width="0.9" stroke-linejoin="round" />
+              <path d="M24.8 11.5 C26.8 8.6 27 5.2 25.8 2.6 C24.6 5.4 22.6 7.4 20.2 8.4 Z" fill="#8e1f15" stroke="#2a0704" stroke-width="0.9" stroke-linejoin="round" />
+              <circle cx="16" cy="18" r="12" fill="url(#emote-devil-face)" stroke="#2a0704" stroke-width="1" />
+              <path d="M8.6 13.2 L14 15.6 M23.4 13.2 L18 15.6" stroke="#2a0704" stroke-width="1.9" stroke-linecap="round" />
+              <path d="M10.4 16.6 L14 17.4 L13.2 19.2 Q11.2 19.2 10.4 16.6 Z" fill="#f0c35a" />
+              <path d="M21.6 16.6 L18 17.4 L18.8 19.2 Q20.8 19.2 21.6 16.6 Z" fill="#f0c35a" />
+              <path d="M9.4 21.4 Q16 23.4 22.6 21.4 Q20.6 27.6 16 27.6 Q11.4 27.6 9.4 21.4 Z" fill="#2a0704" />
+              <path d="M11.6 22.2 L12.8 24.6 L13.8 22.6 Z M20.4 22.2 L19.2 24.6 L18.2 22.6 Z" fill="#f6ead2" />
+            </svg>
+          </button>
+            <GamesPlayEmoteTray
+              v-if="emoteTrayOpen" class="emote-spot__tray" :players="players" :you="you" :spectator="false" :disabled="!canEmote"
+              @send="sendEmote" @close="emoteTrayOpen = false"
+            />
+          </div>
         </section>
 
         <!-- The fan stays centred in the middle column and squeezes together rather than grow out of it. -->
@@ -3279,19 +3694,9 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <!-- Its own column right of the fan, so however many cards you hold it stays in place. -->
-        <div class="pass-dock">
-          <button
-            type="button" class="pass-turn" :class="{ 'pass-turn--active': yourTurn && canPlay, 'pass-turn--overtime': overtime && yourTurn && canPlay }"
-            :disabled="!canPlay || !yourTurn || endStep?.open" @click.stop="act({ type: 'pass' })"
-          >
-            <span class="pass-turn__label">{{ passLabel }}</span>
-            <small>{{ yourTurn ? `Next: ${displayName(nextPlayer?.name) || '—'}` : `${displayName(turnPlayer?.name) || '—'} is on turn` }}</small>
-          </button>
-        </div>
 
         <section
-          class="look-zone" :class="{ 'look-zone--active': looking.length }" aria-label="Scry zone"
+          class="look-zone" :class="{ 'look-zone--active': looking.length, 'look-zone--open': looking.length || (dragging && canPlay) }" aria-label="Scry zone"
           @dragover.prevent @drop.prevent.stop="drop($event, 'look', you)"
         >
           <header>
@@ -3332,12 +3737,6 @@ onBeforeUnmount(() => {
           <button type="button" :disabled="!canPlay || !self?.libraryCount || state.bottomRemaining > 0" @click="act({ type: 'draw' })">Draw</button>
           <button type="button" :disabled="!canPlay" @click="library ? closePile() : view('library', you)">{{ library ? 'Close library' : 'Search library' }}</button>
           <button type="button" :disabled="!canPlay" @click="act({ type: 'shuffle' })">Shuffle</button>
-          <button type="button" :disabled="!canPlay" :aria-expanded="tokenOpen" @click.stop="toggleToken">Create token</button>
-          <button
-            type="button" :disabled="!canPlay" :aria-pressed="nodeMode" :class="{ 'hand-bar__toggle--on': nodeMode }"
-            title="Draw a labelled area on your battlefield, such as '+1/+1 for creatures here'"
-            @click.stop="nodeMode = !nodeMode; nodeForm = undefined"
-          ><template v-if="nodeMode">Drag on your battlefield…<span class="tkey">Esc</span></template><template v-else>Create area</template></button>
           <span class="hand-bar__rule" aria-hidden="true" />
         </div>
       </section>
@@ -3516,7 +3915,7 @@ onBeforeUnmount(() => {
       </form>
 
       <div v-if="marqueeStyle" class="marquee" :style="marqueeStyle" aria-hidden="true" />
-      <div v-if="nodeDraftStyle" class="marquee marquee--node" :style="nodeDraftStyle" aria-hidden="true" />
+      <div v-if="nodeDraftStyle || nodePendingStyle" class="marquee marquee--node" :style="nodeDraftStyle ?? nodePendingStyle" aria-hidden="true" />
 
       <GamesPlayFinishDialog
         v-if="finishOpen" :players="players" :cards="cards" :connected="connected" :recording="recording" :message="message"
@@ -3625,7 +4024,12 @@ onBeforeUnmount(() => {
         <template v-if="canPlay && mine(menuCard)">
           <div class="card-menu__actions">
             <button v-if="menuCard.zone === 'battlefield'" type="button" @click="cardAction('tap')">{{ menuCard.tapped ? 'Untap' : 'Tap' }}<span class="tkey">T</span></button>
-            <button v-if="['battlefield', 'exile', 'stack'].includes(menuCard.zone)" type="button" @click="cardAction('flip')">Flip {{ menuCard.faceDown ? 'up' : 'down' }}<span class="tkey">F</span></button>
+            <button v-if="['battlefield', 'exile', 'stack', 'highlight'].includes(menuCard.zone)" type="button" :title="menuCard.faceDown ? 'Turn it face up' : 'Turn it face down'" @click="cardAction('flip')">Flip<span class="tkey">F</span></button>
+            <button
+              v-if="!menuCard.ability" type="button" :disabled="state.bottomRemaining > 0"
+              :title="menuCard.zone === 'highlight' ? 'Back to where it was taken from' : 'Hold it up large over your battlefield, for everyone to see'"
+              @click="highlightCard(menuCard)"
+            >{{ menuCard.zone === 'highlight' ? 'Put back' : 'Highlight' }}<span class="tkey">H</span></button>
             <button v-if="menuCard.backImage && !menuCard.faceDown && ['battlefield', 'stack'].includes(menuCard.zone)" type="button" @click="cardAction('transform')">Transform<span class="tkey">Shift+F</span></button>
             <button v-if="menuCard.token" type="button" class="tbtn--danger" @click="act({ type: 'delete', id: menuCard.id }); closeMenu()">{{ menuCard.ability ? 'Remove from the stack' : 'Delete token' }}<span class="tkey">Del</span></button>
             <button
@@ -3637,7 +4041,7 @@ onBeforeUnmount(() => {
             <summary>Move card</summary>
             <div class="card-menu__actions">
               <button
-                v-for="zone in (Object.keys(PLAY_ZONES) as PlayZone[]).filter(zone => zone !== menuCard?.zone && zone !== 'library' && zone !== 'look' && (zone !== 'command' || menuCard?.commander))"
+                v-for="zone in (Object.keys(PLAY_ZONES) as PlayZone[]).filter(zone => zone !== menuCard?.zone && zone !== 'library' && zone !== 'look' && zone !== 'highlight' && (zone !== 'command' || menuCard?.commander))"
                 :key="zone" type="button" @click="moveFromMenu(zone)"
               >{{ PLAY_ZONES[zone] }}</button>
               <button v-if="!state.bottomRemaining" type="button" @click="moveFromMenu('library')">Library top</button>
@@ -3723,7 +4127,7 @@ onBeforeUnmount(() => {
         </header>
         <div class="card-menu__actions">
           <button type="button" :disabled="!hand.length" title="The table picks one card of your hand at random and puts it into your graveyard" @click="discardAtRandom">Discard at random</button>
-          <button type="button" class="tbtn--danger" :disabled="!hand.length" title="Put every card in your hand into your graveyard" @click="discardHand">Discard whole hand</button>
+          <button type="button" class="tbtn--danger" :disabled="!hand.length" title="Put every card in your hand into your graveyard" @click="discardHand">Discard hand</button>
         </div>
         <form class="hand-menu__show" @submit.prevent="revealHand">
           <label>
@@ -3971,27 +4375,120 @@ kbd {
   color: $color-text-muted;
 }
 
-.table-bar__turn {
+// ── Players' life in the top bar ───────────────────────────────────────────
+
+// In the middle of the bar where it has room, otherwise in the bar's flow.
+.bar-players {
   display: flex;
   align-items: center;
-  gap: $spacing-2;
-  padding-left: $spacing-4;
-  border-left: 1px solid rgba($color-accent, 0.25);
+  gap: 6px;
+  margin-left: auto;
 
-  strong {
-    font-family: $font-family-ui;
-    font-size: 0.95rem;
-    font-weight: $font-weight-semibold;
-    color: $color-accent-light;
+  @media (min-width: 1700px) {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    margin: 0;
   }
 }
 
-.table-bar__yours {
-  padding: 1px 8px;
-  border: 1px solid rgba($color-accent, 0.7);
-  background: rgba($color-accent, 0.14);
-  color: $color-accent-light;
-  @include ui-label(0.58rem);
+.bar-players__drop {
+  width: 10px;
+  height: 14px;
+  filter: drop-shadow(0 0 3px rgba(255, 40, 20, 0.45));
+}
+
+.commander-table .bar-players button.bar-players__ping {
+  box-sizing: border-box;
+  height: 26px;
+  min-height: 26px;
+  margin-right: 6px;
+  line-height: 1;
+}
+
+// The portraits in a row; the commander damage drops down under the whole row, in the same
+// place for every portrait, each commander under its owner's portrait.
+.bar-players__icons {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bar-player--out { opacity: 0.5; }
+
+// The portrait as a button; pointing at it shows its life total over it, large and white.
+.commander-table .bar-player button.bar-player__icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  min-width: 0;
+  height: 40px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  transition: transform $transition-fast, filter $transition-fast;
+
+  &:hover:not(:disabled) {
+    transform: scale(1.08);
+    filter: drop-shadow(0 0 6px rgba($color-accent, 0.55));
+  }
+
+  &:active:not(:disabled) { transform: scale(0.95); }
+
+  &:disabled { cursor: var(--cursor-default, default); }
+}
+
+.bar-player__life {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-family: $font-family-ui;
+  font-size: 1.35rem;
+  font-weight: $font-weight-bold;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 3px #000, 0 0 6px #000, 0 1px 2px #000;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity $transition-fast;
+
+  .bar-player:is(:hover, :focus-within) & { opacity: 1; }
+}
+
+// Pointing at a portrait drops down the commander damage it has taken, hanging from the top
+// bar's lower edge (the portrait is as tall as the bar), the life plate over its top. The
+// chips keep the portraits' pitch (40px + 6px), each centred under its owner's portrait.
+.bar-player__drop {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 60;
+  display: none;
+
+  .bar-player:is(:hover, :focus-within) & { display: block; }
+
+  // Only the commander chips: the total shows on the portrait, and clicks on it change it.
+  :deep(.life-tile) {
+    padding: 11px 4px 5px;
+    border-top-color: transparent;
+    border-radius: 0 0 $border-radius-md $border-radius-md;
+  }
+
+  :deep(.life-tile__life) { display: none; }
+
+  // As specific as the row tile's own rule for its chip list, which it replaces here.
+  :deep(.life-tile.life-tile--row .life-tile__cmd) {
+    gap: 16px;
+    padding: 0;
+    border: 0;
+  }
 }
 
 .table-bar__tools {
@@ -4558,15 +5055,14 @@ kbd {
 .table-recorded__primary { @include button-major(0.74rem, 0.16em); }
 .table-recorded__secondary { @include button-minor(0.7rem); }
 
-// ── Board: seats fill everything the top bar and hand leave over ─────────────
+// ── Board: the table under the top bar; the HUD floats over its foot ─────────
 
 .table-board {
-  grid-area: 2 / 1;
+  grid-area: 2 / 1 / 4 / 2;
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   min-height: 0;
-  padding: 6px 6px 0;
 }
 
 .board-viewport {
@@ -4580,26 +5076,149 @@ kbd {
 
   // Drawing an area: a crosshair over your own battlefield.
   &--drawing :deep(.seat--self .seat__field) { cursor: crosshair; }
+
+  // The pencil and its eraser work on every battlefield, also where a card or an area's label
+  // lies: those let the pointer through meanwhile. The eraser's ring is as wide as its reach.
+  &--pen :deep(.seat__field) { cursor: crosshair; }
+  &--eraser :deep(.seat__field) { cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='22' height='22'><circle cx='11' cy='11' r='9' fill='rgba(255,255,255,0.2)' stroke='black' stroke-width='2.4'/><circle cx='11' cy='11' r='9' fill='none' stroke='white' stroke-width='1.2'/></svg>") 11 11, cell; }
+  &--pen :deep(.seat__area *),
+  &--eraser :deep(.seat__area *) { pointer-events: none !important; }
 }
 
-.seat-grid {
+// Everything the camera moves: the table, and the strips above and below it where opponents
+// hold their hands. A fixed size in table pixels (set from the script).
+.table-world {
   position: absolute;
-  inset: 0;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
   transform-origin: 0 0;
-  display: grid;
-  grid-auto-rows: minmax(0, 1fr);
-  // Thin seams between the seats: the battlefields get the space.
-  gap: 3px;
-  min-width: 0;
-  min-height: 0;
 }
 
-.seat-row {
+// The table itself. A dark wooden rim around the seats shows where it ends.
+.seat-grid {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--seam);
+  border: 1px solid rgba($color-accent, 0.22);
+  border-radius: 14px;
+  background:
+    radial-gradient(120% 90% at 50% 50%, rgba(#3a2a1c, 0.55), transparent 75%),
+    linear-gradient(180deg, #1b140f, #100c09);
+  box-shadow:
+    inset 0 0 0 4px rgba(0, 0, 0, 0.45),
+    inset 0 0 40px rgba(0, 0, 0, 0.7),
+    0 24px 60px -12px rgba(0, 0, 0, 0.85);
+}
+
+// The middle of the table while a card is dragged: dropped here, it goes to your highlight zone.
+// In table pixels like the seats; over them and their name plates (560).
+.highlight-drop {
+  position: absolute;
+  z-index: 600;
+  top: 50%;
+  left: 50%;
   display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  gap: 3px;
-  min-height: 0;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  width: 440px;
+  height: 230px;
+  border: 3px dashed rgba($color-accent-light, 0.55);
+  border-radius: 12px;
+  background: radial-gradient(ellipse at 50% 50%, rgba(28, 22, 12, 0.88), rgba(8, 7, 6, 0.8));
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7), 0 0 34px -4px rgba($color-accent, 0.35), 0 18px 40px -12px rgba(0, 0, 0, 0.9);
+  color: $color-accent-light;
+  text-align: center;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translate(-50%, -50%) scale(0.9);
+  transition: opacity $transition-base, transform $transition-base, border-color $transition-fast, box-shadow $transition-fast, visibility 0s linear 0.3s;
+
+  // The drag passes over the zone itself, never its text.
+  > * { pointer-events: none; }
+
+  strong { @include ui-label(1.9rem); letter-spacing: 0.22em; }
+  small { color: $color-text-muted; @include ui-label(0.95rem); }
+
+  &--open {
+    opacity: 0.8;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translate(-50%, -50%);
+    transition-delay: 0s;
+  }
+
+  &--open.highlight-drop--over {
+    opacity: 1;
+    border-style: solid;
+    border-color: $color-accent-light;
+    background: radial-gradient(ellipse at 50% 50%, rgba(64, 48, 18, 0.92), rgba(14, 11, 7, 0.88));
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7), 0 0 60px 4px rgba($color-accent, 0.6), 0 18px 40px -12px rgba(0, 0, 0, 0.9);
+    transform: translate(-50%, -50%) scale(1.08);
+
+    small { color: $color-text; }
+  }
+
+  @media (prefers-reduced-motion: reduce) { transition: none; }
+}
+
+// Every seat has the same size; a row with fewer seats than the widest keeps them in its middle.
+.seat-row {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  gap: var(--seam);
+}
+
+// + 100% − and the anchor: the zoom, 100% being the whole table on screen; the percentage fits
+// the table again, the anchor centres it with every portrait on screen. A column floating at the
+// board's top left, over the table's outer margin.
+.zoom-tools {
+  position: absolute;
+  z-index: 12;
+  top: 8px;
+  left: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.8));
+
+  .commander-table & > button {
+    min-width: 46px;
+    min-height: 30px;
+    padding: 2px 6px;
+    letter-spacing: 0;
+    font-variant-numeric: tabular-nums;
+    background: linear-gradient(180deg, rgba(22, 19, 16, 0.95), rgba(8, 7, 6, 0.96));
+
+    & + button { margin-top: -1px; }
+  }
+
+  .commander-table & > button.zoom-tools__fit {
+    font-size: 0.7rem;
+    color: $color-text-muted;
+  }
+
+  .commander-table & > button.zoom-tools__fit--off {
+    color: $color-accent-light;
+    border-color: rgba($color-accent, 0.6);
+  }
+
+  .commander-table & > button.zoom-tools__anchor {
+    display: grid;
+    place-items: center;
+    margin-top: 6px;
+    color: $color-accent-light;
+  }
+
+  .commander-table & > button.zoom-tools__anchor--on {
+    color: $color-text-muted;
+  }
 }
 
 // A popup floating over the board's right edge, so the seats keep the full width while it is closed.
@@ -4685,33 +5304,6 @@ kbd {
   font-size: 0.65rem;
 }
 
-// ── Life tiles ──────────────────────────────────────────────────────────────
-
-// The fold toggle, a small gilt disc where the seats meet. It moves and scales with the board.
-.commander-table button.life-toggle {
-  position: absolute;
-  z-index: 10;
-  top: 50%;
-  left: 50%;
-  width: 22px;
-  min-width: 0;
-  height: 22px;
-  min-height: 0;
-  padding: 0;
-  border-radius: 50%;
-  transform: translate(-50%, -50%);
-  font-size: 0.95rem;
-  letter-spacing: 0;
-  line-height: 1;
-  box-shadow: 0 0 0 3px rgba(8, 7, 6, 0.85), 0 2px 6px rgba(0, 0, 0, 0.8);
-
-  // Two players: beside the life tiles at the left border.
-  &.life-toggle--left {
-    left: 14px;
-    transform: translateY(-50%);
-  }
-}
-
 // ── Hand: a fan of cards with the controls beneath it ───────────────────────
 
 // Three columns. Your name and life fill the left one down to the foot of the screen, beside
@@ -4721,22 +5313,58 @@ kbd {
 // The hand controls never wrap: the middle column is never narrower than they are, and the
 // side columns give way instead.
 .hand-dock {
-  grid-area: 3 / 1;
   --card-w: clamp(66px, min(6.4vw, 10vh), 118px);
-  position: relative;
   z-index: 8;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(max-content, 2fr) minmax(0, 1fr);
   grid-template-areas: 'self fan pass' 'self bar look';
   align-items: center;
   column-gap: $spacing-4;
-  // The hand reaches a little into your battlefield. Only the cards and controls catch the
-  // pointer, so the battlefield between them stays usable.
-  margin-top: calc(var(--card-w) * -0.4);
+  // A HUD over the foot of the board: the table is fitted above it, so it only covers cards
+  // once you zoom in or drag the table under it. Only the cards and controls catch the
+  // pointer, so the table between them stays usable.
+  grid-area: 2 / 1 / 4 / 2;
+  position: absolute;
+  inset: auto 0 0;
   padding: 0 $spacing-4 5px;
   pointer-events: none;
 
   > :not(.hand-fan) { pointer-events: auto; }
+
+  // A dark floor under the controls, so they stay readable over a zoomed table.
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 35% 0 0;
+    z-index: -1;
+    background: linear-gradient(0deg, rgba(4, 4, 4, 0.88), rgba(4, 4, 4, 0.6) 55%, transparent);
+    pointer-events: none;
+  }
+
+  // Resting (no input for a while): only the hand stays, the rest fades slowly and comes back
+  // at once. Faded parts let the pointer through, so a tap there only wakes the HUD.
+  &--idle {
+    > :not(.hand-fan), &::before {
+      opacity: 0;
+      transition: opacity 0.8s ease-in;
+    }
+
+    > :not(.hand-fan) { pointer-events: none; }
+
+    // The hand sinks into the room the controls under it leave: the bar and the dock's foot.
+    > .hand-fan {
+      transform: translateY(var(--hud-sink, 0px));
+      transition: transform 0.8s ease-in;
+    }
+  }
+
+  // Three seconds later the hand fades as well; a tap where it was only wakes the HUD.
+  &--asleep > .hand-fan {
+    opacity: 0;
+    transition: transform 0.8s ease-in, opacity 0.8s ease-in;
+
+    :deep(*) { pointer-events: none; }
+  }
 
   // Narrower screens: the scry zone moves under Pass turn, and the hand controls run beneath
   // fan and scry zone both. Your life keeps the left column to itself, only as wide as it is.
@@ -4753,122 +5381,125 @@ kbd {
 .self-panel {
   grid-area: self;
   justify-self: start;
-  // Down at the foot, level with the hand controls. Name and life are centred on each other,
-  // whatever their heights.
   align-self: end;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  max-width: 100%;
+  position: relative;
+  width: 46px;
+  height: 46px;
+  margin-bottom: 4px;
 }
 
-.self-panel__head {
+// ── The turn: at the board's right edge ─────────────────────────────────────
+
+// Halfway down the board's right edge, over the table's outer margin: whose turn, the turn
+// timer, Pass turn, and under them how long the turn has run. Only Pass turn is a box; the
+// rest is plain text set flush right, shadowed so it reads over the table. Resting with the
+// Pass turn shows only on your turn.
+.turn-dock {
+  position: absolute;
+  z-index: 12;
+  top: 50%;
+  right: 12px;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
+  align-items: flex-end;
   gap: 10px;
   width: 9.5rem;
-  min-width: 0;
-  flex-shrink: 1;
-  text-align: center;
+  transform: translateY(-50%);
+  text-align: right;
 }
 
-// Your portrait, as tall as the dock allows, with its tag across the lower tip.
-.self-panel__crest {
-  position: relative;
-  flex: none;
+.turn-dock__panel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  width: 100%;
+
+}
+
+// Pass turn, folded to nothing (its gap too) while it is not your turn. The row's height runs
+// from 0fr to 1fr, so the name above and the running time below slide together or apart.
+.turn-dock__pass {
   display: grid;
-  justify-items: center;
+  grid-template-rows: 0fr;
+  width: 100%;
+  margin-top: -10px;
+  opacity: 0;
+  transition: grid-template-rows 0.45s ease, margin-top 0.45s ease, opacity 0.3s ease;
 
-  // The portrait sets its size inline, so only !important reaches it.
-  .self-panel__portrait { --portrait-size: clamp(60px, 9vh, 96px) !important; }
+  > div { min-height: 0; overflow: hidden; }
 
-  .self-panel__tag {
-    position: absolute;
-    bottom: -8px;
-    font-size: 0.52rem;
+  .pass-turn { width: 100%; }
+
+  &--shown {
+    grid-template-rows: 1fr;
+    margin-top: 0;
+    opacity: 1;
+
+    // Once open, its glow may spill out; it is clipped again the moment it starts to fold.
+    > div {
+      overflow: visible;
+      transition: overflow 0s linear 0.45s;
+      transition-behavior: allow-discrete;
+    }
   }
 
-  // Your turn: a warm light behind the diamond.
-  &--turn::before {
-    content: '';
-    position: absolute;
-    inset: -14%;
-    background: radial-gradient(closest-side, rgba($color-accent, 0.5), transparent);
+  @media (prefers-reduced-motion: reduce) { transition: none; }
+}
+
+.turn-dock__who,
+.turn-dock__running {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  margin: 0;
+  text-shadow: 0 0 6px #000, 0 1px 3px #000;
+
+  strong {
+    font-family: $font-family-ui;
+    font-weight: $font-weight-semibold;
+    letter-spacing: 0.04em;
+    line-height: 1.1;
+    overflow-wrap: anywhere;
   }
 }
 
-.self-panel__who {
-  min-width: 0;
-  max-width: 100%;
-  overflow: hidden;
+.turn-dock__who strong {
+  font-size: 1.35rem;
+  color: $color-accent-light;
+}
 
-  // Your name on the red plate the "You" tag had, a size larger.
-  h2 {
-    display: inline-block;
-    max-width: 100%;
-    margin: 0;
-    padding: 2px 10px;
-    overflow: hidden;
-    border: 1px solid rgba($color-primary-light, 0.7);
-    background: $color-primary-dark;
-    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.85);
+// A hairline above the running time ties it to the panel over it.
+.turn-dock__running {
+  padding-top: 8px;
+  border-top: 1px solid rgba($color-accent, 0.22);
+  width: 100%;
+
+  strong {
+    font-size: 1.5rem;
+    font-weight: $font-weight-bold;
+    font-variant-numeric: tabular-nums;
     color: $color-text;
-    @include ui-label(0.82rem);
-    line-height: 1.3;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  // The commander line may take two lines before it is cut short.
-  p {
-    display: -webkit-box;
-    margin: 2px 0 0;
-    overflow: hidden;
-    color: $color-text-muted;
-    font-size: $font-size-xs;
-    line-height: 1.3;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
   }
 }
 
-.self-panel__tag {
-  padding: 1px 8px;
-  border: 1px solid rgba($color-text-muted, 0.6);
-  background: #14110e;
-  color: $color-text-muted;
-  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.85);
+.turn-dock__eyebrow {
   @include ui-label(0.6rem);
-  white-space: nowrap;
-
-  &--turn {
-    border-color: $color-accent-light;
-    background: linear-gradient(180deg, $color-accent-light, $color-accent);
-    color: $color-text-inverse;
-  }
+  color: $color-text-muted;
 }
 
-// ── Pass turn, right of the hand ────────────────────────────────────────────
-
-// A fixed spot at the start of the right-hand column, level with your life tile.
-.pass-dock {
-  grid-area: pass;
-  justify-self: start;
-  align-self: end;
-  min-width: 0;
-  max-width: 100%;
-  margin-bottom: 6px;
+.turn-dock__yours {
+  margin-top: 4px;
+  color: $color-accent;
+  @include ui-label(0.6rem);
 }
 
 .commander-table button.pass-turn {
   flex-direction: column;
   gap: 3px;
   min-width: 8.5rem;
-  min-height: calc(var(--card-w) * 0.9);
+  min-height: 76px;
   padding: 10px 18px;
   border: 1px solid rgba($color-accent, 0.3);
   background: linear-gradient(180deg, #17140f, #0b0a08);
@@ -4996,12 +5627,17 @@ kbd {
   position: relative;
 }
 
-// A little devil smiley on the corner of your portrait.
+// The devil in the HUD's corner, the quick reactions fanned around it.
 .emote-spot--self {
   position: absolute;
-  top: -4px;
-  right: -6px;
+  left: 0;
+  bottom: 0;
   z-index: 2;
+
+  .commander-table & > button.emote-spot__toggle {
+    width: 48px;
+    height: 48px;
+  }
 }
 
 .commander-table button.emote-spot__toggle {
@@ -5040,10 +5676,10 @@ kbd {
   z-index: 40;
 }
 
-// Over your portrait, opening upwards and to the right of it.
+// Over the devil, opening upwards and to the right of it.
 .emote-spot--self .emote-spot__tray {
   bottom: calc(100% + 8px);
-  left: -12px;
+  left: 0;
 }
 
 // Under the top bar's button, opening downwards.
@@ -5133,6 +5769,8 @@ kbd {
   pointer-events: none;
   // The fan squeezes to its column, so its cards never widen the column: only the hand controls do.
   contain: inline-size;
+  // Back up quickly when the HUD wakes (it sinks while the HUD rests, above).
+  transition: transform 0.15s ease-out;
 }
 
 .hand-fan__cards {
@@ -5281,6 +5919,10 @@ kbd {
 
 // ── Scry zone ───────────────────────────────────────────────────────────────
 
+@keyframes look-float-in {
+  from { opacity: 0; transform: translateY(8px); }
+}
+
 // One row of controls in line with the hand controls; looked-at cards rise above it.
 .look-zone {
   grid-area: look;
@@ -5344,12 +5986,19 @@ kbd {
 .look-zone__body { display: contents; }
 .look-zone__empty { display: none; }
 
-// Wide screens: the column has room for Pass turn and a tall zone beside it. The zone reaches
-// up to the top of the hand, its controls at the foot, and the cards lie in it, as large as
-// its height allows. Its width never covers Pass turn (about 13rem on the left).
+// Wide screens: the column has room for Pass turn and a tall zone beside it. While you scry or
+// surveil, or drag a card (to drop it there), the zone reaches up to the top of the hand, its
+// controls at the foot, and the cards lie in it, as large as its height allows; otherwise only
+// its controls show. Its width never covers Pass turn (about 13rem on the left).
 @media (min-width: 1900px) {
+  // Closed, its controls span the same rows at their foot, so opening it never changes the
+  // HUD's height (which would refit the table).
   .look-zone {
     grid-row: 1 / 3;
+    align-self: end;
+  }
+
+  .look-zone.look-zone--open {
     align-self: stretch;
     // The hand dock reaches 0.4 card into the battlefield (for the fan); the zone starts below
     // the battlefield's edge instead. --look-card-w is the dock's card width × 0.8.
@@ -5362,14 +6011,42 @@ kbd {
   }
 
   // Sized by the zone, never by its cards: they scroll sideways once the row is full.
-  .look-zone__body {
+  .look-zone--open .look-zone__body {
     display: flex;
     flex: 1 1 0;
     min-height: 0;
     container-type: size;
   }
 
-  .look-zone__cards {
+  // Open, the zone is a panel of its own floating over the HUD: the controls keep their strip,
+  // the drop area gets a frame, a shadow and a gap below it.
+  .look-zone.look-zone--open {
+    padding: 0;
+    border-color: transparent;
+    background: none;
+    box-shadow: none;
+
+    header {
+      padding: 3px 6px 3px 8px;
+      background: linear-gradient(180deg, rgba(16, 14, 12, 0.92), rgba(8, 7, 6, 0.94));
+    }
+
+    .look-zone__body {
+      margin-bottom: 4px;
+      padding: 8px;
+      border: 1px solid rgba($color-accent, 0.45);
+      border-radius: $border-radius-md;
+      background: linear-gradient(180deg, rgba(24, 21, 17, 0.97), rgba(10, 9, 8, 0.97));
+      box-shadow: 0 18px 36px -8px rgba(0, 0, 0, 0.95), 0 0 0 1px rgba(0, 0, 0, 0.7), 0 0 24px -8px rgba($color-accent, 0.45);
+      animation: look-float-in 0.16s ease-out;
+    }
+  }
+
+  .look-zone--open.look-zone--active .look-zone__body {
+    border-color: rgba($color-accent, 0.7);
+  }
+
+  .look-zone--open .look-zone__cards {
     // Up to the hand's card size, as tall as the zone allows (less its hint line and padding).
     --card-w: max(28px, min(var(--look-card-w) * 1.25, calc((100cqh - 24px) / 1.397)));
     position: static;
@@ -5382,7 +6059,7 @@ kbd {
     box-shadow: none;
   }
 
-  .look-zone__empty {
+  .look-zone--open .look-zone__empty {
     display: grid;
     flex: 1;
     place-items: center;
@@ -5461,12 +6138,6 @@ kbd {
   @include rule($color-accent, 0.35);
 }
 
-.commander-table .hand-bar button.hand-bar__toggle--on {
-  border-color: $color-accent;
-  color: $color-accent-light;
-  box-shadow: 0 0 12px -4px rgba($color-accent, 0.7);
-}
-
 // Small screens: tighter hand controls, and a narrower name beside the hand.
 @media (max-width: 1279px) {
   .commander-table .hand-bar button {
@@ -5474,48 +6145,6 @@ kbd {
     letter-spacing: 0.08em;
   }
 
-  .self-panel__head { width: 7rem; }
-}
-
-// Low screens: one commander line (the rest is in its tooltip), clear of the battlefield.
-@media (max-height: 800px) {
-  .self-panel__who p {
-    -webkit-line-clamp: 1;
-    line-clamp: 1;
-  }
-}
-
-// Landscape tablets: no room for name and life side by side next to the hand controls, so
-// the name goes on top, in one line, and the panel is only as wide as the life tile.
-@media (max-width: 1151px) {
-  .self-panel {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 6px;
-  }
-
-  .self-panel__head {
-    flex-direction: row;
-    justify-content: flex-start;
-    gap: 8px;
-    width: auto;
-    max-width: 11.4rem;
-    text-align: left;
-  }
-
-  // The tag is wider than this small portrait: room for it on both sides.
-  .self-panel__crest {
-    margin-inline: 10px 6px;
-
-    .self-panel__portrait { --portrait-size: 48px !important; }
-
-    .self-panel__tag { bottom: -3px; }
-  }
-
-  .self-panel__who p {
-    -webkit-line-clamp: 1;
-    line-clamp: 1;
-  }
 }
 
 // ── Opening hand ────────────────────────────────────────────────────────────
@@ -6027,7 +6656,7 @@ kbd {
   }
 }
 
-// Placed above the Create token button by inline left/bottom.
+// Placed beside the Token button at the board's left edge by inline left/bottom.
 .token-panel {
   z-index: 32;
   width: min(300px, calc(100vw - 20px));
@@ -6058,8 +6687,9 @@ kbd {
 
 // Over the hand, the scry zone and the battlefield (up to 41); under the banners and votes (44+).
 .card-menu {
+  // Wide enough for Tap, Flip and Transform (with their keys) in one row.
   z-index: 43;
-  width: min(276px, calc(100vw - 16px));
+  width: min(340px, calc(100vw - 16px));
   max-height: calc(100vh - 16px);
   overflow: auto;
 

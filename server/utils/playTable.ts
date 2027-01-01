@@ -1,7 +1,8 @@
 import { randomInt, randomUUID } from 'node:crypto'
 import {
-  AREA_TEXT_MAX, END_STEP_MS, LIBRARY_TOP, MAX_AREAS, MAX_DIE_SIDES, PLAY_ZONES, TURN_TIMER_MINUTES, canHandle, isBasicLandCard, scryfallImage,
-  type EndStep, type FinishVote, type LiveTable, type LogPart, type PlayPlacement, type PlayZone, type RestartVote, type TableArea, type TableCard,
+  AREA_TEXT_MAX, END_STEP_MS, LIBRARY_TOP, LINE_COLORS, LINE_WIDTHS, MAX_AREAS, MAX_DIE_SIDES, MAX_LINES, MAX_LINES_POINTS, MAX_LINE_PIECES, MAX_LINE_POINTS,
+  PLAY_ZONES, TURN_TIMER_MINUTES, canHandle, isBasicLandCard, scryfallImage,
+  type EndStep, type FinishVote, type LiveTable, type LogPart, type PlayPlacement, type PlayZone, type RestartVote, type TableArea, type TableCard, type TableLine,
   type TableEvent, type TableLogEntry, type TablePlayer, type TableSleeve, type TableView, type RingEvent,
   PT_VALUE,
 } from '../../utils/play'
@@ -34,7 +35,11 @@ import { dropRing, maybeDrawRing, viewRingEvent } from './oneRing'
 
 export type TablePrefs = { playmat: string, tapLeft: boolean, manualLands: boolean, sleeve?: TableSleeve }
 export type ImportedCard = Pick<TableCard, 'name' | 'image' | 'backImage' | 'text' | 'typeLine' | 'tokens' | 'commander' | 'foil' | 'loyalty' | 'set' | 'colorIdentity' | 'manaCost' | 'power'> & { name: string }
-export type LiveCard = TableCard & { name: string }
+// Where a card in the highlight zone was taken from, and how it lay there. Until the card lands
+// somewhere it still counts as being there (log, statistics, commander tax), and H puts it back.
+// index: its place in the library, counted from the top. Players never see any of it.
+type CardBack = Pick<TableCard, 'zone' | 'controller' | 'x' | 'y' | 'tapped' | 'faceDown' | 'transformed' | 'counters' | 'pt'> & { index?: number }
+export type LiveCard = TableCard & { name: string, back?: CardBack }
 type Seat = Omit<TablePlayer, 'handCount' | 'libraryCount'> & {
   commanderName: string
   library: LiveCard[]
@@ -101,6 +106,8 @@ export type PlayTable = {
   // The game log, oldest first. Older snapshots have none.
   log?: LogRecord[]
   areas?: TableArea[]
+  // Pencil lines on the battlefields. Older snapshots have none.
+  lines?: TableLine[]
   restartVote?: RestartVote
   finishVote?: FinishVote
   // Lives in memory only: a table restored from its snapshot has none.
@@ -215,11 +222,11 @@ function destination(table: PlayTable, actor: Seat, card: LiveCard, zone: PlayZo
     const field = table.players.find(player => player.key === card.controller)
     return field && field.key !== actor.key ? `${shown(field.name)}'s battlefield` : 'the battlefield'
   }
-  return ({ hand: 'hand', graveyard: 'the graveyard', exile: 'exile', command: 'the command zone', stack: 'the stack', look: 'the scry zone' } as const)[zone]
+  return ({ hand: 'hand', graveyard: 'the graveyard', exile: 'exile', command: 'the command zone', stack: 'the stack', look: 'the scry zone', highlight: 'the highlight zone' } as const)[zone]
 }
 
 // Only what the game log is for: draws, scry results, cards leaving the graveyard,
-// discards, lands played, library order and cards taken from the library.
+// discards, lands played, library order, cards taken from the library and cards put into it.
 function logMove(table: PlayTable, actor: Seat, card: LiveCard, from: PlayZone, zone: PlayZone, bottom: boolean, fromTop: boolean) {
   const dest = destination(table, actor, card, zone, bottom)
   const named = card.faceDown ? 'a face-down card' : cardPart(card)
@@ -248,7 +255,30 @@ function logMove(table: PlayTable, actor: Seat, card: LiveCard, from: PlayZone, 
     if (zone === 'hand') return logCount(table, actor, 'library-hand', count => `put ${cardsWord(count)} from the library into hand`)
     if (zone === 'library') return logCount(table, actor, `library-order-${bottom}`, count => `reordered the library: ${cardsWord(count)} to the ${bottom ? 'bottom' : 'top'}`)
     addLog(table, actor, ['moved ', named, ` from ${fromTop ? 'the top of the library' : 'the library'} to ${dest}`])
+    return
   }
+  // From the battlefield, exile, the stack or the command zone onto its owner's library.
+  if (zone === 'library') {
+    const owner = table.players.find(player => player.key === card.owner)
+    const whose = !owner || owner.key === actor.key ? 'their' : `${shown(owner.name)}'s`
+    const place = ({ battlefield: 'the battlefield', exile: 'exile', stack: 'the stack', command: 'the command zone', highlight: 'the highlight zone' } as Partial<Record<PlayZone, string>>)[from]
+    addLog(table, actor, ['put ', named, `${place ? ` from ${place}` : ''} on ${bottom ? 'the bottom' : 'top'} of ${whose} library`])
+  }
+}
+
+// A card held up in the highlight zone. Only one nobody else could see before is worth a line:
+// from a hand, a library or the scry zone. Several in a row read as one line.
+function logShown(table: PlayTable, actor: Seat, card: LiveCard, from: PlayZone, fromTop: boolean) {
+  const place = from === 'hand' ? 'hand' : from === 'look' ? 'the scry zone' : from === 'library' ? `${fromTop ? 'the top of ' : ''}the library` : ''
+  if (!place) return
+  const key = `show:${from}:${fromTop}:${actor.key}`
+  const entry = mergeable(table, key)
+  if (!entry) {
+    addLog(table, actor, ['showed ', cardPart(card), ` from ${place}`], key)
+    return
+  }
+  entry.at = Date.now()
+  entry.parts = [...entry.parts.slice(0, -1), ', ', cardPart(card), entry.parts.at(-1)!]
 }
 
 function logLife(table: PlayTable, actor: Seat, player: Seat, delta: number) {
@@ -320,7 +350,8 @@ function trackStats(table: PlayTable, now = Date.now()) {
   else stats.endedAt ??= now
   for (const card of commanderCards(table)) {
     const owner = table.players.find(player => player.key === card.owner)
-    const zone = running && owner && !owner.conceded ? card.zone : null
+    // Held up in the highlight zone, it still counts as where it was taken from.
+    const zone = running && owner && !owner.conceded ? (card.zone === 'highlight' ? card.back?.zone ?? card.zone : card.zone) : null
     const clock = stats.commanders[card.id] ??= { zone, since: stats.playedMs, ms: {} }
     if (clock.zone) clock.ms[clock.zone] = (clock.ms[clock.zone] ?? 0) + Math.max(0, stats.playedMs - clock.since)
     if (clock.zone === 'battlefield' && zone && zone !== 'battlefield') tallyCommanderRemoval(table, card.owner)
@@ -530,7 +561,7 @@ function restartPlayTable(table: PlayTable, by: Seat) {
         ...card, controller: seat.key, zone: card.commander ? 'command' : 'library',
         tapped: false, faceDown: false, transformed: false,
       }
-      for (const key of ['x', 'y', 'note', 'counters', 'casts', 'pt'] as const) delete fresh[key]
+      for (const key of ['x', 'y', 'note', 'counters', 'casts', 'pt', 'back'] as const) delete fresh[key]
       if (card.commander) table.cards.set(fresh.id, fresh)
       else seat.library.push(fresh)
     }
@@ -542,6 +573,7 @@ function restartPlayTable(table: PlayTable, by: Seat) {
   table.turnNumber = 1
   table.stackOpen = false
   table.areas = []
+  table.lines = []
   endRound(table)
   table.restartVote = undefined
   table.endStep = undefined
@@ -686,7 +718,11 @@ export function viewPlayTable(
     })),
     cards: cards.flatMap<TableCard>((card) => {
       if ((card.zone === 'hand' || card.zone === 'look') && (!seat || card.owner !== viewer)) return []
-      if (!card.faceDown || (seat && canHandle(card, viewer))) return [card]
+      if (!card.faceDown || (seat && canHandle(card, viewer))) {
+        if (!card.back) return [card]
+        const { back: _, ...shownCard } = card
+        return [shownCard]
+      }
       const { id, owner, controller, zone, tapped, faceDown, x, y, counters, pt, fblthp } = card
       return [{ id, owner, controller, zone, tapped, faceDown, transformed: false, x, y, counters, pt, ...(fblthp ? { fblthp } : {}) }]
     }),
@@ -696,6 +732,7 @@ export function viewPlayTable(
       id, at, by, parts, ...(kind ? { kind } : {}), ...(turn ? { turn } : {}), ...(active ? { active } : {}),
     })),
     areas: table.areas ?? [],
+    lines: table.lines ?? [],
     ...(viewRingEvent(table) ? { ringEvent: viewRingEvent(table) } : {}),
     ...(table.restartVote ? { restartVote: table.restartVote } : {}),
     ...(table.finishVote ? { finishVote: table.finishVote } : {}),
@@ -707,6 +744,7 @@ export function viewPlayTable(
     ...(shownTo.length ? { shownTo } : {}),
     ...(Object.keys(marks).length ? { marks } : {}),
     ...(table.turnTimer && table.turnClock ? { turnTimer: { minutes: table.turnTimer, elapsedMs: Math.max(0, Date.now() - table.turnClock.at) } } : {}),
+    ...(table.turnClock ? { turnElapsedMs: Math.max(0, Date.now() - table.turnClock.at) } : {}),
   }
 }
 
@@ -790,31 +828,54 @@ function moveCard(table: PlayTable, actor: Seat, card: LiveCard, action: Record<
   if (typeof action.zone !== 'string' || !Object.hasOwn(PLAY_ZONES, action.zone)) return false
   const zone = action.zone as PlayZone
   if (zone === 'command' && !card.commander) return false
+  // An entry put on the stack by name has no card to hold up.
+  if (zone === 'highlight' && card.ability) return false
   if (actor.bottomRemaining && (card.zone !== 'hand' || zone !== 'library' || action.bottom !== true)) return false
   if (zone === card.zone && zone !== 'battlefield' && zone !== 'library') return true
   // THE ONE RING (server/utils/oneRing): out of the hand in time, it burns; never lands anywhere.
   if (card.ring && dropRing(table, card, zone)) return true
-  const from = card.zone
+  // A card in the highlight zone is only held up for the table to see: for everything kept track
+  // of below it moves from where it was taken, as it lay there.
+  const shownFrom = card.zone === 'highlight' ? card.back : undefined
+  const from = shownFrom?.zone ?? card.zone
   // As it was before the move (CAST AWAY, server/utils/castAway; THE DARK WANDERER, server/utils/wanderer).
-  const before = { from, controller: card.controller, faceDown: card.faceDown, x: card.x, y: card.y }
+  const before = { from, controller: (shownFrom ?? card).controller, faceDown: (shownFrom ?? card).faceDown, x: (shownFrom ?? card).x, y: (shownFrom ?? card).y }
   // Read before the move changes it (SKULLCLAMP, server/utils/tallyUnlocks).
-  const creatureToken = isCreatureToken(card)
+  const creatureToken = isCreatureToken(shownFrom ? { ...card, zone: from } : card)
   const owner = table.players.find(player => player.key === card.owner)!
   const field = table.players.find(player => player.key === action.controller && !player.conceded)
   if (zone === 'battlefield' && action.controller !== undefined && !field) return false
   const staysOnField = zone === 'battlefield' && card.zone === 'battlefield'
+  // Held up, or taken back to the pile it was held up from: nothing happened to it that counts.
+  const inert = zone === 'highlight' || Boolean(shownFrom && zone === from && zone !== 'battlefield' && zone !== 'library')
   const castsBefore = card.casts ?? 0
   // Casting a commander from the command zone raises its tax by 2 the next time.
-  if (card.commander && card.zone === 'command' && (zone === 'stack' || zone === 'battlefield')) {
+  if (card.commander && from === 'command' && (zone === 'stack' || zone === 'battlefield')) {
     card.casts = Math.min(99, (card.casts ?? 0) + 1)
+  }
+  // Into the highlight zone: where it was and how it lay there, for putting it back.
+  if (zone === 'highlight') {
+    const index = card.zone === 'library' ? owner.library.findIndex(entry => entry.id === card.id) : -1
+    card.back = {
+      zone: card.zone, controller: card.controller, x: card.x, y: card.y, tapped: card.tapped, faceDown: card.faceDown,
+      transformed: card.transformed, counters: card.counters, pt: card.pt, ...(index >= 0 ? { index } : {}),
+    }
+  } else {
+    delete card.back
   }
   if (card.zone === 'library') owner.library = owner.library.filter(entry => entry.id !== card.id)
   // Reinsert cards to put newly cast spells at the end of the shared stack.
   if (!staysOnField) table.cards.delete(card.id)
   if (actor.bottomRemaining) actor.bottomRemaining--
-  if (!staysOnField) {
+  if (zone === 'highlight') {
+    // Held up as it is: the face it shows, its counters and its note; only upright. A face-down
+    // card stays face down until its player flips it.
     card.tapped = false
-    card.faceDown = action.faceDown === true && ['battlefield', 'exile', 'stack'].includes(zone)
+    card.fblthp = undefined
+  } else if (!staysOnField) {
+    card.tapped = false
+    // A card held up face down stays face down where it can lie face down.
+    card.faceDown = (action.faceDown === true || Boolean(shownFrom && card.faceDown)) && ['battlefield', 'exile', 'stack'].includes(zone)
     card.transformed = false
     card.counters = undefined
     card.pt = undefined
@@ -823,40 +884,51 @@ function moveCard(table: PlayTable, actor: Seat, card: LiveCard, action: Record<
     if (zone === 'graveyard' || zone === 'exile') card.note = undefined
   }
   // A card on the battlefield sits on the battlefield it was dropped on; its owner can still move it.
-  card.controller = zone === 'battlefield' ? field?.key ?? actor.key : zone === 'stack' ? actor.key : owner.key
+  // On the stack and in the highlight zone it is with whoever put it there.
+  card.controller = zone === 'battlefield' ? field?.key ?? actor.key : zone === 'stack' || zone === 'highlight' ? actor.key : owner.key
   card.zone = zone
-  // A commander cast for 8 tax or more that reaches the battlefield may unlock rick (server/utils/rick).
-  noteCommanderMove({ table, card, from, to: zone, castsBefore, owner })
-  // A creature from your own graveyard onto the battlefield counts towards LILIANA VESS (server/utils/liliana).
-  noteReanimation(table, actor, card, from, zone)
-  // A red instant or sorcery cast from hand that reaches the graveyard counts towards CHANDRA NALAAR (server/utils/chandra).
-  noteSpellMove(table, card, from, zone)
-  // Your own commander into exile, by your own hand, may unlock KARN (server/utils/karn).
-  noteCommanderExile(table, actor, card, from, zone)
-  // Your own commander out of the command zone onto the battlefield and back within 10 s: NORIN THE WARY (server/utils/norin).
-  noteCommanderRoundTrip(table, actor, card, from, zone)
-  // Your own mono-white commander played from the command zone: ANDUIN WRYNN (server/utils/wrynn).
-  noteWhiteCommander(table, actor, card, from, zone)
-  // One card from the battlefield into exile and back, the third time: DISPLACER KITTEN (server/utils/kitten).
-  noteBlink(table, actor, card, from, zone)
-  // Counted for THE IMMORTAL, saved with the game (server/utils/gameUnlocks).
-  if (zone === 'command' && from !== 'command' && card.commander && !card.token) tallyCommanderReturn(table, card.owner)
-  // Counted for LORD OF TERROR, saved with the game (server/utils/gameUnlocks).
-  if (zone === 'graveyard' && from !== 'graveyard') tallyGraveyardCard(table, card)
-  // One of your own basic Islands from your battlefield into your graveyard: CAST AWAY (server/utils/castAway).
-  noteIslandDiscarded(table, actor, card, before, zone)
-  if (zone === 'look' && from !== 'look') {
-    const owner = table.players.find(player => player.key === card.owner)
-    if (owner) noteScried(table, owner, [card.id])
+  if (!inert) {
+    // A commander cast for 8 tax or more that reaches the battlefield may unlock rick (server/utils/rick).
+    noteCommanderMove({ table, card, from, to: zone, castsBefore, owner })
+    // A creature from your own graveyard onto the battlefield counts towards LILIANA VESS (server/utils/liliana).
+    noteReanimation(table, actor, card, from, zone)
+    // A red instant or sorcery cast from hand that reaches the graveyard counts towards CHANDRA NALAAR (server/utils/chandra).
+    noteSpellMove(table, card, from, zone)
+    // Your own commander into exile, by your own hand, may unlock KARN (server/utils/karn).
+    noteCommanderExile(table, actor, card, from, zone)
+    // Your own commander out of the command zone onto the battlefield and back within 10 s: NORIN THE WARY (server/utils/norin).
+    noteCommanderRoundTrip(table, actor, card, from, zone)
+    // Your own mono-white commander played from the command zone: ANDUIN WRYNN (server/utils/wrynn).
+    noteWhiteCommander(table, actor, card, from, zone)
+    // One card from the battlefield into exile and back, the third time: DISPLACER KITTEN (server/utils/kitten).
+    noteBlink(table, actor, card, from, zone)
+    // Counted for THE IMMORTAL, saved with the game (server/utils/gameUnlocks).
+    if (zone === 'command' && from !== 'command' && card.commander && !card.token) tallyCommanderReturn(table, card.owner)
+    // Counted for LORD OF TERROR, saved with the game (server/utils/gameUnlocks).
+    if (zone === 'graveyard' && from !== 'graveyard') tallyGraveyardCard(table, card)
+    // One of your own basic Islands from your battlefield into your graveyard: CAST AWAY (server/utils/castAway).
+    noteIslandDiscarded(table, actor, card, before, zone)
+    if (zone === 'look' && from !== 'look') {
+      const owner = table.players.find(player => player.key === card.owner)
+      if (owner) noteScried(table, owner, [card.id])
+    }
   }
   if (!staysOnField) enterWithLoyalty(card)
+  // Back on a battlefield from being held up: tapped and turned as it was, with its counters.
+  if (shownFrom?.zone === 'battlefield' && zone === 'battlefield') {
+    card.tapped = shownFrom.tapped
+    card.transformed = shownFrom.transformed
+    card.counters = shownFrom.counters
+    card.pt = shownFrom.pt
+  }
   card.x = zone === 'battlefield' ? percent(action.x, FIELD_MAX_X) : undefined
   card.y = zone === 'battlefield' ? percent(action.y, FIELD_MAX_Y) : undefined
   // Dragged across your own battlefield: counted for THE DARK WANDERER (server/utils/wanderer).
   noteFieldDrag(table, actor, card, before)
   // A token lives on the battlefield or the stack (a copied spell); anywhere else it is gone.
   // An entry put on the stack by name lives only on the stack.
-  if (card.token && (card.ability ? zone !== 'stack' : zone !== 'battlefield' && zone !== 'stack')) {
+  // It can be held up in the highlight zone like any card.
+  if (card.token && (card.ability ? zone !== 'stack' : zone !== 'battlefield' && zone !== 'stack' && zone !== 'highlight')) {
     // A creature token gone from the battlefield: counted for SKULLCLAMP (server/utils/tallyUnlocks).
     if (creatureToken) tallyTokenDeleted(table, actor.key)
     if (card.ability) addLog(table, actor, ['took ', cardPart(card), ' off the stack'])
@@ -868,9 +940,31 @@ function moveCard(table: PlayTable, actor: Seat, card: LiveCard, action: Record<
   } else {
     table.cards.set(card.id, card)
   }
-  if (!quiet) logMove(table, actor, card, from, zone, action.bottom === true, fromTop)
+  if (!quiet && zone === 'highlight') logShown(table, actor, card, from, fromTop)
+  // Put into a library from the highlight zone: said so, with its name, which everyone has seen.
+  else if (!quiet) logMove(table, actor, card, shownFrom && zone === 'library' ? 'highlight' : from, zone, action.bottom === true, fromTop)
   // Taking the top card of your library into your hand is a draw, as in the log.
   if (from === 'library' && zone === 'hand' && fromTop) countDraw(table, actor)
+  return true
+}
+
+// H on a card in the highlight zone: back to where it was taken from, as it lay there. A card
+// from a library goes back to its place counted from the top.
+function putBack(table: PlayTable, actor: Seat, card: LiveCard) {
+  const back = card.back
+  if (card.zone !== 'highlight' || !back) return false
+  if (back.zone === 'library') {
+    if (!moveCard(table, actor, card, { zone: 'library' }, false, true)) return false
+    const library = table.players.find(player => player.key === card.owner)!.library
+    const index = Math.min(back.index ?? 0, library.length - 1)
+    if (index > 0 && library[0] === card) library.splice(index, 0, library.shift()!)
+    addLog(table, actor, ['put ', cardPart(card), index > 0 ? ' back into the library' : ' back on top of the library'])
+    return true
+  }
+  // Its old battlefield, unless that player has conceded since: then your own.
+  const field = back.zone === 'battlefield' && table.players.some(player => player.key === back.controller && !player.conceded) ? back.controller : undefined
+  if (!moveCard(table, actor, card, { zone: back.zone, controller: field, x: back.x, y: back.y }, false, true)) return false
+  if (back.zone === 'hand') addLog(table, actor, ['took ', cardPart(card), ' back into hand'])
   return true
 }
 
@@ -1338,6 +1432,46 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
       }
       return true
     }
+    case 'line': {
+      const color = LINE_COLORS.find(entry => entry === action.color)
+      const width = LINE_WIDTHS.find(entry => entry === action.width)
+      if (!color || !width || !Array.isArray(action.lines)) return false
+      const drawn: TableLine[] = []
+      for (const piece of action.lines.slice(0, MAX_LINE_PIECES)) {
+        if (!piece || typeof piece !== 'object') continue
+        const { seat: on, points } = piece as Record<string, unknown>
+        if (typeof on !== 'string' || !table.players.some(player => player.key === on)) continue
+        if (!Array.isArray(points) || points.length < 4 || points.length % 2 || points.length > MAX_LINE_POINTS * 2) continue
+        const spots = points.map(value => percent(value, 100))
+        if (spots.some(value => value === undefined)) continue
+        drawn.push({ id: randomUUID(), by: seat.key, seat: on, color, width, points: spots.map(value => Math.round(value! * 10) / 10) })
+      }
+      if (!drawn.length) return false
+      // Your oldest lines make room for the new ones, by count and by how much there is to send.
+      const lines = [...(table.lines ?? []), ...drawn]
+      const dropped = new Set<TableLine>()
+      let count = 0
+      let points = 0
+      for (const line of [...lines].reverse()) {
+        if (line.by !== seat.key) continue
+        count++
+        points += line.points.length / 2
+        if (count > MAX_LINES || points > MAX_LINES_POINTS) dropped.add(line)
+      }
+      table.lines = lines.filter(line => !dropped.has(line))
+      return true
+    }
+    // The lines you drew anywhere, and anyone's lines on your own battlefield.
+    case 'lineErase':
+    case 'lineClear': {
+      const ids = action.type === 'lineClear' ? undefined
+        : new Set(Array.isArray(action.ids) ? action.ids.slice(0, 500).filter(id => typeof id === 'string') : [])
+      const lines = table.lines ?? []
+      const kept = lines.filter(line => (ids && !ids.has(line.id)) || (line.by !== seat.key && line.seat !== seat.key))
+      if (kept.length === lines.length) return false
+      table.lines = kept
+      return true
+    }
   }
 
   // Several selected cards at once: each moves or taps as if done one by one, in the
@@ -1371,7 +1505,9 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
   const id = typeof action.id === 'string' ? action.id : ''
   if (id === LIBRARY_TOP) {
     const top = seat.library[0]
-    if (action.type !== 'move' || !top) return false
+    if (!top) return false
+    if (action.type === 'highlight') return moveCard(table, seat, top, { zone: 'highlight' }, true)
+    if (action.type !== 'move') return false
     // Drawn by hand: the One Ring may come instead, as for the draw action (server/utils/oneRing).
     if (action.zone === 'hand' && !seat.bottomRemaining && maybeDrawRing(table, seat)) {
       countDraw(table, seat)
@@ -1383,6 +1519,7 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
   const card = table.cards.get(id) ?? (seat.searching ? seat.library.find(entry => entry.id === id) : undefined)
   if (!card || !canHandle(card, seat.key)) return false
   if (action.type === 'move') return moveCard(table, seat, card, action)
+  if (action.type === 'highlight') return card.zone === 'highlight' ? putBack(table, seat, card) : moveCard(table, seat, card, { zone: 'highlight' })
   if (action.type === 'delete') {
     if (!card.token) return false
     // Counted for SKULLCLAMP (server/utils/tallyUnlocks).
@@ -1415,10 +1552,10 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
     addLog(table, seat, ['set the base power and toughness of ', named, ` to ${power}/${toughness}`])
     return true
   }
-  if (action.type === 'flip' && ['battlefield', 'exile', 'stack'].includes(card.zone)) {
+  if (action.type === 'flip' && ['battlefield', 'exile', 'stack', 'highlight'].includes(card.zone)) {
     card.faceDown = !card.faceDown
     // Face down: maybe Fblthp hides on its back now; face up: he is gone (server/utils/fblthp).
-    hideFblthp(card)
+    if (card.zone !== 'highlight') hideFblthp(card)
     return true
   }
   if (action.type === 'transform' && card.backImage && !card.faceDown && ['battlefield', 'stack'].includes(card.zone)) {

@@ -192,7 +192,8 @@ export function beforeAction(table: PlayTable, seat: Seat, payload: unknown): Ac
   const zones = new Map<string, PlayZone>()
   for (const id of ids) {
     const card = typeof id === 'string' ? table.cards.get(id) : undefined
-    if (card) zones.set(card.id, card.zone)
+    // A card in the highlight zone counts as where it was taken from.
+    if (card) zones.set(card.id, card.zone === 'highlight' ? card.back?.zone ?? card.zone : card.zone)
   }
   return { zones, library: seat.library.length, searching: seat.searching }
 }
