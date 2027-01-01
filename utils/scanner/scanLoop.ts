@@ -3,10 +3,14 @@ import { isConfident, matchKey, matchTitle, type NameIndex, type SetIndex } from
 import { parseCollectorLines } from './collector'
 import { cardRectInVideo, collectorImage, difference, signature, titleImage, drawRegion, CARD_ASPECT } from './frames'
 import { cardFeature, type CardFeature } from './imageMatch'
-import { COLLECTOR_WINDOW_MS, type PrintingSearch } from './printingSearch'
+import { COLLECTOR_WINDOW_MS, type PrintingResult, type PrintingSearch } from './printingSearch'
+import type { PictureLook, SetRecognizer } from './setRecognizer'
 
 // The scanner's loop: look at the card guide a few times a second; once the picture
-// holds still, read the title bar, match it to a card name, and accept the card when
+// holds still, find out which card it is. Cards of a set whose pictures are known (the
+// starter sets, see setRecognizer) are recognised by their picture: two looks that agree
+// give the card and its printing at once. Otherwise, and whenever the picture is not
+// clear, the title bar is read, matched to a card name, and the card accepted when
 // two readings agree. While the card stays in view, its bottom line (set code and
 // collector number) is read for a short while to find the exact printing. Then the
 // loop waits until the card leaves the guide before reading the next one, so a card
@@ -23,6 +27,8 @@ export interface ScanHit {
    * the card's outline is only estimated (sweep): slightly shifted and scaled crops.
    */
   features: CardFeature[]
+  /** The printing, when it is known already (the card was recognised by its picture): nothing is left to look up. */
+  printing?: PrintingResult
 }
 
 /**
@@ -41,6 +47,8 @@ export interface ScanState {
   cost?: number
   /** How long reading the title took, for tuning. */
   readMs?: number
+  /** The last look at the card's picture (see setRecognizer), for the debug line. */
+  picture?: { name: string, score: number, runnerUp: number, sure: boolean, ms: number }
   /** A name read but not confirmed yet, and since when: the player may add it by hand. */
   candidate?: { name: string, since: number }
 }
@@ -51,6 +59,8 @@ export interface ScanLoopOptions {
   names: NameIndex
   /** The set the player is scanning, once its names are loaded; null otherwise. */
   set?: () => SetIndex | null
+  /** The picture recogniser of the set being scanned, once loaded; null when the set has none. */
+  pictures?: () => SetRecognizer | null
   /** A card was recognised. Return its printing search to receive bottom-line readings. */
   onHit: (hit: ScanHit) => PrintingSearch | void
   onState?: (state: ScanState) => void
@@ -63,6 +73,10 @@ const STEADY = 9
 const GONE = 24
 /** A card of the set the player is scanning counts on one reading this good. */
 const IN_SET_COST = 0.15
+/** Looks at the card's picture that have to agree, one after another, for the card to count. */
+const PICTURE_LOOKS = 2
+/** The look that confirms a card follows this soon: the picture was clear, no need to wait a whole tick. */
+const CONFIRM_MS = 30
 
 /** A name read clearly once, waiting for a second reading, with what the hit needs if the player adds it by hand. */
 interface Candidate {
@@ -71,6 +85,7 @@ interface Candidate {
   thumbnail: string
   feature: CardFeature
   picture: Uint8Array
+  printing?: PrintingResult
 }
 
 export function createScanLoop(options: ScanLoopOptions) {
@@ -84,6 +99,11 @@ export function createScanLoop(options: ScanLoopOptions) {
   let search: PrintingSearch | null = null
   let goneFrames = 0
   let votes: string[] = []
+  /** The printings the last looks at the picture were sure of (see setRecognizer): two agreeing make a hit. */
+  let pictureVotes: string[] = []
+  let lastPicture: ScanState['picture']
+  /** The next look comes sooner than a tick: it confirms the card just recognised by its picture. */
+  let confirmNext = false
   let candidate: Candidate | null = null
 
   const signatureCanvas = document.createElement('canvas')
@@ -92,7 +112,8 @@ export function createScanLoop(options: ScanLoopOptions) {
   const cardCanvas = document.createElement('canvas')
 
   function report(state: ScanState) {
-    options.onState?.(candidate ? { ...state, candidate: { name: candidate.name, since: candidate.since } } : state)
+    const full = lastPicture ? { ...state, picture: lastPicture } : state
+    options.onState?.(candidate ? { ...full, candidate: { name: candidate.name, since: candidate.since } } : full)
   }
 
   function endSearch() {
@@ -101,13 +122,14 @@ export function createScanLoop(options: ScanLoopOptions) {
   }
 
   /** The card is recognised: tell the scanner, and wait for it to leave the guide. */
-  function hit(name: string, thumbnail: string, feature: CardFeature, picture: Uint8Array) {
+  function hit(name: string, thumbnail: string, feature: CardFeature, picture: Uint8Array, printing?: PrintingResult) {
     endSearch()
     scanned = picture
     scannedAt = Date.now()
     votes = []
+    pictureVotes = []
     candidate = null
-    search = options.onHit({ name, thumbnail, features: [feature] }) ?? null
+    search = options.onHit({ name, thumbnail, features: [feature], ...(printing ? { printing } : {}) }) ?? null
   }
 
   async function step() {
@@ -128,6 +150,7 @@ export function createScanLoop(options: ScanLoopOptions) {
         scanned = null
         goneFrames = 0
         votes = []
+        pictureVotes = []
       } else {
         // The card is still there: read its bottom line while there is time.
         if (search && Date.now() - scannedAt >= COLLECTOR_WINDOW_MS) endSearch()
@@ -145,6 +168,7 @@ export function createScanLoop(options: ScanLoopOptions) {
     if (motion > STEADY) {
       if (motion > GONE) {
         votes = []
+        pictureVotes = []
         candidate = null
       }
       return report({ phase: 'searching', motion })
@@ -154,6 +178,27 @@ export function createScanLoop(options: ScanLoopOptions) {
     titleImage(video, card, titleCanvas)
     drawRegion(video, card, cardCanvas, 200, 200 / CARD_ASPECT)
     report({ phase: 'reading', motion })
+
+    // By its picture first: quick, and the printing comes with it. Two looks have to agree.
+    const recognizer = options.pictures?.() ?? null
+    let look: PictureLook | null = null
+    if (recognizer) {
+      look = await recognizer.lookInGuide(video, card).catch(() => null)
+      if (!running) return
+      lastPicture = look ? { name: look.result.name, score: look.score, runnerUp: look.runnerUp, sure: look.sure, ms: Math.round(look.ms) } : undefined
+      if (look?.sure) {
+        const id = look.result.printing.id ?? look.result.name
+        pictureVotes = [...pictureVotes, id].slice(-PICTURE_LOOKS)
+        if (pictureVotes.length === PICTURE_LOOKS && pictureVotes.every((vote) => vote === id)) {
+          hit(look.result.name, cardCanvas.toDataURL('image/jpeg', 0.72), cardFeature(cardCanvas, 0, 0, cardCanvas.width, cardCanvas.height), current, look.result)
+          return report({ phase: 'waiting', motion, match: look.result.name })
+        }
+        // Looked at again at once: reading the title meanwhile would only hold that up.
+        confirmNext = true
+        return report({ phase: 'reading', motion, match: look.result.name })
+      }
+      pictureVotes = []
+    }
 
     const started = performance.now()
     const title = await readText(titleCanvas, 'title')
@@ -175,13 +220,15 @@ export function createScanLoop(options: ScanLoopOptions) {
       || (match.inSet && match.cost <= IN_SET_COST)
     const thumbnail = cardCanvas.toDataURL('image/jpeg', 0.72)
     const feature = cardFeature(cardCanvas, 0, 0, cardCanvas.width, cardCanvas.height)
+    // A card of the set whose pictures are known: its printing is found there, nothing is looked up.
+    const printing = recognizer?.printingOf(match.name, look) ?? undefined
     if (!sure) {
       // Read once: offered to the player meanwhile, counted from the first reading.
-      candidate = { name: match.name, since: candidate?.name === match.name ? candidate.since : Date.now(), thumbnail, feature, picture: current }
+      candidate = { name: match.name, since: candidate?.name === match.name ? candidate.since : Date.now(), thumbnail, feature, picture: current, printing }
       return report({ phase: 'reading', motion, text: title.text, match: match.name, cost: match.cost, readMs })
     }
 
-    hit(match.name, thumbnail, feature, current)
+    hit(match.name, thumbnail, feature, current, printing)
     report({ phase: 'waiting', motion, text: title.text, match: match.name, cost: match.cost, readMs })
   }
 
@@ -190,12 +237,13 @@ export function createScanLoop(options: ScanLoopOptions) {
   let run = 0
   async function tick(ownRun: number) {
     if (!running || ownRun !== run) return
+    confirmNext = false
     try {
       await step()
     } catch (error) {
       console.warn('[Scanner]', error)
     }
-    if (running && ownRun === run) timer = setTimeout(() => tick(ownRun), TICK_MS)
+    if (running && ownRun === run) timer = setTimeout(() => tick(ownRun), confirmNext ? CONFIRM_MS : TICK_MS)
   }
 
   return {
@@ -216,12 +264,13 @@ export function createScanLoop(options: ScanLoopOptions) {
       scanned = null
       goneFrames = 0
       votes = []
+      pictureVotes = []
       candidate = null
     },
     /** Adds the card read but not confirmed (see ScanState.candidate) on the player's word. False when there is none. */
     accept() {
       if (!candidate || scanned) return false
-      hit(candidate.name, candidate.thumbnail, candidate.feature, candidate.picture)
+      hit(candidate.name, candidate.thumbnail, candidate.feature, candidate.picture, candidate.printing)
       report({ phase: 'waiting', motion: 0 })
       return true
     },

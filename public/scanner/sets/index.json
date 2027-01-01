@@ -1,0 +1,96 @@
+{
+ "version": 1,
+ "entrySize": 2304,
+ "sets": {
+  "tmt": {
+   "name": "Teenage Mutant Ninja Turtles",
+   "cards": 340,
+   "pictures": 340,
+   "hash": "cccddbd20cba"
+  },
+  "thb": {
+   "name": "Theros Beyond Death",
+   "cards": 358,
+   "pictures": 358,
+   "hash": "27e43ba99445"
+  },
+  "eld": {
+   "name": "Throne of Eldraine",
+   "cards": 397,
+   "pictures": 397,
+   "hash": "8f83155f592b"
+  },
+  "khm": {
+   "name": "Kaldheim",
+   "cards": 407,
+   "pictures": 440,
+   "hash": "a7d0b7a5154a"
+  },
+  "mid": {
+   "name": "Innistrad: Midnight Hunt",
+   "cards": 392,
+   "pictures": 471,
+   "hash": "d5f7741307d5"
+  },
+  "neo": {
+   "name": "Kamigawa: Neon Dynasty",
+   "cards": 515,
+   "pictures": 557,
+   "hash": "7a20ac7bd2ed"
+  },
+  "snc": {
+   "name": "Streets of New Capenna",
+   "cards": 469,
+   "pictures": 469,
+   "hash": "cde64cdcbc3b"
+  },
+  "iko": {
+   "name": "Ikoria: Lair of Behemoths",
+   "cards": 389,
+   "pictures": 389,
+   "hash": "fafbc51d7998"
+  },
+  "tdm": {
+   "name": "Tarkir: Dragonstorm",
+   "cards": 426,
+   "pictures": 432,
+   "hash": "e983f7d33759"
+  },
+  "ecl": {
+   "name": "Lorwyn Eclipsed",
+   "cards": 408,
+   "pictures": 427,
+   "hash": "79fe0329ba09"
+  },
+  "sos": {
+   "name": "Secrets of Strixhaven",
+   "cards": 563,
+   "pictures": 563,
+   "hash": "09b9d7e96354"
+  },
+  "msh": {
+   "name": "Marvel Super Heroes",
+   "cards": 453,
+   "pictures": 472,
+   "hash": "525bd2f7b678"
+  },
+  "hob": {
+   "name": "The Hobbit",
+   "cards": 321,
+   "pictures": 321,
+   "hash": "4cd58b27b5c5"
+  },
+  "fra": {
+   "name": "Reality Fracture",
+   "cards": 462,
+   "pictures": 462,
+   "hash": "5fd02e8d7be6"
+  },
+  "trk": {
+   "name": "Star Trek",
+   "cards": 617,
+   "pictures": 617,
+   "hash": "a0217b35b9c8"
+  }
+ }
+}

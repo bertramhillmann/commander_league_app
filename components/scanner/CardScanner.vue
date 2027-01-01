@@ -83,15 +83,19 @@
         motion {{ scanState.motion.toFixed(1) }} · “{{ scanState.text ?? '' }}” → {{ scanState.match ?? '–' }}
         <template v-if="scanState.cost !== undefined"> ({{ scanState.cost.toFixed(2) }})</template>
         <template v-if="scanState.readMs !== undefined"> · {{ scanState.readMs }} ms</template>
+        <template v-if="scanState.picture">
+          · picture {{ scanState.picture.name }} {{ scanState.picture.score.toFixed(2) }}/{{ scanState.picture.runnerUp.toFixed(2) }}{{ scanState.picture.sure ? ' sure' : '' }} · {{ scanState.picture.ms }} ms
+        </template>
       </p>
       <p v-else-if="debug" class="card-scanner__debug">
-        motion {{ sweepState.motion.toFixed(1) }} · frame {{ sweepState.readMs ?? '–' }} ms<template v-if="sweepState.frameTextMs !== undefined"> (text {{ sweepState.frameTextMs }})</template> · {{ videoSize }} ·
+        motion {{ sweepState.motion.toFixed(1) }} · frame {{ sweepState.readMs ?? '–' }} ms<template v-if="sweepState.frameTextMs !== undefined"> (text {{ sweepState.frameTextMs }})</template><template v-if="sweepState.pictureMs !== undefined"> (pictures {{ sweepState.pictureMs }})</template> · {{ videoSize }} ·
         cards {{ sweepState.boxes.length }} · read {{ sweepState.boxes.filter((box) => box.text !== undefined).length }} ·
         named {{ sweepState.boxes.filter((box) => box.state !== 'card').length }}
       </p>
       <p v-if="debug" class="card-scanner__debug">
         text {{ ocr.engine ?? '–' }} · camera “{{ cameraLabel }}” ({{ cameraChoice || '–' }}) · light {{ torchCheck || 'checking' }} ·
-        set {{ preferredSet?.code ?? '–' }}<template v-if="preferredSet"> ({{ setIndex ? `${setIndex.names.size} names` : setError ? 'not loaded' : 'loading' }})</template>
+        set {{ preferredSet?.code ?? '–' }}<template v-if="preferredSet"> ({{ setIndex ? `${setIndex.names.size} names` : setError ? 'not loaded' : 'loading' }})</template> ·
+        pictures {{ recognizer ? recognizer.pictures : pictureStatus }}
       </p>
 
       <!-- Cards read but not confirmed after a moment: the player adds them by hand; the printing is found in the background. -->
@@ -190,8 +194,9 @@ import { disposeCardDetector, loadCardDetector } from '~/utils/scanner/cardDetec
 import { COLLECTOR_BAND, TITLE_BAND, videoRectToView, type Rect } from '~/utils/scanner/frames'
 import { disposeOcr, loadOcr, type OcrEngine, type OcrStatus } from '~/utils/scanner/ocr'
 import { notTradable, type OwnCards } from '~/utils/scanner/ownCards'
-import { COLLECTOR_WINDOW_MS, startPrintingSearch, type PrintingSearch } from '~/utils/scanner/printingSearch'
+import { COLLECTOR_WINDOW_MS, startPrintingSearch, type PrintingResult, type PrintingSearch } from '~/utils/scanner/printingSearch'
 import { createScanLoop, type ScanHit, type ScanLoop, type ScanState } from '~/utils/scanner/scanLoop'
+import { loadSetRecognizer, type SetRecognizer } from '~/utils/scanner/setRecognizer'
 import { createSweepLoop, type SweepBox, type SweepLoop, type SweepState } from '~/utils/scanner/sweepLoop'
 import type { ScannedCard, ScanSaveResult } from '~/utils/scanner/types'
 import { createUnreadCardWatch } from '~/utils/scanner/unreadCard'
@@ -308,7 +313,9 @@ function bandStyle(band: Rect) {
 
 /** Sharpness of a card's title and how much it looks like the card followed at its place (debug). */
 function debugNumbers(box: SweepBox) {
-  return `s${box.sharpness?.toFixed(0) ?? '–'}` + (box.likeness !== undefined ? ` l${box.likeness.toFixed(2)}` : '')
+  return `s${box.sharpness?.toFixed(0) ?? '–'}`
+    + (box.likeness !== undefined ? ` l${box.likeness.toFixed(2)}` : '')
+    + (box.picture ? ` p${box.picture.score.toFixed(2)}/${box.picture.runnerUp.toFixed(2)}` : '')
 }
 
 /** The sweep outlines, from video pixels to positions on screen. */
@@ -502,6 +509,35 @@ watch(() => props.preferredSet?.code, async (code) => {
   }
 }, { immediate: true })
 
+// The set's card pictures, when the player named a set that has them (the starter sets): its
+// cards are then recognised by their picture, without reading or looking anything up
+// (utils/scanner/setRecognizer). Without them, and for every card the pictures do not
+// settle, the title is read as before; scanning does not wait for them either.
+const recognizer = shallowRef<SetRecognizer | null>(null)
+/** For the debug line: none (no set named, or handing over own cards), loading, no index (the set has none), error. */
+const pictureStatus = ref<'none' | 'loading' | 'no index' | 'error'>('none')
+watch(() => (props.own ? undefined : props.preferredSet?.code), async (code) => {
+  recognizer.value?.dispose()
+  recognizer.value = null
+  pictureStatus.value = code ? 'loading' : 'none'
+  if (!code) return
+  let loaded: SetRecognizer | null = null
+  try {
+    loaded = await loadSetRecognizer(code)
+  } catch (error) {
+    console.warn('[Scanner] The set\'s card pictures could not load', error)
+    if (!closed && props.preferredSet?.code === code) pictureStatus.value = 'error'
+    return
+  }
+  // The scanner closed or another set was named meanwhile.
+  if (closed || props.own || props.preferredSet?.code !== code) {
+    loaded?.dispose()
+    return
+  }
+  recognizer.value = loaded
+  if (!loaded) pictureStatus.value = 'no index'
+}, { immediate: true })
+
 // ── Adding a card by hand ────────────────────────────────────────────────────
 
 /** A name read but not confirmed for this long is offered to the player to add. */
@@ -558,6 +594,7 @@ watch([canScan, activeMode, detector], ([scan, active, detection]) => {
       guide: guide.value!,
       names: names.value!,
       set: () => props.own?.set ?? setIndex.value,
+      pictures: () => recognizer.value,
       onHit,
       onState: (state) => { scanState.value = state },
     })
@@ -568,6 +605,7 @@ watch([canScan, activeMode, detector], ([scan, active, detection]) => {
       video: video.value!,
       names: names.value!,
       set: () => props.own?.set ?? setIndex.value,
+      pictures: () => recognizer.value,
       onHit,
       onState: (state) => {
         sweepState.value = state
@@ -683,11 +721,14 @@ function feedback() {
   flashTimer = setTimeout(() => { hitFlash.value = false }, 700)
 }
 
-function onHit(hit: ScanHit): PrintingSearch {
+function onHit(hit: ScanHit): PrintingSearch | void {
   feedback()
   noteFirstScan()
   const uid = `scan-${++uidCounter}`
-  const card: ScannedCard = { uid, name: hit.name, thumbnail: hit.thumbnail, status: 'resolving' }
+  // Recognised by its picture: the printing came with it.
+  const card: ScannedCard = hit.printing
+    ? { uid, thumbnail: hit.thumbnail, ...hit.printing, status: 'ready' }
+    : { uid, name: hit.name, thumbnail: hit.thumbnail, status: 'resolving' }
   const rescanning = Boolean(rescanUid.value)
   if (rescanning) {
     // Replaces the card being rescanned, in its place.
@@ -698,23 +739,29 @@ function onHit(hit: ScanHit): PrintingSearch {
     cards.value.push(card)
   }
 
-  // The printing: from the card's bottom line while it is still in view, else by picture.
-  const search = startPrintingSearch({
-    name: hit.name,
-    features: hit.features,
-    preferredSet: props.preferredSet?.code ?? null,
-    owned: props.own?.find(hit.name)?.printings,
-    onResult: (result) => {
-      const current = cards.value.find((entry) => entry.uid === uid)
-      if (current) Object.assign(current, { ...result, status: 'ready' })
-      noteBanana(result)
-      noteScannedPrinting(result)
-    },
-    onError: () => {
-      const current = cards.value.find((entry) => entry.uid === uid)
-      if (current) current.status = 'failed'
-    },
-  })
+  const settled = (result: PrintingResult) => {
+    noteBanana(result)
+    noteScannedPrinting(result)
+  }
+  // The printing: known already, or from the card's bottom line while it is still in view, else by picture.
+  const search = hit.printing
+    ? undefined
+    : startPrintingSearch({
+        name: hit.name,
+        features: hit.features,
+        preferredSet: props.preferredSet?.code ?? null,
+        owned: props.own?.find(hit.name)?.printings,
+        onResult: (result) => {
+          const current = cards.value.find((entry) => entry.uid === uid)
+          if (current) Object.assign(current, { ...result, status: 'ready' })
+          settled(result)
+        },
+        onError: () => {
+          const current = cards.value.find((entry) => entry.uid === uid)
+          if (current) current.status = 'failed'
+        },
+      })
+  if (hit.printing) settled(hit.printing)
 
   if (rescanning) {
     // Stay in the frame mode until the bottom line had its chance, then back to the list.
@@ -726,7 +773,8 @@ function onHit(hit: ScanHit): PrintingSearch {
       if (closed || rescanUid.value !== uid) return
       rescanUid.value = null
       if (mode.value === 'camera') openReview()
-    }, COLLECTOR_WINDOW_MS)
+      // With the printing known there is no bottom line to wait for: only long enough to see what was read.
+    }, hit.printing ? 600 : COLLECTOR_WINDOW_MS)
   }
   return search
 }
@@ -926,6 +974,8 @@ onBeforeUnmount(() => {
   clearTimeout(debugTapTimer)
   clearInterval(clockTimer)
   disposeCardDetector()
+  recognizer.value?.dispose()
+  recognizer.value = null
   stream?.getTracks().forEach((track) => track.stop())
   stream = null
   void audio?.close().catch(() => {})

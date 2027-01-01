@@ -36,3 +36,7 @@ public/opencv
 /blob-report/
 /playwright/.cache/
 /playwright/.auth/
+
+# Card pictures and card data the scanner's picture index (public/scanner/sets) is built from, 660 MB:
+# not needed to run the app, fetched again with scripts/fetchCardImages.mjs
+/assets/img/cards/

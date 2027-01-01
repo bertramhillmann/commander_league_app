@@ -139,7 +139,8 @@ async function createOcrWorker(onProgress?: (status: string, progress: number) =
     corePath: assetUrl('/ocr/core'),
     langPath: assetUrl('/ocr/lang'),
     gzip: true,
-    logger: onProgress ? (message) => onProgress(message.status, message.progress) : undefined,
+    // Left out when nobody listens: tesseract.js calls an explicit "undefined" like a function and throws.
+    ...(onProgress ? { logger: (message: { status: string, progress: number }) => onProgress(message.status, message.progress) } : {}),
   })
 }
 

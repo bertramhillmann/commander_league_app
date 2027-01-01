@@ -4,8 +4,9 @@ import { DETECTED_CARD_HEIGHT, DETECTED_CARD_WIDTH, detectCards, type DetectedCa
 import { parseCollectorLines } from './collector'
 import { collectorImage, difference, drawRegion, signature, tightTitleImage, titleImage, type Rect } from './frames'
 import { cardFeature, compareCards } from './imageMatch'
-import type { PrintingSearch } from './printingSearch'
+import type { PrintingResult, PrintingSearch } from './printingSearch'
 import type { ScanHit, ScanPhase } from './scanLoop'
+import type { PictureLook, SetRecognizer } from './setRecognizer'
 import { cardCandidates, cardFromTitle, findTitles, looseTitles, titleCenter, type TitleDetection } from './textSweep'
 import { createSweepTracker, type SweepQuad, type SweepSighting, type SweepTrack } from './sweep'
 
@@ -20,6 +21,11 @@ import { createSweepTracker, type SweepQuad, type SweepSighting, type SweepTrack
 // its time goes by the lines of text. Most titles are known from that, only the others are
 // read card by card, and cards whose outline was not found are followed by their title. A card read once but not counted after a moment is offered
 // to the player to add by hand (see SweepState.pending and accept).
+//
+// Cards of a set whose pictures are known (the starter sets, see setRecognizer) are
+// recognised by their picture before any text is read: those the recogniser is sure of
+// need no reading at all, are painted over for the whole-frame read, and come with their
+// printing. Two frames have to agree, as with titles.
 
 export interface SweepBox {
   key: string
@@ -28,6 +34,8 @@ export interface SweepBox {
   name?: string
   /** What the OCR read on the title, for the debug view. */
   text?: string
+  /** How much the card looks like the closest card of the set, and like the next one (see setRecognizer), for the debug view. */
+  picture?: { score: number, runnerUp: number }
   /** How sharp the title band is (see cardDetector), for the debug view. */
   sharpness?: number
   /** Why the card was not read this frame, for the debug view. */
@@ -57,6 +65,8 @@ export interface SweepState {
   readMs?: number
   /** Of that, for the phone to read the whole frame (in the app only). */
   frameTextMs?: number
+  /** Of that, for comparing the cards' pictures with the set's (see setRecognizer). */
+  pictureMs?: number
 }
 
 export interface SweepLoopOptions {
@@ -64,6 +74,8 @@ export interface SweepLoopOptions {
   names: NameIndex
   /** The set the player is scanning, once its names are loaded; null otherwise. */
   set?: () => SetIndex | null
+  /** The picture recogniser of the set being scanned, once loaded; null when the set has none. */
+  pictures?: () => SetRecognizer | null
   onHit: (hit: ScanHit) => PrintingSearch | void
   onState?: (state: SweepState) => void
 }
@@ -87,6 +99,11 @@ const MIN_SHARPNESS = 7
 const BOX_LINGER_MS = 1500
 /** A card looking less like the card followed at its place than this (see imageMatch) is another card. */
 const SAME_CARD = 0.7
+/**
+ * A card recognised by its picture is told to the tracker like a title read nearly
+ * perfectly, but not as a card of the set: it then counts on the second frame that agrees.
+ */
+const PICTURE_SIGHTING = { cost: 0.05, margin: 0 }
 
 const WHOLE_CARD: Rect = { x: 0, y: 0, w: DETECTED_CARD_WIDTH, h: DETECTED_CARD_HEIGHT }
 
@@ -135,7 +152,10 @@ export function createSweepLoop(options: SweepLoopOptions) {
   let boxesAt = 0
   let readMs: number | undefined
   let frameTextMs: number | undefined
+  let pictureMs: number | undefined
   let lastMotion = 0
+  /** The printing of each card read but not counted yet, by its track, in case the player adds it by hand. */
+  const previewPrinting = new Map<number, PrintingResult>()
 
   const signatureCanvas = document.createElement('canvas')
   const frameCanvas = document.createElement('canvas')
@@ -153,7 +173,7 @@ export function createSweepLoop(options: SweepLoopOptions) {
     if (boxes.length && now - boxesAt > BOX_LINGER_MS) boxes = []
     lastMotion = motion
     const pending = tracker.unlocked(now).map((track) => ({ id: track.id, name: track.name!, since: track.namedAt }))
-    options.onState?.({ phase, motion, boxes, pending, readMs, frameTextMs })
+    options.onState?.({ phase, motion, boxes, pending, readMs, frameTextMs, pictureMs })
   }
 
   /** Reads a card's title, with a second, tighter look when the first is unclear. */
@@ -169,17 +189,21 @@ export function createSweepLoop(options: SweepLoopOptions) {
     return { text: title.text, match: isConfident(match) ? match : null }
   }
 
-  /** The card titles in the frame, where the phone can read it as a whole; positions in frame pixels. */
-  async function readFrameTitles(detected: DetectedCard[]): Promise<TitleDetection[]> {
+  /**
+   * The card titles in the frame, where the phone can read it as a whole; positions in frame
+   * pixels. Cards known by their picture already are painted over entirely: they need no reading.
+   */
+  async function readFrameTitles(detected: DetectedCard[], known: ReadonlySet<DetectedCard>): Promise<TitleDetection[]> {
     const started = performance.now()
     const shrink = Math.min(1, TEXT_SIDE / Math.max(frameCanvas.width, frameCanvas.height))
     const size = { x: 0, y: 0, w: frameCanvas.width, h: frameCanvas.height }
     const lines = await readFrameText(() => {
       const context = drawRegion(frameCanvas, size, textCanvas, size.w * shrink, size.h * shrink)
       context.fillStyle = '#808080'
-      for (const { points } of detected) {
-        const [topLeft, topRight, bottomRight, bottomLeft] = points as [DetectedCard['points'][number], DetectedCard['points'][number], DetectedCard['points'][number], DetectedCard['points'][number]]
-        const below = (top: typeof topLeft, bottom: typeof topLeft) => ({ x: top.x + (bottom.x - top.x) * TITLE_ZONE, y: top.y + (bottom.y - top.y) * TITLE_ZONE })
+      for (const card of detected) {
+        const [topLeft, topRight, bottomRight, bottomLeft] = card.points as [DetectedCard['points'][number], DetectedCard['points'][number], DetectedCard['points'][number], DetectedCard['points'][number]]
+        const zone = known.has(card) ? 0 : TITLE_ZONE
+        const below = (top: typeof topLeft, bottom: typeof topLeft) => ({ x: top.x + (bottom.x - top.x) * zone, y: top.y + (bottom.y - top.y) * zone })
         context.beginPath()
         for (const point of [below(topLeft, bottomLeft), below(topRight, bottomRight), bottomRight, bottomLeft]) {
           context.lineTo(point.x * shrink, point.y * shrink)
@@ -239,7 +263,23 @@ export function createSweepLoop(options: SweepLoopOptions) {
     const started = performance.now()
     const detected = await detectCards(frame)
     if (!running) return
-    const titles = await readFrameTitles(detected)
+
+    // By their pictures first (a set whose pictures are known): quick, and the printing comes with it.
+    const recognizer = options.pictures?.() ?? null
+    const lookOf = new Map<DetectedCard, PictureLook>()
+    pictureMs = undefined
+    if (recognizer) {
+      const lookStarted = performance.now()
+      const looks = await Promise.all(detected.map((card) => recognizer.lookAtCard(card.image).catch(() => null)))
+      if (!running) return
+      detected.forEach((card, index) => {
+        if (looks[index]) lookOf.set(card, looks[index]!)
+      })
+      pictureMs = Math.round(performance.now() - lookStarted)
+    }
+    const byPicture = new Set(detected.filter((card) => lookOf.get(card)?.sure))
+
+    const titles = await readFrameTitles(detected, byPicture)
     if (!running) return
     // Each title belongs to the card it lies on; other text on a card is not a title.
     const titleOf = new Map<DetectedCard, TitleDetection>()
@@ -287,6 +327,7 @@ export function createSweepLoop(options: SweepLoopOptions) {
     const readable: number[] = []
     cards.forEach((card, index) => {
       if (trackOf[index]!.counted) skipped.set(card, 'counted')
+      else if (byPicture.has(card)) return // Known by its picture.
       else if (titleOf.has(card)) return // Read with the whole frame.
       else if (quads[index]!.size < MIN_CARD_WIDTH) skipped.set(card, 'small')
       else if (card.sharpness < MIN_SHARPNESS) skipped.set(card, 'blurry')
@@ -305,6 +346,10 @@ export function createSweepLoop(options: SweepLoopOptions) {
     const textOf = new Map<DetectedCard, string>()
     const sightings: Array<{ index: number, sighting: SweepSighting }> = []
     cards.forEach((card, index) => {
+      if (byPicture.has(card) && !trackOf[index]!.counted) {
+        sightings.push({ index, sighting: { ...quads[index]!, name: lookOf.get(card)!.result.name, ...PICTURE_SIGHTING } })
+        return
+      }
       const title = titleOf.get(card)
       if (!title || trackOf[index]!.counted) return
       textOf.set(card, title.name)
@@ -331,12 +376,24 @@ export function createSweepLoop(options: SweepLoopOptions) {
     sightings.sort((left, right) => left.sighting.cost - right.sighting.cost)
     const now = Date.now()
     const countedNow: Array<{ track: SweepTrack, card: DetectedCard }> = []
+    /** The printing of a card by the set's pictures: the one recognised, or the one of the name read that looks most like it. */
+    const printingOf = (card: DetectedCard, name: string) => {
+      const look = lookOf.get(card)
+      return byPicture.has(card) && look!.result.name === name ? look!.result : recognizer?.printingOf(name, look) ?? undefined
+    }
     for (const { index, sighting } of sightings) {
       const { track, counted } = tracker.sight(index, sighting, now)
       trackOf[index] = track
-      if (counted) countedNow.push({ track, card: cards[index]! })
-      // Not counted yet: keep how it looks, in case the player adds it by hand.
-      else if (!track.counted) track.preview = { thumbnail: thumbnailOf(cards[index]!), feature: pictures[index]! }
+      if (counted) {
+        countedNow.push({ track, card: cards[index]! })
+        previewPrinting.delete(track.id)
+      } else if (!track.counted) {
+        // Not counted yet: keep how it looks, in case the player adds it by hand.
+        track.preview = { thumbnail: thumbnailOf(cards[index]!), feature: pictures[index]! }
+        const printing = track.name ? printingOf(cards[index]!, track.name) : undefined
+        if (printing) previewPrinting.set(track.id, printing)
+        else previewPrinting.delete(track.id)
+      }
     }
     tracker.endFrame(now)
 
@@ -345,6 +402,8 @@ export function createSweepLoop(options: SweepLoopOptions) {
       const title = loose.get(card)
       cardContext.putImageData(card.image, 0, 0)
       drawRegion(cardCanvas, WHOLE_CARD, thumbCanvas, 200, (200 * DETECTED_CARD_HEIGHT) / DETECTED_CARD_WIDTH)
+      // Known by the set's pictures: the printing comes with the card, nothing is read or looked up.
+      const printing = printingOf(card, track.name!)
       const hit: ScanHit = {
         name: track.name!,
         thumbnail: thumbCanvas.toDataURL('image/jpeg', 0.72),
@@ -352,10 +411,15 @@ export function createSweepLoop(options: SweepLoopOptions) {
         features: title
           ? cardCandidates(title).map((rect) => cardFeature(frameCanvas, rect.x, rect.y, rect.w, rect.h))
           : [cardFeature(cardCanvas, 0, 0, DETECTED_CARD_WIDTH, DETECTED_CARD_HEIGHT)],
+        ...(printing ? { printing } : {}),
       }
       // The player hears of the card at once; its bottom line (small in a frame with several
       // cards) is tried once after that, then the printing is decided by picture.
       const search = options.onHit(hit)
+      if (printing) {
+        search?.close()
+        continue
+      }
       if (title) {
         search?.close()
         continue
@@ -378,6 +442,7 @@ export function createSweepLoop(options: SweepLoopOptions) {
         state: track.counted ? 'counted' : track.name ? 'seen' : 'card',
         name: track.name ?? undefined,
         text: textOf.get(card),
+        picture: lookOf.has(card) ? { score: lookOf.get(card)!.score, runnerUp: lookOf.get(card)!.runnerUp } : undefined,
         sharpness: card.sharpness,
         skipped: skipped.get(card),
         likeness: likeness[index],
@@ -421,7 +486,9 @@ export function createSweepLoop(options: SweepLoopOptions) {
     accept(id: number) {
       const track = tracker.count(id)
       if (!track?.preview) return false
-      const search = options.onHit({ name: track.name!, thumbnail: track.preview.thumbnail, features: [track.preview.feature] })
+      const printing = previewPrinting.get(id)
+      previewPrinting.delete(id)
+      const search = options.onHit({ name: track.name!, thumbnail: track.preview.thumbnail, features: [track.preview.feature], ...(printing ? { printing } : {}) })
       search?.close()
       const key = `track-${id}`
       boxes = boxes.map((box) => (box.key === key ? { ...box, state: 'counted' } : box))
@@ -431,6 +498,7 @@ export function createSweepLoop(options: SweepLoopOptions) {
     /** Forgets which cards were seen: everything in view counts again. */
     reset() {
       tracker.reset()
+      previewPrinting.clear()
       boxes = []
     },
     get running() {
