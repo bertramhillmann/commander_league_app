@@ -25,7 +25,8 @@ import { createSweepTracker, type SweepQuad, type SweepSighting, type SweepTrack
 // Cards of a set whose pictures are known (the starter sets, see setRecognizer) are
 // recognised by their picture before any text is read: those the recogniser is sure of
 // need no reading at all, are painted over for the whole-frame read, and come with their
-// printing. Two frames have to agree, as with titles.
+// printing. A card recognised very clearly counts in the first frame it is seen in, so the
+// player can move on at once; otherwise two frames have to agree, as with titles.
 
 export interface SweepBox {
   key: string
@@ -35,7 +36,7 @@ export interface SweepBox {
   /** What the OCR read on the title, for the debug view. */
   text?: string
   /** How much the card looks like the closest card of the set, and like the next one (see setRecognizer), for the debug view. */
-  picture?: { score: number, runnerUp: number }
+  picture?: { score: number, runnerUp: number, instant: boolean }
   /** How sharp the title band is (see cardDetector), for the debug view. */
   sharpness?: number
   /** Why the card was not read this frame, for the debug view. */
@@ -104,6 +105,11 @@ const SAME_CARD = 0.7
  * perfectly, but not as a card of the set: it then counts on the second frame that agrees.
  */
 const PICTURE_SIGHTING = { cost: 0.05, margin: 0 }
+/**
+ * One recognised so clearly that a single look is enough (INSTANT_SCORE in cardIndex) is
+ * told like a perfect read of a card of the set: it counts at once.
+ */
+const INSTANT_SIGHTING = { cost: 0, margin: 1, inSet: true }
 
 const WHOLE_CARD: Rect = { x: 0, y: 0, w: DETECTED_CARD_WIDTH, h: DETECTED_CARD_HEIGHT }
 
@@ -347,7 +353,8 @@ export function createSweepLoop(options: SweepLoopOptions) {
     const sightings: Array<{ index: number, sighting: SweepSighting }> = []
     cards.forEach((card, index) => {
       if (byPicture.has(card) && !trackOf[index]!.counted) {
-        sightings.push({ index, sighting: { ...quads[index]!, name: lookOf.get(card)!.result.name, ...PICTURE_SIGHTING } })
+        const look = lookOf.get(card)!
+        sightings.push({ index, sighting: { ...quads[index]!, name: look.result.name, ...(look.instant ? INSTANT_SIGHTING : PICTURE_SIGHTING) } })
         return
       }
       const title = titleOf.get(card)
@@ -442,7 +449,7 @@ export function createSweepLoop(options: SweepLoopOptions) {
         state: track.counted ? 'counted' : track.name ? 'seen' : 'card',
         name: track.name ?? undefined,
         text: textOf.get(card),
-        picture: lookOf.has(card) ? { score: lookOf.get(card)!.score, runnerUp: lookOf.get(card)!.runnerUp } : undefined,
+        picture: lookOf.has(card) ? { score: lookOf.get(card)!.score, runnerUp: lookOf.get(card)!.runnerUp, instant: lookOf.get(card)!.instant } : undefined,
         sharpness: card.sharpness,
         skipped: skipped.get(card),
         likeness: likeness[index],

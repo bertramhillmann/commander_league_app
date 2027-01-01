@@ -97,6 +97,12 @@
         set {{ preferredSet?.code ?? '–' }}<template v-if="preferredSet"> ({{ setIndex ? `${setIndex.names.size} names` : setError ? 'not loaded' : 'loading' }})</template> ·
         pictures {{ recognizer ? recognizer.pictures : pictureStatus }}
       </p>
+      <p v-if="debug" class="card-scanner__debug">
+        {{ cameraTuning || 'focus and exposure: checking' }} ·
+        <button type="button" class="card-scanner__debug-switch" :aria-pressed="shortExposure" @click="toggleShortExposure">
+          short exposure {{ shortExposure ? 'on' : 'off' }}
+        </button>
+      </p>
 
       <!-- Cards read but not confirmed after a moment: the player adds them by hand; the printing is found in the background. -->
       <div v-if="pendingAdds.length" class="card-scanner__pending">
@@ -189,6 +195,7 @@
 import { getCardImageUrl, type ScryfallCard } from '~/services/scryfallService'
 import { isFreeBasicLand } from '~/utils/cardpool'
 import { isBannedSet } from '~/utils/leagueSettings'
+import { brightnessOf, tuneCamera, type CameraTuner } from '~/utils/scanner/cameraTuning'
 import { loadCardNames, loadSetNames, type NameIndex, type SetIndex } from '~/utils/scanner/cardNames'
 import { disposeCardDetector, loadCardDetector } from '~/utils/scanner/cardDetector'
 import { COLLECTOR_BAND, TITLE_BAND, videoRectToView, type Rect } from '~/utils/scanner/frames'
@@ -300,6 +307,7 @@ const hitFlash = ref(false)
 const activeMode = computed<ScanMode>(() => (rescanUid.value ? 'single' : scanMode.value))
 
 let stream: MediaStream | null = null
+let tuner: CameraTuner | null = null
 let singleLoop: ScanLoop | null = null
 let sweepLoop: SweepLoop | null = null
 let closed = false
@@ -315,7 +323,7 @@ function bandStyle(band: Rect) {
 function debugNumbers(box: SweepBox) {
   return `s${box.sharpness?.toFixed(0) ?? '–'}`
     + (box.likeness !== undefined ? ` l${box.likeness.toFixed(2)}` : '')
-    + (box.picture ? ` p${box.picture.score.toFixed(2)}/${box.picture.runnerUp.toFixed(2)}` : '')
+    + (box.picture ? ` p${box.picture.score.toFixed(2)}/${box.picture.runnerUp.toFixed(2)}${box.picture.instant ? '!' : ''}` : '')
 }
 
 /** The sweep outlines, from video pixels to positions on screen. */
@@ -465,7 +473,8 @@ async function startCamera() {
     }
     cameraLabel.value = stream.getVideoTracks()[0]?.label ?? ''
     cameraReady.value = true
-    void checkTorch()
+    // Focus and exposure after the light: the camera tells what it offers only once that check is through.
+    void checkTorch().then(startTuning)
   } catch (error: any) {
     cameraError.value = error?.name === 'NotAllowedError'
       ? 'The camera is blocked. Allow it in your browser or app settings.'
@@ -619,6 +628,41 @@ watch([canScan, activeMode, detector], ([scan, active, detection]) => {
   }
 })
 
+// ── Focus and exposure ───────────────────────────────────────────────────────
+
+const EXPOSURE_KEY = 'scanner:exposure'
+/** What the camera was set to, for the debug line (utils/scanner/cameraTuning). */
+const cameraTuning = ref('')
+/**
+ * A short, fixed exposure time against blur while the phone moves. Switched from the
+ * debug lines only, for now: it is untried on real phones.
+ */
+const shortExposure = ref(import.meta.client && localStorage.getItem(EXPOSURE_KEY) === 'short')
+
+async function startTuning() {
+  const track = stream?.getVideoTracks()[0]
+  if (!track) return
+  // Some phones list what the camera offers only a moment after the light is known.
+  for (let tries = 0; tries < 3 && !closed && !('focusMode' in (track.getCapabilities?.() ?? {})); tries++) {
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+  }
+  if (closed || !video.value || tuner || track !== stream?.getVideoTracks()[0]) return
+  tuner = tuneCamera({
+    track,
+    brightness: brightnessOf(video.value),
+    light: () => torchOn.value,
+    short: shortExposure.value,
+    onReport: (text) => { cameraTuning.value = text },
+  })
+}
+
+function toggleShortExposure() {
+  shortExposure.value = !shortExposure.value
+  if (shortExposure.value) localStorage.setItem(EXPOSURE_KEY, 'short')
+  else localStorage.removeItem(EXPOSURE_KEY)
+  void tuner?.setShortExposure(shortExposure.value)
+}
+
 // ── Light ────────────────────────────────────────────────────────────────────
 
 /** The capabilities of the camera's track, with the light ("torch") lib.dom does not know. */
@@ -678,11 +722,22 @@ async function setTorch(next: boolean) {
   const track = stream?.getVideoTracks()[0]
   if (!track) return
   try {
-    await track.applyConstraints({ advanced: [{ torch: next } as MediaTrackConstraintSet] })
+    const torchSetting = () => (track.getSettings() as MediaTrackSettings & { torch?: boolean }).torch
+    // Focus and exposure go along: older Chrome keeps only the settings of the last request.
+    const tuned = tuner?.settings() ?? {}
+    const alone = { advanced: [{ torch: next } as MediaTrackConstraintSet] }
+    if (Object.keys(tuned).length) {
+      // One the camera cannot meet takes the light down with it: then ask for the light alone.
+      await track.applyConstraints({ advanced: [{ ...tuned, torch: next } as MediaTrackConstraintSet] }).catch(() => {})
+      if (torchSetting() !== next) await track.applyConstraints(alone)
+    } else {
+      await track.applyConstraints(alone)
+    }
     // A constraint the camera cannot meet is ignored without an error: check that it took.
-    const setting = (track.getSettings() as MediaTrackSettings & { torch?: boolean }).torch
+    const setting = torchSetting()
     if (next && setting === false) throw new Error('The torch setting stayed off')
     torchOn.value = next
+    tuner?.lightChanged()
     if (setting === undefined && next) torchCheck.value = 'switched, setting not reported'
   } catch (error) {
     console.warn('[Scanner] The light could not be switched', error)
@@ -976,6 +1031,8 @@ onBeforeUnmount(() => {
   disposeCardDetector()
   recognizer.value?.dispose()
   recognizer.value = null
+  tuner?.stop()
+  tuner = null
   stream?.getTracks().forEach((track) => track.stop())
   stream = null
   void audio?.close().catch(() => {})
@@ -1243,6 +1300,19 @@ onBeforeUnmount(() => {
   font-size: 0.7rem;
   text-align: center;
   word-break: break-all;
+}
+
+.card-scanner__debug-switch {
+  padding: 0 0.4rem;
+  border: 1px solid currentColor;
+  border-radius: 0.25rem;
+  background: none;
+  color: inherit;
+  font: inherit;
+
+  &[aria-pressed='true'] {
+    color: $color-text;
+  }
 }
 
 .card-scanner__tray {

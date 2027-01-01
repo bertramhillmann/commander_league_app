@@ -19,7 +19,7 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import jpeg from 'jpeg-js'
 import {
-  SURE_MARGIN, SURE_SCORE, createCardIndex, guidePoses, judgeMatches, outlinePoses, rasterFrom, searchCards,
+  INSTANT_MARGIN, INSTANT_SCORE, SURE_MARGIN, SURE_SCORE, createCardIndex, guidePoses, judgeMatches, outlinePoses, rasterFrom, searchCards,
 } from '../utils/scanner/cardIndex.ts'
 import { IMAGES_DIR, describePictures, readPicture, readSetPictures, readStarterSets } from './cardIndexData.mjs'
 import { createRandom, guideView, outlineView } from './cardCameraViews.mjs'
@@ -94,7 +94,7 @@ async function run(kind) {
     const rightName = groupOf(best.entry) === groupOf(entry)
     // The same card and face; a printing that looks the same counts when the scanner says so.
     const rightPicture = pictures[best.entry].card === pictures[entry].card
-    known.push({ entry, rightName, rightPicture, score: best.score, lead: best.score - verdict.runnerUp, sure: verdict.sure, ms })
+    known.push({ entry, rightName, rightPicture, score: best.score, lead: best.score - verdict.runnerUp, sure: verdict.sure, instant: verdict.instant, ms })
     if (dump && (!rightName || !verdict.sure)) {
       const tag = rightName ? 'unsure' : 'wrong'
       await saveView(shown, `${kind}-${tag}-${count}-${cards[pictures[entry].card].name.replace(/[^a-z0-9]+/gi, '_')}`)
@@ -104,7 +104,7 @@ async function run(kind) {
   const unknown = []
   for (let count = 0; count < strangers && strange.length; count++) {
     const { verdict, ms } = look(await view(random.pick(strange).file, below))
-    unknown.push({ score: verdict.best.score, lead: verdict.best.score - verdict.runnerUp, sure: verdict.sure, ms })
+    unknown.push({ score: verdict.best.score, lead: verdict.best.score - verdict.runnerUp, sure: verdict.sure, instant: verdict.instant, ms })
   }
   // Nothing in the guide at all: the table, or cards the index does not know lying on it.
   const strangeBelow = []
@@ -112,7 +112,7 @@ async function run(kind) {
   const empty = []
   for (let count = 0; kind === 'guide' && count < Math.round(strangers / 2); count++) {
     const { verdict } = look(guideView(random, null, { level, others: strangeBelow }))
-    empty.push({ score: verdict.best.score, lead: verdict.best.score - verdict.runnerUp, sure: verdict.sure })
+    empty.push({ score: verdict.best.score, lead: verdict.best.score - verdict.runnerUp, sure: verdict.sure, instant: verdict.instant })
   }
 
   const right = known.filter((item) => item.rightName)
@@ -124,6 +124,8 @@ async function run(kind) {
     printing: known.filter((item) => item.rightPicture).length,
     sure: right.filter((item) => item.sure).length,
     wrongSure: known.filter((item) => item.sure && !item.rightName).length,
+    instant: right.filter((item) => item.instant).length,
+    wrongInstant: [...known.filter((item) => !item.rightName), ...unknown, ...empty].filter((item) => item.instant).length,
     strangers: unknown.length,
     strangerSure: unknown.filter((item) => item.sure).length,
     empty: empty.length,
@@ -137,6 +139,8 @@ async function run(kind) {
   console.log(`  right printing first    ${share(result.printing, result.views)}`)
   console.log(`  right and sure          ${share(result.sure, result.views)}   (score ≥ ${SURE_SCORE}, lead ≥ ${SURE_MARGIN})`)
   console.log(`  WRONG and sure          ${share(result.wrongSure, result.views)}   (${result.wrongSure})`)
+  console.log(`  right, at one look      ${share(result.instant, result.views)}   (score ≥ ${INSTANT_SCORE}, lead ≥ ${INSTANT_MARGIN}: counts without a second look, in sweep mode)`)
+  console.log(`  NOT the card, at one look ${result.wrongInstant}   (wrong cards, cards of another set and empty guides together)`)
   if (unknown.length) console.log(`  card of ${otherCode.toUpperCase()} taken as sure ${share(result.strangerSure, result.strangers)}   (${result.strangerSure} of ${result.strangers})`)
   if (empty.length) console.log(`  empty guide taken as sure ${share(result.emptySure, result.empty)}   (${result.emptySure} of ${result.empty})`)
   console.log(`  one look                ${result.msMean.toFixed(1)} ms on average, ${result.msP95.toFixed(1)} ms at worst (95 %)`)

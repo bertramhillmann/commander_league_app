@@ -33,6 +33,8 @@ export interface PictureLook {
   result: PrintingResult
   /** The card is that one for sure; otherwise it is only the closest. */
   sure: boolean
+  /** So clearly that one that a second look to confirm it is not needed. */
+  instant: boolean
   score: number
   /** The score of the closest card of another name. */
   runnerUp: number
@@ -251,6 +253,7 @@ export async function loadSetRecognizer(code: string): Promise<SetRecognizer | n
     return {
       result: toResult(cards[chosen]!, 'image', exact, best.score, reply.runnerUp),
       sure: reply.sure,
+      instant: reply.instant,
       score: best.score,
       runnerUp: reply.runnerUp,
       ms: reply.ms,

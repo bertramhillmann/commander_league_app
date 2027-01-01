@@ -370,6 +370,15 @@ export function searchCards(index: CardIndex, raster: Raster, poses: Pose[]): Ma
 /** A match counts as sure from this score, with this lead over the best card of another name. */
 export const SURE_SCORE = 0.62
 export const SURE_MARGIN = 0.2
+/**
+ * A match this clear needs no second look to confirm it. What tells is the lead: of 2,040
+ * simulated looks at cards straightened by their outline that were not the card (wrong
+ * first places and cards of another set, 6 sets), none led by more than 0.15, while about
+ * 80 % of the right ones lead by 0.3 and more (scripts/benchCardIndex.mjs, "at one look").
+ * Used where a second look costs the player time: in sweep mode.
+ */
+export const INSTANT_SCORE = 0.8
+export const INSTANT_MARGIN = 0.3
 /** Printings of the same card closer than this cannot be told apart by picture. */
 export const SAME_PICTURE = 0.03
 
@@ -379,6 +388,8 @@ export interface Verdict {
   runnerUp: number
   /** The card is this one, for sure. */
   sure: boolean
+  /** So clearly this one that a single look is enough (see INSTANT_SCORE). */
+  instant: boolean
   /** Other printings of the same card that look the same (see SAME_PICTURE), best first. */
   alike: Match[]
 }
@@ -400,5 +411,12 @@ export function judgeMatches(matches: Match[], groupOf: (entry: number) => numbe
       alike.push(match)
     }
   }
-  return { best, runnerUp, sure: best.score >= SURE_SCORE && best.score - runnerUp >= SURE_MARGIN, alike }
+  const lead = best.score - runnerUp
+  return {
+    best,
+    runnerUp,
+    sure: best.score >= SURE_SCORE && lead >= SURE_MARGIN,
+    instant: best.score >= INSTANT_SCORE && lead >= INSTANT_MARGIN,
+    alike,
+  }
 }

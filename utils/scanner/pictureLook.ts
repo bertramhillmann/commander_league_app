@@ -26,6 +26,8 @@ export interface PictureReply {
   /** The score of the best card of another name. */
   runnerUp: number
   sure: boolean
+  /** So clearly the best card that one look is enough. */
+  instant: boolean
   /** Other printings of the best card that look the same. */
   alike: number[]
   /** How long the look took. */
@@ -55,6 +57,7 @@ export function createPictureEngine(bytes: Int8Array, groups: Int32Array): Pictu
         matches: found.map(({ entry, score }) => ({ entry, score })),
         runnerUp: verdict.runnerUp,
         sure: verdict.sure,
+        instant: verdict.instant,
         alike: verdict.alike.map((match) => match.entry),
         ms: performance.now() - started,
       }
