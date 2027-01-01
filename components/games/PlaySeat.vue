@@ -153,7 +153,7 @@ const ZONE_ORDER = ['command', 'graveyard', 'exile'] as const
 const SHORT: Record<PlayZone, string> = { ...PLAY_ZONES, command: 'Command' }
 // The mana of this player's tapped lands, beside the portrait: one symbol for each mana, sorted
 // by type (W U B R G, then colourless); a land that makes one of several types shows them in a
-// row, above the single symbols, with its name.
+// row, above the single symbols; its name shows on hover.
 type ManaEntry = { key: string, card: TableCard, unit: number, types: ManaType[], used: boolean }
 const manaPool = computed(() => {
   const deckColors = [...new Set(props.cards
@@ -515,7 +515,6 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
           @mouseenter="emit('hover', entry.card)" @mouseleave="emit('hover', null)"
         >
           <img v-for="type in entry.types" :key="type" :src="manaSymbolUrl(type)" :alt="type" draggable="false" />
-          <span v-if="entry.types.length > 1" class="seat__mana-name">{{ entry.card.name }}</span>
         </component>
       </div>
     </div>
@@ -750,7 +749,7 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
 
 // One column on the portrait's axis, from just past the portrait towards the middle of the table;
 // a long one wraps into a second column further out. A land with a choice of types lies across,
-// its name beyond the symbols, reaching away from the table.
+// reaching away from the table; its name shows on hover.
 .seat__mana {
   --pip: 38px;
   position: absolute;
@@ -815,21 +814,6 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
 
     img { box-shadow: none; }
   }
-}
-
-.seat__mana-name {
-  max-width: 150px;
-  overflow: hidden;
-  padding: 2px 7px;
-  margin-inline: 2px;
-  border-radius: 999px;
-  background: rgba(8, 7, 6, 0.78);
-  box-shadow: inset 0 0 0 1px rgba($color-accent, 0.18);
-  color: $color-text;
-  @include ui-label(0.7rem);
-  letter-spacing: 0.02em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .seat__crest {
