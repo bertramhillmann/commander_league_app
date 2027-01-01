@@ -272,9 +272,10 @@ img.emotes__icon {
   }
 }
 
+// An emoji (the tomato) takes the same room as the art beside it, so the labels line up.
 .emotes__row-icon {
-  flex: 0 0 1.3rem;
-  font-size: 1.05rem;
+  flex: 0 0 28px;
+  font-size: 1.25rem;
   line-height: 1;
   text-align: center;
 }

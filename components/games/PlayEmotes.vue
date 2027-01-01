@@ -2,6 +2,7 @@
 import { AIMED_EMOTES, TABLE_EMOTES, emoteInfo } from '~/utils/play'
 import type { AimedEmoteId, CursorSpot, EmoteId, TableEmote, TablePlayer } from '~/utils/play'
 import { PLAYER_COLORS, locateSpot } from '~/utils/playSpot'
+import splatImage from '~/assets/img/emotes/splat.svg'
 
 const { displayName } = usePlayerNames()
 
@@ -22,8 +23,13 @@ const LANDED = 3000
 const FLIGHT = 900
 const PING = 2500
 const FLOAT = 3000
-const SPLAT = 2500
+const SPLAT = 4500
 const FADE = 400
+// How wide the diamond of an emote is, in px: the loud "wait" is bigger.
+const GEM = 176
+const GEM_LOUD = 216
+const GEM_THROWN = 104
+const GEM_CHEER = 76
 const MAX_FLOATS = 12
 
 type Bubble = {
@@ -31,10 +37,13 @@ type Bubble = {
   mood: '' | 'think' | 'wait', fx: '' | 'shake' | 'wiggle', toYou: boolean, life: number, until: number
 }
 type Flight = { kind: 'flight', id: number, from: string, to: string, emote: AimedEmoteId, label: string, sender: string, color: string, toYou: boolean, at: number, until: number }
-type Splat = { kind: 'splat', id: number, key: string, life: number, until: number }
+// turn: how the splash lies, in degrees; dx, dy: where on the seat it hit, -1 to 1 from its middle.
+type Splat = { kind: 'splat', id: number, key: string, turn: number, dx: number, dy: number, life: number, until: number }
 type Ping = { kind: 'ping', id: number, by: string, spot: CursorSpot, name: string, color: string, life: number, until: number }
 type Float = { kind: 'float', id: number, emote: EmoteId, name: string, dx: number, life: number, until: number }
 type Item = Bubble | Flight | Splat | Ping | Float
+
+const gemOf = (bubble: Bubble) => bubble.mood === 'wait' ? GEM_LOUD : GEM
 
 // What is on screen. Positions change every frame, so they go straight to the elements.
 const items = shallowRef<Item[]>([])
@@ -62,6 +71,8 @@ type Anchor = {
   x: number, y: number, top: number, bottom: number, width: number, height: number
   // A seat corner: the bubble stays between these edges and opens into the seat.
   left?: number, right?: number, below?: boolean
+  // The middle of a seat: the shorter side of what shows of its battlefield.
+  span?: number
   // The middle of a seat: the bubble sits centred on it, without a tail.
   centre?: boolean
 }
@@ -83,7 +94,7 @@ function seatAnchor(key: string): Anchor | undefined {
   if (right - left < 3 * SEAT_INSET || bottom - top < 3 * SEAT_INSET) return undefined
   const x = (left + right) / 2
   const y = (top + bottom) / 2
-  return { x, y, top: y, bottom: y, width: 0, height: 0, left, right, centre: true }
+  return { x, y, top: y, bottom: y, width: 0, height: 0, left, right, centre: true, span: Math.min(right - left, bottom - top) }
 }
 
 // The middle of a seat's battlefield; the portrait when the seat is not on the board.
@@ -109,13 +120,17 @@ function put(list: Item[], item: Item) {
 }
 
 function landing(flight: Flight, now: number): Item[] {
+  // A tomato says nothing: it bursts on the target's board.
+  if (flight.emote === 'tomato') {
+    const spread = () => Math.random() * 2 - 1
+    return [{ kind: 'splat', id: ++counter, key: flight.to, turn: Math.round(Math.random() * 360), dx: spread(), dy: spread(), life: SPLAT, until: now + SPLAT }]
+  }
   const life = LANDED
   const bubble: Bubble = {
     kind: 'bubble', id: ++counter, key: flight.to, emote: flight.emote, label: flight.label, from: flight.sender, color: flight.color,
     mood: '', fx: flight.emote === 'coming' ? 'shake' : flight.emote === 'hurry' ? 'wiggle' : '', toYou: flight.toYou, life, until: now + life,
   }
-  if (flight.emote !== 'tomato') return [bubble]
-  return [{ kind: 'splat', id: ++counter, key: flight.to, life: SPLAT, until: now + SPLAT }, bubble]
+  return [bubble]
 }
 
 function receive(event: TableEmote) {
@@ -209,12 +224,18 @@ function tick() {
     if (item.kind === 'bubble' || item.kind === 'splat') {
       const anchor = anchorOf(item.key)
       if (!anchor) hidden.push(el)
-      else if (item.kind === 'splat') placed.push({ el, x: anchor.x, y: anchor.y, extra: { '--w': `${anchor.width || 72}px`, '--h': `${anchor.height || 72}px` } })
+      else if (item.kind === 'splat') {
+        // On a battlefield the splash takes a good part of it, a little off its middle; at a
+        // portrait it covers the portrait.
+        const size = anchor.span ? Math.max(140, Math.min(340, anchor.span * 0.62)) : Math.max(anchor.width, anchor.height, 72) * 1.6
+        const reach = anchor.span ? anchor.span * 0.14 : 0
+        placed.push({ el, x: anchor.x + item.dx * reach, y: anchor.y + item.dy * reach, extra: { '--size': `${Math.round(size)}px` } })
+      }
       else if (anchor.centre) placed.push({ el, x: anchor.x, y: anchor.y, centre: true, extra: { '--shift': '0px' } })
       else {
         // At a portrait: above
         // it, or below it when there is no room up there, kept on screen.
-        const below = anchor.below ?? anchor.top < 110
+        const below = anchor.below ?? anchor.top < GEM + 24
         const plate = el.firstElementChild as HTMLElement | null
         const half = (plate?.offsetWidth ?? 0) / 2 + 8
         const min = (anchor.left ?? 0) + half
@@ -286,8 +307,10 @@ onBeforeUnmount(() => {
                 item.fx && `emote-bubble--${item.fx}`,
                 item.toYou && 'emote-bubble--to-you',
               ]"
+              :style="{ '--gem': `${gemOf(item)}px` }"
             >
-              <GamesPlayEmoteIcon class="emote-bubble__icon" :emote="item.emote" />
+              <PlayersPlayerPortrait v-if="emoteArt(item.emote)" class="emote-bubble__gem" name="" :src="emoteArt(item.emote)" :size="gemOf(item)" alt="" />
+              <GamesPlayEmoteIcon v-else class="emote-bubble__icon" :emote="item.emote" />
               <span class="emote-bubble__text">
                 <span class="emote-bubble__label">
                   {{ item.mood === 'think' ? item.label.replace(/…$/, '') : item.label }}
@@ -300,11 +323,14 @@ onBeforeUnmount(() => {
         </template>
 
         <template v-else-if="item.kind === 'flight'">
-          <span class="emote-flight"><GamesPlayEmoteIcon class="emote-flight__icon" :class="`emote-flight__icon--${item.emote}`" :emote="item.emote" /></span>
+          <span class="emote-flight">
+            <PlayersPlayerPortrait v-if="emoteArt(item.emote)" class="emote-flight__gem" name="" :src="emoteArt(item.emote)" :size="GEM_THROWN" alt="" />
+            <GamesPlayEmoteIcon v-else class="emote-flight__icon" :class="`emote-flight__icon--${item.emote}`" :emote="item.emote" />
+          </span>
         </template>
 
         <template v-else-if="item.kind === 'splat'">
-          <span class="emote-splat" :style="{ '--life': `${item.life}ms` }" />
+          <span class="emote-splat" :style="{ '--life': `${item.life}ms` }"><img :src="splatImage" alt="" :style="{ transform: `rotate(${item.turn}deg)` }"></span>
         </template>
 
         <template v-else-if="item.kind === 'ping'">
@@ -316,7 +342,8 @@ onBeforeUnmount(() => {
 
         <template v-else>
           <span class="emote-float__body">
-            <GamesPlayEmoteIcon class="emote-float__icon" :emote="item.emote" />
+            <PlayersPlayerPortrait v-if="emoteArt(item.emote)" class="emote-float__gem" name="" :src="emoteArt(item.emote)" :size="GEM_CHEER" alt="" />
+            <GamesPlayEmoteIcon v-else class="emote-float__icon" :emote="item.emote" />
             <small>{{ item.name }}</small>
           </span>
         </template>
@@ -362,7 +389,7 @@ $fade: 0.4s;
 
 // ── Bubbles ─────────────────────────────────────────────────────────────────
 
-// The bubble hangs above its portrait; --shift keeps it on screen while the tail still points at it.
+// The emote hangs above its portrait; --shift keeps it on screen.
 .emote-bubble__pos {
   position: absolute;
   bottom: 100%;
@@ -377,7 +404,7 @@ $fade: 0.4s;
   margin: 10px 0 0;
 }
 
-// In the middle of a seat: centred on the spot, growing from its middle, no tail.
+// In the middle of a seat: centred on the spot, growing from its middle.
 .emote[data-centre] .emote-bubble__pos {
   top: 0;
   bottom: auto;
@@ -387,47 +414,28 @@ $fade: 0.4s;
 
 .emote[data-centre] .emote-bubble {
   transform-origin: 50% 50%;
-
-  &::after { display: none; }
 }
 
+// A diamond like the players' portraits, framed in the sender's colour, and a box of words
+// that comes out of it to the right.
 .emote-bubble {
-  --edge: color-mix(in srgb, var(--emote, #{$color-accent}) 65%, transparent);
+  --tint: var(--emote, #{$color-accent});
+  --edge: color-mix(in srgb, var(--tint) 65%, transparent);
+  --gem: 176px;
   position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
-  // The padding is on the parts, so the card art can sit flush in the frame.
-  padding: 0;
-  border: 1px solid var(--edge);
-  background: rgba(10, 9, 8, 0.86);
-  box-shadow: 0 12px 30px -8px rgba(0, 0, 0, 0.9), 0 0 24px -8px var(--edge);
-  backdrop-filter: blur(10px);
   color: $color-text;
-  font-size: $font-size-base;
+  font-size: 1.75rem;
   white-space: nowrap;
   transform-origin: 50% 100%;
   animation: emote-pop 0.22s ease-out, emote-fade #{$fade} ease-in calc(var(--life) - #{$fade}) forwards;
 
-  // The tail points at the portrait, wherever the bubble has been pushed to.
-  &::after {
-    content: '';
-    position: absolute;
-    bottom: -6px;
-    left: calc(50% - var(--shift, 0px));
-    width: 10px;
-    height: 10px;
-    margin-left: -5px;
-    border: solid var(--edge);
-    border-width: 0 1px 1px 0;
-    background: rgb(10, 9, 8);
-    transform: rotate(45deg);
-  }
-
   small {
     display: block;
+    margin-top: 2px;
     color: $color-text-muted;
-    font-size: 0.72rem;
+    font-size: 1.05rem;
     letter-spacing: 0.1em;
     text-transform: uppercase;
   }
@@ -435,29 +443,48 @@ $fade: 0.4s;
 
 .emote[data-below] .emote-bubble {
   transform-origin: 50% 0;
-
-  &::after {
-    top: -6px;
-    bottom: auto;
-    border-width: 1px 0 0 1px;
-  }
 }
 
+// The frame's metal (components/players/PlayerPortrait) takes the sender's colour.
+.emote-bubble .emote-bubble__gem,
+.emote-flight .emote-flight__gem {
+  --metal-light: color-mix(in srgb, var(--tint) 50%, #fff);
+  --metal: var(--tint);
+  --metal-dark: color-mix(in srgb, var(--tint) 50%, #000);
+}
+
+.emote-bubble__gem {
+  z-index: 1;
+}
+
+// An emote without art shows its emoji where the diamond would be.
 .emote-bubble__icon {
-  padding: 10px 0 10px 14px;
-  font-size: 2.6rem;
+  position: relative;
+  z-index: 1;
+  font-size: 5rem;
   line-height: 1;
 }
 
-// Card art fills the frame's left end, edge to edge, with a rule between it and the words.
-img.emote-bubble__icon {
-  --emote-art: 72px;
-  padding: 0;
-  border-right: 1px solid var(--edge);
+// The box starts behind the diamond's middle, so its left end is hidden, and about half as
+// high: the diamond stands out above and below it.
+.emote-bubble__text {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: calc(var(--gem) * 0.46);
+  margin-left: calc(var(--gem) * -0.5);
+  padding: 12px 38px 12px calc(var(--gem) * 0.5 + 16px);
+  border: 1px solid var(--edge);
+  background: rgba(10, 9, 8, 0.86);
+  box-shadow: 0 12px 30px -8px rgba(0, 0, 0, 0.9), 0 0 24px -8px var(--edge);
+  backdrop-filter: blur(10px);
+  line-height: 1.25;
+  animation: emote-emerge 0.36s cubic-bezier(0.2, 0.8, 0.2, 1) 0.12s both;
 }
 
-.emote-bubble__text {
-  padding: 10px 20px 10px 0;
+.emote-bubble__icon + .emote-bubble__text {
+  margin-left: -0.9em;
+  padding-left: 1.5em;
 }
 
 .emote-bubble__label {
@@ -465,25 +492,30 @@ img.emote-bubble__icon {
   font-weight: $font-weight-semibold;
 }
 
-// Aimed at you: a gold edge and a stronger glow, so you notice it is yours.
+// Aimed at you: a gold frame and a stronger glow, so you notice it is yours.
 .emote-bubble--to-you {
+  --tint: #{$color-accent};
   --edge: #{$color-accent};
-  box-shadow: 0 12px 30px -8px rgba(0, 0, 0, 0.9), 0 0 34px -4px rgba($color-accent, 0.8);
 
+  .emote-bubble__text { box-shadow: 0 12px 30px -8px rgba(0, 0, 0, 0.9), 0 0 34px -4px rgba($color-accent, 0.8); }
   small { color: $color-accent-light; }
 }
 
 // Loud: bigger, red, and it shakes once on arrival.
 .emote-bubble--wait {
+  --tint: #{$color-danger};
   --edge: #{$color-danger};
-  border-width: 2px;
-  background: rgba(34, 8, 6, 0.92);
-  box-shadow: 0 12px 30px -8px rgba(0, 0, 0, 0.9), 0 0 36px -2px rgba($color-danger, 0.85);
-  font-size: $font-size-xl;
+  font-size: 2.2rem;
 
-  .emote-bubble__icon { padding: 13px 0 13px 18px; font-size: 3.6rem; }
-  img.emote-bubble__icon { --emote-art: 96px; padding: 0; border-right-width: 2px; }
-  .emote-bubble__text { padding: 13px 26px 13px 0; }
+  .emote-bubble__icon { font-size: 6.4rem; }
+
+  .emote-bubble__text {
+    padding-right: 50px;
+    border-width: 2px;
+    background: rgba(34, 8, 6, 0.92);
+    box-shadow: 0 12px 30px -8px rgba(0, 0, 0, 0.9), 0 0 36px -2px rgba($color-danger, 0.85);
+  }
+
   .emote-bubble__label { color: #ffb4a8; text-transform: uppercase; letter-spacing: 0.06em; }
 }
 
@@ -497,12 +529,12 @@ img.emote-bubble__icon {
 
 .emote-dots {
   display: inline-flex;
-  gap: 2px;
-  margin-left: 2px;
+  gap: 4px;
+  margin-left: 4px;
 
   i {
-    width: 4px;
-    height: 4px;
+    width: 7px;
+    height: 7px;
     border-radius: 50%;
     background: currentcolor;
     animation: emote-dot 1.2s ease-in-out infinite;
@@ -518,20 +550,16 @@ img.emote-bubble__icon {
   position: absolute;
   top: 0;
   left: 0;
+  --tint: var(--emote, #{$color-accent});
   display: block;
-  font-size: 2.2rem;
+  font-size: 3.6rem;
   line-height: 1;
   filter: drop-shadow(0 6px 6px rgba(0, 0, 0, 0.6));
   transform: translate(-50%, -50%) scale(var(--scale, 1));
 }
 
-// Thrown card art is a medallion in the thrower's colour.
-img.emote-flight__icon {
-  --emote-art: 56px;
-  border: 2px solid var(--emote, #{$color-accent});
-  border-radius: 50%;
-}
-
+// Thrown card art is a diamond in the thrower's colour (.emote-flight__gem, above); the tomato
+// flies as itself.
 .emote-flight__icon {
   display: block;
 
@@ -539,21 +567,21 @@ img.emote-flight__icon {
   &--tomato { animation: emote-spin 0.9s ease-out; }
 }
 
-// A red blot over the portrait, from a few overlapping blobs of colour.
+// The burst tomato: a red splash on the target's board (assets/img/emotes/splat.svg).
 .emote-splat {
   position: absolute;
-  top: calc(var(--h, 60px) / -2);
-  left: calc(var(--w, 60px) / -2);
-  width: var(--w, 60px);
-  height: var(--h, 60px);
-  background:
-    radial-gradient(circle at 50% 50%, rgba(190, 20, 20, 0.85) 0 30%, transparent 31%),
-    radial-gradient(circle at 28% 36%, rgba(170, 16, 16, 0.8) 0 14%, transparent 15%),
-    radial-gradient(circle at 74% 30%, rgba(200, 30, 24, 0.8) 0 12%, transparent 13%),
-    radial-gradient(circle at 68% 74%, rgba(170, 16, 16, 0.8) 0 16%, transparent 17%),
-    radial-gradient(circle at 24% 72%, rgba(200, 30, 24, 0.8) 0 10%, transparent 11%),
-    radial-gradient(circle at 50% 50%, rgba(160, 14, 14, 0.5) 0 50%, transparent 52%);
+  top: calc(var(--size, 160px) / -2);
+  left: calc(var(--size, 160px) / -2);
+  width: var(--size, 160px);
+  height: var(--size, 160px);
+  filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.55));
   animation: emote-splat var(--life) ease-out forwards;
+
+  img {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
 }
 
 // ── Pings ───────────────────────────────────────────────────────────────────
@@ -627,11 +655,6 @@ img.emote-flight__icon {
   filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.6));
 }
 
-img.emote-float__icon {
-  --emote-art: 48px;
-  border: 1px solid rgba($color-accent, 0.5);
-  border-radius: $border-radius-md;
-}
 
 // ── Motion ──────────────────────────────────────────────────────────────────
 
@@ -642,6 +665,12 @@ img.emote-float__icon {
 
 @keyframes emote-fade {
   to { opacity: 0; }
+}
+
+// The words slide out from behind the diamond. The end state leaves room for the glow.
+@keyframes emote-emerge {
+  from { opacity: 0; clip-path: inset(0 100% 0 0); transform: translateX(calc(var(--gem) * -0.3)); }
+  to { opacity: 1; clip-path: inset(-40px -40px -40px 0); transform: none; }
 }
 
 @keyframes emote-shake {
@@ -667,11 +696,13 @@ img.emote-float__icon {
   to { transform: rotate(720deg); }
 }
 
+// It bursts open at once, stays, then runs down a little as it fades.
 @keyframes emote-splat {
-  0% { opacity: 0; transform: scale(0.3); }
-  8% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.85; }
-  100% { opacity: 0; transform: scale(1.05) translateY(6px); }
+  0% { opacity: 0; transform: scale(0.2); }
+  4% { opacity: 0.95; transform: scale(1.08); }
+  8% { transform: scale(1); }
+  70% { opacity: 0.9; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.03) translateY(10px); }
 }
 
 @keyframes emote-ring {
@@ -698,6 +729,7 @@ img.emote-float__icon {
     animation: emote-fade #{$fade} ease-in calc(var(--life) - #{$fade}) forwards;
   }
 
+  .emote-bubble__text,
   .emote-dots i,
   .emote-ping__ring,
   .emote-flight__icon { animation: none; }
