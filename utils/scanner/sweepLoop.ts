@@ -22,7 +22,7 @@ import { createSweepTracker, type SweepQuad, type SweepSighting, type SweepTrack
 // read card by card, and cards whose outline was not found are followed by their title. A card read once but not counted after a moment is offered
 // to the player to add by hand (see SweepState.pending and accept).
 //
-// Cards of a set whose pictures are known (the starter sets, see setRecognizer) are
+// Cards of a set whose pictures are known (the allowed sets, see setRecognizer) are
 // recognised by their picture before any text is read: those the recogniser is sure of
 // need no reading at all, are painted over for the whole-frame read, and come with their
 // printing. A card recognised very clearly counts in the first frame it is seen in, so the

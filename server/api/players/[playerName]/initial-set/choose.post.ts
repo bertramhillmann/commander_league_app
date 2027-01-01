@@ -5,6 +5,7 @@ import { ensurePlayerExists } from '../../../../utils/playerData'
 import { chosenDisplay, countInitialCopies, loadStarterSettings, starterStatus } from '../../../../utils/starterDisplay'
 import { assertNotDraftLocked, assertStandardSet, loadDraftLockedSets, standardSetsOnly } from '../../../../utils/standardSetRestriction'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
+import { noteDisplayChosen } from '../../../../utils/soItBegins'
 
 /**
  * A player chooses the booster display they start the league with: one of the
@@ -55,5 +56,7 @@ export default defineEventHandler(async (event) => {
     },
     { new: true, projection: { initialSet: 1 } },
   ).lean()
+  // The first display chosen from the opening day on: SO IT BEGINS (server/utils/soItBegins).
+  if (updated) noteDisplayChosen({ name: player.name, nameKey: player.nameKey })
   return { ok: true, status: starterStatus(updated ?? {}, settings, cards) }
 })

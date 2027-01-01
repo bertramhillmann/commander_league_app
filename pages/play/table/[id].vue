@@ -98,6 +98,8 @@ function pingTable() {
   const probe = seatArea?.querySelector<HTMLElement>('.seat__probe')?.getBoundingClientRect()
   send({
     type: 'ping',
+    // Shown or hidden: AWAY while seated (TAKING A BREAK, server/utils/takingBreak).
+    visible: document.visibilityState === 'visible',
     ...(area?.width && area.height ? { field: { w: Math.round(area.width), h: Math.round(area.height) } } : {}),
     ...(area?.width && area.height && probe?.width && probe.height ? { card: { w: Math.round(probe.width * 10) / 10, h: Math.round(probe.height * 10) / 10 } } : {}),
   })
@@ -105,6 +107,10 @@ function pingTable() {
 watch(connected, (open) => {
   if (open) void nextTick(pingTable)
 })
+// Shown or hidden again: the server hears it at once, not with the next ping.
+const pingOnVisibility = () => { if (connected.value) pingTable() }
+onMounted(() => document.addEventListener('visibilitychange', pingOnVisibility))
+onBeforeUnmount(() => document.removeEventListener('visibilitychange', pingOnVisibility))
 
 // ── Moves on their way to the table ─────────────────────────────────────────
 

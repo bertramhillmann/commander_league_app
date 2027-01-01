@@ -1,9 +1,7 @@
 import { noStore, requirePlayerSession } from '../../utils/playerAuth'
 import { grantUnlock, unlockPlayerOf } from '../../utils/unlocks'
+import { OPENING_DAY } from '../../utils/soItBegins'
 import { leagueToday } from '~/utils/timeZone'
-
-/** The day players open their starting sets, German time (fixed: the user's choice). */
-const OPENING_DAY = '2027-01-09'
 
 // Once it was handed out (here or before this process started), nothing more to do.
 let settled = false

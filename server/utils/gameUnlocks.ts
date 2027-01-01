@@ -8,7 +8,8 @@ import { onlineGameLengthMs } from '~/utils/gameTypes'
 import { buildLeagueStandings, compareGamesChronological, computeLeagueState } from '~/utils/league/engine'
 import type { UnlockId } from '~/utils/unlocks'
 import { buildPlayerColorCoverage, commanderColorKey } from '~/utils/commanderColors'
-import { getResolvedLeagueSettings } from '~/utils/leagueSettings'
+import { buildLeagueSeasonRanges, getResolvedLeagueSettings, hasActiveSeasons } from '~/utils/leagueSettings'
+import { leagueDayOf } from '~/utils/timeZone'
 
 /**
  * Every unlock a game can bring is handed out here, once the game is recorded, and only then
@@ -35,6 +36,8 @@ type RawPlayer = {
     landsTapped?: number | null
     swampsTapped?: number | null
     tokensDeleted?: number | null
+    lifeLockedFirst?: number | null
+    turnsTaken?: number | null
     lifeLost?: number | null
     lifeGained?: number | null
     turnMs?: number | null
@@ -70,6 +73,8 @@ export type GameContext = {
   commanderColors?: Map<string, string[]>
   /** THE UR-DRAGON: players of this game (nameKey) whose commanders now cover all five colours under the colour rule. */
   fiveColors?: Set<string>
+  /** A NEW POWER IS RISING: players of this game (nameKey) three ranks or more up since the start of the game's day. */
+  risers?: Set<string>
   /** DEATH IS AN ART: who watched the table game without a seat (internal names); none for games entered by hand. */
   spectators?: ReadonlyArray<{ name: string }>
 }
@@ -120,12 +125,17 @@ export const RULES = {
   RITUAL_SWAMPS: 400,
   CLAMP_TOKENS: 444,
   SPHINX_PLAYERS: 4,
+  UNTOUCHABLE_LOST: 20,
+  MAZE_TURNS: 500,
+  RISING_RANKS: 3,
+  RISING_GAMES: 50,
+  NEVERENDING_ROUNDS: 20,
 }
 
 type Rule = (context: GameContext) => Array<{ name: string }>
 
 /** One saved table count of this player, summed over the league's games. */
-function leagueTally(rawHistory: readonly RawGame[], name: string, field: 'swampsTapped' | 'tokensDeleted') {
+function leagueTally(rawHistory: readonly RawGame[], name: string, field: 'swampsTapped' | 'tokensDeleted' | 'turnsTaken') {
   let total = 0
   for (const past of rawHistory) total += past.players?.find(entry => key(entry.name) === key(name))?.playStats?.[field] ?? 0
   return total
@@ -335,6 +345,24 @@ export const GAME_RULES: Partial<Record<UnlockId, Rule>> = {
     if (players.length !== RULES.SPHINX_PLAYERS || players.some(player => typeof player.playStats?.cardsDrawn !== 'number')) return []
     const total = players.reduce((sum, player) => sum + player.playStats!.cardsDrawn!, 0)
     return players.filter(player => player.playStats!.cardsDrawn! > total - player.playStats!.cardsDrawn!)
+  },
+
+  // THE UNTOUCHABLE: the player locked their life before any other player had changed it
+  // (`lifeLockedFirst`) and lost 20 life or more in the game all the same (`lifeLost`); won or not.
+  phage: ({ raw }) => (raw.players ?? []).filter(player => player.playStats?.lifeLockedFirst === 1
+    && (player.playStats.lifeLost ?? 0) >= RULES.UNTOUCHABLE_LOST),
+
+  // MAZE OF ITH: 500 turns taken (`turnsTaken`, turns ended) over the league's table games, this one included.
+  maze: ({ raw, rawHistory }) => (raw.players ?? []).filter(player => leagueTally(rawHistory, player.name, 'turnsTaken') >= RULES.MAZE_TURNS),
+
+  // A NEW POWER IS RISING: three ranks or more up within one league day (worked out in awardRecordedGame: `risingPlayers`).
+  saruman: ({ game, risers }) => game.players.filter(player => risers?.has(key(player.name))),
+
+  // THE NEVERENDING STORY: a sole table win in a game that reached its 20th round (`playStats.turns`: the
+  // table's round, raised each time play passes the first seat again; games entered by hand have none).
+  fuchur: ({ raw }) => {
+    const winner = soleWinner(raw.players ?? [])
+    return winner && (raw.playStats?.turns ?? 0) >= RULES.NEVERENDING_ROUNDS ? [winner] : []
   },
 
   // SKULLCLAMP: 444 creature tokens removed from the battlefield (deleted or moved off it) over the league's table games, this one included.
@@ -575,6 +603,49 @@ export function gameCandidates(context: GameContext, tableNotes: readonly TableU
   return candidates
 }
 
+type LeagueInput = Awaited<ReturnType<typeof loadLeagueInput>>['input']
+
+/** Places in the standings as the pages show them (dormant players left out), from these games only. */
+async function ranksAfter(input: LeagueInput, dormant: ReadonlySet<string>, games: readonly RawGame[]) {
+  const subset = { ...input, rawGames: games as LeagueInput['rawGames'] }
+  const state = await computeLeagueState(subset, { yieldEvery: 5 })
+  const ranks = new Map<string, number>()
+  buildLeagueStandings(state.players, input.rawSettings, { games: [...state.games].sort(compareGamesChronological), gameRecords: state.gameRecords })
+    .filter(entry => !dormant.has(key(entry.name)))
+    .forEach((entry, index) => ranks.set(key(entry.name), index + 1))
+  return ranks
+}
+
+/**
+ * A NEW POWER IS RISING: players of the game RULES.RISING_RANKS places or more higher in the
+ * standings right after it than at the start of its league day (German time; the league's games
+ * dated before that day). Only once RULES.RISING_GAMES league games were dated before that day,
+ * and only for players who already played in the same season before that day: a day with their
+ * first game of the season (or their first game at all) does not count.
+ */
+export async function risingPlayers(input: LeagueInput, players: ReadonlyArray<{ name: string, dormant?: boolean }>, rawGames: readonly RawGame[], at: number, game: LeagueGame) {
+  const risers = new Set<string>()
+  const day = leagueDayOf(rawGames[at]!.date)
+  const before = rawGames.filter(entry => leagueDayOf(entry.date) < day)
+  if (before.length < RULES.RISING_GAMES) return risers
+  const settings = getResolvedLeagueSettings(input.rawSettings)
+  const season = hasActiveSeasons(settings.seasons)
+    ? buildLeagueSeasonRanges(settings.seasons).find(range => range.startDate <= day && day <= range.endDate)
+    : undefined
+  const seasonStart = season?.startDate ?? ''
+  const candidates = game.players.filter(player => before.some(entry => leagueDayOf(entry.date) >= seasonStart
+    && entry.players?.some(other => key(other.name) === key(player.name))))
+  if (!candidates.length) return risers
+  const dormant = new Set(players.filter(player => player.dormant).map(player => key(player.name)))
+  const [start, now] = await Promise.all([ranksAfter(input, dormant, before), ranksAfter(input, dormant, rawGames.slice(0, at + 1))])
+  for (const player of candidates) {
+    const from = start.get(key(player.name))
+    const to = now.get(key(player.name))
+    if (from && to && from - to >= RULES.RISING_RANKS) risers.add(key(player.name))
+  }
+  return risers
+}
+
 /** After a game was recorded. Never throws. */
 export function awardRecordedGame(gameId: string, tableNotes: readonly TableUnlockNote[] = [], spectators: ReadonlyArray<{ name: string }> = []) {
   void (async () => {
@@ -598,6 +669,7 @@ export function awardRecordedGame(gameId: string, tableNotes: readonly TableUnlo
     const commanderColors = await eliminationCommanderColors(rawGames[at]!, game)
     const minimumGames = getResolvedLeagueSettings(input.rawSettings).playerRating.minimumGamesForAverageCommanderMmr
     const fiveColors = await fiveColorPlayers(game, history, minimumGames)
-    await grantFirstUnlocks(gameCandidates({ raw: rawGames[at]!, game, history, rawHistory, standings, members, commanderTypes, commanderColors, fiveColors, spectators }, tableNotes))
+    const risers = await risingPlayers(input, players, rawGames, at, game)
+    await grantFirstUnlocks(gameCandidates({ raw: rawGames[at]!, game, history, rawHistory, standings, members, commanderTypes, commanderColors, fiveColors, spectators, risers }, tableNotes))
   })().catch(error => console.error('[unlocks] Unlocks for game', gameId, 'could not be handed out', error))
 }

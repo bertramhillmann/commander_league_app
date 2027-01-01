@@ -1,5 +1,5 @@
 // Measures the scanner's picture recognition (utils/scanner/cardIndex.ts) on made-up camera
-// views (scripts/cardCameraViews.mjs) of a starter set's cards: how often the right card
+// views (scripts/cardCameraViews.mjs) of a booster set's cards: how often the right card
 // comes first, how often the scanner would be sure of it, how often it would be sure of a
 // wrong card or of a card that is not in the set at all, and how long one look takes.
 //
@@ -21,7 +21,7 @@ import jpeg from 'jpeg-js'
 import {
   INSTANT_MARGIN, INSTANT_SCORE, SURE_MARGIN, SURE_SCORE, createCardIndex, guidePoses, judgeMatches, outlinePoses, rasterFrom, searchCards,
 } from '../utils/scanner/cardIndex.ts'
-import { IMAGES_DIR, describePictures, readPicture, readSetPictures, readStarterSets } from './cardIndexData.mjs'
+import { IMAGES_DIR, describePictures, readBoosterSets, readPicture, readSetPictures } from './cardIndexData.mjs'
 import { createRandom, guideView, outlineView } from './cardCameraViews.mjs'
 
 const args = process.argv.slice(2)
@@ -39,9 +39,9 @@ const mode = option('mode', 'both')
 const seed = Number(option('seed', 1))
 const dump = option('dump', '')
 
-const starterSets = await readStarterSets()
-if (!starterSets[code]) throw new Error(`Not a starter set: ${code}`)
-const { cards, pictures } = await readSetPictures(starterSets[code])
+const boosterSets = await readBoosterSets()
+if (!boosterSets[code]) throw new Error(`Not a downloaded booster set: ${code}`)
+const { cards, pictures } = await readSetPictures(boosterSets[code])
 const index = createCardIndex(await describePictures(pictures))
 // Pictures of the same card by name (other printings, the other face) do not count against each other.
 const groupIds = new Map()
@@ -52,8 +52,8 @@ const groupOf = (entry) => {
 }
 
 // Cards the index does not know: those of another set that has pictures.
-const otherCode = Object.keys(starterSets).find((other) => other !== code && existsSync(path.join(IMAGES_DIR, other, 'images.json')))
-const strange = otherCode ? (await readSetPictures(starterSets[otherCode])).pictures : []
+const otherCode = Object.keys(boosterSets).find((other) => other !== code && existsSync(path.join(IMAGES_DIR, other, 'images.json')))
+const strange = otherCode ? (await readSetPictures(boosterSets[otherCode])).pictures : []
 
 const percentile = (values, share) => {
   if (!values.length) return NaN

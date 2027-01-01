@@ -1,5 +1,6 @@
 import type { PlayTable } from './playTable'
 import { noteTableUnlock } from './tableUnlocks'
+import { countTomato } from './denethor'
 
 /**
  * WHO THREW DAT POOP ON MAY?! (unlock 'joff', utils/unlocks): the first player to throw a tomato
@@ -10,5 +11,8 @@ import { noteTableUnlock } from './tableUnlocks'
 export function noteTomatoThrown(table: PlayTable, by: string, emote: string) {
   if (emote !== 'tomato') return
   const seat = table.players.find(player => player.key === by)
-  if (seat && !seat.conceded) noteTableUnlock(table, 'joff', seat)
+  if (!seat || seat.conceded) return
+  noteTableUnlock(table, 'joff', seat)
+  // The league's 50th tomato: SON OF ECTHELION (server/utils/denethor).
+  countTomato(table, seat)
 }

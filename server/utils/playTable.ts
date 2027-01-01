@@ -9,7 +9,7 @@ import {
 import { commanderIdentityName } from '../../utils/deckLinks'
 import { normalizeGameComment } from '../../utils/gameComments'
 import { formatPlayerName } from '../../utils/playerNames'
-import { beforeAction, finalTally, tallyAction, tallyChanges, tallyCommanderEntry, tallyCommanderRemoval, tallyCommanderReturn, tallyGraveyardCard, tallyLandTap, tallyTokenDeleted, isCreatureToken, type PlayerTally, type TallyState } from './playTally'
+import { beforeAction, finalTally, tallyAction, tallyChanges, tallyCommanderEntry, tallyCommanderRemoval, tallyCommanderReturn, tallyGraveyardCard, tallyLandTap, tallyTokenDeleted, isCreatureToken, tallyLifeLock, tallyLifeTouched, type PlayerTally, type TallyState } from './playTally'
 import { knownTokenFace } from './playTokens'
 import { noteOwnCommanderDamage } from './brute'
 import { noteCommanderDamage } from './sniper'
@@ -25,6 +25,7 @@ import { hideFblthp } from './fblthp'
 import { noteFieldDrag } from './wanderer'
 import { noteCommanderRoundTrip } from './norin'
 import { noteGodo } from './godo'
+import { noteConvertedCommander } from './wololo'
 import { noteBlink } from './kitten'
 import { noteWhiteCommander } from './wrynn'
 import { noteScried } from './aminatou'
@@ -1199,13 +1200,19 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
         if (owner) {
           noteCommanderDamage({ table, target: player.key, commander: commander.id, owner, previous, next })
           noteOwnCommanderDamage({ table, target: player, owner: owner.key, previous, next })
+          // Hit by their own commander while someone else controls it: WOLOLO (server/utils/wololo).
+          noteConvertedCommander(table, { target: player.key, owner: owner.key, name: commander.name, previous, next })
         }
       }
+      // Touched by another player before they locked it: no THE UNTOUCHABLE for them (server/utils/gameUnlocks).
+      if (player.key !== seat.key) tallyLifeTouched(table, player.key)
       return true
     }
     case 'lockLife':
       if (typeof action.locked !== 'boolean') return false
       seat.lifeLocked = action.locked || undefined
+      // Locked before anyone else changed it: THE UNTOUCHABLE, if they lose 20 life (server/utils/gameUnlocks).
+      if (action.locked) tallyLifeLock(table, seat.key)
       return true
     case 'roll': {
       const sides = action.sides

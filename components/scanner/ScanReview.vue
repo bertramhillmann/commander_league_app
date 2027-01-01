@@ -39,7 +39,7 @@
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 7.5h2.2l1.2-2h5.2l1.2 2H16v8H4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" /><circle cx="10" cy="11.4" r="2.4" fill="none" stroke="currentColor" stroke-width="1.4" /></svg>
             Rescan
           </button>
-          <button type="button" class="scan-review__action" :disabled="card.status === 'resolving'" @click="emit('printing', card.uid)">
+          <button type="button" class="scan-review__action scan-review__action--printing" :disabled="card.status === 'resolving'" @click="emit('printing', card.uid)">
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 4h8v12H6z M8.5 7h3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" /></svg>
             Printing
           </button>
@@ -245,11 +245,12 @@ onBeforeUnmount(() => clearTimeout(disarmTimer))
     border-left-color: $color-danger;
   }
 
+  // On a phone the buttons get a row of their own, across the whole card and so under the picture.
   @media (max-width: 560px) {
     grid-template-columns: 56px minmax(0, 1fr);
     grid-template-areas:
       'art body'
-      'art actions';
+      'actions actions';
     row-gap: $spacing-2;
   }
 }
@@ -370,41 +371,67 @@ onBeforeUnmount(() => clearTimeout(disarmTimer))
 .scan-review__actions {
   grid-area: actions;
   display: flex;
-  gap: 4px;
+  gap: 6px;
+  min-width: 0;
+
+  @media (max-width: 560px) {
+    flex-wrap: wrap;
+  }
+}
+
+// One tinted plate per action, each in its own colour: $tone fills and frames it, $ink letters it.
+@mixin scan-review-action-tone($tone, $ink: $tone) {
+  border-color: rgba($tone, 0.55);
+  background: rgba($tone, 0.16);
+  color: $ink;
+
+  &:hover:not(:disabled),
+  &:focus-visible {
+    border-color: $ink;
+    background: rgba($tone, 0.3);
+  }
 }
 
 .scan-review__action {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 6px 8px;
-  border: 1px solid $border-color-strong;
-  background: transparent;
-  color: $color-text-muted;
+  justify-content: center;
+  gap: 5px;
+  padding: 7px 10px;
+  border: 1px solid transparent;
   cursor: pointer;
+  white-space: nowrap;
   @include ui-label(0.6rem);
-  transition: border-color $transition-fast, color $transition-fast;
+  transition: border-color $transition-fast, background $transition-fast;
+  @include scan-review-action-tone($color-accent);
 
   svg {
+    flex: none;
     width: 15px;
     height: 15px;
   }
 
-  &:hover:not(:disabled),
   &:focus-visible {
-    border-color: $color-accent;
-    color: $color-accent;
     outline: none;
   }
 
-  &--remove:hover:not(:disabled) {
-    border-color: $color-danger;
-    color: $color-danger;
+  &--printing {
+    @include scan-review-action-tone($color-info);
+  }
+
+  &--remove {
+    @include scan-review-action-tone($color-danger, $color-alert);
   }
 
   &:disabled {
     cursor: default;
     opacity: 0.5;
+  }
+
+  // Three equal plates across the card, tall enough for a thumb.
+  @media (max-width: 560px) {
+    flex: 1 1 0;
+    min-height: 38px;
   }
 }
 

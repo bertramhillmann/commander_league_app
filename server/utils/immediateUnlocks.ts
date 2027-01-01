@@ -12,7 +12,7 @@ import type { UnlockId } from '~/utils/unlocks'
 export const IMMEDIATE_TABLE_UNLOCKS: ReadonlySet<UnlockId> = new Set<UnlockId>([
   'spongebob', 'rick', 'shrek', 'keanu', 'rick_2', 'jace', 'liliana', 'chandra', 'nissa', 'emrakul',
   'edgar', 'sorin', 'karn', 'aminatou', 'krenko', 'sidisi', 'gisa', 'ygra', 'sparkles', 'pony', 'jeff',
-  'fullmoon', 'gitrog', 'taty', 'thassa', 'darkritual', 'skullclamp', 'kitten', 'godo', 'crater', 'joff',
+  'fullmoon', 'gitrog', 'taty', 'thassa', 'darkritual', 'skullclamp', 'kitten', 'godo', 'crater', 'joff', 'break',
 ])
 
 // Owned, or being handed out right now: nothing to do. In memory, so the board, read after every

@@ -11,11 +11,16 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 export const IMAGES_DIR = path.join(ROOT, 'assets', 'img', 'cards')
 export const INDEX_DIR = path.join(ROOT, 'public', 'scanner', 'sets')
 
-/** Starter set → the Scryfall sets whose cards come out of its boosters (assets/img/cards/sets.json). */
-export async function readStarterSets() {
+/**
+ * Booster set → the Scryfall sets whose cards come out of its boosters (assets/img/cards/sets.json),
+ * newest first. Only those whose pictures are all downloaded.
+ */
+export async function readBoosterSets() {
   const file = path.join(IMAGES_DIR, 'sets.json')
   if (!existsSync(file)) throw new Error('No card pictures yet: run "node scripts/fetchCardImages.mjs" first.')
-  return JSON.parse(await readFile(file, 'utf8')).starterSets
+  const { boosterSets, starterSets, sets } = JSON.parse(await readFile(file, 'utf8'))
+  return Object.fromEntries(Object.entries(boosterSets ?? starterSets)
+    .filter(([, members]) => members.every((member) => sets[member]?.images > 0)))
 }
 
 /** A JPEG file as RGBA pixels. */
@@ -25,7 +30,7 @@ export async function readPicture(file) {
 }
 
 /**
- * The cards and pictures of a starter set, in the order they are indexed: its Scryfall
+ * The cards and pictures of a booster set, in the order they are indexed: its Scryfall
  * sets one after another, each by collector number.
  *   cards:    what the scanner tells of a card once it is recognised
  *   pictures: one per image file: which card, which face, and the file
