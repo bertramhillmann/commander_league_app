@@ -335,6 +335,15 @@ function pingAll(sign: 1 | -1, event: MouseEvent) {
   if (!canPing.value) return
   for (const player of pingTargets.value) changeLife(player, sign * (event.shiftKey ? 5 : 1))
 }
+// Ping opponents: the same for everyone but you. Locked while one of them has locked their
+// life total; your own lock does not matter, your life is not touched.
+const opponentTargets = computed(() => pingTargets.value.filter(player => player.key !== you.value))
+const opponentsLocked = computed(() => opponentTargets.value.some(player => player.lifeLocked))
+const canPingOpponents = computed(() => canPlay.value && !opponentsLocked.value && opponentTargets.value.length > 0)
+function pingOpponents(sign: 1 | -1, event: MouseEvent) {
+  if (!canPingOpponents.value) return
+  for (const player of opponentTargets.value) changeLife(player, sign * (event.shiftKey ? 5 : 1))
+}
 function changeDamage(player: TablePlayer, commander: string, delta: number) {
   act({ type: 'damage', player: player.key, commander, delta })
 }
@@ -2411,8 +2420,30 @@ const stillCards = computed<ReadonlySet<string>>(() => landing.value.size
   ? new Set([...landing.value, ...remoteLifted.value])
   : remoteLifted.value)
 
-// The middle of the table takes a dragged card into your highlight zone; it lights up under it.
+// The middle of the table takes a dragged card into your highlight zone, and on wide screens
+// the scry zone opens into a box to drop cards in. Neither shows as soon as a drag starts: only
+// once the card comes near (within about the zone's own height). Once shown, a zone stays until
+// the card is a little further away again, so it does not flicker at the edge.
 const highlightOver = ref(false)
+const highlightDrop = ref<HTMLElement>()
+const highlightNear = ref(false)
+// The room the open scry box takes (wide screens only; no size otherwise).
+const lookReach = ref<HTMLElement>()
+const lookNear = ref(false)
+function dragNear(el: HTMLElement | undefined, was: boolean) {
+  const box = dragging.value ? el?.getBoundingClientRect() : undefined
+  if (!box?.width) return false
+  const dx = Math.max(box.left - pointer.x, 0, pointer.x - box.right)
+  const dy = Math.max(box.top - pointer.y, 0, pointer.y - box.bottom)
+  return Math.hypot(dx, dy) <= box.height * (was ? 1.3 : 0.9)
+}
+watch(() => dragging.value ? `${pointer.x},${pointer.y}` : '', () => {
+  highlightNear.value = dragNear(highlightDrop.value, highlightNear.value)
+  lookNear.value = dragNear(lookReach.value, lookNear.value)
+})
+// The highlight zone lies on the table, but keeps a middling size on screen however far the
+// table is zoomed: it only grows with the table between 55% and 75%.
+const highlightScale = computed(() => Math.min(0.75, Math.max(0.55, camera.zoom)) / camera.zoom)
 
 // Dropped somewhere that takes no cards, or cancelled with Esc: everything returns to how it was.
 function endDrag() {
@@ -3289,20 +3320,39 @@ onBeforeUnmount(() => {
 
       <!-- Every player's portrait, in turn order: click for one life less, right-click for one
            more (Shift: 5); pointing at one drops down their commander damage. Ping all
-           does the same to everyone at once. -->
+           does the same to everyone at once, Ping opponents to everyone but you. The portraits
+           stay in the middle of the bar; the ping buttons sit to their left. -->
       <div v-if="state" class="bar-players" role="group" aria-label="Players' life" @click.stop>
-        <button
-          type="button" class="bar-players__ping" :class="{ 'bar-players__ping--locked': pingLocked }" :disabled="!canPing"
-          :title="pingLocked ? 'Ping all is locked while a player has locked their life total' : 'Ping all: every player loses 1 life · right-click: every player gains 1 · Shift: 5'"
-          @click="pingAll(-1, $event)" @contextmenu.prevent="pingAll(1, $event)"
-        >
-          <span v-if="pingLocked" aria-hidden="true">🔒</span>
-          <!-- A drop of blood. -->
-          <svg v-else class="bar-players__drop" viewBox="0 0 12 16" aria-hidden="true">
-            <path d="M6 0.8C6 0.8 1.2 7 1.2 10.2a4.8 4.8 0 0 0 9.6 0C10.8 7 6 0.8 6 0.8Z" fill="#b3120d" stroke="#ff6b57" stroke-width="0.7" />
-            <path d="M3.6 10.4c0 1.3 0.9 2.3 2 2.5" fill="none" stroke="#ffb3a6" stroke-width="0.9" stroke-linecap="round" opacity="0.8" />
-          </svg>&nbsp;Ping all
-        </button>
+        <!-- Left of the portraits, which keep the middle of the bar to themselves. -->
+        <div class="bar-players__pings">
+          <button
+            type="button" class="bar-players__ping" :class="{ 'bar-players__ping--locked': pingLocked }" :disabled="!canPing"
+            :title="pingLocked ? 'Ping all is locked while a player has locked their life total' : 'Ping all: every player loses 1 life · right-click: every player gains 1 · Shift: 5'"
+            @click="pingAll(-1, $event)" @contextmenu.prevent="pingAll(1, $event)"
+          >
+            <span v-if="pingLocked" aria-hidden="true">🔒</span>
+            <!-- A skull: it hits everyone, you too. -->
+            <svg v-else class="bar-players__skull" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M8 1C4.4 1 2 3.5 2 6.8c0 1.9 0.8 3.2 2 4.1V13.4c0 0.6 0.4 1 1 1h6c0.6 0 1-0.4 1-1v-2.5c1.2-0.9 2-2.2 2-4.1C14 3.5 11.6 1 8 1Z" fill="#ece5d3" stroke="#5a4f3c" stroke-width="0.7" />
+              <ellipse cx="5.6" cy="7.2" rx="1.7" ry="1.9" fill="#1a0705" />
+              <ellipse cx="10.4" cy="7.2" rx="1.7" ry="1.9" fill="#1a0705" />
+              <path d="M8 9.3l-1 1.7h2Z" fill="#1a0705" />
+              <path d="M6.5 12.3v2.1M8 12.3v2.1M9.5 12.3v2.1" stroke="#5a4f3c" stroke-width="0.7" />
+            </svg>&nbsp;Ping all
+          </button>
+          <button
+            v-if="self" type="button" class="bar-players__ping" :class="{ 'bar-players__ping--locked': opponentsLocked }" :disabled="!canPingOpponents"
+            :title="opponentsLocked ? 'Ping opponents is locked while an opponent has locked their life total' : 'Ping opponents: every opponent loses 1 life, you do not · right-click: every opponent gains 1 · Shift: 5'"
+            @click="pingOpponents(-1, $event)" @contextmenu.prevent="pingOpponents(1, $event)"
+          >
+            <span v-if="opponentsLocked" aria-hidden="true">🔒</span>
+            <!-- A drop of blood. -->
+            <svg v-else class="bar-players__drop" viewBox="0 0 12 16" aria-hidden="true">
+              <path d="M6 0.8C6 0.8 1.2 7 1.2 10.2a4.8 4.8 0 0 0 9.6 0C10.8 7 6 0.8 6 0.8Z" fill="#b3120d" stroke="#ff6b57" stroke-width="0.7" />
+              <path d="M3.6 10.4c0 1.3 0.9 2.3 2 2.5" fill="none" stroke="#ffb3a6" stroke-width="0.9" stroke-linecap="round" opacity="0.8" />
+            </svg>&nbsp;Ping opponents
+          </button>
+        </div>
         <div class="bar-players__icons">
         <div
           v-for="player in players" :key="player.key" class="bar-player"
@@ -3545,17 +3595,17 @@ onBeforeUnmount(() => {
                 </GamesPlaySeat>
               </div>
             </template>
-            <!-- The middle of the table, while you drag a card of yours: let go here, it is held up
-                 in your highlight zone, large over your battlefield for everyone to see. -->
+            <!-- The middle of the table, once a card of yours you are dragging comes near it: let go
+                 here, it is held up in your highlight zone, large over your battlefield for everyone to see. -->
             <div
-              v-if="!spectating" class="highlight-drop"
-              :class="{ 'highlight-drop--open': dragging && canPlay && mine(dragging) && !dragging.ability, 'highlight-drop--over': highlightOver }"
+              v-if="!spectating" ref="highlightDrop" class="highlight-drop" :style="{ '--zone-scale': highlightScale }"
+              :class="{ 'highlight-drop--open': highlightNear && dragging && canPlay && mine(dragging) && !dragging.ability, 'highlight-drop--over': highlightOver }"
               aria-label="Highlight zone"
               @dragenter="highlightOver = true" @dragover.prevent="highlightOver = true" @dragleave="highlightOver = false"
               @drop.prevent.stop="drop($event, 'highlight')"
             >
               <strong>Highlight</strong>
-              <small>Drop here to show it to the table</small>
+              <small>Drop to show it to the table</small>
             </div>
           </div>
           </div>
@@ -3695,8 +3745,9 @@ onBeforeUnmount(() => {
         </div>
 
 
+        <i ref="lookReach" class="look-zone__reach" aria-hidden="true" />
         <section
-          class="look-zone" :class="{ 'look-zone--active': looking.length, 'look-zone--open': looking.length || (dragging && canPlay) }" aria-label="Scry zone"
+          class="look-zone" :class="{ 'look-zone--active': looking.length, 'look-zone--open': looking.length || (lookNear && dragging && canPlay) }" aria-label="Scry zone"
           @dragover.prevent @drop.prevent.stop="drop($event, 'look', you)"
         >
           <header>
@@ -4377,11 +4428,13 @@ kbd {
 
 // ── Players' life in the top bar ───────────────────────────────────────────
 
-// In the middle of the bar where it has room, otherwise in the bar's flow.
+// In the middle of the bar where it has room, otherwise in the bar's flow. In the middle, only
+// the portraits count: they stay centred whatever stands beside them, and the ping buttons hang
+// off their left side.
 .bar-players {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 12px;
   margin-left: auto;
 
   @media (min-width: 1700px) {
@@ -4393,8 +4446,27 @@ kbd {
   }
 }
 
+.bar-players__pings {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+
+  @media (min-width: 1700px) {
+    position: absolute;
+    top: 50%;
+    right: calc(100% + 12px);
+    transform: translateY(-50%);
+  }
+}
+
 .bar-players__drop {
   width: 10px;
+  height: 14px;
+  filter: drop-shadow(0 0 3px rgba(255, 40, 20, 0.45));
+}
+
+.bar-players__skull {
+  width: 14px;
   height: 14px;
   filter: drop-shadow(0 0 3px rgba(255, 40, 20, 0.45));
 }
@@ -4403,8 +4475,8 @@ kbd {
   box-sizing: border-box;
   height: 26px;
   min-height: 26px;
-  margin-right: 6px;
   line-height: 1;
+  white-space: nowrap;
 }
 
 // The portraits in a row; the commander damage drops down under the whole row, in the same
@@ -5114,8 +5186,8 @@ kbd {
     0 24px 60px -12px rgba(0, 0, 0, 0.85);
 }
 
-// The middle of the table while a card is dragged: dropped here, it goes to your highlight zone.
-// In table pixels like the seats; over them and their name plates (560).
+// The middle of the table while a dragged card is near it: dropped here, it goes to your highlight
+// zone. Square-cornered; in table pixels like the seats; over them and their name plates (560).
 .highlight-drop {
   position: absolute;
   z-index: 600;
@@ -5125,10 +5197,9 @@ kbd {
   place-content: center;
   justify-items: center;
   gap: 8px;
-  width: 440px;
-  height: 230px;
+  width: 370px;
+  height: 194px;
   border: 3px dashed rgba($color-accent-light, 0.55);
-  border-radius: 12px;
   background: radial-gradient(ellipse at 50% 50%, rgba(28, 22, 12, 0.88), rgba(8, 7, 6, 0.8));
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7), 0 0 34px -4px rgba($color-accent, 0.35), 0 18px 40px -12px rgba(0, 0, 0, 0.9);
   color: $color-accent-light;
@@ -5136,20 +5207,21 @@ kbd {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transform: translate(-50%, -50%) scale(0.9);
+  // --zone-scale (from the script) undoes part of the camera's zoom.
+  transform: translate(-50%, -50%) scale(calc(var(--zone-scale, 1) * 0.9));
   transition: opacity $transition-base, transform $transition-base, border-color $transition-fast, box-shadow $transition-fast, visibility 0s linear 0.3s;
 
   // The drag passes over the zone itself, never its text.
   > * { pointer-events: none; }
 
-  strong { @include ui-label(1.9rem); letter-spacing: 0.22em; }
-  small { color: $color-text-muted; @include ui-label(0.95rem); }
+  strong { @include ui-label(1.45rem); letter-spacing: 0.22em; }
+  small { color: $color-text-muted; @include ui-label(0.9rem); }
 
   &--open {
     opacity: 0.8;
     visibility: visible;
     pointer-events: auto;
-    transform: translate(-50%, -50%);
+    transform: translate(-50%, -50%) scale(var(--zone-scale, 1));
     transition-delay: 0s;
   }
 
@@ -5159,7 +5231,7 @@ kbd {
     border-color: $color-accent-light;
     background: radial-gradient(ellipse at 50% 50%, rgba(64, 48, 18, 0.92), rgba(14, 11, 7, 0.88));
     box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7), 0 0 60px 4px rgba($color-accent, 0.6), 0 18px 40px -12px rgba(0, 0, 0, 0.9);
-    transform: translate(-50%, -50%) scale(1.08);
+    transform: translate(-50%, -50%) scale(calc(var(--zone-scale, 1) * 1.08));
 
     small { color: $color-text; }
   }
@@ -5406,6 +5478,10 @@ kbd {
   width: 9.5rem;
   transform: translateY(-50%);
   text-align: right;
+  // It lies over the table's edge (a library, say): only its buttons take the pointer.
+  pointer-events: none;
+
+  button { pointer-events: auto; }
 }
 
 .turn-dock__panel {
@@ -5985,9 +6061,10 @@ kbd {
 // Only part of the layout on wide screens, below.
 .look-zone__body { display: contents; }
 .look-zone__empty { display: none; }
+.look-zone__reach { display: none; }
 
 // Wide screens: the column has room for Pass turn and a tall zone beside it. While you scry or
-// surveil, or drag a card (to drop it there), the zone reaches up to the top of the hand, its
+// surveil, or drag a card near it (to drop it there), the zone reaches up to the top of the hand, its
 // controls at the foot, and the cards lie in it, as large as its height allows; otherwise only
 // its controls show. Its width never covers Pass turn (about 13rem on the left).
 @media (min-width: 1900px) {
@@ -5996,6 +6073,21 @@ kbd {
   .look-zone {
     grid-row: 1 / 3;
     align-self: end;
+  }
+
+  // The room the open zone takes (as .look-zone--open below), never seen: measured to tell when
+  // a dragged card comes near enough for the zone to open.
+  .look-zone__reach {
+    --look-card-w: calc(clamp(66px, min(6.4vw, 10vh), 118px) * 0.8);
+    display: block;
+    grid-area: look;
+    grid-row: 1 / 3;
+    justify-self: end;
+    align-self: stretch;
+    width: min(560px, calc(100% - 13rem));
+    margin-top: calc(var(--look-card-w) * 0.5 + 6px);
+    visibility: hidden;
+    pointer-events: none;
   }
 
   .look-zone.look-zone--open {
