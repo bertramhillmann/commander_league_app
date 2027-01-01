@@ -19,6 +19,9 @@ const props = defineProps<{
   board?: boolean
   // Folded away: only the total. Click for one more, right-click for one less (Shift: 5).
   mini?: boolean
+  // Beside a player's portrait outside the fixed table: the total and its keys, then the
+  // commanders, in one row. Sized in table pixels, the same on every screen.
+  row?: boolean
 }>()
 // inspect: the commander under the pointer (null once it leaves), for the Alt preview.
 const emit = defineEmits<{ life: [delta: number], damage: [commander: string, delta: number], lock: [locked: boolean], inspect: [commander: Threat | null] }>()
@@ -89,6 +92,7 @@ function damageStep(commander: string, sign: 1 | -1) {
       'life-tile--out': player.conceded,
       'life-tile--dead': danger >= 1,
       'life-tile--big': big || board,
+      'life-tile--row': row,
       'life-tile--board': board,
       'life-tile--many': threats.length > 5,
       'life-tile--locked': locked && !own,
@@ -101,7 +105,7 @@ function damageStep(commander: string, sign: 1 | -1) {
       <strong :key="player.life" :class="moved && `life-tile__total--${moved}`">{{ player.life }}</strong>
       <button type="button" :aria-label="`Add life to ${displayName(player.name)} (Shift: 5)`" :title="`+1 · Shift +5${lockedNote}`" :disabled="disabled" @click="lifeStep(1, $event)"><svg class="life-tile__sign" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6h8M6 2v8" /></svg></button>
       <button
-        v-if="own && (big || board)" type="button" class="life-tile__lock" :class="{ 'life-tile__lock--on': locked }"
+        v-if="own && (big || board || row)" type="button" class="life-tile__lock" :class="{ 'life-tile__lock--on': locked }"
         :aria-pressed="locked" :disabled="!canPlay"
         :aria-label="locked ? 'Unlock your life total' : 'Lock your life total'"
         :title="locked ? 'Locked: only you can change your life and commander damage. Click to unlock.' : 'Lock your life and commander damage so only you can change them'"
@@ -345,6 +349,47 @@ function damageStep(commander: string, sign: 1 | -1) {
       --chip: 29px;
       width: 15.4rem;
     }
+  }
+}
+
+
+// Outside the fixed table, under a player's name: keys, total and commanders in one row, in
+// table pixels (no screen-size steps), so it reads the same on every screen.
+.life-tile.life-tile--row {
+  --chip: 30px;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+
+  .life-tile__life {
+    gap: 5px;
+
+    strong { min-width: 3rem; font-size: 2rem; }
+
+    button {
+      width: 28px;
+      height: 28px;
+      border-color: rgba($color-accent, 0.38);
+      border-radius: $border-radius-md;
+      background: linear-gradient(180deg, #2e271d, #15110c);
+      color: $color-accent-light;
+      box-shadow: inset 0 1px 0 rgba(255, 240, 210, 0.16), 0 3px 0 #050403;
+
+      &:hover:not(:disabled) { border-color: $color-accent; }
+    }
+
+    // In the row, after the keys, instead of hanging outside the tile.
+    .life-tile__lock { position: static; width: 24px; height: 24px; }
+  }
+
+  .life-tile__cmd {
+    flex-wrap: nowrap;
+    gap: 5px;
+    width: auto;
+    padding: 0 0 0 8px;
+    border-top: 0;
+    border-left: 1px solid rgba($color-accent, 0.18);
   }
 }
 

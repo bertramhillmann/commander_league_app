@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { PLAY_ZONES, boxOnArea, canHandle, clearOfBox, isLandCard, landOrder, landSlots, type CardToken, type FieldBox, type PlayZone, type TableArea, type TableCard, type TableFelt, type TablePlayer } from '~/utils/play'
+import { PLAY_ZONES, boxOnArea, canHandle, clearOfBox, isLandCard, landOrder, landSlots, type CardToken, type FieldBox, type PlayZone, type TableArea, type TableCard, type TableFelt, type TableLine, type TablePlayer } from '~/utils/play'
+import { linePath } from '~/utils/tableLines'
 
 const { displayName } = usePlayerNames()
 
@@ -21,11 +22,16 @@ const props = defineProps<{
   canPlay: boolean
   // The viewer's own choice of battlefield cloth, and the seat's playing mat if it is shown.
   felt?: TableFelt
+  // Alone in a row narrower than the table: its cloth reaches this far out on either side (table
+  // pixels), and a dashed line marks the seat instead of its frame.
+  spread?: number
   playmat?: string
   // Battlefield cards picked with the selection rectangle or Ctrl-click.
   selected?: ReadonlySet<string>
   // Labelled rectangles this player drew on their battlefield.
   areas?: TableArea[]
+  // Pencil lines on this battlefield, whoever drew them: over the areas, under the cards.
+  lines?: TableLine[]
   // The card being dragged right now, dimmed where it was picked up.
   draggingId?: string
   // Cards another player is dragging: dimmed the same way while their cursor carries them.
@@ -40,9 +46,6 @@ const props = defineProps<{
   // Your own seat at the start of your turn: the permanents that trigger at the beginning of
   // your upkeep. The battlefield flashes a reminder while it is set.
   upkeep?: string[]
-  // Which side of the battlefield the life tile (the life slot) keeps to: the one towards the
-  // middle of the table. It sits on the edge nearest the other row of seats.
-  lifeSide?: 'left' | 'right' | 'center'
 }>()
 const emit = defineEmits<{
   menu: [card: TableCard, event: MouseEvent]
@@ -132,6 +135,16 @@ const mine = computed(() => props.player.key === props.you)
 const sleeveOf = useSleeveOf()
 const sleeve = computed(() => sleeveOf(props.player.key))
 const field = computed(() => props.cards.filter(card => card.zone === 'battlefield' && card.controller === props.player.key))
+// The cards this player holds up for the table (their highlight zone), in the order they came.
+const shown = computed(() => props.cards.filter(card => card.zone === 'highlight' && card.controller === props.player.key))
+// A card let go on the cards you hold up joins them; on someone else's it lands on their
+// battlefield, as anywhere else on it.
+function dropOnShown(event: DragEvent) {
+  if (!mine.value) return
+  event.preventDefault()
+  event.stopPropagation()
+  emit('drop', event, 'highlight', props.player.key)
+}
 const ZONE_ORDER = ['command', 'graveyard', 'exile'] as const
 // Short enough for the narrow zone column.
 const SHORT: Record<PlayZone, string> = { ...PLAY_ZONES, command: 'Command' }
@@ -146,16 +159,16 @@ const commanderLine = computed(() => props.player.commanders.map((commander) => 
   return card?.casts ? `${commander.name} (tax +${card.casts * 2})` : commander.name
 }).join(' / '))
 
-// The card backs in the name plate fan along a shallow arc, like your own hand: up to seven
-// backs, wider and steeper the more cards are held.
+// The card backs fan along a shallow arc, like your own hand: up to ten backs, wider and
+// steeper the more cards are held.
 const handBacks = computed(() => {
-  const count = Math.min(props.player.handCount, 7)
-  const spread = Math.min(14, count * 2.5)
+  const count = Math.min(props.player.handCount, 10)
+  const spread = Math.min(24, count * 3)
   return Array.from({ length: count }, (_, index) => {
     const t = count > 1 ? (index - (count - 1) / 2) / ((count - 1) / 2) : 0
     return {
       '--angle': `${(t * spread).toFixed(2)}deg`,
-      '--drop': `${(t * t * spread * 0.12).toFixed(2)}px`,
+      '--drop': `${(t * t * spread * 0.3).toFixed(2)}px`,
     }
   })
 })
@@ -251,10 +264,14 @@ const cardSize = ref<{ w: number, h: number }>()
 // Where the life tile lies on the play area, in percent like a card's place.
 const life = ref<HTMLElement>()
 const lifeBox = ref<FieldBox>()
+// The play area's size in table pixels: pencil lines are drawn in them, so their width is the
+// same on every battlefield.
+const areaSize = ref({ w: 1200, h: 660 })
 function measureCard() {
   const probe = area.value?.querySelector<HTMLElement>('.seat__probe')
   const width = area.value?.offsetWidth
   const height = area.value?.offsetHeight
+  if (width && height && (width !== areaSize.value.w || height !== areaSize.value.h)) areaSize.value = { w: width, h: height }
   cardSize.value = probe && width && height ? { w: probe.offsetWidth / width * 100, h: probe.offsetHeight / height * 100 } : undefined
   const box = life.value && area.value && boxOnArea(life.value.getBoundingClientRect(), area.value.getBoundingClientRect(), Boolean(props.mirrored))
   const old = lifeBox.value
@@ -275,7 +292,7 @@ watch(life, (element, before) => {
   if (element) resizer?.observe(element)
   measureCard()
 })
-watch(() => [props.lifeSide, props.mirrored], () => nextTick(measureCard))
+watch(() => props.mirrored, () => nextTick(measureCard))
 onBeforeUnmount(() => resizer?.disconnect())
 
 // Each land's place in the row; the one further right lies on top.
@@ -286,6 +303,30 @@ const landSpots = computed(() => {
   const slots = landSlots(lands.length, size.w, size.h, props.landBottom)
   return new Map(lands.map((card, index) => [card.id, { ...slots[index]!, z: index + 1 }]))
 })
+
+// ── Life changes: the battlefield flashes, for everyone ─────────────────────
+
+// Red for life lost, green for life gained, with the new total large in the middle for a
+// second. Every change restarts it, so a run of hits keeps showing the latest total.
+// 0 at full health, 1 at death, as the life row's tile reckons it (components/games/PlayLifeTile):
+// the portrait's rim turns red with it.
+const danger = computed(() => {
+  const life = Math.min(1, Math.max(0, 1 - props.player.life / 40))
+  const damage = Math.max(0, ...Object.values(props.player.damage ?? {}).map(dealt => Math.min(1, (dealt ?? 0) / 21)))
+  const worst = Math.max(life, damage)
+  return Number((worst * worst).toFixed(3))
+})
+
+const lifeFlash = ref<{ id: number, gain: boolean, life: number }>()
+let lifeFlashTimer: ReturnType<typeof setTimeout> | undefined
+let lifeFlashes = 0
+watch(() => props.player.life, (life, before) => {
+  if (before === undefined || life === before) return
+  clearTimeout(lifeFlashTimer)
+  lifeFlash.value = { id: ++lifeFlashes, gain: life > before, life }
+  lifeFlashTimer = setTimeout(() => { lifeFlash.value = undefined }, 1100)
+})
+onBeforeUnmount(() => clearTimeout(lifeFlashTimer))
 
 // ── Shuffles: everyone sees the library riffle ──────────────────────────────
 
@@ -307,8 +348,10 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
 <template>
   <section
     class="seat" :data-seat="player.key"
-    :class="{ 'seat--top': top, 'seat--zones-left': zones === 'left', 'seat--current': current, 'seat--out': player.conceded, 'seat--offline': player.online === false && !player.conceded, 'seat--self': mine, 'seat--blue': felt === 'blue', 'seat--slate': felt === 'slate', 'seat--ember': felt === 'ember' }"
+    :class="{ 'seat--top': top, 'seat--zones-left': zones === 'left', 'seat--current': current, 'seat--out': player.conceded, 'seat--offline': player.online === false && !player.conceded, 'seat--self': mine, 'seat--blue': felt === 'blue', 'seat--slate': felt === 'slate', 'seat--ember': felt === 'ember', 'seat--lone': Boolean(spread) }"
+    :style="spread ? { '--spread': `${spread}px` } : undefined"
   >
+    <span v-if="spread" class="seat__outline" aria-hidden="true" />
     <!-- The cloth (or mat) lies under the battlefield and the zone column alike, so the piles sit
          on the table; only the battlefield takes cards dropped on it. -->
     <div class="seat__felt" aria-hidden="true">
@@ -328,8 +371,8 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
         <strong>Disconnected</strong>
         <small>{{ displayName(player.name) }}'s table is closed · they can rejoin from Play</small>
       </p>
-      <!-- Every battlefield shares one shape, so a layout reads the same at every seat. Where
-           this seat is wider or taller than that shape, the dashed outline marks the play area. -->
+      <!-- Every battlefield has the same fixed size on the table, so a layout reads the same at
+           every seat and on every screen. -->
       <div ref="area" class="seat__area" :class="{ 'seat__area--mirrored': mirrored }">
         <i class="seat__probe" aria-hidden="true" />
         <div
@@ -348,6 +391,13 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
             <button type="button" aria-label="Remove the area" title="Remove" @click.stop="emit('areaDelete', entry.id)">×</button>
           </span>
         </div>
+        <!-- Pencil lines: after the areas and before the cards, so they lie between the two. -->
+        <svg v-if="lines?.length" class="seat__lines" :viewBox="`0 0 ${areaSize.w} ${areaSize.h}`" aria-hidden="true">
+          <path
+            v-for="line in lines" :key="line.id" :d="linePath(line.points, areaSize.w, areaSize.h, Boolean(mirrored))"
+            :stroke="line.color" :stroke-width="line.width"
+          />
+        </svg>
         <div
           v-for="(card, index) in field"
           :key="card.id"
@@ -366,6 +416,27 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
           />
         </div>
       </div>
+      <!-- The highlight zone: cards this player holds up for the whole table, large and floating
+           over the middle of their battlefield, above every card on it. Always upright, whoever
+           looks. Those who can handle one drag it anywhere; H puts it back where it was. -->
+      <div
+        v-if="shown.length" class="seat__show" :style="{ '--show-count': shown.length }"
+        :aria-label="`Cards ${displayName(player.name)} is showing`" @dragover.prevent @drop="dropOnShown"
+      >
+        <GamesPlayCard
+          v-for="card in shown" :key="card.id" :card="card" :movable="canHandle(card, you)"
+          :class="{ 'table-card--dragging': draggingId === card.id || lifted?.has(card.id) }"
+          @contextmenu.prevent.stop="emit('menu', card, $event)" @click.stop="emit('menu', card, $event)"
+          @mouseenter="emit('hover', card)" @mouseleave="emit('hover', null)"
+          @dragstart="emit('drag', card, $event)"
+        />
+      </div>
+      <div
+        v-if="lifeFlash" :key="lifeFlash.id" class="seat__flash" :class="lifeFlash.gain ? 'seat__flash--gain' : 'seat__flash--loss'"
+        aria-hidden="true"
+      >
+        <strong>{{ lifeFlash.life }}</strong>
+      </div>
       <Transition name="seat-upkeep">
         <div v-if="upkeep?.length" class="seat__upkeep" role="alert">
           <strong>Upkeep trigger?</strong>
@@ -374,43 +445,47 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
       </Transition>
     </div>
 
-    <!-- Life and commander damage in the battlefield's corner nearest the middle of the table,
-         placed on the seat so a centred tile sits under the middle of the table, not of the
-         battlefield beside the piles. The piles are always on the far side, so a corner of the
-         seat there is a corner of the battlefield. Cards are kept off it; one dropped on it
-         lands just clear of it. -->
+    <!-- Who sits here, at the seat's outer corner (the piles' side): a large portrait centred on
+         the table's corner, and beside it outside the table life with commander damage in one row
+         along the table's edge, the name beyond it. -->
     <div
-      v-if="$slots.life" ref="life" class="seat__life"
-      :class="[`seat__life--${lifeSide ?? 'center'}`, top ? 'seat__life--bottom' : 'seat__life--top']"
-      @click.stop @dragover.prevent @drop.prevent.stop="emit('drop', $event, 'battlefield', player.key)"
+      class="seat__plate" :class="{ 'seat__plate--across': top, 'seat__plate--left': zones === 'left', 'seat__plate--current': current }"
+      @click.stop
     >
-      <slot name="life" />
-    </div>
-
-    <!-- One narrow column beside the battlefield: the player's name on top, the same on every
-         seat, yours too, then command zone, library, graveyard, exile. The life tile lies on the
-         battlefield. -->
-    <div class="seat__dock">
-    <div class="seat__badge">
       <div
-        class="seat__player" :title="mine ? commanderLine : `${commanderLine}\nRight-click to chat with ${displayName(player.name)} or aim an emote at them`"
+        class="seat__crest" :style="{ '--danger': danger }" :title="mine ? commanderLine : `${commanderLine}\nRight-click to chat with ${displayName(player.name)} or aim an emote at them`"
         @contextmenu.prevent.stop="!mine && emit('playerMenu', player, $event)"
       >
         <PlayersPlayerPortrait
-          class="seat__portrait" :data-emote-anchor="player.key" :name="player.name" :size="22" alt=""
+          class="seat__portrait" :data-emote-anchor="player.key" :name="player.name" :size="136" alt=""
           :tone="current ? 'gold' : 'default'" :muted="player.conceded || player.online === false"
         />
-        <h2>{{ displayName(player.name) }}</h2>
+        <i v-if="lifeFlash" :key="lifeFlash.id" class="seat__crest-flash" :class="lifeFlash.gain ? 'seat__crest-flash--gain' : 'seat__crest-flash--loss'" aria-hidden="true" />
       </div>
-      <span v-if="player.conceded" class="seat__tag">Conceded</span>
+      <div class="seat__who">
+        <div
+          class="seat__player" :title="mine ? commanderLine : `${commanderLine}\nRight-click to chat with ${displayName(player.name)} or aim an emote at them`"
+          @contextmenu.prevent.stop="!mine && emit('playerMenu', player, $event)"
+        >
+          <h2>{{ displayName(player.name) }}</h2>
+          <span v-if="player.conceded" class="seat__tag">Conceded</span>
+          <span v-else-if="current" class="seat__tag seat__tag--turn">On turn</span>
+        </div>
+        <slot name="life" />
+      </div>
     </div>
-    <!-- Their hand lies on the battlefield beside the command zone. -->
-    <div v-if="!handInDock" class="seat__hand" :data-hand="player.key" data-zone="hand" :title="`${player.handCount} card(s) in hand`">
+
+    <!-- Their hand, held at their edge of the table: outside it, under their battlefield as they
+         see it (above it for a seat across the table). Inside the seat, so pointers and drawn
+         cards find it by the seat. -->
+    <div v-if="!handInDock" class="seat__hand" :class="{ 'seat__hand--across': top }" :data-hand="player.key" data-zone="hand" :title="`${player.handCount} card(s) in hand`">
       <span class="seat__hand-backs" :class="{ 'seat__hand-backs--sleeved': sleeve }" aria-hidden="true">
         <i v-for="(style, n) in handBacks" :key="n" :style="style"><GamesPlaySleeve :sleeve="sleeve" /></i>
       </span>
       <span class="seat__hand-count"><strong>{{ player.handCount }}</strong> <span class="seat__stat-label">{{ player.handCount === 1 ? 'Card' : 'Cards' }}</span></span>
     </div>
+    <!-- One column beside the battlefield: command zone, library, graveyard, exile. -->
+    <div class="seat__dock">
     <div class="seat__zones">
       <section
         v-for="pile in piles" :key="pile.zone" class="zone" :data-zone="pile.zone"
@@ -482,17 +557,18 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
 
 <style lang="scss" scoped>
 .seat {
-  container: seat / size;
   position: relative;
   display: grid;
   grid-template-areas: 'field zones';
-  grid-template-rows: minmax(0, 1fr);
-  grid-template-columns: minmax(0, 1fr) auto;
+  // Fixed sizes from the table (pages/play/table/[id].vue): the same on every screen.
+  grid-template-rows: var(--field-h, 400px);
+  grid-template-columns: var(--field-w, 720px) var(--dock-w, 162px);
+  flex: none;
   // No gap between battlefield and zones: one cloth runs under both. A thin frame between seats.
   gap: 0;
   min-width: 0;
   min-height: 0;
-  padding: 2px;
+  padding: 1px;
   // Matte green felt: a soft centre light, fine grain and a dark rim. The other cloths
   // below swap these; custom properties take Sass values only through #{}.
   --felt:
@@ -504,12 +580,12 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   --felt-dim: rgba(0, 0, 0, 0.07);
   background: linear-gradient(180deg, rgba(16, 14, 12, 0.92), rgba(8, 7, 6, 0.94));
   border: 1px solid rgba($color-accent, 0.16);
-  box-shadow: inset 0 0 0 3px rgba(8, 7, 6, 0.9), inset 0 0 0 4px rgba($color-accent, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(8, 7, 6, 0.9), inset 0 0 0 2px rgba($color-accent, 0.06);
   transition: border-color $transition-base, box-shadow $transition-base, opacity $transition-base;
 
   &--zones-left {
     grid-template-areas: 'zones field';
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: var(--dock-w, 162px) var(--field-w, 720px);
   }
 
   // On turn: a blood-red frame, like the "Play a game" button. Every 5s a tongue of fire
@@ -584,16 +660,16 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
 // the dark inner rings stay put.
 @keyframes seat-smoulder {
   0%, 45%, 100% {
-    box-shadow: inset 0 0 0 3px rgba(8, 7, 6, 0.9), inset 0 0 0 4px rgba($color-primary-light, 0.2), 0 0 10px rgba($color-primary, 0.35);
+    box-shadow: inset 0 0 0 1px rgba(8, 7, 6, 0.9), inset 0 0 0 2px rgba($color-primary-light, 0.2), 0 0 10px rgba($color-primary, 0.35);
   }
   14% {
-    box-shadow: inset 0 0 0 3px rgba(8, 7, 6, 0.9), inset 0 0 0 4px rgba($color-primary-light, 0.4), 0 0 24px rgba($color-primary-light, 0.5);
+    box-shadow: inset 0 0 0 1px rgba(8, 7, 6, 0.9), inset 0 0 0 2px rgba($color-primary-light, 0.4), 0 0 24px rgba($color-primary-light, 0.5);
   }
   22% {
-    box-shadow: inset 0 0 0 3px rgba(8, 7, 6, 0.9), inset 0 0 0 4px rgba($color-primary-light, 0.25), 0 0 14px rgba($color-primary, 0.4);
+    box-shadow: inset 0 0 0 1px rgba(8, 7, 6, 0.9), inset 0 0 0 2px rgba($color-primary-light, 0.25), 0 0 14px rgba($color-primary, 0.4);
   }
   32% {
-    box-shadow: inset 0 0 0 3px rgba(8, 7, 6, 0.9), inset 0 0 0 4px rgba(#f48034, 0.35), 0 0 28px rgba($color-primary-light, 0.55);
+    box-shadow: inset 0 0 0 1px rgba(8, 7, 6, 0.9), inset 0 0 0 2px rgba(#f48034, 0.35), 0 0 28px rgba($color-primary-light, 0.55);
   }
 }
 
@@ -604,56 +680,207 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   }
 
   .seat--current {
-    box-shadow: inset 0 0 0 3px rgba(8, 7, 6, 0.9), inset 0 0 0 4px rgba($color-primary-light, 0.3), 0 0 18px rgba($color-primary, 0.45);
+    box-shadow: inset 0 0 0 1px rgba(8, 7, 6, 0.9), inset 0 0 0 2px rgba($color-primary-light, 0.3), 0 0 18px rgba($color-primary, 0.45);
   }
 }
 
 // ── Name, life and hand ─────────────────────────────────────────────────────
 
-// Over the zone column: name and any tag, on the cloth without a bar.
-.seat__badge {
-  grid-row: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 3px;
-  min-width: 0;
-  padding: 4px 4px 2px;
+// At the seat's outer corner (the piles' side). The table's edge lies --rim past the seat's
+// (the table page sets it: its padding and rim). The portrait is centred on that corner; the
+// life row comes out from under it along the table's edge, centred on the same line, and the
+// name sits beyond the row, outside the table. Below the table for the near row, above it for
+// seats across; on the left for a seat with its piles there.
+.seat__plate {
+  --portrait: 136px;
+  position: absolute;
+  inset: 0;
+  // Over the seat's "Disconnected" wash (540), its band (550) and the life flash (555): the
+  // portrait and life row are never tinted by them.
+  z-index: 560;
+  pointer-events: none;
+
+  > * { pointer-events: auto; }
 }
 
-// Portrait and name: the target of the right-click menu. The name is never cut short: centred
-// while it fits the column, and once it is wider it reaches out over the battlefield beside it.
+.seat__crest {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + var(--rim, 17px) - var(--portrait) / 2);
+  right: calc(0px - var(--rim, 17px) - var(--portrait) / 2);
+  width: var(--portrait);
+  height: var(--portrait);
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.85));
+  cursor: context-menu;
+
+  .seat__plate--left & {
+    right: auto;
+    left: calc(0px - var(--rim, 17px) - var(--portrait) / 2);
+  }
+
+  .seat__plate--across & {
+    top: auto;
+    bottom: calc(100% + var(--rim, 17px) - var(--portrait) / 2);
+  }
+}
+
+// The rim runs red as life runs low (--danger, 0–1), with the life row beside it: a red metal
+// rim over the portrait's own, as strong as the danger. Only the rim shows it: the channel and
+// picture lie above.
+.seat__crest :deep(.player-portrait__frame)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(135deg, #ff9aa9 0%, #{$color-danger} 30%, #{$color-primary-dark} 55%, #{$color-danger} 80%, #ff9aa9 100%);
+  opacity: var(--danger, 0);
+  transition: opacity $transition-base;
+}
+
+// Washed with the board's colour while its life flash shows.
+.seat__crest-flash {
+  position: absolute;
+  inset: 0;
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+  background: rgb(var(--flash));
+  opacity: 0;
+  pointer-events: none;
+  animation: crest-flash 1.1s ease-out;
+
+  &--gain { --flash: 30 170 70; }
+  &--loss { --flash: 200 20 20; }
+}
+
+@keyframes crest-flash {
+  0%, 30% { opacity: 0.55; }
+  100% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seat__crest-flash { animation: none; opacity: 0.35; }
+}
+
+// The life row, its middle on the table's edge and its inner end under the portrait (padded
+// clear of it), so it reads as coming out of the portrait.
+.seat__who {
+  position: absolute;
+  top: calc(100% + var(--rim, 17px));
+  right: calc(0px - var(--rim, 17px));
+  transform: translateY(-50%);
+
+  .seat__plate--left & {
+    right: auto;
+    left: calc(0px - var(--rim, 17px));
+  }
+
+  .seat__plate--across & {
+    top: auto;
+    bottom: calc(100% + var(--rim, 17px));
+    transform: translateY(50%);
+  }
+
+  // Its outer end runs out to a point on the table's edge line (the row's middle), so the row
+  // grows out of the table's border; wood and gold like the table's rim. --shape is the outline,
+  // pointing away from the portrait.
+  --wedge: 24px;
+  --shape: polygon(var(--wedge) 0, 100% 0, 100% 100%, var(--wedge) 100%, 0 50%);
+  filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.8));
+
+  .seat__plate--left & {
+    --shape: polygon(0 0, calc(100% - var(--wedge)) 0, 100% 50%, calc(100% - var(--wedge)) 100%, 0 100%);
+  }
+
+  // The gold edge: the same outline a pixel larger, behind the row.
+  &::before {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    background: linear-gradient(180deg, rgba($color-accent, 0.55), rgba($color-accent, 0.25));
+    clip-path: var(--shape);
+  }
+
+  // Doubled class: as specific as the tile's own look, which it replaces here.
+  :deep(.life-tile.life-tile--row) {
+    z-index: 1;
+    padding-right: calc(var(--portrait) / 2 + 10px);
+    padding-left: calc(var(--wedge) + 6px);
+    border-color: transparent;
+    clip-path: var(--shape);
+    // The rim's wood, running red with --danger as the tile does.
+    background:
+      radial-gradient(120% 140% at 50% 0%, color-mix(in srgb, rgba(#4a3524, 0.55) var(--cool), rgba(150, 24, 14, 0.6)), transparent 70%),
+      linear-gradient(180deg, color-mix(in srgb, #1f1711 var(--cool), #5a0a06), color-mix(in srgb, #100c09 var(--cool), #2e0504));
+    box-shadow: none;
+  }
+
+  .seat__plate--left & :deep(.life-tile.life-tile--row) {
+    padding-right: calc(var(--wedge) + 6px);
+    padding-left: calc(var(--portrait) / 2 + 10px);
+  }
+
+  // On the right the row runs the other way: commanders first, then − life +, nearest the portrait.
+  .seat__plate:not(.seat__plate--left) & :deep(.life-tile--row) {
+    flex-direction: row-reverse;
+
+    .life-tile__cmd {
+      padding: 0 8px 0 0;
+      border-left: 0;
+      border-right: 1px solid rgba($color-accent, 0.18);
+    }
+  }
+}
+
+// Name and any tag: the target of the right-click menu.
 .seat__player {
-  align-self: flex-end;
+  position: absolute;
+  top: calc(100% + 4px);
+  right: calc(var(--portrait) / 2 + 10px);
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 4px;
-  width: max-content;
-  min-width: 100%;
+  gap: 10px;
 
-  .seat--zones-left & { align-self: flex-start; }
+  .seat__plate:not(.seat__plate--left) & { flex-direction: row-reverse; }
+
+  .seat__plate--left & {
+    right: auto;
+    left: calc(var(--portrait) / 2 + 10px);
+  }
+
+  .seat__plate--across & {
+    top: auto;
+    bottom: calc(100% + 4px);
+  }
 
   h2 {
     flex: none;
     margin: 0;
     color: $color-accent-light;
-    font-size: 0.8rem;
-    line-height: 1.2;
+    font-family: $font-family-ui;
+    font-size: 1.45rem;
+    font-weight: $font-weight-semibold;
+    letter-spacing: 0.04em;
+    line-height: 1.1;
     white-space: nowrap;
-    text-shadow: 0 0 3px rgba(0, 0, 0, 0.95), 0 1px 2px rgba(0, 0, 0, 0.9);
+    text-shadow: 0 0 4px rgba(0, 0, 0, 0.95), 0 2px 3px rgba(0, 0, 0, 0.9);
   }
+
+  .seat__plate--current & h2 { color: $color-accent; }
 }
 
 .seat__portrait { flex: none; }
 
 .seat__tag {
   align-self: center;
-  padding: 0 5px;
+  padding: 2px 8px;
   border: 1px solid rgba($color-text-muted, 0.4);
   background: rgba(0, 0, 0, 0.35);
   color: $color-text-muted;
-  @include ui-label(0.5rem);
+  @include ui-label(0.7rem);
+
+  &--turn {
+    border-color: rgba($color-accent, 0.6);
+    background: rgba($color-accent, 0.16);
+    color: $color-accent-light;
+  }
 
   &--you {
     border-color: rgba($color-primary-light, 0.6);
@@ -667,32 +894,33 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   color: $color-text-muted;
 }
 
-// Beside the command zone, lying over the battlefield's edge. Placed in the piles' row of the
-// column, so its top lines up with the command zone whatever the height of the name above.
+// Outside the table, centred on the battlefield: the grid area is its containing block. It lies
+// past the table's rim (--hand-gap from the seat's edge, set by the table page), the backs
+// nearest the table, the count beyond them.
 .seat__hand {
-  grid-row: 2;
-  grid-column: 1;
+  grid-area: field;
   position: absolute;
-  // Level with the top of the command card: below the zone's 3px padding, its label (font
-  // size × line height 1.15, as in .zone h3) and the label's 1px margin.
-  top: calc(4px + clamp(0.48rem, calc(var(--card-w) * 0.15), 0.62rem) * 1.15);
-  right: 100%;
-  // The backs on top, the count and label centred beneath them.
+  top: calc(100% + var(--hand-gap, 24px));
+  left: 50%;
+  transform: translateX(-50%);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
-  padding: 0 4px;
+  gap: 4px;
   text-shadow: 0 0 3px rgba(0, 0, 0, 0.95), 0 1px 2px rgba(0, 0, 0, 0.9);
 
-  .seat--zones-left & {
-    right: auto;
-    left: 100%;
+  // A seat across the table holds its hand above the table, the fan turned towards its owner.
+  &--across {
+    top: auto;
+    bottom: calc(100% + var(--hand-gap, 24px));
+    flex-direction: column-reverse;
+
+    .seat__hand-backs { transform: rotate(180deg); }
   }
 
   strong {
     font-family: $font-family-ui;
-    font-size: 0.95rem;
+    font-size: 1.1rem;
     color: $color-text;
     font-variant-numeric: tabular-nums;
   }
@@ -714,15 +942,15 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   i {
     display: block;
     flex: none;
-    width: 20px;
-    height: 28px;
+    width: 38px;
+    height: 53px;
     border-radius: 2px;
     overflow: hidden;
     box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.8), 1px 1px 3px rgba(0, 0, 0, 0.45);
     transform-origin: 50% 120%;
     transform: translateY(var(--drop, 0)) rotate(var(--angle, 0deg));
 
-    & + i { margin-left: -11px; }
+    & + i { margin-left: -22px; }
   }
 
   &--sleeved i { border-radius: 0; }
@@ -739,6 +967,29 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   overflow: hidden;
 }
 
+// Alone in a shorter row (three players): one cloth over the whole row, out to the table's rim,
+// and the seat itself only a faint dashed line. A mat stays on the seat.
+.seat--lone {
+  background: none;
+  border-color: transparent;
+  box-shadow: none;
+
+  .seat__felt {
+    margin-inline: calc(-1px - var(--spread));
+    border-color: transparent;
+  }
+
+  .seat__mat { inset: 0 calc(1px + var(--spread)); }
+}
+
+.seat__outline {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border: 2px dashed rgba($color-accent, 0.2);
+  pointer-events: none;
+}
+
 // The cloth under the battlefield and the zone column, across the whole row.
 .seat__felt {
   grid-row: field;
@@ -751,22 +1002,12 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   pointer-events: none;
 }
 
-// The shared play area: the largest box of the table's common shape (--play-ratio, width
-// over height, set on the board) that fits this battlefield, centred in it. Cards scale
-// with it, so a layout looks the same on every seat.
 .seat__area {
   position: absolute;
   inset: 0;
-  margin: auto;
-  width: min(100cqw, calc(100cqh * var(--play-ratio, 1000)));
-  height: min(100cqh, calc(100cqw / var(--play-ratio, 0.001)));
   container-type: size;
-  --card-w: clamp(30px, min(20cqh, 11cqw), 140px);
-  // Only visible where the battlefield is larger than the play area.
-  outline: 1px dashed rgba($color-accent, 0.1);
-  outline-offset: -1px;
-  // Dims the felt outside the play area.
-  box-shadow: 0 0 0 100vmax var(--felt-dim);
+  // One card size on every battlefield, in table pixels: the camera scales it with the table.
+  --card-w: 78px;
 }
 
 // Blue felt: the green cloth's light and grain, dyed a deep navy.
@@ -854,6 +1095,53 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   }
 }
 
+// Over the battlefield, its cards and a "Disconnected" band, never catching the pointer.
+.seat__flash {
+  --flash: 200, 20, 20;
+  --flash-text: #ff5a4a;
+  position: absolute;
+  inset: 0;
+  z-index: 555;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  animation: seat-flash 1.1s ease-out forwards;
+
+  &--gain {
+    --flash: 30, 170, 70;
+    --flash-text: #6ee58f;
+  }
+
+  strong {
+    font-family: $font-family-ui;
+    font-size: 12rem;
+    font-weight: $font-weight-bold;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    color: var(--flash-text);
+    text-shadow: 0 0 40px rgba(var(--flash), 0.8), 0 6px 14px rgba(0, 0, 0, 0.9);
+  }
+}
+
+@keyframes seat-flash {
+  0% {
+    opacity: 0;
+    background: rgba(var(--flash), 0.34);
+    box-shadow: inset 0 0 0 4px rgba(var(--flash), 0.95), inset 0 0 90px rgba(var(--flash), 0.6);
+  }
+  10% { opacity: 1; }
+  70% { opacity: 1; }
+  100% {
+    opacity: 0;
+    background: rgba(var(--flash), 0.12);
+    box-shadow: inset 0 0 0 2px rgba(var(--flash), 0.4), inset 0 0 40px rgba(var(--flash), 0.2);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seat__flash { animation: none; background: rgba(var(--flash), 0.24); }
+}
+
 .seat__mark {
   position: absolute;
   inset: 50% 0 auto;
@@ -911,6 +1199,67 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
 }
 
 .table-card--dragging { opacity: 0.35; }
+
+// ── Highlight zone ──────────────────────────────────────────────────────────
+
+// Over the whole battlefield and every card on it (up to 500), under the "Disconnected" band and
+// the life flash. Only the cards catch the pointer: the battlefield around them stays in reach.
+.seat__show {
+  --show-gap: 16px;
+  // Over twice a battlefield card. The more are held up, the smaller, so they share one row; at
+  // a battlefield card's size they start a second row instead.
+  --card-w: clamp(78px, calc((92cqw - (var(--show-count, 1) - 1) * var(--show-gap)) / var(--show-count, 1)), 176px);
+  position: absolute;
+  inset: 0;
+  z-index: 520;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+  justify-content: center;
+  gap: var(--show-gap);
+  padding: 10px 4cqw;
+  pointer-events: none;
+
+  // A pool of shade under them, so they stand out from a full battlefield.
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse 62% 58% at 50% 50%, rgba(0, 0, 0, 0.5), transparent 72%);
+    pointer-events: none;
+  }
+
+  > .table-card {
+    pointer-events: auto;
+    // Lifted off the table: a gilt rim, a glow and a long shadow. It rises into place, then bobs gently.
+    box-shadow:
+      0 0 0 1px rgba($color-accent-light, 0.75),
+      0 0 30px 2px rgba($color-accent, 0.35),
+      0 30px 36px -12px rgba(0, 0, 0, 0.95);
+    animation: seat-show-in 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.2), seat-show-float 3.6s ease-in-out 0.3s infinite;
+
+    &:hover {
+      box-shadow:
+        0 0 0 2px $color-accent-light,
+        0 0 36px 4px rgba($color-accent, 0.55),
+        0 30px 36px -12px rgba(0, 0, 0, 0.95);
+    }
+  }
+}
+
+// `translate` and `scale`, so the card's own transform is left alone.
+@keyframes seat-show-in {
+  from { opacity: 0; scale: 0.5; }
+}
+
+@keyframes seat-show-float {
+  0%, 100% { translate: 0 0; }
+  50% { translate: 0 -5px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seat__show > .table-card { animation: none; }
+}
 
 // ── Labelled areas ──────────────────────────────────────────────────────────
 
@@ -976,6 +1325,23 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   }
 }
 
+// ── Pencil lines ────────────────────────────────────────────────────────────
+
+// No z-index: drawn after the areas, and under every card (each has a z-index of its own).
+.seat__lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+
+  path {
+    fill: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+}
+
 // ── Graveyard, exile, command zone, library ─────────────────────────────────
 
 .seat__dock {
@@ -983,57 +1349,20 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   position: relative;
   // Above the battlefield, so the expanded zones can lie over its edge.
   z-index: 4;
-  // On the cloth, dimmed like the felt outside the play area: part of the table, not of the
-  // battlefield. The cards keep 6px of cloth on either side. The four piles fill the column's
-  // height (the reserve is the labels and the name plate), up to 120px wide; on a very short
-  // seat they keep at least 9% of its height and the column scrolls.
-  // Name plate (about 28px, 15px more with the Conceded tag) and four labels with their
-  // padding (about 18px each).
-  --dock-reserve: 104px;
-  --card-w: clamp(26px, max(9cqh, (100cqh - var(--dock-reserve)) / 5.6), 120px);
+  // On the cloth, dimmed a little: part of the table, not of the battlefield. Its size is fixed
+  // like the battlefield's; a longer name reaches over the battlefield.
+  --card-w: 84px;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr);
-  // Just the cards and their cloth; a longer name reaches over the battlefield.
-  width: calc(var(--card-w) + 12px);
+  padding-block: 6px;
+  min-width: 0;
   min-height: 0;
   background: var(--felt-dim);
-
-  .seat--out & { --dock-reserve: 120px; }
 }
 
 
 .seat__field { isolation: isolate; }
-
-// Above the battlefield, its cards and the upkeep alert. The table's fold toggle
-// sits where the seats meet, so a tile keeps a little more room from that point: a corner tile
-// from both edges, a centred one from the edge it lies on.
-.seat__life {
-  position: absolute;
-  z-index: 600;
-  display: flex;
-
-  &--top { top: 6px; }
-  &--bottom { bottom: 6px; }
-  &--left { left: 6px; }
-  &--right {
-    right: 6px;
-
-    // The life tile's lock goes on its left, so it never reaches into the next seat.
-    :deep(.life-tile .life-tile__life .life-tile__lock) {
-      left: auto;
-      right: calc(100% + 5px);
-    }
-  }
-
-  &--center {
-    left: 50%;
-    transform: translateX(-50%);
-
-    &.seat__life--top { top: 16px; }
-    &.seat__life--bottom { bottom: 16px; }
-  }
-}
 
 // Over the whole battlefield, above its cards, without catching the pointer: the click that
 // dismisses it still lands on whatever is underneath.
@@ -1090,35 +1419,35 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   }
 }
 
-// The piles fill the column, command zone over library, each showing only its top card.
+// The piles under each other, command zone over library, each showing only its top card. The
+// command zone lies nearest the middle of the table, so a seat across the table has them the
+// other way round, from its bottom edge; the far end stays clear for the portrait.
 .seat__zones {
-  grid-row: 2;
-  min-height: 0;
+  grid-row: 1;
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  height: 100%;
-  overflow: hidden auto;
-  scrollbar-width: none;
+  gap: 2px;
+
+  .seat--top & { flex-direction: column-reverse; }
 }
 
 .zone {
   flex: none;
   min-width: 0;
   // No frame: the empty piles' dashed outlines and the labels mark the zones well enough.
-  padding: 3px 6px;
+  padding: 3px 8px;
 
   h3 {
     display: flex;
     flex-direction: column;
-    align-items: center;
+    align-items: flex-start;
     margin: 0 0 1px;
     color: $color-text-muted;
     @include ui-label(0.62rem);
-    font-size: clamp(0.48rem, calc(var(--card-w) * 0.15), 0.62rem);
     letter-spacing: 0.04em;
     line-height: 1.15;
-    text-align: center;
+    text-align: left;
     // No plate behind the text: a dark halo keeps it readable on felt and mats.
     text-shadow: 0 0 3px rgba(0, 0, 0, 0.95), 0 1px 2px rgba(0, 0, 0, 0.9);
   }
@@ -1143,7 +1472,7 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
 .zone__open {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   width: 100%;
   padding: 0;
   border: 0;
@@ -1160,7 +1489,7 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
 .zone__cards {
   position: relative;
   display: flex;
-  justify-content: center;
+  justify-content: flex-start;
   min-height: calc(var(--card-w) * 1.397);
   // Scrolling sideways clips top and bottom too: room inside the box for a card's hover ring,
   // given back outside so the column keeps its spacing.

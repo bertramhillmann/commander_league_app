@@ -11,6 +11,9 @@ export const PLAY_ZONES = {
   stack: 'Stack',
   // Private to its owner, like the hand: cards taken off the top of the library to scry or surveil.
   look: 'Scry zone',
+  // Public, and each player's own: cards held up for the whole table to see, large over that
+  // player's battlefield (controller: who put them there). The table remembers where each came from.
+  highlight: 'Highlight',
 } as const
 
 // Stands in for a card id to move the top card of your own library without seeing it.
@@ -196,6 +199,20 @@ export type TableArea = { id: string, owner: string, x: number, y: number, w: nu
 export const AREA_TEXT_MAX = 200
 export const MAX_AREAS = 20
 
+// A freehand line drawn with the pencil. It lies on one battlefield (`seat`), under the cards
+// and over the areas there; `by` is who drew it. points: x0, y0, x1, y1, … in percent of that
+// play area, like card positions. A stroke across several battlefields is one line on each.
+export type TableLine = { id: string, by: string, seat: string, color: string, width: number, points: number[] }
+export const LINE_COLORS = ['#f4efe6', '#f0c24b', '#ff9440', '#ff5a4d', '#62d26f', '#5ab4ff', '#c58bff', '#141210'] as const
+// In table pixels: a battlefield is 1200 wide.
+export const LINE_WIDTHS = [3, 6, 12] as const
+export const MAX_LINE_POINTS = 150
+// One stroke can cross this many battlefields (or the same one several times).
+export const MAX_LINE_PIECES = 8
+// Per player, on the whole table: their oldest lines make room for new ones.
+export const MAX_LINES = 40
+export const MAX_LINES_POINTS = 2400
+
 // Asked for by one player; the game restarts once every connected player agreed.
 export type RestartVote = { by: string, required: string[], accepted: string[] }
 
@@ -307,6 +324,7 @@ export type TableView = {
   // The game log, oldest first.
   log?: TableLogEntry[]
   areas?: TableArea[]
+  lines?: TableLine[]
   // The One Ring was just dropped or kept (components/games/OneRingEvent).
   ringEvent?: RingEvent
   restartVote?: RestartVote
@@ -323,6 +341,8 @@ export type TableView = {
   // Only while the table plays with a turn timer: its limit, and how long the current turn has
   // run as of this message.
   turnTimer?: { minutes: number, elapsedMs: number }
+  // How long the current turn has run, as of this message: timer or not.
+  turnElapsedMs?: number
 }
 
 export type TableAction =
@@ -334,6 +354,9 @@ export type TableAction =
   | { type: 'delete', id: string }
   | { type: 'move', id: string, zone: PlayZone, controller?: string, bottom?: boolean, faceDown?: boolean, x?: number, y?: number }
   | { type: 'tap' | 'flip' | 'transform', id: string }
+  // Into your highlight zone (LIBRARY_TOP: the top card of your library), or, for a card already
+  // in it, back to where it was taken from, as it lay there.
+  | { type: 'highlight', id: string }
   | { type: 'counter', id: string, name: string, delta: number }
   | { type: 'tax', id: string, delta: number }
   | { type: 'note', id: string, note: string }
@@ -350,6 +373,11 @@ export type TableAction =
   | { type: 'areaText', id: string, text: string }
   | { type: 'areaMove', id: string, x: number, y: number }
   | { type: 'areaDelete', id: string }
+  // One pencil stroke, as a line for each battlefield it crosses.
+  | { type: 'line', color: string, width: number, lines: Array<{ seat: string, points: number[] }> }
+  // Lines you drew, and anyone's on your own battlefield.
+  | { type: 'lineErase', ids: string[] }
+  | { type: 'lineClear' }
   | { type: 'life', player: string, delta: number }
   | { type: 'damage', player: string, commander: string, delta: number }
   | { type: 'moveMany', cards: Array<{ id: string, x?: number, y?: number }>, zone: PlayZone, controller?: string, bottom?: boolean, discardHand?: true }
