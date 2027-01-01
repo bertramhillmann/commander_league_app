@@ -168,7 +168,7 @@ function noteTitle(event: PointerEvent) {
         v-for="counter in chipCounters" :key="counter.name"
         :class="{
           'table-card__pt--up': counter.name === '+1/+1' && counter.value,
-          'table-card__pt--down': counter.name === '-1/-1',
+          'table-card__pt--down': counter.name === '-1/-1' && counter.value,
           'table-card__counter--zero': !counter.value,
         }"
         :role="countable ? 'button' : undefined" :title="countable ? counterTitle(counter) : undefined"
@@ -206,7 +206,9 @@ function noteTitle(event: PointerEvent) {
   padding: 0;
   border: 0;
   border-radius: calc(var(--w) * 0.05);
-  overflow: hidden;
+  // Not clipped: the art, sleeve and plate clip themselves, and the counter chips hang over the
+  // card's edge.
+  overflow: visible;
   background: #0d0c0a;
   color: $color-text;
   font-family: $font-family-base;
@@ -454,7 +456,8 @@ function noteTitle(event: PointerEvent) {
   line-clamp: 3;
 }
 
-// +1/+1: a gold chip raised off the card: lit top edge, a darker ledge under it and a drop shadow.
+// Power/toughness counters are chips raised off the card: lit top edge, a darker ledge under it
+// and a drop shadow. +1/+1 is gold with black numbers.
 .table-card__counters .table-card__pt--up {
   position: relative;
   background: linear-gradient(180deg, #fff09a 0%, #f7cf2a 45%, #dca906 100%);
@@ -471,11 +474,21 @@ function noteTitle(event: PointerEvent) {
   transform: translateY(-1px);
 }
 
-// -1/-1: purple with white numbers.
+// -1/-1 is purple with white numbers.
 .table-card__counters .table-card__pt--down {
-  background: rgba(#5b2a8c, 0.96);
-  border-color: rgba(#c9a2f0, 0.8);
+  position: relative;
+  background: linear-gradient(180deg, #a070d8 0%, #6b34a8 45%, #4a1f7c 100%);
+  border-color: #230b3f;
+  border-radius: 2px;
   color: #fff;
+  font-weight: $font-weight-bold;
+  text-shadow: 0 -1px 0 rgba(20, 5, 40, 0.6);
+  box-shadow:
+    inset 0 1px 0 rgba(235, 215, 255, 0.6),
+    inset 0 -1px 0 rgba(25, 5, 50, 0.6),
+    0 2px 0 #230b3f,
+    0 4px 7px rgba(0, 0, 0, 0.8);
+  transform: translateY(-1px);
 }
 
 // Base power and toughness set at the table, over the printed box in the card's lower right
@@ -679,9 +692,11 @@ function noteTitle(event: PointerEvent) {
   }
 }
 
+// The chips hang over the card's lower edge, a little over a third of them below it.
 .table-card__counters {
+  --chip-drop: calc(max(8px, var(--w) * 0.11) * -0.55);
   position: absolute;
-  inset: auto 2px 2px;
+  inset: auto 2px var(--chip-drop);
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
@@ -703,12 +718,12 @@ function noteTitle(event: PointerEvent) {
 // On a turned card the counters sit on its lower end (the top edge as you see it), upside down
 // with the face.
 .table-card--turned .table-card__counters {
-  inset: 2px 2px auto;
+  inset: var(--chip-drop) 2px auto;
   transform: rotate(180deg);
 }
 
-// The counters are turned upside down there, so the gold chip's light and ledge are flipped back
-// to keep it lit from above and raised towards the viewer.
+// The counters are turned upside down there, so the chips' light and ledge are flipped back to
+// keep them lit from above and raised towards the viewer.
 .table-card--turned .table-card__counters .table-card__pt--up {
   background: linear-gradient(0deg, #fff09a 0%, #f7cf2a 45%, #dca906 100%);
   text-shadow: 0 -1px 0 rgba(255, 255, 255, 0.45);
@@ -716,6 +731,17 @@ function noteTitle(event: PointerEvent) {
     inset 0 -1px 0 rgba(255, 255, 255, 0.75),
     inset 0 1px 0 rgba(120, 80, 0, 0.55),
     0 -2px 0 #6e5000,
+    0 -4px 7px rgba(0, 0, 0, 0.8);
+  transform: translateY(1px);
+}
+
+.table-card--turned .table-card__counters .table-card__pt--down {
+  background: linear-gradient(0deg, #a070d8 0%, #6b34a8 45%, #4a1f7c 100%);
+  text-shadow: 0 1px 0 rgba(20, 5, 40, 0.6);
+  box-shadow:
+    inset 0 -1px 0 rgba(235, 215, 255, 0.6),
+    inset 0 1px 0 rgba(25, 5, 50, 0.6),
+    0 -2px 0 #230b3f,
     0 -4px 7px rgba(0, 0, 0, 0.8);
   transform: translateY(1px);
 }

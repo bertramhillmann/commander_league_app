@@ -1797,16 +1797,45 @@ const zoomRange = computed(() => ({ min: fitZoom.value * 0.4, max: Math.max(2.5,
 // The zoom shown in the top bar: 100% is the whole table on screen.
 const zoomPercent = computed(() => Math.round(camera.zoom / fitZoom.value * 100))
 
-// A table smaller than the room can move anywhere inside it; a larger one as far as its edges,
-// its foot up to the HUD.
+// Zoomed in, the board moves this share of the room past the far edge of what it holds, so there
+// is room to act beside the table.
+const CAMERA_SLACK = 0.25
+
+// What the camera may reach, in table pixels: the table, and every log or chat locked onto it,
+// wherever it lies beside the table.
+function cameraExtent() {
+  const box = { left: 0, top: 0, right: tableLayout.value.width, bottom: tableLayout.value.height }
+  for (const win of [...logWindows.value, ...tableChats.value]) {
+    if (win.lock?.on !== 'table') continue
+    const panel = logPanels.get(win.id)
+    if (!panel?.offsetWidth) continue
+    box.left = Math.min(box.left, win.lock.x)
+    box.top = Math.min(box.top, win.lock.y)
+    box.right = Math.max(box.right, win.lock.x + panel.offsetWidth * win.lock.scale)
+    box.bottom = Math.max(box.bottom, win.lock.y + panel.offsetHeight * win.lock.scale)
+  }
+  return box
+}
+
+// A table smaller than the room can move anywhere inside it; a larger one past its edges by a
+// quarter of the room, its foot up to the HUD. Windows locked onto the table beside it widen
+// that reach, so each can be brought into view whatever the zoom.
 function clampCamera() {
   camera.zoom = Math.min(zoomRange.value.max, Math.max(zoomRange.value.min, camera.zoom))
-  const keep = (offset: number, size: number, space: number) => {
-    const far = space - size - CAMERA_MARGIN
-    return Math.min(Math.max(CAMERA_MARGIN, far), Math.max(Math.min(CAMERA_MARGIN, far), offset))
+  // The camera offsets that keep content from `from` to `to` (table pixels) inside the room when
+  // it fits, or its edges outside the room when it does not.
+  const reach = (from: number, to: number, space: number) => {
+    const near = CAMERA_MARGIN - from * camera.zoom
+    const far = space - CAMERA_MARGIN - to * camera.zoom
+    if (near <= far) return [near, far] as const
+    const slack = space * CAMERA_SLACK
+    return [far - slack, near + slack] as const
   }
-  camera.x = keep(camera.x, tableLayout.value.width * camera.zoom, board.width)
-  camera.y = keep(camera.y, tableLayout.value.height * camera.zoom, board.room)
+  const keep = (offset: number, ...ranges: (readonly [number, number])[]) =>
+    Math.min(Math.max(...ranges.map(range => range[1])), Math.max(Math.min(...ranges.map(range => range[0])), offset))
+  const extent = cameraExtent()
+  camera.x = keep(camera.x, reach(0, tableLayout.value.width, board.width), reach(extent.left, extent.right, board.width))
+  camera.y = keep(camera.y, reach(0, tableLayout.value.height, board.room), reach(extent.top, extent.bottom, board.room))
 }
 
 function fitTable() {
