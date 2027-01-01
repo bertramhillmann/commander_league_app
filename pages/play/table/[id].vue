@@ -2575,7 +2575,7 @@ const playerMenuItems = computed<CardMenuItem[]>(() => [{
   ? Object.entries(AIMED_EMOTES)
     // Hurrying someone only makes sense while it is their move.
     .filter(([emote]) => emote !== 'hurry' || state.value?.turn === playerMenu.key)
-    .map(([emote, { icon, label }]) => ({ key: `emote:${emote}`, label, icon, disabled: !connected.value }))
+    .map(([emote, { icon, label }]) => ({ key: `emote:${emote}`, label, icon, image: emoteArt(emote), disabled: !connected.value }))
   : [])])
 
 function openPlayerMenu(player: TablePlayer, event: MouseEvent) {

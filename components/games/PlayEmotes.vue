@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { AIMED_EMOTES, TABLE_EMOTES, emoteInfo } from '~/utils/play'
-import type { AimedEmoteId, CursorSpot, TableEmote, TablePlayer } from '~/utils/play'
+import type { AimedEmoteId, CursorSpot, EmoteId, TableEmote, TablePlayer } from '~/utils/play'
 import { PLAYER_COLORS, locateSpot } from '~/utils/playSpot'
 
 const { displayName } = usePlayerNames()
@@ -27,13 +27,13 @@ const FADE = 400
 const MAX_FLOATS = 12
 
 type Bubble = {
-  kind: 'bubble', id: number, key: string, icon: string, label: string, from?: string, color: string,
+  kind: 'bubble', id: number, key: string, emote: EmoteId, label: string, from?: string, color: string,
   mood: '' | 'think' | 'wait', fx: '' | 'shake' | 'wiggle', toYou: boolean, life: number, until: number
 }
-type Flight = { kind: 'flight', id: number, from: string, to: string, emote: AimedEmoteId, icon: string, label: string, sender: string, color: string, toYou: boolean, at: number, until: number }
+type Flight = { kind: 'flight', id: number, from: string, to: string, emote: AimedEmoteId, label: string, sender: string, color: string, toYou: boolean, at: number, until: number }
 type Splat = { kind: 'splat', id: number, key: string, life: number, until: number }
 type Ping = { kind: 'ping', id: number, by: string, spot: CursorSpot, name: string, color: string, life: number, until: number }
-type Float = { kind: 'float', id: number, icon: string, name: string, dx: number, life: number, until: number }
+type Float = { kind: 'float', id: number, emote: EmoteId, name: string, dx: number, life: number, until: number }
 type Item = Bubble | Flight | Splat | Ping | Float
 
 // What is on screen. Positions change every frame, so they go straight to the elements.
@@ -111,7 +111,7 @@ function put(list: Item[], item: Item) {
 function landing(flight: Flight, now: number): Item[] {
   const life = LANDED
   const bubble: Bubble = {
-    kind: 'bubble', id: ++counter, key: flight.to, icon: flight.icon, label: flight.label, from: flight.sender, color: flight.color,
+    kind: 'bubble', id: ++counter, key: flight.to, emote: flight.emote, label: flight.label, from: flight.sender, color: flight.color,
     mood: '', fx: flight.emote === 'coming' ? 'shake' : flight.emote === 'hurry' ? 'wiggle' : '', toYou: flight.toYou, life, until: now + life,
   }
   if (flight.emote !== 'tomato') return [bubble]
@@ -127,7 +127,7 @@ function receive(event: TableEmote) {
 
   if (event.spectator) {
     const dx = Math.round((Math.random() - 0.5) * 80)
-    list = [...list, { kind: 'float', id: ++counter, icon: info.icon, name: event.name, dx, life: FLOAT, until: now + FLOAT }]
+    list = [...list, { kind: 'float', id: ++counter, emote, name: event.name, dx, life: FLOAT, until: now + FLOAT }]
     const floats = list.filter((item): item is Float => item.kind === 'float')
     if (floats.length > MAX_FLOATS) {
       const dropped = new Set<Item>(floats.slice(0, floats.length - MAX_FLOATS))
@@ -146,7 +146,7 @@ function receive(event: TableEmote) {
     if (!to || !anchorOf(event.by) || !anchorOf(to)) return
     const sender = playerOf(event.by)
     const flight: Flight = {
-      kind: 'flight', id: ++counter, from: event.by, to, emote: emote as AimedEmoteId, icon: info.icon, label: info.label,
+      kind: 'flight', id: ++counter, from: event.by, to, emote: emote as AimedEmoteId, label: info.label,
       sender: sender.name || event.name, color: sender.color, toYou: to === props.you, at: now, until: now + FLIGHT,
     }
     // Without motion the thing simply is there.
@@ -159,7 +159,7 @@ function receive(event: TableEmote) {
     const mood = emote === 'think' ? 'think' : emote === 'wait' ? 'wait' : ''
     const life = mood === 'think' ? THINK : mood === 'wait' ? WAIT : BUBBLE
     list = put(list, {
-      kind: 'bubble', id: ++counter, key: event.by, icon: info.icon, label: info.label, color, mood,
+      kind: 'bubble', id: ++counter, key: event.by, emote, label: info.label, color, mood,
       fx: mood === 'wait' ? 'shake' : '', toYou: false, life, until: now + life,
     })
     say(`${name || event.name}: ${info.label}`)
@@ -261,6 +261,8 @@ function bind(id: number, el: unknown) {
   else elements.delete(id)
 }
 
+onMounted(preloadEmoteArt)
+
 onBeforeUnmount(() => {
   cancelAnimationFrame(frame)
   frame = 0
@@ -273,7 +275,7 @@ onBeforeUnmount(() => {
       <div
         v-for="item in items" :key="item.id" :ref="el => bind(item.id, el)"
         class="emote" :class="`emote--${item.kind}`"
-        :style="item.kind === 'flight' || item.kind === 'splat' ? undefined : { '--life': `${item.life}ms`, '--emote': item.kind === 'float' ? undefined : item.color, '--dx': item.kind === 'float' ? `${item.dx}px` : undefined }"
+        :style="item.kind === 'splat' ? undefined : item.kind === 'flight' ? { '--emote': item.color } : { '--life': `${item.life}ms`, '--emote': item.kind === 'float' ? undefined : item.color, '--dx': item.kind === 'float' ? `${item.dx}px` : undefined }"
       >
         <template v-if="item.kind === 'bubble'">
           <div class="emote-bubble__pos">
@@ -285,7 +287,7 @@ onBeforeUnmount(() => {
                 item.toYou && 'emote-bubble--to-you',
               ]"
             >
-              <span class="emote-bubble__icon">{{ item.icon }}</span>
+              <GamesPlayEmoteIcon class="emote-bubble__icon" :emote="item.emote" />
               <span class="emote-bubble__text">
                 <span class="emote-bubble__label">
                   {{ item.mood === 'think' ? item.label.replace(/…$/, '') : item.label }}
@@ -298,7 +300,7 @@ onBeforeUnmount(() => {
         </template>
 
         <template v-else-if="item.kind === 'flight'">
-          <span class="emote-flight"><span class="emote-flight__icon" :class="`emote-flight__icon--${item.emote}`">{{ item.icon }}</span></span>
+          <span class="emote-flight"><GamesPlayEmoteIcon class="emote-flight__icon" :class="`emote-flight__icon--${item.emote}`" :emote="item.emote" /></span>
         </template>
 
         <template v-else-if="item.kind === 'splat'">
@@ -314,7 +316,7 @@ onBeforeUnmount(() => {
 
         <template v-else>
           <span class="emote-float__body">
-            <span class="emote-float__icon">{{ item.icon }}</span>
+            <GamesPlayEmoteIcon class="emote-float__icon" :emote="item.emote" />
             <small>{{ item.name }}</small>
           </span>
         </template>
@@ -395,7 +397,8 @@ $fade: 0.4s;
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 10px 20px 10px 14px;
+  // The padding is on the parts, so the card art can sit flush in the frame.
+  padding: 0;
   border: 1px solid var(--edge);
   background: rgba(10, 9, 8, 0.86);
   box-shadow: 0 12px 30px -8px rgba(0, 0, 0, 0.9), 0 0 24px -8px var(--edge);
@@ -441,8 +444,20 @@ $fade: 0.4s;
 }
 
 .emote-bubble__icon {
+  padding: 10px 0 10px 14px;
   font-size: 2.6rem;
   line-height: 1;
+}
+
+// Card art fills the frame's left end, edge to edge, with a rule between it and the words.
+img.emote-bubble__icon {
+  --emote-art: 72px;
+  padding: 0;
+  border-right: 1px solid var(--edge);
+}
+
+.emote-bubble__text {
+  padding: 10px 20px 10px 0;
 }
 
 .emote-bubble__label {
@@ -461,13 +476,14 @@ $fade: 0.4s;
 // Loud: bigger, red, and it shakes once on arrival.
 .emote-bubble--wait {
   --edge: #{$color-danger};
-  padding: 13px 26px 13px 18px;
   border-width: 2px;
   background: rgba(34, 8, 6, 0.92);
   box-shadow: 0 12px 30px -8px rgba(0, 0, 0, 0.9), 0 0 36px -2px rgba($color-danger, 0.85);
   font-size: $font-size-xl;
 
-  .emote-bubble__icon { font-size: 3.6rem; }
+  .emote-bubble__icon { padding: 13px 0 13px 18px; font-size: 3.6rem; }
+  img.emote-bubble__icon { --emote-art: 96px; padding: 0; border-right-width: 2px; }
+  .emote-bubble__text { padding: 13px 26px 13px 0; }
   .emote-bubble__label { color: #ffb4a8; text-transform: uppercase; letter-spacing: 0.06em; }
 }
 
@@ -507,6 +523,13 @@ $fade: 0.4s;
   line-height: 1;
   filter: drop-shadow(0 6px 6px rgba(0, 0, 0, 0.6));
   transform: translate(-50%, -50%) scale(var(--scale, 1));
+}
+
+// Thrown card art is a medallion in the thrower's colour.
+img.emote-flight__icon {
+  --emote-art: 56px;
+  border: 2px solid var(--emote, #{$color-accent});
+  border-radius: 50%;
 }
 
 .emote-flight__icon {
@@ -602,6 +625,12 @@ $fade: 0.4s;
   font-size: 1.8rem;
   line-height: 1;
   filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.6));
+}
+
+img.emote-float__icon {
+  --emote-art: 48px;
+  border: 1px solid rgba($color-accent, 0.5);
+  border-radius: $border-radius-md;
 }
 
 // ── Motion ──────────────────────────────────────────────────────────────────

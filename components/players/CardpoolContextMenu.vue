@@ -21,7 +21,8 @@
         :disabled="item.disabled"
         @click="choose(item)"
       >
-        <span class="card-menu__icon" aria-hidden="true">{{ item.icon }}</span>
+        <img v-if="item.image" class="card-menu__image" :src="item.image" alt="">
+        <span v-else class="card-menu__icon" aria-hidden="true">{{ item.icon }}</span>
         <span class="card-menu__label">
           {{ item.label }}
           <small v-if="item.hint" class="card-menu__hint">{{ item.hint }}</small>
@@ -188,6 +189,17 @@ onBeforeUnmount(() => {
   flex: none;
   color: $color-accent;
   text-align: center;
+}
+
+// A picture takes the icon's place; it hangs into the row's padding so rows keep their height.
+.card-menu__image {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  margin: -4px -5px;
+  border: 1px solid rgba($color-accent, 0.3);
+  border-radius: 3px;
+  object-fit: cover;
 }
 
 .card-menu__label {

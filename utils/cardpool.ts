@@ -1449,6 +1449,8 @@ export interface CardMenuItem {
   key: string
   label: string
   icon: string
+  /** A small picture shown in place of the icon. */
+  image?: string
   hint?: string
   disabled?: boolean
   /** Shown with a check: the action already happened (e.g. "Requested"). */

@@ -62,7 +62,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         @click="send({ emote: id })"
       >
         <kbd aria-hidden="true">{{ index + 1 }}</kbd>
-        <span class="emotes__icon" aria-hidden="true">{{ TABLE_EMOTES[id].icon }}</span>
+        <GamesPlayEmoteIcon class="emotes__icon" :emote="id" aria-hidden="true" />
         <small>{{ TABLE_EMOTES[id].label }}</small>
       </button>
     </div>
@@ -77,7 +77,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             :title="targets.length ? AIMED_EMOTES[id].label : 'No other player to aim at'" :aria-label="AIMED_EMOTES[id].label"
             @click="sendAimed(id)"
           >
-            <span class="emotes__row-icon" aria-hidden="true">{{ AIMED_EMOTES[id].icon }}</span>
+            <GamesPlayEmoteIcon class="emotes__row-icon" :emote="id" aria-hidden="true" />
             <span class="emotes__row-label">{{ AIMED_EMOTES[id].label }}</span>
           </button>
         </div>
@@ -85,7 +85,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       <template v-else>
         <div class="emotes__pick-head">
           <button type="button" class="emotes__back" title="Pick another emote" aria-label="Back to the emotes" @click="picking = null">‹</button>
-          <span class="emotes__row-icon" aria-hidden="true">{{ AIMED_EMOTES[picking].icon }}</span>
+          <GamesPlayEmoteIcon class="emotes__row-icon" :emote="picking" aria-hidden="true" />
           <h3>{{ AIMED_EMOTES[picking].label }} <span>to whom?</span></h3>
         </div>
         <div class="emotes__list" role="menu" :aria-label="`Who gets ${AIMED_EMOTES[picking].label}`">
@@ -156,7 +156,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   padding: 8px 4px 6px;
   border-radius: $border-radius-md;
 
-  // Bare smileys, no box: the table's button chrome is cleared, also on hover.
+  // Bare pictures, no box: the table's button chrome is cleared, also on hover.
   .emotes &,
   .emotes &:hover:not(:disabled) {
     border-color: transparent;
@@ -170,6 +170,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
   &:hover:not(:disabled) .emotes__icon {
     transform: scale(1.18);
+  }
+
+  // The art tile is bigger than an emoji: it grows less and its frame lights up.
+  &:hover:not(:disabled) img.emotes__icon,
+  &:focus-visible img.emotes__icon {
+    border-color: $color-accent-light;
+    transform: scale(1.08);
   }
 
   &:hover:not(:disabled) small,
@@ -208,6 +215,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 .emotes__icon {
   font-size: 1.7rem;
   line-height: 1.2;
+}
+
+// Card art: a small gilt-framed tile.
+img.emotes__icon {
+  --emote-art: 56px;
+  border: 1px solid rgba($color-accent, 0.35);
+  border-radius: $border-radius-md;
+  box-shadow: 0 4px 10px -4px rgba(0, 0, 0, 0.9);
+  transition: transform $transition-fast, border-color $transition-fast;
 }
 
 .emotes__aimed {
@@ -261,6 +277,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   font-size: 1.05rem;
   line-height: 1;
   text-align: center;
+}
+
+img.emotes__row-icon {
+  --emote-art: 28px;
+  flex: none;
+  border: 1px solid rgba($color-accent, 0.3);
+  border-radius: 4px;
 }
 
 .emotes__row-label {
