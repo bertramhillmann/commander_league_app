@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { MAX_DIE_SIDES, PLAYMAT_MAX_LENGTH, SLEEVE_BORDERS, TABLE_FELTS, TABLE_FELT_LABELS, SNAP_GRIDS, SNAP_GRID_LABELS, type SnapGrid, STACK_STYLES, STACK_STYLE_LABELS, type StackStyle, TURN_TIMER_MINUTES, normalizePlaymat, type SleeveBorder, type TableAction, type TableFelt, type TableSleeve } from '~/utils/play'
+import { HUD_FADE_MAX_S, HUD_FADE_MIN_S, MAX_DIE_SIDES, PLAYMAT_MAX_LENGTH, SLEEVE_BORDERS, TABLE_FELTS, TABLE_FELT_LABELS, SNAP_GRIDS, SNAP_GRID_LABELS, type SnapGrid, STACK_STYLES, STACK_STYLE_LABELS, type StackStyle, TURN_TIMER_MINUTES, normalizePlaymat, type SleeveBorder, type TableAction, type TableFelt, type TableSleeve } from '~/utils/play'
 
 const props = defineProps<{
   // False for spectators and conceded players: they only get their own view settings.
@@ -29,7 +29,18 @@ const sounds = defineModel<boolean>('sounds', { required: true })
 const soundVolume = defineModel<number>('soundVolume', { required: true })
 const music = defineModel<boolean>('music', { required: true })
 const musicVolume = defineModel<number>('musicVolume', { required: true })
+// Whether the HUD fades after a while without input, your hand with it, and after how many seconds.
+const hudFade = defineModel<boolean>('hudFade', { required: true })
+const hudFadeHand = defineModel<boolean>('hudFadeHand', { required: true })
+const hudFadeSeconds = defineModel<number>('hudFadeSeconds', { required: true })
 const emit = defineEmits<{ act: [action: TableAction], playmat: [url: string], tap: [left: boolean], lands: [auto: boolean], sleeve: [sleeve: TableSleeve | null] }>()
+
+// Whole seconds within the limits; anything unreadable puts the field back to the saved value.
+function setFadeSeconds(input: HTMLInputElement) {
+  const seconds = Math.round(Number(input.value))
+  if (input.value !== '' && Number.isFinite(seconds)) hudFadeSeconds.value = Math.min(HUD_FADE_MAX_S, Math.max(HUD_FADE_MIN_S, seconds))
+  input.value = String(hudFadeSeconds.value)
+}
 
 const sides = ref(20)
 const dieSides = computed(() => Math.min(MAX_DIE_SIDES, Math.max(2, Math.floor(Number(sides.value)) || 20)))
@@ -233,6 +244,25 @@ async function restart() {
           <input v-model="showMats" type="checkbox">
           <span>Show other players' playing mats</span>
         </label>
+        <label class="settings__check" title="With no mouse, key or touch input for a while, the table's controls fade out; the next input brings them back">
+          <input v-model="hudFade" type="checkbox">
+          <span>Fade the controls when idle</span>
+        </label>
+        <div class="settings__fade" :class="{ 'settings__fade--off': !hudFade }">
+          <label v-if="seated" class="settings__check" title="As long again after the controls, your hand cards fade too. Off: your hand stays where it is">
+            <input v-model="hudFadeHand" type="checkbox" :disabled="!hudFade">
+            <span>Fade your hand too</span>
+          </label>
+          <label class="settings__fade-time">
+            <span>Fade after</span>
+            <input
+              type="number" :min="HUD_FADE_MIN_S" :max="HUD_FADE_MAX_S" step="1" :value="hudFadeSeconds" :disabled="!hudFade"
+              aria-label="Seconds without input before the controls fade"
+              @change="setFadeSeconds($event.target as HTMLInputElement)"
+            >
+            <span>seconds</span>
+          </label>
+        </div>
       </section>
 
       <form v-if="seated" class="settings__group" aria-label="Your playing mat" @submit.prevent="matValid && emit('playmat', normalizePlaymat(matInput) ?? '')">
@@ -614,6 +644,27 @@ async function restart() {
   small {
     color: $color-text-muted;
     font-size: 0.68rem;
+  }
+}
+
+.settings__fade {
+  display: grid;
+  gap: $spacing-2;
+  padding-left: 22px;
+
+  &--off { opacity: 0.5; }
+}
+
+.settings__fade-time {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: $color-text;
+  font-size: $font-size-sm;
+
+  .settings & input {
+    flex: none;
+    width: 3.6rem;
   }
 }
 

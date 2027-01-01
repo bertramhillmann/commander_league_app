@@ -195,15 +195,25 @@ watch(loadMoreSentinel, (element, _previous, onCleanup) => {
   onCleanup(() => observer.disconnect())
 })
 
+// The rating impact opens in the side drawer for the game clicked last.
 const selectedGame = computed(() =>
-  filteredGames.value.find((game) => game.gameId === selectedGameId.value) ?? filteredGames.value[0] ?? null,
+  filteredGames.value.find((game) => game.gameId === selectedGameId.value) ?? null,
 )
 
-watch(filteredGames, (gamesForView) => {
-  if (!gamesForView.some((game) => game.gameId === selectedGameId.value)) {
-    selectedGameId.value = gamesForView[0]?.gameId ?? null
-  }
-}, { immediate: true })
+const gameSidebarOpen = computed({
+  get: () => selectedGame.value !== null,
+  set: (open: boolean) => {
+    if (!open) selectedGameId.value = null
+  },
+})
+
+// Clicks on the card's own controls (edit, hide, comments, links, inputs) and
+// anywhere in a card being edited do not open the drawer.
+function openGameSidebar(gameId: string, event: MouseEvent) {
+  const target = event.target as HTMLElement | null
+  if (target?.closest('button, a, input, select, textarea, label, [role="button"], [contenteditable="true"], .game-card--editing')) return
+  selectedGameId.value = gameId
+}
 
 const pageError = computed(() =>
   error.value || (isAdmin.value ? hiddenGamesError.value?.message ?? null : null),
@@ -507,7 +517,7 @@ function sampleGames<T>(items: T[], count: number) {
             :id="`game-${game.gameId}`"
             class="game-list__game-entry"
             :class="{ 'game-list__game-entry--selected': selectedGame?.gameId === game.gameId }"
-            @click="selectedGameId = game.gameId"
+            @click="openGameSidebar(game.gameId, $event)"
           >
             <GamesGame
               :game="game"
@@ -526,11 +536,9 @@ function sampleGames<T>(items: T[], count: number) {
             </button>
           </div>
         </div>
-
-        <aside class="game-list__sidebar">
-          <GamesGameRatingAnalysis :game="selectedGame" />
-        </aside>
       </div>
+
+      <Sidebar v-model="gameSidebarOpen" mode="game" :game="selectedGame" />
     </template>
 
     <GamesAddGamePopup v-if="user" :open="addGameOpen" @close="addGameOpen = false" @saved="onGameEntered" />
@@ -814,10 +822,10 @@ function sampleGames<T>(items: T[], count: number) {
     }
   }
 
-  // ── Layout: game list + sticky analysis sidebar ───────────────────────────
+  // ── Layout: game list (a game's rating impact opens in the side drawer) ──
   &__layout {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 380px;
+    grid-template-columns: minmax(0, 1fr);
     align-items: flex-start;
     gap: $spacing-6;
   }
@@ -877,16 +885,6 @@ function sampleGames<T>(items: T[], count: number) {
     }
   }
 
-  // Pinned below the sticky top menu (its height comes from TopMenu.vue).
-  &__sidebar {
-    position: sticky;
-    top: calc(var(--top-menu-height, 0px) + #{$spacing-6});
-    max-height: calc(100vh - var(--top-menu-height, 0px) - #{$spacing-6} * 2);
-    overflow-y: auto;
-    scrollbar-width: thin;
-    scrollbar-color: $border-color-strong transparent;
-  }
-
   &__game-entry {
     position: relative;
     cursor: pointer;
@@ -917,16 +915,6 @@ function sampleGames<T>(items: T[], count: number) {
 
 @media (max-width: 1100px) {
   .game-list {
-    &__layout {
-      grid-template-columns: minmax(0, 1fr);
-    }
-
-    &__sidebar {
-      position: static;
-      max-height: none;
-      overflow-y: visible;
-    }
-
     &__tool-group--danger {
       margin-left: 0;
     }

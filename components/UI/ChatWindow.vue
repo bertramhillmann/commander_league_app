@@ -1,27 +1,46 @@
 <template>
-  <!-- Chat with other players (useChat). Under the missives and every game popup. Dragged by its head. -->
-  <aside v-if="open && activeTab" v-draggable-panel.inside="place" class="chat" :class="{ 'chat--lifted': notifications.length && missivesCollapsed }" :aria-label="`Chat with ${shownName}`">
+  <!-- Chat with other players (useChat). Under the missives and every game popup. Dragged by its head.
+       With a chatKey, one chat in a window of its own (the play table's, dragged out of the chat window).
+       A channel (the play table's public chat) shows who wrote each message, and its page's #channel
+       slot under its head. -->
+  <aside
+    v-if="shown" ref="panel" v-draggable-panel.inside="place" class="chat"
+    :class="{ 'chat--lifted': !chatKey && notifications.length && missivesCollapsed, 'chat--pinned': chatKey }" :aria-label="`Chat with ${shownName}`"
+  >
     <header class="chat__head" @dragstart.prevent>
-      <button v-if="tabs.length > 1" type="button" class="chat__nav" aria-label="Previous chat" title="Previous chat" @click="cycle(-1)">‹</button>
-      <PlayersPlayerPortrait :name="name" :size="34" :muted="presence === 'offline'" alt="" />
+      <button v-if="cycles" type="button" class="chat__nav" aria-label="Previous chat" title="Previous chat" @click="cycle(-1)">‹</button>
+      <span class="chat__portrait" :class="{ 'chat__pull': pullable }" :title="pullTitle" @pointerdown="pull">
+        <span v-if="channel" class="chat__channel-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6">
+            <circle cx="9" cy="8" r="3.2" /><path d="M3 19c0-3.3 2.7-5.6 6-5.6s6 2.3 6 5.6" />
+            <circle cx="17" cy="9" r="2.6" /><path d="M16.2 13.6c2.8-.2 4.8 1.9 4.8 4.9" />
+          </svg>
+        </span>
+        <PlayersPlayerPortrait v-else :name="name" :size="34" :muted="presence === 'offline'" alt="" />
+      </span>
       <div class="chat__who">
-        <strong class="chat__name">{{ shownName }}</strong>
-        <small class="chat__presence" :class="`chat__presence--${presence}`">{{ PRESENCE_LABELS[presence] }}</small>
+        <strong class="chat__name" :class="{ 'chat__pull': pullable }" :title="pullTitle" @pointerdown="pull">{{ shownName }}</strong>
+        <small v-if="channel" class="chat__presence">{{ channel.about.value }}</small>
+        <small v-else class="chat__presence" :class="`chat__presence--${presence}`">{{ PRESENCE_LABELS[presence] }}</small>
       </div>
-      <span v-if="tabs.length > 1" class="chat__position">
+      <span v-if="cycles" class="chat__position">
         <span v-if="waiting" class="chat__waiting" :title="`${waiting} unread in other chats`" :aria-label="`${waiting} unread in other chats`">{{ waiting }}</span>
         {{ position }}/{{ tabs.length }}
       </span>
-      <button v-if="tabs.length > 1" type="button" class="chat__nav" aria-label="Next chat" title="Next chat" @click="cycle(1)">›</button>
-      <button type="button" class="chat__close" aria-label="Close chat" title="Close" @click="close">×</button>
+      <button v-if="cycles" type="button" class="chat__nav" aria-label="Next chat" title="Next chat" @click="cycle(1)">›</button>
+      <slot name="tools" />
+      <button type="button" class="chat__close" :aria-label="chatKey ? 'Close this chat window' : 'Close chat'" title="Close" @click="closeWindow">×</button>
     </header>
+    <slot v-if="channel" name="channel" />
 
     <div ref="list" class="chat__messages" role="log" tabindex="0" :aria-label="`Messages with ${shownName}`" @scroll.passive="onScroll">
-      <p v-if="!messages.length" class="chat__empty">No messages yet. They are kept in this browser only.<br><br>Type @ for the commands: offer a trade, open a game, see what you still have to do …<br><br><button type="button" class="chat__help" @click="run('@help')">@help</button></p>
+      <p v-if="!messages.length && channel" class="chat__empty">Nobody has written yet.<br><br>Everyone at the table reads this chat. It is not kept: it is gone once the table closes.</p>
+      <p v-else-if="!messages.length" class="chat__empty">No messages yet. They are kept in this browser only.<br><br>Type @ for the commands: offer a trade, open a game, see what you still have to do …<br><br><button type="button" class="chat__help" @click="run('@help')">@help</button></p>
       <template v-for="(message, index) in messages" :key="message.id">
         <p v-if="startsDay(index)" class="chat__day">{{ dayOf(message) }}</p>
+        <p v-if="message.system" class="chat__system">{{ displayName(message.fromName) }} {{ message.text }}</p>
         <UIChatNote
-          v-if="message.note"
+          v-else-if="message.note"
           :id="noteElementId(message.note.command)"
           :note="message.note"
           :written-at="message.sentAt"
@@ -29,15 +48,16 @@
           @card="addCard"
           @decided="(decision, done) => markDecided(message.id, decision, done)"
         />
-        <div v-else class="chat__message" :class="{ 'chat__message--own': message.from !== active, 'chat__message--trade': message.trade || message.deck || message.reminders || message.friend }">
+        <div v-else class="chat__message" :class="{ 'chat__message--own': isOwn(message), 'chat__message--trade': message.trade || message.deck || message.reminders || message.friend }">
           <UIChatFriendRequest v-if="message.friend" :message="message" />
-          <UIChatTrade v-else-if="message.trade" :message="message" :own="message.from !== active" :other-name="shownName" />
-          <UIChatOffer v-else-if="message.deck || message.reminders" :message="message" :own="message.from !== active" :other-name="shownName" />
+          <UIChatTrade v-else-if="message.trade" :message="message" :own="isOwn(message)" :other-name="shownName" />
+          <UIChatOffer v-else-if="message.deck || message.reminders" :message="message" :own="isOwn(message)" :other-name="shownName" />
           <p v-else-if="message.tape" class="chat__text"><UIChatTape :text="message.text" /></p>
           <p v-else class="chat__text"><GamesGameCommentText :text="message.text" /></p>
           <p class="chat__meta">
             <span v-if="message.state && message.state !== 'sending'" class="chat__failed">{{ failureText(message.state) }}</span>
             <span v-else-if="message.state">Sending…</span>
+            <span v-if="channel && !isOwn(message)" class="chat__from">{{ displayName(message.fromName) }}<template v-if="message.spectator"> · watching</template></span>
             <time :datetime="message.sentAt">{{ timeFormat.format(new Date(message.sentAt)) }}</time>
           </p>
         </div>
@@ -45,8 +65,9 @@
     </div>
 
     <p v-if="commandError" class="chat__error" role="alert">{{ commandError }}</p>
-    <form class="chat__form" @submit.prevent="submit">
-      <UIChatField ref="field" v-model="draft" :other="name" :other-name="shownName" @submit="submit" />
+    <p v-if="channel?.writable.value" class="chat__closed">{{ channel.writable.value }}</p>
+    <form v-else class="chat__form" @submit.prevent="submit">
+      <UIChatField ref="field" v-model="draft" :other="channel ? '' : name" :other-name="channel ? 'the table' : shownName" :plain="Boolean(channel)" @submit="submit" />
       <button type="submit" class="chat__send" :disabled="!draft.trim() || busy">{{ sendLabel }}</button>
     </form>
   </aside>
@@ -63,13 +84,40 @@ import { TOM } from '~/utils/tom'
 import { SAMARA } from '~/utils/samara'
 import { DEADPOOL } from '~/utils/deadpool'
 import { withQuickTradeCard, startsQuickTrade } from '~/utils/quickTrade'
-import type { StoredChatMessage } from '~/composables/useChat'
+import { isChannelKey, type ChannelMessage, type StoredChatMessage } from '~/composables/useChat'
 import { isUnlockFound } from '~/composables/useUnlocks'
 
-// The name its dragged position is remembered under: the play table keeps one of its own.
-withDefaults(defineProps<{ place?: string }>(), { place: 'chat' })
+// place: the name its dragged position is remembered under: the play table keeps one of its own.
+// chatKey (and chatName, as the tab had it): the one chat this window shows, not the chat window's.
+// pullable: the chat's portrait and name can be dragged out (pull): the play table then shows it
+// in a window of its own.
+const props = withDefaults(defineProps<{ place?: string, chatKey?: string, chatName?: string, pullable?: boolean }>(), { place: 'chat' })
+const emit = defineEmits<{ close: [], pull: [event: PointerEvent] }>()
 
-const { tabs, active, activeTab, open, unread, messages, focusRequests, cycle, close, reopen, send, changeNote } = useChat()
+const { conversations, tabs, active, activeTab, open, unread, focusRequests, pinnedFocus, channel: openChannel, cycle, close, reopen, send, changeNote } = useChat()
+/** The chat shown. */
+const key = computed(() => props.chatKey ?? active.value)
+/** The channel shown, if it is one (the play table's public chat). */
+const channel = computed(() => (openChannel.value?.key === key.value ? openChannel.value : null))
+const messages = computed<ChannelMessage[]>(() => channel.value?.messages.value ?? conversations.value[key.value] ?? [])
+// A channel's tab (restored, or in a window of its own) waits for its page to open it.
+const shown = computed(() => Boolean((props.chatKey ? key.value : open.value && activeTab.value) && (channel.value || !isChannelKey(key.value))))
+/** Written here: in a chat with one player, anything not from them. */
+const isOwn = (message: ChannelMessage) => (channel.value ? message.from === channel.value.self.value : message.from !== key.value)
+const cycles = computed(() => !props.chatKey && tabs.value.length > 1)
+const closeWindow = () => (props.chatKey ? emit('close') : close())
+/** The window itself, for the play table to place and lock it. */
+const panel = ref<HTMLElement | null>(null)
+defineExpose({ panel })
+
+const pullTitle = computed(() => (props.pullable ? `Drag out to keep the chat with ${shownName.value} in a window of its own` : undefined))
+function pull(event: PointerEvent) {
+  if (!props.pullable || event.button !== 0) return
+  // Not a drag of the whole window.
+  event.preventDefault()
+  event.stopPropagation()
+  emit('pull', event)
+}
 const { displayName } = usePlayerNames()
 const { presenceOf, isAlone } = usePlayerPresence()
 const { standings } = useLeagueState()
@@ -80,13 +128,13 @@ const list = ref<HTMLElement | null>(null)
 const field = ref<{ focus: (caret?: number) => void } | null>(null)
 
 // The league's spelling of the name, which portraits go by.
-const name = computed(() => standings.value.find(player => normalizeDeckIdentityKey(player.name) === active.value)?.name ?? activeTab.value?.name ?? '')
-const shownName = computed(() => displayName(name.value))
+const name = computed(() => standings.value.find(player => normalizeDeckIdentityKey(player.name) === key.value)?.name ?? (props.chatKey ? props.chatName : activeTab.value?.name) ?? '')
+const shownName = computed(() => channel.value?.name ?? displayName(name.value))
 const { tom } = useUnlocks()
 // Fblthp is always there; Tom while he waits for the player tonight, or as their friend.
 const presence = computed(() => {
-  if (active.value === FBLTHP.key || active.value === SAMARA.key || active.value === DEADPOOL.key) return 'online'
-  if (active.value === TOM.key) return tom.value ? 'online' : 'offline'
+  if (key.value === FBLTHP.key || key.value === SAMARA.key || key.value === DEADPOOL.key) return 'online'
+  if (key.value === TOM.key) return tom.value ? 'online' : 'offline'
   return presenceOf(name.value)
 })
 const position = computed(() => tabs.value.findIndex(tab => tab.key === active.value) + 1)
@@ -120,8 +168,8 @@ watch(messages, (list) => {
 // Every chat keeps its own unsent text.
 const drafts = ref<Record<string, string>>({})
 const draft = computed({
-  get: () => drafts.value[active.value] ?? '',
-  set: (value: string) => { drafts.value[active.value] = value },
+  get: () => drafts.value[key.value] ?? '',
+  set: (value: string) => { drafts.value[key.value] = value },
 })
 
 // ── Commands (utils/chatCommands): "@tasks", "@trade: [card] vs. [card]" … ──
@@ -139,12 +187,12 @@ watch(() => draft.value.trimStart().startsWith('@'), at => at && void ensureRost
 const busy = ref(false)
 const SEND_LABELS: Partial<Record<string, string>> = { 'resolve-wants': 'Find', trade: 'Offer', game: 'Play', deck: 'Share', want: 'Add', remind: 'Remind', ticket: 'File', date: 'Propose', announce: 'Announce' }
 const sendLabel = computed(() => {
-  const command = parseChatCommand(draft.value)
+  const command = channel.value ? null : parseChatCommand(draft.value)
   return command ? SEND_LABELS[command.name] ?? 'Show' : 'Send'
 })
 /** Why the command in the text field did not go through. */
 const commandError = ref('')
-watch([draft, active], () => { commandError.value = '' })
+watch([draft, key], () => { commandError.value = '' })
 
 const noteElementId = (command: string) => `chat-note-${command}`
 
@@ -173,13 +221,13 @@ function run(text: string) {
 }
 
 async function runInChat(command: NonNullable<ReturnType<typeof parseChatCommand>>, text: string) {
-  const to = active.value
+  const to = key.value
   busy.value = true
-  const { done, error } = await runChatCommand(command, text, name.value)
+  const { done, error } = await runChatCommand(command, text, name.value, to)
   busy.value = false
   // Unless something else was typed, or another chat opened, meanwhile.
   if (done && drafts.value[to] === text) drafts.value[to] = ''
-  if (active.value !== to) return
+  if (key.value !== to) return
   commandError.value = error ?? ''
   if (!done) return
   await nextTick()
@@ -192,8 +240,8 @@ async function runInChat(command: NonNullable<ReturnType<typeof parseChatCommand
 }
 
 // An offer may have been answered while this browser was not connected.
-watch([open, active], () => {
-  if (open.value) void refreshQuickTrades(messages.value)
+watch([shown, key], () => {
+  if (shown.value && !channel.value) void refreshQuickTrades(messages.value)
 }, { immediate: true })
 
 /** Puts a text into the field from a note, unless that would lose what is being written. */
@@ -224,12 +272,22 @@ function markDecided(id: string, decision: NoteDecision, done: string) {
       ...group,
       entries: group.entries.map(entry => (!entry.done && covers(entry.decide) ? { ...entry, done } : entry)),
     })),
-  }))
+  }), key.value)
 }
 
 function submit() {
+  // A channel sends as it is: no commands.
+  if (channel.value) {
+    const error = channel.value.send(draft.value)
+    commandError.value = error
+    if (error) return
+    draft.value = ''
+    following = true
+    field.value?.focus()
+    return
+  }
   if (busy.value || run(draft.value)) return
-  if (!send(draft.value)) return
+  if (!send(draft.value, key.value)) return
   draft.value = ''
   following = true
   field.value?.focus()
@@ -248,12 +306,13 @@ function scrollToEnd() {
   if (list.value) list.value.scrollTop = list.value.scrollHeight
 }
 
-watch([open, active], () => {
+watch([shown, key], () => {
   following = true
   scrollToEnd()
 }, { flush: 'post' })
 watch(messages, () => following && scrollToEnd(), { flush: 'post' })
-watch(focusRequests, () => field.value?.focus(), { flush: 'post' })
+watch(focusRequests, () => !props.chatKey && field.value?.focus(), { flush: 'post' })
+watch(pinnedFocus, request => request && request.key === props.chatKey && field.value?.focus(), { flush: 'post' })
 onMounted(scrollToEnd)
 
 // ── Enter opens the window, unless it does something else where it is pressed ──
@@ -281,7 +340,9 @@ function onWindowKeydown(event: KeyboardEvent) {
   if (reopen(displayName(user.value), alone)) event.preventDefault()
 }
 
+// Only the chat window: a window of its own does not open it a second time.
 onMounted(() => {
+  if (props.chatKey) return
   window.addEventListener('pointerdown', onPointerdown, true)
   window.addEventListener('keydown', onWindowKeydown)
 })
@@ -319,6 +380,60 @@ $online-color: #8fbf73;
     bottom: 5.25rem;
     height: min(26rem, calc(100vh - 11.25rem));
   }
+
+  // One chat in a window of its own: smaller, with a dashed edge, like a temporary game log.
+  &--pinned {
+    width: min(18rem, calc(100vw - 2rem));
+    height: min(20rem, calc(100vh - 7rem));
+    border: 1px dashed rgba($color-accent, 0.3);
+  }
+}
+
+.chat__portrait {
+  display: flex;
+  flex: none;
+}
+
+// A channel's picture: everyone at the table.
+.chat__channel-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid rgba($color-accent, 0.35);
+  border-radius: 50%;
+  background: rgba($color-accent, 0.08);
+  color: $color-accent-light;
+}
+
+// Who wrote it, in a channel.
+.chat__from {
+  color: $color-accent;
+  font-weight: $font-weight-semibold;
+}
+
+// A notice in a channel (who let spectators write), across the chat.
+.chat__system {
+  flex: none;
+  color: $color-text-muted;
+  font-size: 0.7rem;
+  font-style: italic;
+  text-align: center;
+}
+
+// In place of the text field when you may not write.
+.chat__closed {
+  flex: none;
+  padding: $spacing-3;
+  border-top: 1px solid $border-color;
+  color: $color-text-muted;
+  font-size: $font-size-xs;
+  text-align: center;
+}
+
+// Dragged out of the chat window, not with it.
+.chat__pull {
+  cursor: grab;
 }
 
 .chat__head {
@@ -341,6 +456,8 @@ $online-color: #8fbf73;
 
 .chat__name {
   display: block;
+  width: fit-content;
+  max-width: 100%;
   overflow: hidden;
   color: $color-text;
   text-overflow: ellipsis;

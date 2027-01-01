@@ -63,6 +63,8 @@ const props = defineProps<{
   other: string
   /** Their display name. */
   otherName: string
+  /** Text only: the @ offers no commands (a chat many write in, such as the play table's public chat). */
+  plain?: boolean
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string], submit: [] }>()
 
@@ -229,7 +231,7 @@ const note = computed(() => {
 function readToken() {
   const element = field.value
   let next: typeof token.value = null
-  if (element && element.selectionStart === element.selectionEnd) {
+  if (element && !props.plain && element.selectionStart === element.selectionEnd) {
     const { value, selectionStart: caret } = element
     const command = commandToken(value, caret)
     const bracket = commandBracketToken(value, caret)

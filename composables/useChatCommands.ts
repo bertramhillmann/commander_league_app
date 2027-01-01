@@ -163,9 +163,10 @@ export function useChatCommands() {
 
   /**
    * Runs a command written in the chat with `other`. Call it straight from the key press or
-   * click: a quick game opens a window, which the browser allows only then.
+   * click: a quick game opens a window, which the browser allows only then. `to`: the chat its
+   * answer goes into, if not the one shown in the chat window (one in a window of its own).
    */
-  async function runChatCommand({ name, rest, error }: ParsedChatCommand, text: string, other: string): Promise<Outcome> {
+  async function runChatCommand({ name, rest, error }: ParsedChatCommand, text: string, other: string, to?: string): Promise<Outcome> {
     if (error) return { done: false, error }
     const otherKey = normalizeDeckIdentityKey(other)
     const refusal = otherKey === FBLTHP.key && FBLTHP_REFUSALS[name]
@@ -188,7 +189,7 @@ export function useChatCommands() {
       return { done: true }
     }
     // Written into this chat, whichever is open by the time the answer is there.
-    const write = noteWriter()
+    const write = noteWriter(to)
     try {
       switch (name) {
         case 'trade': {

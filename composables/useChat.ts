@@ -1,3 +1,4 @@
+import type { Ref } from 'vue'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { normalizeChatText, type ChatFailure, type ChatMessage } from '~/utils/chat'
 import type { QuickTradeStatus } from '~/utils/quickTrade'
@@ -28,6 +29,26 @@ export type FriendRequest = { status: 'open' | 'accepted' | 'declined' | 'gone' 
 type Conversations = Record<string, StoredChatMessage[]>
 type ChatTab = { key: string, name: string }
 
+/**
+ * A chat many write in, which this browser does not keep: the play table's public chat. The page
+ * that opens it (openChannel) fills in its messages and sends them; the chat window shows it as
+ * its first tab. self: your key in it. about: a line under its name. writable: '' when you may
+ * write, else why not. send: '' once sent, else why not.
+ */
+export type ChannelMessage = StoredChatMessage & { spectator?: true, system?: true }
+export type ChatChannel = {
+  key: string
+  name: string
+  self: Readonly<Ref<string>>
+  about: Readonly<Ref<string>>
+  messages: Readonly<Ref<ChannelMessage[]>>
+  writable: Readonly<Ref<string>>
+  send: (text: string) => string
+}
+/** A channel's key: never a player's. */
+export const CHANNEL_PREFIX = 'channel:'
+export const isChannelKey = (key: string) => key.startsWith(CHANNEL_PREFIX)
+
 const MAX_KEPT = 300
 const RECEIPT_MS = 10_000
 const FBLTHP_REPLY_MS = 700
@@ -45,7 +66,17 @@ const chat = {
   focusRequests: ref(0),
   /** The window as it was when it was closed, for Enter to open it again. */
   closed: shallowRef<{ tabs: ChatTab[], active: string } | null>(null),
+  /**
+   * Chats shown in windows of their own (the play table's, dragged out of the chat window).
+   * The chat window leaves them alone: their messages open no window and count as read.
+   */
+  pinned: ref<string[]>([]),
+  /** Goes up when the player opens a chat that has a window of its own, to focus that window. */
+  pinnedFocus: ref<{ key: string, at: number } | null>(null),
+  /** The channel open now (the play table's public chat), if any. */
+  channel: shallowRef<ChatChannel | null>(null),
 }
+const isPinned = (key: string) => chat.pinned.value.includes(key)
 // The signed-in player's key. Players sharing a browser do not see each other's chats.
 let owner = ''
 let ownName = ''
@@ -119,6 +150,7 @@ export function receiveTape(fromName: string) {
   const from = normalizeDeckIdentityKey(fromName)
   if (!owner || !from || from === owner) return
   update(from, list => [...list, { id: `tape-${newId()}`, from, to: owner, fromName, text: TAPE_TEXT, sentAt: new Date().toISOString(), tape: true }])
+  if (isPinned(from)) return playPingSound()
   addTab(from, fromName)
   chat.open.value = true
   activate(from)
@@ -189,7 +221,7 @@ export async function answerFriendRequest(id: string, accept: boolean) {
 /** The player this browser keeps the newest messages with, if any. */
 function latestChat(): ChatTab | undefined {
   const [latest] = Object.entries(chat.conversations.value)
-    .filter(([key, messages]) => !isPartner(key) && messages.length)
+    .filter(([key, messages]) => !isPartner(key) && !isPinned(key) && messages.length)
     .sort(([, left], [, right]) => Date.parse(right.at(-1)!.sentAt) - Date.parse(left.at(-1)!.sentAt))
   if (!latest) return undefined
   const [key, messages] = latest
@@ -219,6 +251,11 @@ export function receiveChatMessage(message: ChatMessage) {
   const { from } = message
   // Another tab of this browser may have stored it already.
   update(from, messages => (messages.some(entry => entry.id === message.id) ? messages : [...messages, message]))
+  // Its own window shows it.
+  if (isPinned(from)) {
+    if (!document.hasFocus()) playPingSound()
+    return
+  }
   addTab(from, message.fromName)
   if (!chat.open.value) {
     chat.open.value = true
@@ -268,11 +305,97 @@ function loadWindow() {
   } catch {
     // Starts closed.
   }
-  chat.tabs.value = Array.isArray(stored.tabs) ? stored.tabs : []
+  // A channel's tab comes back when its page opens it again (the page reloaded), shown if it was.
+  const channels = Array.isArray(stored.tabs) ? stored.tabs.filter(tab => isChannelKey(tab.key)).map(tab => tab.key) : []
+  channelBefore = channels.length ? { keys: channels, shown: Boolean(stored.open && stored.active && channels.includes(stored.active)) ? stored.active! : '' } : null
+  const players = (tabs: unknown) => (Array.isArray(tabs) ? (tabs as ChatTab[]).filter(tab => !isChannelKey(tab.key)) : [])
+  chat.tabs.value = players(stored.tabs)
   chat.active.value = chat.tabs.value.some(tab => tab.key === stored.active) ? stored.active! : chat.tabs.value[0]?.key ?? ''
   chat.open.value = Boolean(stored.open && chat.active.value)
-  chat.unread.value = stored.unread ?? {}
-  chat.closed.value = stored.closed ?? null
+  chat.unread.value = Object.fromEntries(Object.entries(stored.unread ?? {}).filter(([key]) => !isChannelKey(key)))
+  const closed = stored.closed ? players(stored.closed.tabs) : []
+  chat.closed.value = closed.length ? { tabs: closed, active: closed.some(tab => tab.key === stored.closed!.active) ? stored.closed!.active : closed[0]!.key } : null
+  // Its page may have opened it already: app.vue starts the chat once the page is mounted.
+  if (chat.channel.value) openChannel(chat.channel.value)
+}
+
+/**
+ * The chats with these keys are shown in windows of their own from now on (none: all go back to
+ * the chat window as usual). The chat window gives them up: it shows the next chat, or closes
+ * when they were all it had.
+ */
+export function pinChats(keys: string[]) {
+  chat.pinned.value = keys
+  if (keys.length) dropTabs(keys)
+}
+
+/** The chat window gives up these chats: it shows the next one, or closes when they were all it had. */
+function dropTabs(keys: string[]) {
+  chat.unread.value = Object.fromEntries(Object.entries(chat.unread.value).filter(([key]) => !keys.includes(key)))
+  const closed = chat.closed.value
+  if (closed?.tabs.some(tab => keys.includes(tab.key))) {
+    const tabs = closed.tabs.filter(tab => !keys.includes(tab.key))
+    chat.closed.value = tabs.length ? { tabs, active: tabs.some(tab => tab.key === closed.active) ? closed.active : tabs[0]!.key } : null
+  }
+  if (!chat.tabs.value.some(tab => keys.includes(tab.key))) return
+  const tabs = chat.tabs.value.filter(tab => !keys.includes(tab.key))
+  chat.tabs.value = tabs
+  if (tabs.some(tab => tab.key === chat.active.value)) return
+  if (tabs.length) return activate(tabs[0]!.key)
+  chat.open.value = false
+  chat.active.value = ''
+}
+
+/** A channel's tab, first in the chat window (or in the closed one, for Enter to open it with). */
+function channelTab(channel: ChatChannel) {
+  const tab = { key: channel.key, name: channel.name }
+  chat.tabs.value = [tab, ...chat.tabs.value.filter(other => other.key !== tab.key)]
+}
+
+/** The channel tabs the chat window had before the page reloaded, and the one it showed. */
+let channelBefore: { keys: string[], shown: string } | null = null
+
+/** The play table opens its public chat: a tab in the chat window from now on. */
+export function openChannel(channel: ChatChannel) {
+  chat.channel.value = channel
+  const before = channelBefore
+  channelBefore = null
+  if (isPinned(channel.key)) return
+  // Shown before the page reloaded: shown again.
+  if (before?.shown === channel.key) {
+    channelTab(channel)
+    chat.open.value = true
+    return activate(channel.key)
+  }
+  if (chat.open.value) return channelTab(channel)
+  const closed = chat.closed.value
+  if (closed) chat.closed.value = { ...closed, tabs: [{ key: channel.key, name: channel.name }, ...closed.tabs.filter(tab => tab.key !== channel.key)] }
+}
+
+/** The page closes its channel: its tab goes. */
+export function closeChannel(key: string) {
+  if (chat.channel.value?.key !== key) return
+  chat.channel.value = null
+  dropTabs([key])
+}
+
+/** Someone else wrote in the channel: the chat window opens with it, or it counts as unread. */
+export function receiveChannelMessage(key: string) {
+  const channel = chat.channel.value
+  if (!owner || channel?.key !== key) return
+  // Its own window shows it.
+  if (isPinned(key)) {
+    if (!document.hasFocus()) playPingSound()
+    return
+  }
+  if (!chat.tabs.value.some(tab => tab.key === key)) channelTab(channel)
+  if (!chat.open.value) {
+    chat.open.value = true
+    activate(key)
+  } else if (chat.active.value !== key) {
+    chat.unread.value = { ...chat.unread.value, [key]: (chat.unread.value[key] ?? 0) + 1 }
+  }
+  if (chat.active.value !== key || !document.hasFocus()) playPingSound()
 }
 
 /** Called once, by app.vue. */
@@ -320,7 +443,7 @@ export function startChat() {
 }
 
 export function useChat() {
-  const { conversations, tabs, active, open, unread, focusRequests } = chat
+  const { conversations, tabs, active, open, unread, focusRequests, pinnedFocus, channel } = chat
   const messages = computed(() => conversations.value[active.value] ?? [])
   const activeTab = computed(() => tabs.value.find(tab => tab.key === active.value))
 
@@ -332,6 +455,11 @@ export function useChat() {
   function openChat(name: string) {
     const key = normalizeDeckIdentityKey(name)
     if (!owner || !key || key === owner) return
+    // It has a window of its own already.
+    if (isPinned(key)) {
+      pinnedFocus.value = { key, at: Date.now() }
+      return
+    }
     // THE FOURTH WALL: now and then somebody else answers.
     if (!deadpoolHere && !isUnlockFound('deadpool') && Math.random() < DEADPOOL_CHANCE) return openDeadpool(name)
     showChat(key, name)
@@ -386,9 +514,14 @@ export function useChat() {
     if (!owner || open.value) return false
     const last = chat.closed.value
     const partner = systemPartner()
-    if (last) tabs.value = last.tabs
-    if (last && !alone) {
+    if (last) tabs.value = last.tabs.filter(tab => !isPinned(tab.key))
+    // At the table: its public chat is there, and opens unless another chat was open.
+    const shared = channel.value && !isPinned(channel.value.key) ? channel.value : null
+    if (shared) channelTab(shared)
+    if (last && !alone && tabs.value.some(tab => tab.key === last.active)) {
       activate(last.active)
+    } else if (shared) {
+      activate(shared.key)
     } else {
       const { key, name } = (alone ? undefined : latestChat()) ?? partner
       addTab(key, name)
@@ -400,10 +533,11 @@ export function useChat() {
     return true
   }
 
-  function send(value: string) {
+  /** Sends to the chat shown in the chat window, or to the chat with `to`. */
+  function send(value: string, to = active.value) {
     const text = normalizeChatText(value)
-    const to = active.value
-    if (!owner || !to || !text) return false
+    // A channel sends its messages itself.
+    if (!owner || !to || !text || isChannelKey(to)) return false
     const id = newId()
     const message: StoredChatMessage = { id, from: owner, to, fromName: ownName, text, sentAt: new Date().toISOString() }
     // THERE IS NO COW LEVEL (server/utils/cowLevel), in any chat, from anywhere but a table.
@@ -463,9 +597,8 @@ export function useChat() {
     return true
   }
 
-  /** For answers to commands: writes notes into the chat that is active now, for you alone. */
-  function noteWriter() {
-    const to = active.value
+  /** For answers to commands: writes notes into the chat that is active now (or `to`), for you alone. */
+  function noteWriter(to = active.value) {
     const player = owner
     return (note: ChatNote) => {
       // Someone else signed in meanwhile: it is not theirs.
@@ -477,10 +610,10 @@ export function useChat() {
     }
   }
 
-  /** Changes a note of the active chat, e.g. once something in it was decided. */
-  function changeNote(id: string, change: (note: ChatNote) => ChatNote) {
-    update(active.value, list => list.map(message => (message.id === id && message.note ? { ...message, note: change(message.note) } : message)))
+  /** Changes a note of the active chat (or of the one with `key`), e.g. once something in it was decided. */
+  function changeNote(id: string, change: (note: ChatNote) => ChatNote, key = active.value) {
+    update(key, list => list.map(message => (message.id === id && message.note ? { ...message, note: change(message.note) } : message)))
   }
 
-  return { tabs, active, activeTab, open, unread, messages, focusRequests, openChat, cycle, close, reopen, send, noteWriter, changeNote }
+  return { conversations, tabs, active, activeTab, open, unread, messages, focusRequests, pinnedFocus, channel, openChat, cycle, close, reopen, send, noteWriter, changeNote }
 }

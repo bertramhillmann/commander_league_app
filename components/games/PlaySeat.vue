@@ -33,6 +33,8 @@ const props = defineProps<{
   attacks?: Record<string, string>
   // Labelled rectangles this player drew on their battlefield.
   areas?: TableArea[]
+  // The area whose edit form is open: its edges and corners can be dragged to resize it.
+  editingArea?: string
   // Pencil lines on this battlefield, whoever drew them: over the areas, under the cards.
   lines?: TableLine[]
   // The card being dragged right now, dimmed where it was picked up.
@@ -68,7 +70,8 @@ const emit = defineEmits<{
   transform: [card: TableCard]
   areaEdit: [area: TableArea]
   areaDelete: [id: string]
-  areaMove: [id: string, x: number, y: number]
+  // A move, or with w and h a resize (an edge or corner dragged while the area is edited).
+  areaMove: [id: string, x: number, y: number, w?: number, h?: number]
   selectPile: [zone: PlayZone]
   // Holding the left button on a battlefield card: select the stack it lies in.
   selectStack: [card: TableCard]
@@ -261,62 +264,102 @@ function cardStyle(card: TableCard, index: number) {
 }
 
 // ── Labelled areas: the owner drags one by its label to move it ─────────────
+// While its edit form is open, its edges and corners also resize it.
+
+type AreaRect = { x: number, y: number, w: number, h: number }
+// Which sides a handle moves: x0/x1 the left and right edge, y0/y1 the edge at y and the one at
+// y + h (on a mirrored seat y is measured from the bottom, so y0 is the lower edge on screen).
+type AreaSides = { x0?: boolean, x1?: boolean, y0?: boolean, y1?: boolean }
+const AREA_HANDLES: { name: string, sides: AreaSides }[] = [
+  { name: 'n', sides: { y0: true } }, { name: 's', sides: { y1: true } },
+  { name: 'w', sides: { x0: true } }, { name: 'e', sides: { x1: true } },
+  { name: 'nw', sides: { y0: true, x0: true } }, { name: 'ne', sides: { y0: true, x1: true } },
+  { name: 'sw', sides: { y1: true, x0: true } }, { name: 'se', sides: { y1: true, x1: true } },
+]
+const AREA_MIN = 2
 
 const area = ref<HTMLElement>()
-const areaDrag = ref<{ id: string, x0: number, y0: number, dx: number, dy: number, pointer: number }>()
-// A dropped area stays where it was let go until the table confirms the move, instead of
-// jumping back to its old place for a moment.
-const placed = ref<Record<string, { x: number, y: number }>>({})
+// sides: set when an edge or corner is dragged (a resize), else the label is (a move).
+const areaDrag = ref<{ id: string, x0: number, y0: number, dx: number, dy: number, pointer: number, sides?: AreaSides }>()
+// A dropped area stays where it was let go until the table confirms it, instead of jumping back
+// to its old place and size for a moment.
+const placed = ref<Record<string, AreaRect>>({})
+const near = (a: number, b: number) => Math.abs(a - b) < 0.05
 watch(() => props.areas, (areas) => {
   for (const [id, spot] of Object.entries(placed.value)) {
     const entry = areas?.find(item => item.id === id)
-    if (!entry || (Math.abs(entry.x - spot.x) < 0.05 && Math.abs(entry.y - spot.y) < 0.05)) {
+    if (!entry || (near(entry.x, spot.x) && near(entry.y, spot.y) && near(entry.w, spot.w) && near(entry.h, spot.h))) {
       const { [id]: _, ...rest } = placed.value
       placed.value = rest
     }
   }
 })
-function areaStyle(entry: TableArea) {
-  const shift = areaDrag.value?.id === entry.id ? areaDrag.value : undefined
-  const spot = placed.value[entry.id] ?? entry
-  return {
-    left: `${spot.x + (shift?.dx ?? 0)}%`, [edge.value]: `${spot.y + (shift?.dy ?? 0)}%`,
-    width: `${entry.w}%`, height: `${entry.h}%`,
+// Where an area lies right now: dragged, just dropped, or as the table has it.
+function areaRect(entry: TableArea): AreaRect {
+  const start = placed.value[entry.id] ?? { x: entry.x, y: entry.y, w: entry.w, h: entry.h }
+  const drag = areaDrag.value?.id === entry.id ? areaDrag.value : undefined
+  if (!drag) return start
+  if (!drag.sides) return { ...start, x: start.x + drag.dx, y: start.y + drag.dy }
+  let { x, y, w, h } = start
+  const { sides } = drag
+  if (sides.x0) {
+    const left = Math.min(x + w - AREA_MIN, Math.max(0, x + drag.dx))
+    w += x - left
+    x = left
   }
+  if (sides.x1) w = Math.min(100 - x, Math.max(AREA_MIN, w + drag.dx))
+  if (sides.y0) {
+    const top = Math.min(y + h - AREA_MIN, Math.max(0, y + drag.dy))
+    h += y - top
+    y = top
+  }
+  if (sides.y1) h = Math.min(100 - y, Math.max(AREA_MIN, h + drag.dy))
+  return { x, y, w, h }
 }
-function startAreaDrag(entry: TableArea, event: PointerEvent) {
+function areaStyle(entry: TableArea) {
+  const { x, y, w, h } = areaRect(entry)
+  return { left: `${x}%`, [edge.value]: `${y}%`, width: `${w}%`, height: `${h}%` }
+}
+function startAreaDrag(entry: TableArea, event: PointerEvent, sides?: AreaSides) {
   if (event.button !== 0 || !mine.value || !props.canPlay) return
   event.stopPropagation()
   event.preventDefault()
   ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
-  areaDrag.value = { id: entry.id, x0: event.clientX, y0: event.clientY, dx: 0, dy: 0, pointer: event.pointerId }
+  areaDrag.value = { id: entry.id, x0: event.clientX, y0: event.clientY, dx: 0, dy: 0, pointer: event.pointerId, sides }
 }
 function moveAreaDrag(entry: TableArea, event: PointerEvent) {
   const drag = areaDrag.value
   const bounds = area.value?.getBoundingClientRect()
   if (drag?.pointer !== event.pointerId || !bounds?.width) return
+  const dx = (event.clientX - drag.x0) / bounds.width * 100
+  const dy = (event.clientY - drag.y0) / bounds.height * 100 * (props.mirrored ? -1 : 1)
+  if (drag.sides) {
+    // areaRect keeps a resize inside the play area and at least AREA_MIN each way.
+    drag.dx = dx
+    drag.dy = dy
+    return
+  }
   const start = placed.value[entry.id] ?? entry
-  const dy = (event.clientY - drag.y0) / bounds.height * 100
-  drag.dx = Math.min(100 - entry.w - start.x, Math.max(-start.x, (event.clientX - drag.x0) / bounds.width * 100))
-  drag.dy = Math.min(100 - entry.h - start.y, Math.max(-start.y, props.mirrored ? -dy : dy))
+  drag.dx = Math.min(100 - start.w - start.x, Math.max(-start.x, dx))
+  drag.dy = Math.min(100 - start.h - start.y, Math.max(-start.y, dy))
 }
 function endAreaDrag(entry: TableArea, event: PointerEvent) {
   const drag = areaDrag.value
   if (drag?.pointer !== event.pointerId) return
+  const round = (value: number) => Math.round(value * 100) / 100
+  const rect = areaRect(entry)
   areaDrag.value = undefined
-  if (Math.abs(drag.dx) + Math.abs(drag.dy) > 0.5) {
-    const round = (value: number) => Math.round(value * 100) / 100
-    const start = placed.value[entry.id] ?? entry
-    const spot = { x: round(start.x + drag.dx), y: round(start.y + drag.dy) }
-    placed.value = { ...placed.value, [entry.id]: spot }
-    emit('areaMove', entry.id, spot.x, spot.y)
-    // Refused or never answered: give the area back its saved place.
-    setTimeout(() => {
-      if (placed.value[entry.id] !== spot) return
-      const { [entry.id]: _, ...rest } = placed.value
-      placed.value = rest
-    }, 3000)
-  }
+  if (Math.abs(drag.dx) + Math.abs(drag.dy) <= 0.5) return
+  const spot = { x: round(rect.x), y: round(rect.y), w: round(rect.w), h: round(rect.h) }
+  placed.value = { ...placed.value, [entry.id]: spot }
+  if (drag.sides) emit('areaMove', entry.id, spot.x, spot.y, spot.w, spot.h)
+  else emit('areaMove', entry.id, spot.x, spot.y)
+  // Refused or never answered: give the area back its saved place and size.
+  setTimeout(() => {
+    if (placed.value[entry.id] !== spot) return
+    const { [entry.id]: _, ...rest } = placed.value
+    placed.value = rest
+  }, 3000)
 }
 
 // ── Lands in a row, unless the player places them by hand ───────────────────
@@ -438,9 +481,18 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
       <div ref="area" class="seat__area" :class="{ 'seat__area--mirrored': mirrored }">
         <i class="seat__probe" aria-hidden="true" />
         <div
-          v-for="entry in areas" :key="entry.id" class="node-area" :class="{ 'node-area--moving': areaDrag?.id === entry.id }"
+          v-for="entry in areas" :key="entry.id" class="node-area" :data-area-id="entry.id"
+          :class="{ 'node-area--moving': areaDrag?.id === entry.id, 'node-area--editing': editingArea === entry.id && mine && canPlay }"
           :style="areaStyle(entry)"
         >
+          <template v-if="editingArea === entry.id && mine && canPlay">
+            <span
+              v-for="handle in AREA_HANDLES" :key="handle.name" class="node-area__handle" :class="`node-area__handle--${handle.name}`"
+              aria-hidden="true" title="Drag to resize"
+              @pointerdown="startAreaDrag(entry, $event, handle.sides)" @pointermove="moveAreaDrag(entry, $event)"
+              @pointerup="endAreaDrag(entry, $event)" @pointercancel="areaDrag = undefined"
+            />
+          </template>
           <span
             class="node-area__label" :class="{ 'node-area__label--mine': mine && canPlay }"
             :title="mine && canPlay ? 'Drag to move · double-click to edit' : undefined"
@@ -1521,6 +1573,7 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   pointer-events: none;
 
   &--moving { border-style: solid; background: rgba($color-accent, 0.14); }
+  &--editing { border-style: solid; border-color: $color-accent-light; }
 
   &:hover .node-area__tools { opacity: 1; }
 }
@@ -1546,6 +1599,40 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   user-select: none;
 
   &--mine { cursor: move; }
+}
+
+// Resize grips while the area is edited: a strip along each edge, a square on each corner. n is
+// the edge at the area's y (its top, or its bottom on a mirrored seat), s the one across.
+.node-area__handle {
+  --grip: 10px;
+  position: absolute;
+  // Over the cards (their own z-index counts up from 1, 500 when hovered): a grip under a card
+  // could not be reached.
+  z-index: 510;
+  pointer-events: auto;
+  touch-action: none;
+
+  &--n, &--s { left: calc(var(--grip) / 2); right: calc(var(--grip) / 2); height: var(--grip); cursor: ns-resize; }
+  &--w, &--e { top: calc(var(--grip) / 2); bottom: calc(var(--grip) / 2); width: var(--grip); cursor: ew-resize; }
+  &--n, &--nw, &--ne { top: calc(var(--grip) / -2); }
+  &--s, &--sw, &--se { bottom: calc(var(--grip) / -2); }
+  &--w, &--nw, &--sw { left: calc(var(--grip) / -2); }
+  &--e, &--ne, &--se { right: calc(var(--grip) / -2); }
+  &--nw, &--ne, &--sw, &--se {
+    width: var(--grip);
+    height: var(--grip);
+    border: 1px solid $color-accent-light;
+    background: rgba(8, 7, 6, 0.85);
+  }
+  &--nw, &--se { cursor: nwse-resize; }
+  &--ne, &--sw { cursor: nesw-resize; }
+}
+// On a mirrored seat y runs upwards: the n grip sits on the bottom edge.
+.seat__area--mirrored .node-area__handle {
+  &--n, &--nw, &--ne { top: auto; bottom: calc(var(--grip) / -2); }
+  &--s, &--sw, &--se { bottom: auto; top: calc(var(--grip) / -2); }
+  &--nw, &--se { cursor: nesw-resize; }
+  &--ne, &--sw { cursor: nwse-resize; }
 }
 
 .node-area__tools {

@@ -7,7 +7,7 @@
         <div class="rating-sidebar__header">
           <div>
             <div class="rating-sidebar__eyebrow">{{ sidebarEyebrow }}</div>
-            <h2 class="rating-sidebar__title">{{ displayName(playerName) }}</h2>
+            <h2 class="rating-sidebar__title">{{ sidebarTitle }}</h2>
             <p class="rating-sidebar__meta">
               {{ sidebarMeta }}
             </p>
@@ -18,7 +18,10 @@
           </button>
         </div>
 
-        <div v-if="mode === 'compare' && !comparisonDetail" class="rating-sidebar__state">
+        <div v-if="mode === 'game'" class="rating-sidebar__content">
+          <GamesGameRatingAnalysis :game="game ?? null" hide-header />
+        </div>
+        <div v-else-if="mode === 'compare' && !comparisonDetail" class="rating-sidebar__state">
           No comparison data available for these players yet.
         </div>
         <div v-else-if="mode === 'compare'" class="rating-sidebar__content">
@@ -205,6 +208,7 @@ import type {
   PlayerRatingSnapshot,
 } from '~/composables/usePlayerRating'
 import { buildPlayerRatingDetail, formatPodDiff } from '~/composables/usePlayerRating'
+import type { ProcessedGame } from '~/composables/useLeagueState'
 import { useLeagueSettings } from '~/composables/useLeagueSettings'
 import { formatAveragePoints, toDisplayPoints } from '~/utils/averagePoints'
 import { buildAveragePlayerRatingSeries } from '~/utils/playerRatingTimeline'
@@ -214,9 +218,12 @@ const { displayName } = usePlayerNames()
 
 const props = defineProps<{
   modelValue: boolean
-  playerName: string
+  /** The player in 'rating' and 'compare' mode. */
+  playerName?: string
   comparePlayerName?: string
-  mode?: 'rating' | 'compare'
+  /** The game whose rating impact 'game' mode shows. */
+  game?: ProcessedGame | null
+  mode?: 'rating' | 'compare' | 'game'
 }>()
 
 const emit = defineEmits<{
@@ -227,16 +234,22 @@ const { players, gameRecords, games } = useLeagueState()
 const { settings } = useLeagueSettings()
 const mode = computed(() => props.mode ?? 'rating')
 const sidebarEyebrow = computed(() => {
+  if (mode.value === 'game') return 'Rating Impact'
   if (mode.value === 'compare') return 'Player Matchup Analysis'
   return 'Player Rating Breakdown'
 })
+const sidebarTitle = computed(() => {
+  if (mode.value === 'game') return props.game ? new Date(props.game.date).toLocaleDateString('de-DE') : ''
+  return displayName(props.playerName ?? '')
+})
 const sidebarMeta = computed(() => {
+  if (mode.value === 'game') return props.game ? `${props.game.gameId} · how this game changed each player's rating.` : ''
   if (mode.value === 'compare') return `Detailed Player Rating comparison against ${props.comparePlayerName ? displayName(props.comparePlayerName) : 'the selected player'}.`
   return 'Clickable factors use the same live data as the standings.'
 })
 
 const chronologicalGames = computed(() => [...games.value].sort(compareGamesChronological))
-const playerState = computed(() => players.value[props.playerName] ?? null)
+const playerState = computed(() => (props.playerName ? players.value[props.playerName] ?? null : null))
 const comparePlayerState = computed(() =>
   props.comparePlayerName ? players.value[props.comparePlayerName] ?? null : null,
 )
@@ -732,7 +745,7 @@ const factorPanels = computed(() =>
         ratingContribution: toRatingContribution(current),
         series: key === 'seasonPoints'
           ? [
-              ...buildSeasonScoreSeries(props.playerName, factorColors[key]),
+              ...buildSeasonScoreSeries(props.playerName ?? '', factorColors[key]),
               {
                 name: 'League Avg',
                 color: 'rgba(148, 163, 184, 0.3)',

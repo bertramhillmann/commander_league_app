@@ -31,16 +31,15 @@ const ratio = computed(() => (limitMs.value ? elapsed.value / limitMs.value : 0)
 const over = computed(() => ratio.value >= 1)
 const warn = computed(() => !over.value && ratio.value >= 0.8)
 
+// Like the running time it stands in for: m:ss, or h:mm:ss past an hour.
 function format(ms: number) {
   const seconds = Math.floor(Math.max(0, ms) / 1000)
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+  const hours = Math.floor(seconds / 3600)
+  const mmss = `${Math.floor(seconds / 60) % 60}:${String(seconds % 60).padStart(2, '0')}`
+  return hours ? `${hours}:${mmss.padStart(5, '0')}` : mmss
 }
-const shown = computed(() => over.value ? `+${format(elapsed.value - limitMs.value)}` : format(elapsed.value))
+const shown = computed(() => format(elapsed.value))
 const limitText = computed(() => format(limitMs.value))
-
-// The ring is a stroke on a circle of radius 9 (circumference ~56.5).
-const RING = 2 * Math.PI * 9
-const dash = computed(() => `${Math.min(1, ratio.value) * RING} ${RING}`)
 
 function tick() {
   now.value = Date.now()
@@ -87,110 +86,76 @@ function nudge() {
   emit('nudge')
 }
 
-const label = computed(() => props.yours ? 'Your time' : 'Turn timer')
 </script>
 
+<!-- The turn's running time with the limit behind it ("1:40 / 2:00"), amber near the limit and
+     red past it. Past it the others get a Nudge under it. -->
 <template>
-  <button
-    v-if="nudgeable" type="button" class="clock clock--over clock--nudge" :class="{ 'clock--yours': yours }"
-    :disabled="cooling" :title="`Remind ${displayName(playerName)} it is their move`" @click="nudge"
-  >
-    <span class="clock__eyebrow">{{ cooling ? `Sent · ${cooldownLeft}s` : 'Over time' }}</span>
-    <strong>{{ cooling ? '⏳ Nudged' : '⏳ Nudge' }}</strong>
-    <span class="clock__time">{{ shown }}</span>
-  </button>
-  <div
-    v-else class="clock" :class="{ 'clock--warn': warn, 'clock--over': over, 'clock--yours': yours }"
-    role="timer" :title="`Turn timer: ${minutes} min per turn`"
-  >
-    <svg class="clock__ring" viewBox="0 0 24 24" aria-hidden="true">
-      <circle class="clock__track" cx="12" cy="12" r="9" />
-      <circle class="clock__fill" cx="12" cy="12" r="9" :stroke-dasharray="dash" transform="rotate(-90 12 12)" />
-    </svg>
-    <span class="clock__eyebrow">{{ label }}</span>
-    <strong class="clock__time">{{ shown }}</strong>
-    <span class="clock__limit">/ {{ limitText }}</span>
+  <div class="clock" :class="{ 'clock--warn': warn, 'clock--over': over }">
+    <span class="clock__line" role="timer" :title="`Turn timer: ${minutes} min per turn`">
+      <strong class="clock__time">{{ shown }}</strong>
+      <span class="clock__limit">/ {{ limitText }}</span>
+    </span>
+    <button
+      v-if="nudgeable" type="button" class="clock__nudge"
+      :disabled="cooling" :title="`Remind ${displayName(playerName)} it is their move`" @click="nudge"
+    >{{ cooling ? `⏳ Nudged · ${cooldownLeft}s` : '⏳ Nudge' }}</button>
   </div>
 </template>
 
 <style lang="scss" scoped>
 .clock {
-  display: inline-flex;
-  align-items: center;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
   gap: 6px;
-  padding: 2px 10px 2px 6px;
-  border: 1px solid rgba($color-accent, 0.25);
-  background: linear-gradient(180deg, #17140f, #0b0a08);
-  color: $color-text;
-  font: inherit;
 
-  &__ring {
-    flex: none;
-    width: 22px;
-    height: 22px;
-  }
-
-  &__track,
-  &__fill {
-    fill: none;
-    stroke-width: 2.5;
-  }
-
-  &__track { stroke: rgba($color-accent, 0.18); }
-
-  &__fill {
-    stroke: $color-accent;
-    stroke-linecap: round;
-    transition: stroke-dasharray 0.25s linear;
-  }
-
-  &__eyebrow {
-    @include ui-label(0.58rem);
-    color: $color-text-muted;
+  &__line {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 5px;
   }
 
   &__time {
     font-family: $font-family-ui;
-    font-size: 0.9rem;
+    font-size: 1.5rem;
     font-weight: $font-weight-bold;
     font-variant-numeric: tabular-nums;
+    letter-spacing: 0.04em;
+    line-height: 1.1;
+    color: $color-text;
+    transition: color 0.3s ease;
   }
 
   &__limit {
-    color: $color-text-muted;
-    font-size: 0.7rem;
+    font-family: $font-family-ui;
+    font-size: 0.85rem;
+    font-weight: $font-weight-semibold;
     font-variant-numeric: tabular-nums;
+    color: $color-text-muted;
   }
 
-  &--yours {
-    border-color: rgba($color-accent, 0.6);
-
-    .clock__eyebrow { color: $color-accent-light; }
-  }
-
-  &--warn {
-    border-color: rgba($color-accent, 0.8);
-
-    .clock__fill { stroke: $color-accent-light; }
-    .clock__time { color: $color-accent-light; }
-  }
+  &--warn .clock__time { color: $color-accent-light; }
 
   &--over {
-    border-color: rgba($color-danger, 0.7);
-    animation: clock-pulse 2s ease-in-out infinite;
+    .clock__time {
+      color: $color-danger;
+      animation: clock-pulse 2s ease-in-out infinite;
+    }
 
-    .clock__fill { stroke: $color-danger; }
-    .clock__time { color: $color-danger; }
+    .clock__limit { color: rgba($color-danger, 0.75); }
   }
 
-  &--nudge {
-    padding: 2px 10px;
+  &__nudge {
+    @include ui-label(0.62rem);
+    padding: 4px 10px;
+    border: 1px solid rgba($color-danger, 0.7);
+    background: linear-gradient(180deg, #17140f, #0b0a08);
+    color: $color-text;
+    text-shadow: none;
     cursor: var(--cursor-pointer, pointer);
-
-    strong {
-      @include ui-label(0.62rem);
-      color: $color-text;
-    }
+    // The turn dock lets the pointer through everywhere but its buttons.
+    pointer-events: auto;
 
     &:hover:not(:disabled) {
       background: rgba($color-danger, 0.12);
@@ -200,20 +165,16 @@ const label = computed(() => props.yours ? 'Your time' : 'Turn timer')
     &:disabled {
       opacity: 0.55;
       cursor: var(--cursor-disabled, not-allowed);
-      animation: none;
     }
   }
 }
 
 @keyframes clock-pulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba($color-danger, 0); }
-  50% { box-shadow: 0 0 10px -2px rgba($color-danger, 0.7); }
+  0%, 100% { text-shadow: 0 0 6px #000, 0 1px 3px #000; }
+  50% { text-shadow: 0 0 10px rgba($color-danger, 0.8), 0 1px 3px #000; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .clock,
-  .clock--over { animation: none; }
-
-  .clock__fill { transition: none; }
+  .clock--over .clock__time { animation: none; }
 }
 </style>

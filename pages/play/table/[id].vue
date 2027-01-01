@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import {
-  AIMED_EMOTES, AREA_TEXT_MAX, CARD_BACK_IMAGE, FBLTHP_CLICK, MIN_RECORDED_PLAYERS, PT_VALUE, SNAP_GRIDS, STACK_STYLES, TABLE_FELTS, LIBRARY_TOP, PLAY_ZONES, PT_COUNTERS, boxOnArea, canEdit, canHandle, clearAllOfBox, clearOfBox, formatCounter, isLandCard, landOrder, landSlots,
+  AIMED_EMOTES, AREA_TEXT_MAX, CARD_BACK_IMAGE, FBLTHP_CLICK, HUD_FADE_DEFAULT_S, HUD_FADE_MAX_S, HUD_FADE_MIN_S, MIN_RECORDED_PLAYERS, PT_VALUE, SNAP_GRIDS, STACK_STYLES, TABLE_FELTS, LIBRARY_TOP, PLAY_ZONES, PT_COUNTERS, boxOnArea, canEdit, canHandle, clearAllOfBox, clearOfBox, formatCounter, isLandCard, landOrder, landSlots,
   type CardToken, type CursorSpot, type FetchedBasic, type FieldBox, type EmoteRequest, type LifePing, type LogPart, type TableLogEntry, type PlayEvent, type PlayPlacement, type PlayZone, type SnapGrid, type StackStyle, type TableAction, type TableArea, type TableCard,
   type TableEmote, type TableEvent, type TableFelt, type TablePlayer, type TableSleeve, type TableView,
+  TABLE_CHAT_LENGTH, normalizeTableChat, type TableChatMessage,
 } from '~/utils/play'
 import { playerColor } from '~/utils/playSpot'
 import { fetchCardByName, getCardImageUrl } from '~/services/scryfallService'
 import { forgetPanel, movePanel, savePanelPlace, vDraggablePanel } from '~/composables/useDraggablePanel'
+import { CHANNEL_PREFIX, closeChannel, openChannel, pinChats, receiveChannelMessage, type ChannelMessage } from '~/composables/useChat'
+import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import type { IntroFighter } from '~/components/games/PlayIntro.vue'
 import type { CardMenuItem } from '~/utils/cardpool'
 import type { Ref } from 'vue'
@@ -34,7 +37,7 @@ function closeWindow() {
 const savingTurn = ref(false)
 const finishOpen = ref(false)
 const recording = ref(false)
-const { isAdmin } = useAuth()
+const { isAdmin, user } = useAuth()
 const route = useRoute()
 const { tokensOf, lookUp } = useCardTokens()
 const { connected, send } = usePlaySocket({
@@ -44,6 +47,8 @@ const { connected, send } = usePlaySocket({
       cursorLayer.value?.receive(event)
     } else if (event.type === 'emote') {
       receiveEmote(event)
+    } else if (event.type === 'tableChat' || event.type === 'tableChatState') {
+      receiveTableChat(event)
     } else if (event.type === 'table') {
       // Passing first asks the others about the end step: nothing is being saved yet.
       if (state.value?.savedAt !== event.state.savedAt || event.state.endStep) savingTurn.value = false
@@ -496,6 +501,7 @@ const CONTROL_GROUPS: { title: string, rows: ControlRow[] }[] = [
       { keys: ['F'], text: 'Flip the hovered card face down · in your hand, show its back' },
       { keys: ['Shift+F'], text: 'Transform the hovered card' },
       { keys: ['G'], text: 'Put the hovered card into the graveyard · with cards selected, all of them' },
+      { keys: ['J'], text: 'Exile the hovered card · with cards selected, all of them' },
       { keys: ['H'], text: 'Highlight the hovered card: it floats large over your battlefield for everyone to see · over your library, its top card · on a highlighted card, put it back where it was' },
       { keys: ['Drag'], text: 'Drop a card in the middle of the table to highlight it · drag a highlighted card to any zone' },
       { keys: ['+'], text: 'Click the + on a hovered card\'s right edge to create its token' },
@@ -561,6 +567,7 @@ const CONTROL_GROUPS: { title: string, rows: ControlRow[] }[] = [
       { keys: ['Enter'], text: 'Open the chat' },
       { keys: ['E'], text: 'Emotes, then 1–9 to send one' },
       { keys: ['Right-click'], text: 'On another player\'s name or portrait: chat with them or aim an emote at them' },
+      { keys: ['Drag'], text: 'A chat\'s portrait or name out of the chat window: that chat in a window of its own · its padlock locks it onto the table or the screen' },
     ],
   },
 ]
@@ -586,6 +593,11 @@ const music = ref(true)
 const musicVolume = ref(0.4)
 // The others' emotes and pings: shown unless you hide them.
 const showEmotes = ref(true)
+// The HUD fades after a while without input (on unless you turn it off), your hand too unless
+// you keep it, after the seconds you set.
+const hudFade = ref(true)
+const hudFadeHand = ref(true)
+const hudFadeSeconds = ref(HUD_FADE_DEFAULT_S)
 const VIEW_KEY = TABLE_VIEW_KEY
 onMounted(() => {
   try {
@@ -600,15 +612,18 @@ onMounted(() => {
     if (typeof saved.music === 'boolean') music.value = saved.music
     if (typeof saved.emotes === 'boolean') showEmotes.value = saved.emotes
     if (typeof saved.musicVolume === 'number' && saved.musicVolume >= 0 && saved.musicVolume <= 1) musicVolume.value = saved.musicVolume
+    if (typeof saved.hudFade === 'boolean') hudFade.value = saved.hudFade
+    if (typeof saved.hudFadeHand === 'boolean') hudFadeHand.value = saved.hudFadeHand
+    if (Number.isInteger(saved.hudFadeSeconds) && saved.hudFadeSeconds >= HUD_FADE_MIN_S && saved.hudFadeSeconds <= HUD_FADE_MAX_S) hudFadeSeconds.value = saved.hudFadeSeconds
   } catch {
     // Unreadable settings fall back to the defaults.
   }
 })
-watch([felt, showMats, turnOpponents, sounds, soundVolume, music, musicVolume, showEmotes, snapGrid, stackStyle], () => {
+watch([felt, showMats, turnOpponents, sounds, soundVolume, music, musicVolume, showEmotes, snapGrid, stackStyle, hudFade, hudFadeHand, hudFadeSeconds], () => {
   localStorage.setItem(VIEW_KEY, JSON.stringify({
     felt: felt.value, showMats: showMats.value, turnOpponents: turnOpponents.value, sounds: sounds.value, soundVolume: soundVolume.value,
     music: music.value, musicVolume: musicVolume.value, emotes: showEmotes.value, snapGrid: snapGrid.value,
-    stackStyle: stackStyle.value,
+    stackStyle: stackStyle.value, hudFade: hudFade.value, hudFadeHand: hudFadeHand.value, hudFadeSeconds: hudFadeSeconds.value,
   }))
 })
 // Your own mat always shows; other players' only while you want to see them.
@@ -1027,6 +1042,8 @@ function filterLog(entries: TableLogEntry[], names: string[]) {
 // was locked), or in place on the screen.
 type LogLock = { on: 'table', x: number, y: number, scale: number } | { on: 'screen' }
 type LogWindow = { id: string, filter: string[], lock?: LogLock }
+// What locks like a log: a log window, or a chat in a window of its own.
+type Lockable = { id: string, lock?: LogLock }
 const mainLog = reactive<LogWindow>({ id: 'log', filter: [] })
 const tempLogs = ref<LogWindow[]>([])
 const logWindows = computed(() => (logOpen.value ? [mainLog, ...tempLogs.value] : tempLogs.value))
@@ -1169,21 +1186,23 @@ function measureLogOverTable(id: string) {
 const measureAllLogs = () => logPanels.forEach((_, id) => measureLogOverTable(id))
 onMounted(() => window.addEventListener('resize', measureAllLogs))
 onBeforeUnmount(() => window.removeEventListener('resize', measureAllLogs))
-function logLockTitle(win: LogWindow) {
+function logLockTitle(win: Lockable) {
   if (win.lock?.on === 'table') return 'Locked onto the table: it zooms and moves with it. Click to unlock.'
   if (win.lock) return 'Locked in place on the screen. Click to unlock.'
   return logOverTable.has(win.id) ? 'Lock onto the table: it zooms and moves with it' : 'Lock in place on the screen (over the table, it locks onto the table)'
 }
+// What scrolls in a window: a log's lines, or a chat's messages.
+const scrollerOf = (id: string) => logLists.get(id) ?? logPanels.get(id)?.querySelector<HTMLElement>('[role="log"]') ?? undefined
 // Moving a log between the screen and the table moves it in the page, which loses its scroll.
 async function keepLogScroll(id: string, change: () => void) {
-  const top = logLists.get(id)?.scrollTop
+  const top = scrollerOf(id)?.scrollTop
   change()
   await nextTick()
-  const list = logLists.get(id)
+  const list = scrollerOf(id)
   if (list && top !== undefined) list.scrollTop = top
 }
 // Over the table it locks onto the table; anywhere else in place on the screen.
-function toggleLogLock(win: LogWindow) {
+function toggleLogLock(win: Lockable) {
   const panel = logPanels.get(win.id)
   if (!panel) return
   if (win.lock) return void unlockLog(win)
@@ -1201,7 +1220,7 @@ function toggleLogLock(win: LogWindow) {
 }
 // Unlocked, it is back on the screen at its usual size, where its corner lay, and wholly in view
 // below the table bar (zoomed in, a log locked onto the table may lie off screen).
-async function unlockLog(win: LogWindow) {
+async function unlockLog(win: Lockable) {
   const rect = logPanels.get(win.id)?.getBoundingClientRect()
   await keepLogScroll(win.id, () => { win.lock = undefined })
   const panel = logPanels.get(win.id)
@@ -1231,25 +1250,26 @@ function closeLog(win: LogWindow) {
 }
 // On the table, the wheel scrolls a log while it can scroll and zooms the table otherwise,
 // and a left press in it neither selects nor clears cards.
-function logWheel(win: LogWindow, event: WheelEvent) {
-  const list = logLists.get(win.id)
+function logWheel(win: Lockable, event: WheelEvent) {
+  const list = scrollerOf(win.id)
   if (win.lock?.on !== 'table' || !list?.contains(event.target as Node)) return
   const canScroll = event.deltaY < 0 ? list.scrollTop > 0 : list.scrollTop + list.clientHeight < list.scrollHeight - 1
   if (canScroll) event.stopPropagation()
 }
-function logPress(win: LogWindow, event: PointerEvent) {
+function logPress(win: Lockable, event: PointerEvent) {
   if (win.lock?.on === 'table' && event.button === 0) event.stopPropagation()
 }
 
 // A player's name pressed in a log and dragged away opens a temporary log of only their lines,
 // which follows the pointer until it lets go.
-let nameDrag: { name: string, x: number, y: number, pointer: number, id?: string } | undefined
+// click: what letting go without dragging does (a line that counts cards opens out to name them).
+let nameDrag: { name: string, x: number, y: number, pointer: number, id?: string, click?: () => void } | undefined
 const NAME_GRIP = { x: 28, y: 16 }
-function pressLogName(name: string | undefined, event: PointerEvent) {
+function pressLogName(name: string | undefined, event: PointerEvent, click?: () => void) {
   if (event.button !== 0 || !name) return
   event.preventDefault()
   event.stopPropagation()
-  nameDrag = { name, x: event.clientX, y: event.clientY, pointer: event.pointerId }
+  nameDrag = { name, x: event.clientX, y: event.clientY, pointer: event.pointerId, click }
   window.addEventListener('pointermove', dragLogName)
   window.addEventListener('pointerup', dropLogName)
   window.addEventListener('pointercancel', dropLogName)
@@ -1272,9 +1292,11 @@ function dragLogName(event: PointerEvent) {
 function dropLogName(event: PointerEvent) {
   if (nameDrag && event.pointerId !== nameDrag.pointer) return
   const id = nameDrag?.id
+  const click = event.type === 'pointerup' && !id ? nameDrag?.click : undefined
   nameDrag = undefined
   stopNameDrag()
   if (id) void nextTick(() => measureLogOverTable(id))
+  click?.()
 }
 function stopNameDrag() {
   window.removeEventListener('pointermove', dragLogName)
@@ -1282,6 +1304,157 @@ function stopNameDrag() {
   window.removeEventListener('pointercancel', dropLogName)
 }
 onBeforeUnmount(stopNameDrag)
+
+// ── The public chat ─────────────────────────────────────────────────────────
+
+// The chat window's "Public" tab at the table (a useChat channel): everyone here reads it, the
+// players write, and the spectators too once any player lets them. The server keeps it while the
+// table is open and sends it again on every (re)connect (utils/play TableChatMessage).
+const publicKey = `${CHANNEL_PREFIX}${String(route.params.id)}`
+const publicMessages = ref<ChannelMessage[]>([])
+const spectatorsWrite = ref(false)
+const publicSelf = computed(() => normalizeDeckIdentityKey(user.value ?? ''))
+const publicAbout = computed(() => (spectatorsWrite.value ? 'Everyone at the table writes here, spectators too' : 'The players write here, spectators read'))
+const publicWritable = computed(() => {
+  if (spectating.value && !spectatorsWrite.value) return 'Spectators only read here, unless a player lets them write.'
+  return connected.value ? '' : 'Not connected to the table.'
+})
+const TABLE_CHAT_SHOWN = 200
+function toChannelMessage(message: TableChatMessage): ChannelMessage {
+  return {
+    id: message.id, from: message.by, to: publicKey, fromName: message.name, text: message.text, sentAt: new Date(message.at).toISOString(),
+    ...(message.spectator ? { spectator: true as const } : {}), ...(message.system ? { system: true as const } : {}),
+  }
+}
+function receiveTableChat(event: Extract<PlayEvent, { type: 'tableChat' | 'tableChatState' }>) {
+  if (event.type === 'tableChatState') {
+    spectatorsWrite.value = event.spectators
+    if (event.messages) publicMessages.value = event.messages.map(toChannelMessage)
+    return
+  }
+  publicMessages.value = [...publicMessages.value, toChannelMessage(event.message)].slice(-TABLE_CHAT_SHOWN)
+  if (event.message.by !== publicSelf.value) receiveChannelMessage(publicKey)
+}
+function sendPublic(value: string) {
+  if (publicWritable.value) return publicWritable.value
+  if (typeof value === 'string' && value.trim().length > TABLE_CHAT_LENGTH) return `At most ${TABLE_CHAT_LENGTH} characters in the public chat.`
+  const text = normalizeTableChat(value)
+  if (!text) return ''
+  return send({ type: 'tableChat', text }) ? '' : 'Not connected to the table.'
+}
+// Any player: the server says so to everyone, in the chat too.
+function setSpectatorsWrite(event: Event) {
+  const box = event.target as HTMLInputElement
+  if (!send({ type: 'tableChatSpectators', on: box.checked })) box.checked = spectatorsWrite.value
+}
+// Before the chat windows below are restored: one of them may be this chat.
+onMounted(() => openChannel({
+  key: publicKey, name: 'Public', self: publicSelf, about: publicAbout, messages: publicMessages, writable: publicWritable, send: sendPublic,
+}))
+onBeforeUnmount(() => closeChannel(publicKey))
+
+// ── Chats in windows of their own ───────────────────────────────────────────
+
+// A chat dragged out of the chat window by its portrait or name shows only that chat, in a window
+// of its own (UIChatWindow with a chatKey), which locks onto the table or the screen as a log
+// does. It stays, reloads included, until its × closes it; meanwhile the chat window leaves that
+// chat alone (useChat pinChats). Kept per table and per player signed in.
+type ChatPanel = Lockable & { key: string, name: string }
+const tableChats = ref<ChatPanel[]>([])
+const { activeTab: chatTab } = useChat()
+const TABLE_CHATS_KEY = 'lcl-table-chats'
+const tableChatsKey = () => `${String(route.params.id)}:${normalizeDeckIdentityKey(user.value ?? '')}`
+function readTableChats(): Record<string, ChatPanel[]> {
+  try {
+    const saved = JSON.parse(localStorage.getItem(TABLE_CHATS_KEY) ?? '{}')
+    return saved && typeof saved === 'object' ? saved : {}
+  }
+  catch {
+    return {}
+  }
+}
+onMounted(() => {
+  if (!user.value) return
+  const saved = readTableChats()[tableChatsKey()]
+  if (!Array.isArray(saved)) return
+  tableChats.value = saved
+    .filter(win => typeof win?.id === 'string' && win.id.startsWith('chat-') && typeof win.key === 'string' && win.key)
+    .map(win => ({ id: win.id, key: win.key, name: typeof win.name === 'string' ? win.name : win.key, lock: readLogLock(win.lock) }))
+})
+watch(tableChats, (windows) => {
+  if (!user.value) return
+  const all = readTableChats()
+  const table = tableChatsKey()
+  delete all[table]
+  if (windows.length) all[table] = windows
+  // Only the latest tables, as with the logs.
+  const tables = Object.keys(all)
+  for (const old of tables.slice(0, Math.max(0, tables.length - LOG_WINDOW_TABLES))) delete all[old]
+  try {
+    if (Object.keys(all).length) localStorage.setItem(TABLE_CHATS_KEY, JSON.stringify(all))
+    else localStorage.removeItem(TABLE_CHATS_KEY)
+  }
+  catch { /* storage blocked: the windows stay until the page reloads */ }
+}, { deep: true })
+watch(() => tableChats.value.map(win => win.key), keys => pinChats(keys), { immediate: true })
+// Away from the table, every chat is the chat window's again.
+onBeforeUnmount(() => pinChats([]))
+
+// The window's own element (UIChatWindow exposes it). Its ref may not be set yet when this first
+// runs, and a drag out needs the element right away: so once more after that.
+function setChatPanel(id: string, chat: unknown) {
+  const own = chat as { panel?: HTMLElement | null } | null
+  setLogPanel(id, own?.panel)
+  if (own && !own.panel) void nextTick(() => setLogPanel(id, own.panel))
+}
+function closeTableChat(win: ChatPanel) {
+  tableChats.value = tableChats.value.filter(other => other.id !== win.id)
+  logOverTable.delete(win.id)
+  void nextTick(() => forgetPanel(win.id))
+}
+
+// Pressed in the chat window (its pull) and dragged away: the chat shown there follows the
+// pointer in a window of its own until it lets go.
+let chatDrag: { key: string, name: string, x: number, y: number, pointer: number, id?: string } | undefined
+const CHAT_GRIP = { x: 40, y: 24 }
+function pullChat(event: PointerEvent) {
+  const tab = chatTab.value
+  if (!tab) return
+  chatDrag = { key: tab.key, name: tab.name, x: event.clientX, y: event.clientY, pointer: event.pointerId }
+  window.addEventListener('pointermove', dragChat)
+  window.addEventListener('pointerup', dropChat)
+  window.addEventListener('pointercancel', dropChat)
+}
+function dragChat(event: PointerEvent) {
+  const drag = chatDrag
+  if (!drag || event.pointerId !== drag.pointer) return
+  const left = event.clientX - CHAT_GRIP.x
+  const top = event.clientY - CHAT_GRIP.y
+  if (!drag.id) {
+    if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 6) return
+    const open = tableChats.value.find(win => win.key === drag.key)
+    drag.id = open?.id ?? `chat-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
+    if (open) return
+    savePanelPlace(drag.id, { left, top })
+    tableChats.value.push({ id: drag.id, key: drag.key, name: drag.name })
+    return
+  }
+  const panel = logPanels.get(drag.id)
+  if (panel) movePanel(panel, drag.id, left, top)
+}
+function dropChat(event: PointerEvent) {
+  if (chatDrag && event.pointerId !== chatDrag.pointer) return
+  const id = chatDrag?.id
+  chatDrag = undefined
+  stopChatDrag()
+  if (id) void nextTick(() => measureLogOverTable(id))
+}
+function stopChatDrag() {
+  window.removeEventListener('pointermove', dragChat)
+  window.removeEventListener('pointerup', dropChat)
+  window.removeEventListener('pointercancel', dropChat)
+}
+onBeforeUnmount(stopChatDrag)
 
 function toBottom(card: TableCard) {
   act({ type: 'move', id: card.id, zone: 'library', bottom: true })
@@ -1618,7 +1791,9 @@ const fitZoom = computed(() => {
     (board.width - 2 * Math.max(CAMERA_MARGIN, board.reserve)) / (tableLayout.value.width - 2 * TABLE.side),
   ))
 })
-const zoomRange = computed(() => ({ min: fitZoom.value * 0.75, max: Math.max(2.5, fitZoom.value * 4) }))
+// Down to 40% of the fitted size: the table then spans at most 40% of the room's width and
+// height, leaving space around it for a log or the stack.
+const zoomRange = computed(() => ({ min: fitZoom.value * 0.4, max: Math.max(2.5, fitZoom.value * 4) }))
 // The zoom shown in the top bar: 100% is the whole table on screen.
 const zoomPercent = computed(() => Math.round(camera.zoom / fitZoom.value * 100))
 
@@ -2006,8 +2181,12 @@ function fitNodeInput() {
   input.style.height = `${input.scrollHeight + input.offsetHeight - input.clientHeight}px`
 }
 
+// Beside the area, not over it: its edges and corners stay free to drag for a new size.
 function editArea(area: TableArea) {
-  openNodeForm(area, pointer.x, pointer.y)
+  const box = document.querySelector(`[data-area-id="${area.id}"]`)?.getBoundingClientRect()
+  if (!box) return openNodeForm(area, pointer.x, pointer.y)
+  const room = box.right + 12 + 300 <= window.innerWidth
+  openNodeForm(area, room ? box.right + 4 : box.left - 316, box.top + 40)
 }
 
 function saveNode() {
@@ -2790,20 +2969,55 @@ function sortField() {
 // Fan the hand out along a shallow arc: wider and steeper the more cards you hold.
 const fan = computed(() => fanOut(hand.value))
 function fanOut(list: TableCard[]) {
-  const count = list.length
+  return list.map((card, index) => ({ card, style: fanStyle(index, list.length) }))
+}
+function fanStyle(index: number, count: number) {
   const spread = Math.min(16, count * 2.5)
   const overlap = Math.min(0.62, Math.max(0.1, 0.1 + (count - 4) * 0.055))
-  return list.map((card, index) => {
-    const t = count > 1 ? (index - (count - 1) / 2) / ((count - 1) / 2) : 0
-    return {
-      card,
-      style: {
-        '--angle': `${(t * spread).toFixed(2)}deg`,
-        '--drop': (t * t * spread / 16 * 0.14).toFixed(3),
-        '--overlap': overlap.toFixed(3),
-      },
+  const t = count > 1 ? (index - (count - 1) / 2) / ((count - 1) / 2) : 0
+  return {
+    '--angle': `${(t * spread).toFixed(2)}deg`,
+    '--drop': (t * t * spread / 16 * 0.14).toFixed(3),
+    '--overlap': overlap.toFixed(3),
+  }
+}
+
+// Carrying one of your cards over your hand opens a dashed golden slot in the fan where it
+// would land (handInsert: its place among the cards still shown). A card picked up from the
+// hand gives up its own place meanwhile; it stays in the page, only hidden, because a dragged
+// element that leaves the page ends the drag without a dragend.
+const handInsert = ref<number>()
+type FanSlot =
+  | { key: string, gap: true, lifted: false, style: Record<string, string> }
+  | { key: string, gap: false, lifted: boolean, card: TableCard, style: Record<string, string> }
+const fanSlots = computed<FanSlot[]>(() => {
+  const at = handInsert.value
+  const lifted = at === undefined ? undefined : dragging.value?.id
+  const row: FanSlot[] = hand.value.map(card => ({ key: card.id, gap: false, lifted: card.id === lifted, card, style: {} }))
+  if (at !== undefined) {
+    let seen = 0
+    let place = row.length
+    for (const [index, slot] of row.entries()) {
+      if (slot.lifted) continue
+      if (seen++ === at) {
+        place = index
+        break
+      }
     }
-  })
+    row.splice(place, 0, { key: 'hand-gap', gap: true, lifted: false, style: {} })
+  }
+  const shown = row.filter(slot => !slot.lifted)
+  shown.forEach((slot, index) => { slot.style = fanStyle(index, shown.length) })
+  return row
+})
+function handDropIndex() {
+  const card = dragging.value
+  // Only where a drop puts the card in its place: one card of your own, not a selection or your library's top.
+  // An empty hand has no order to find a place in.
+  if (!card || card.id === LIBRARY_TOP || dragGroup.length || randomDiscard.value || !hand.value.length || card.owner !== you.value || !editable(card)) return undefined
+  const over = document.elementFromPoint(pointer.x, pointer.y)
+  if (!over || !hudEl.value?.contains(over)) return undefined
+  return handIndexAt(pointer.x, card.id)
 }
 
 // The wheel over your hand makes all its cards larger or smaller, on your screen only, and a
@@ -2866,7 +3080,7 @@ watch(handFan, (element) => {
 watch(() => hand.value.length, () => nextTick(measureFan))
 onBeforeUnmount(() => fanObserver?.disconnect())
 const fitOverlap = computed(() => {
-  const count = hand.value.length
+  const count = fanSlots.value.filter(slot => !slot.lifted).length
   const width = fanCardWidth.value
   if (count < 2 || !width || !fanRoom.value) return 0
   // Leave room for the outer cards' tilt and for a hovered card growing. A resized hand has
@@ -2991,6 +3205,7 @@ function dragNear(el: HTMLElement | undefined, was: boolean) {
 watch(() => dragging.value ? `${pointer.x},${pointer.y}` : '', () => {
   highlightNear.value = dragNear(highlightDrop.value, highlightNear.value)
   lookNear.value = dragNear(lookReach.value, lookNear.value)
+  handInsert.value = handDropIndex()
 })
 // The highlight zone lies on the table, but keeps a middling size on screen however far the
 // table is zoomed: it only grows with the table between 55% and 75%.
@@ -2999,6 +3214,7 @@ const highlightScale = computed(() => Math.min(0.75, Math.max(0.55, camera.zoom)
 // Dropped somewhere that takes no cards, or cancelled with Esc: everything returns to how it was.
 function endDrag() {
   highlightOver.value = false
+  handInsert.value = undefined
   dragGhost.stop()
   dragging.value = undefined
   dragGroup = []
@@ -3033,6 +3249,7 @@ function drop(event: DragEvent, zone: PlayZone, player?: string) {
 function dropCard(event: DragEvent, zone: PlayZone, player?: string) {
   const card = dragging.value
   const group = dragGroup
+  const handAt = handInsert.value
   endDrag()
   if (!card) return
   // Dropped on the stack it came from: it takes the place it was dropped on.
@@ -3047,7 +3264,8 @@ function dropCard(event: DragEvent, zone: PlayZone, player?: string) {
   if (player && zone !== 'battlefield' && zone !== 'highlight' && player !== card.owner) return
   // Dropped on the hand: it takes the place in the fan it was dropped on.
   if (zone === 'hand' && card.id !== LIBRARY_TOP) {
-    placeInHand(card.id, handIndexAt(event.clientX, card.id))
+    // Where the golden slot showed it would go.
+    placeInHand(card.id, handAt ?? handIndexAt(event.clientX, card.id))
     if (card.zone === 'hand') return
   }
   if (zone === 'battlefield') {
@@ -3431,11 +3649,11 @@ function selectPlayerMenu(item: string) {
 const emoteLayer = ref<{ receive: (event: TableEmote) => void, clear: () => void }>()
 const emoteTrayOpen = ref(false)
 
-// The HUD rests after three seconds without a move, a click, a key or the wheel: everything
-// but your hand fades out; three seconds later the hand goes too. The next input brings it all
+// The HUD rests after a few seconds (Settings, 3 by default) without a move, a click, a key or
+// the wheel: everything but your hand fades out; as long again later the hand goes too, unless
+// you keep it (then it also stays where it is instead of sinking). The next input brings it all
 // back. It stays while you drag a card, scry or surveil, have cards selected, or have a menu
-// or the emotes open.
-const HUD_IDLE_MS = 3000
+// or the emotes open. Turned off in Settings, it never rests.
 const hudIdle = ref(false)
 const hudAsleep = ref(false)
 let hudIdleTimer: ReturnType<typeof setTimeout> | undefined
@@ -3445,10 +3663,14 @@ function wakeHud() {
   hudAsleep.value = false
   clearTimeout(hudIdleTimer)
   clearTimeout(hudSleepTimer)
-  hudIdleTimer = setTimeout(() => { hudIdle.value = true }, HUD_IDLE_MS)
-  hudSleepTimer = setTimeout(() => { hudAsleep.value = true }, 2 * HUD_IDLE_MS)
+  if (!hudFade.value) return
+  const idleMs = hudFadeSeconds.value * 1000
+  hudIdleTimer = setTimeout(() => { hudIdle.value = true }, idleMs)
+  if (hudFadeHand.value) hudSleepTimer = setTimeout(() => { hudAsleep.value = true }, 2 * idleMs)
 }
-const hudResting = computed(() => hudIdle.value && !dragging.value && !looking.value.length && !selectedCards.value.length
+// A changed setting starts the count again from now.
+watch([hudFade, hudFadeHand, hudFadeSeconds], wakeHud)
+const hudResting = computed(() => hudFade.value && hudIdle.value && !dragging.value && !looking.value.length && !selectedCards.value.length
   && !handMenu.value && !emoteTrayOpen.value)
 // How far the hand sinks while the HUD rests: from the foot of its column to the HUD's foot.
 const hudSink = ref(0)
@@ -3478,6 +3700,11 @@ function sendEmote(request: EmoteRequest) {
 }
 
 function receiveEmote(event: TableEmote) {
+  // A nudge on your turn calls "Your turn" again, as passing does, even with emotes hidden.
+  if (event.emote === 'hurry' && event.to === you.value && event.by !== you.value && yourTurn.value && !spectating.value) {
+    showTurnBanner()
+    sound.turn(true)
+  }
   // With the others' emotes hidden you still see your own, so you know they went out.
   if (!showEmotes.value && event.by !== you.value) return
   emoteLayer.value?.receive(event)
@@ -3799,6 +4026,11 @@ function onKey(event: KeyboardEvent) {
     closeMenu()
     moveSelected('graveyard')
   }
+  // J: into exile, the same way.
+  else if (key === 'j' && canPlay.value && selected.value.size && (!card || selected.value.has(card.id))) {
+    closeMenu()
+    moveSelected('exile')
+  }
   else if ((key === 'delete' || key === 'backspace') && selected.value.size && (!card || selected.value.has(card.id))) {
     for (const token of selectedCards.value.filter(entry => entry.token)) act({ type: 'delete', id: token.id })
   }
@@ -3817,6 +4049,11 @@ function onKey(event: KeyboardEvent) {
     if (key === 'g' && canPlay.value && card.zone !== 'graveyard') {
       if (menu.value.id === card.id) closeMenu()
       act({ type: 'move', id: card.id, zone: 'graveyard' })
+      hoveredId.value = ''
+    }
+    if (key === 'j' && canPlay.value && card.zone !== 'exile') {
+      if (menu.value.id === card.id) closeMenu()
+      act({ type: 'move', id: card.id, zone: 'exile' })
       hoveredId.value = ''
     }
   }
@@ -4142,7 +4379,7 @@ onBeforeUnmount(() => {
           <GamesPlayTableSettings
             v-if="sidePanel === 'settings'" stacked
             v-model:felt="felt" v-model:showMats="showMats" v-model:turnOpponents="turnOpponents" v-model:snapGrid="snapGrid" v-model:stackStyle="stackStyle" v-model:sounds="sounds" v-model:soundVolume="soundVolume" v-model:music="music" v-model:musicVolume="musicVolume"
-            v-model:emotes="showEmotes" :turn-timer="turnTimer?.minutes ?? 0"
+            v-model:emotes="showEmotes" v-model:hudFade="hudFade" v-model:hudFadeHand="hudFadeHand" v-model:hudFadeSeconds="hudFadeSeconds" :turn-timer="turnTimer?.minutes ?? 0"
             :can-play="canPlay" :seated="!spectating" :turn-number="state.turnNumber"
             :playmat="self?.playmat ?? ''" :tap-left="Boolean(self?.tapLeft)" :auto-lands="!self?.manualLands"
             :sleeve="self?.sleeve" :commander="(self?.commanders ?? []).map(commander => commander.name).join(' / ')"
@@ -4215,11 +4452,6 @@ onBeforeUnmount(() => {
               <strong>{{ displayName(turnPlayer?.name) || '—' }}</strong>
               <span v-if="yourTurn" class="turn-dock__yours">Your turn</span>
             </p>
-            <GamesPlayTurnClock
-              v-if="turnTimer" :minutes="turnTimer.minutes" :elapsed-ms="turnTimer.elapsedMs" :turn-key="state.turn" :turn-number="state.turnNumber"
-              :yours="yourTurn && !spectating" :can-nudge="canNudge" :player-name="turnPlayer?.name ?? ''"
-              @nudge="nudge" @time-up="onTimeUp"
-            />
             <!-- Only on your turn: otherwise it folds away and the rest closes up. -->
             <div v-if="!spectating" class="turn-dock__pass" :class="{ 'turn-dock__pass--shown': yourTurn }" :inert="!yourTurn">
               <div>
@@ -4233,10 +4465,16 @@ onBeforeUnmount(() => {
               </div>
             </div>
           </div>
-          <p class="turn-dock__running" role="timer" title="How long this turn has run">
+          <!-- With a turn timer the limit stands behind the running time ("1:40 / 2:00"). -->
+          <div class="turn-dock__running" :role="turnTimer ? undefined : 'timer'" title="How long this turn has run">
             <span class="turn-dock__eyebrow">This turn</span>
-            <strong>{{ turnRunning }}</strong>
-          </p>
+            <GamesPlayTurnClock
+              v-if="turnTimer" :minutes="turnTimer.minutes" :elapsed-ms="turnTimer.elapsedMs" :turn-key="state.turn" :turn-number="state.turnNumber"
+              :yours="yourTurn && !spectating" :can-nudge="canNudge" :player-name="turnPlayer?.name ?? ''"
+              @nudge="nudge" @time-up="onTimeUp"
+            />
+            <strong v-else>{{ turnRunning }}</strong>
+          </div>
         </aside>
         <!-- The camera, floating at the board's top left under the menu. Rests with the HUD. -->
         <div ref="zoomToolsEl" class="zoom-tools" :class="{ 'zoom-tools--idle': hudResting }" role="group" aria-label="Zoom" @click.stop @pointerdown.stop>
@@ -4282,11 +4520,11 @@ onBeforeUnmount(() => {
                   v-for="(player, index) in row" :key="player.key" :top="rowIndex === 0" :mirrored="rowIndex === 0" :turned="turnOpponents && rowIndex === 0" :hand-in-dock="player.key === you"
                   :zones="zoneSide(row, index)" :player="player" :you="you" :cards="cards"
                   :current="state.turn === player.key" :can-play="canPlay" :felt="felt" :playmat="playmatOf(player)" :selected="selected" :attacks="attacks"
-                  :land-bottom="landBottom(player.key)" :areas="areasOf(player.key)" :lines="linesBySeat.get(player.key)" :dragging-id="dragging?.id" :lifted="liftedCards" :still="stillCards" :tokens-of="tokensOf"
+                  :land-bottom="landBottom(player.key)" :areas="areasOf(player.key)" :editing-area="nodeForm?.id" :lines="linesBySeat.get(player.key)" :dragging-id="dragging?.id" :lifted="liftedCards" :still="stillCards" :tokens-of="tokensOf"
                   :triggers="player.key === you ? triggerReminder : undefined" :spread="row.length === 1 ? tableLayout.spread : 0" :color="playerColor(players, player.key)"
                   @menu="openMenu" @hover="hover" @drag="startDrag" @drop="drop" @view="viewFromSeat" @drag-top="startTopDrag" @library-menu="openLibraryMenu" @select-pile="selectPile" @select-stack="selectStack" @player-menu="openPlayerMenu"
                   @token="createTokenFrom" @counter="bumpCounter" @transform="act({ type: 'transform', id: $event.id })" @area-edit="editArea" @area-delete="act({ type: 'areaDelete', id: $event })"
-                  @area-move="(id, x, y) => act({ type: 'areaMove', id, x, y })" @mana="(card, unit) => act({ type: 'mana', id: card.id, unit })"
+                  @area-move="(id, x, y, w, h) => act({ type: 'areaMove', id, x, y, ...(w !== undefined && h !== undefined ? { w, h } : {}) })" @mana="(card, unit) => act({ type: 'mana', id: card.id, unit })"
                   @add-mana="act({ type: 'addMana', mana: $event })" @extra-mana="(id, remove) => act({ type: 'extraMana', id, ...(remove ? { remove } : {}) })"
                 >
                   <template #life>
@@ -4354,7 +4592,7 @@ onBeforeUnmount(() => {
 
       </div>
 
-      <section v-if="!spectating" ref="hudEl" class="hand-dock" :class="{ 'hand-dock--idle': hudResting, 'hand-dock--asleep': hudResting && hudAsleep }" :style="{ '--hud-sink': `${hudSink}px` }" aria-label="Your hand" @dragover.prevent @drop.prevent.stop="drop($event, 'hand', you)">
+      <section v-if="!spectating" ref="hudEl" class="hand-dock" :class="{ 'hand-dock--idle': hudResting, 'hand-dock--asleep': hudResting && hudAsleep }" :style="{ '--hud-sink': `${hudFadeHand ? hudSink : 0}px` }" aria-label="Your hand" @dragover.prevent @drop.prevent.stop="drop($event, 'hand', you)">
         <div
           v-if="selectedCards.length" ref="selectionBar" class="selection-bar" :class="{ 'selection-bar--placed': selectionSpot }"
           :style="selectionSpot ? { left: `${selectionSpot.left}px`, top: `${selectionSpot.top}px` } : undefined"
@@ -4429,27 +4667,31 @@ onBeforeUnmount(() => {
             :style="{ '--fit-overlap': fitOverlap.toFixed(3), '--hand-scale': handScale }"
             @wheel="scaleHand" @mousedown.middle.prevent="resetHandScale"
           >
-            <div
-              v-for="(slot, index) in opening ? [] : fan" :key="slot.card.id" class="hand-fan__slot"
-              :class="{
-                'hand-fan__slot--dragging': carrying.has(slot.card.id),
-                'hand-fan__slot--marked': Boolean(marks[slot.card.id]) && !randomDiscard,
-                'hand-fan__slot--lit': randomDiscard?.lit === index,
-                'hand-fan__slot--picked': randomDiscard?.landed && randomDiscard.lit === index,
-              }"
-              :data-card-id="slot.card.id" :style="slot.style"
-            >
-              <GamesPlayCard
-                :card="fanFace(slot.card)" :movable="canPlay && !randomDiscard"
-                @click.stop="openMenu(slot.card, $event); settleHandCard($event)"
-                @contextmenu.prevent.stop="openMenu(slot.card, $event); settleHandCard($event)"
-                @mouseenter="hover(slot.card)" @mouseleave="hover(null)" @dragstart="startDrag(slot.card, $event)"
-              />
-              <span
-                v-if="marks[slot.card.id] && !randomDiscard" class="hand-mark"
-                :title="`${nameOfKey(marks[slot.card.id]!)} marked this card`"
-              >{{ nameOfKey(marks[slot.card.id]!) }}</span>
-            </div>
+            <template v-for="(slot, index) in opening ? [] : fanSlots" :key="slot.key">
+              <div v-if="slot.gap" class="hand-fan__gap" :style="slot.style" aria-hidden="true" />
+              <div
+                v-else class="hand-fan__slot"
+                :class="{
+                  'hand-fan__slot--dragging': carrying.has(slot.card.id),
+                  'hand-fan__slot--lifted': slot.lifted,
+                  'hand-fan__slot--marked': Boolean(marks[slot.card.id]) && !randomDiscard,
+                  'hand-fan__slot--lit': randomDiscard?.lit === index,
+                  'hand-fan__slot--picked': randomDiscard?.landed && randomDiscard.lit === index,
+                }"
+                :data-card-id="slot.card.id" :style="slot.style"
+              >
+                <GamesPlayCard
+                  :card="fanFace(slot.card)" :movable="canPlay && !randomDiscard"
+                  @click.stop="openMenu(slot.card, $event); settleHandCard($event)"
+                  @contextmenu.prevent.stop="openMenu(slot.card, $event); settleHandCard($event)"
+                  @mouseenter="hover(slot.card)" @mouseleave="hover(null)" @dragstart="startDrag(slot.card, $event)"
+                />
+                <span
+                  v-if="marks[slot.card.id] && !randomDiscard" class="hand-mark"
+                  :title="`${nameOfKey(marks[slot.card.id]!)} marked this card`"
+                >{{ nameOfKey(marks[slot.card.id]!) }}</span>
+              </div>
+            </template>
             <p v-if="!hand.length" class="hand-fan__empty" @contextmenu.prevent.stop="openHandMenu">Your hand is empty</p>
             <p v-else-if="opening" class="hand-fan__empty">Opening hand</p>
           </div>
@@ -4666,8 +4908,10 @@ onBeforeUnmount(() => {
             <p>
               <GamesPlayPingIcon v-if="entry.ping" :kind="entry.ping" :title="entry.ping === 'all' ? 'With Ping all' : 'With Ping opponents'" />
               <strong
-                class="log-name" :class="{ 'log-list__on-turn': entry.kind === 'turn' && entry.by === entry.turn }"
-                :title="`Drag out for a log of only ${entry.by}`" @pointerdown="pressLogName(entry.name, $event)"
+                class="log-name" :class="{ 'log-list__on-turn': entry.kind === 'turn' && entry.by === entry.turn, 'log-name--more': entry.details?.length }"
+                :title="entry.details?.length ? `Click to ${logDetailsOpen.has(entry.id) ? 'hide' : 'show'} which cards; drag out for a log of only ${entry.by}` : `Drag out for a log of only ${entry.by}`"
+                :aria-expanded="entry.details?.length ? logDetailsOpen.has(entry.id) : undefined"
+                @pointerdown="pressLogName(entry.name, $event, entry.details?.length ? () => toggleLogDetails(entry.id) : undefined)"
               >{{ entry.by }}</strong>
               {{ ' ' }}<template v-for="(part, index) in entry.parts" :key="index">
                 <template v-if="typeof part === 'string' && entry.kind === 'turn'">
@@ -4683,10 +4927,6 @@ onBeforeUnmount(() => {
                 <span v-else class="log-card" @mouseenter="logCard = part" @mouseleave="logCard = undefined">{{ part.card }}</span>
               </template>
               <span v-if="entry.repeat > 1" class="log-list__repeat" :title="`${entry.repeat} times in a row`">×{{ entry.repeat }}</span>
-              <button
-                v-if="entry.details?.length" type="button" class="log-list__more" :aria-expanded="logDetailsOpen.has(entry.id)"
-                :title="logDetailsOpen.has(entry.id) ? 'Hide which cards' : 'Show which cards'" @click="toggleLogDetails(entry.id)"
-              >{{ logDetailsOpen.has(entry.id) ? 'hide' : 'show' }}</button>
             </p>
             <ul v-if="entry.details?.length && logDetailsOpen.has(entry.id)" class="log-list__details">
               <li v-for="(item, at) in entry.details" :key="at">
@@ -4700,6 +4940,35 @@ onBeforeUnmount(() => {
         </ol>
         <p v-if="!linesOf(win).length" class="pile-panel__order">{{ fullLog.length ? 'Nothing by these players yet' : 'Nothing has happened yet' }}</p>
       </aside>
+      </Teleport>
+
+      <!-- Chats dragged out of the chat window by their portrait or name, each in a window of its own. -->
+      <Teleport v-for="win in tableChats" :key="win.id" defer to=".board-log-layer" :disabled="win.lock?.on !== 'table'">
+        <UIChatWindow
+          :ref="chat => setChatPanel(win.id, chat)" :place="win.id" :chat-key="win.key" :chat-name="win.name"
+          class="table-chat" :class="{ 'table-chat--locked': win.lock, 'table-chat--table': win.lock?.on === 'table' }"
+          :style="win.lock?.on === 'table' ? { '--lock-x': `${win.lock.x}px`, '--lock-y': `${win.lock.y}px`, '--lock-scale': win.lock.scale } : {}"
+          :data-panel-locked="win.lock ? '' : undefined"
+          @close="closeTableChat(win)" @click.stop @pointerdown="logPress(win, $event)" @pointerup="measureLogOverTable(win.id)" @wheel="logWheel(win, $event)"
+        >
+          <template #channel>
+            <label v-if="!spectating" class="public-spectators" title="Any player can switch it, for everyone at the table">
+              <input type="checkbox" :checked="spectatorsWrite" :disabled="!connected" @change="setSpectatorsWrite"> Spectators may write
+            </label>
+          </template>
+          <template #tools>
+            <button
+              type="button" class="log-tool log-tool--icon" :class="{ 'log-tool--on': win.lock }" :aria-pressed="Boolean(win.lock)"
+              :aria-label="win.lock ? 'Unlock this chat window' : 'Lock this chat window'" :title="logLockTitle(win)"
+              @mouseenter="measureLogOverTable(win.id)" @click="toggleLogLock(win)"
+            >
+              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5">
+                <rect x="3" y="7" width="10" height="7" rx="1" />
+                <path :d="win.lock ? 'M5 7V5a3 3 0 0 1 6 0v2' : 'M5 7V5a3 3 0 0 1 5.8-1'" />
+              </svg>
+            </button>
+          </template>
+        </UIChatWindow>
       </Teleport>
 
       <form
@@ -4727,6 +4996,7 @@ onBeforeUnmount(() => {
             @input="fitNodeInput" @keydown.enter.exact.prevent="saveNode"
           />
         </label>
+        <p v-if="nodeForm.id" class="node-panel__hint">Drag the area's edges or corners on the table to resize it.</p>
         <button type="submit" class="tbtn--primary" :disabled="!canPlay">{{ nodeForm.id ? 'Save' : 'Create area' }}</button>
       </form>
 
@@ -5040,7 +5310,13 @@ onBeforeUnmount(() => {
     </template>
     <!-- In here, not in app.vue, so it stays under the table's popups. -->
     <ClientOnly>
-      <UIChatWindow place="table-chat" />
+      <UIChatWindow place="table-chat" pullable @pull="pullChat">
+        <template #channel>
+          <label v-if="!spectating" class="public-spectators" title="Any player can switch it, for everyone at the table">
+            <input type="checkbox" :checked="spectatorsWrite" :disabled="!connected" @change="setSpectatorsWrite"> Spectators may write
+          </label>
+        </template>
+      </UIChatWindow>
       <PlayersCardpoolContextMenu
         :open="Boolean(playerMenu.player)" :title="displayName(playerMenu.player)" :items="playerMenuItems"
         :x="playerMenu.x" :y="playerMenu.y" @select="selectPlayerMenu" @close="playerMenu.player = ''"
@@ -6043,12 +6319,13 @@ kbd {
   transform-origin: 0 0;
 }
 
-// Over everything else on the table: a log locked onto it lies here. Lets the pointer through.
+// Over everything else on the table, the seats' washes and name plates included (540, 560), but
+// under the highlight drop zone (600): a log or chat locked onto it lies here. Lets the pointer through.
 .board-log-layer {
   position: absolute;
   top: 0;
   left: 0;
-  z-index: 60;
+  z-index: 590;
   width: 0;
   height: 0;
   pointer-events: none;
@@ -6879,6 +7156,28 @@ kbd {
   &:is(:hover, :focus-within) > .table-card { transform: none; }
 }
 
+// Carried over your hand, the card leaves its old place (handInsert in the script) ...
+.hand-fan__slot--lifted { display: none; }
+
+// ... and a dashed golden card shows where in the fan it will land. It lies over its
+// neighbours, so the whole outline shows however tightly the hand is squeezed.
+.hand-fan__gap {
+  position: relative;
+  z-index: 30;
+  flex: 0 0 auto;
+  width: var(--card-w);
+  height: calc(var(--card-w) * 1.397);
+  margin-inline: calc(var(--card-w) * max(var(--overlap), var(--fit-overlap, 0)) * -0.5);
+  transform: translateY(calc(var(--card-w) * var(--drop))) rotate(var(--angle));
+  transform-origin: 50% 110%;
+  border: 2px dashed $color-accent;
+  border-radius: calc(var(--card-w) * 0.05);
+  background: rgba($color-accent, 0.1);
+  box-shadow: 0 0 16px rgba($color-accent, 0.35), inset 0 0 12px rgba($color-accent, 0.2);
+  // A drop on the slot itself counts as a drop on the hand.
+  pointer-events: auto;
+}
+
 // Right after a drag nothing counts as hovered until the pointer moves: a cancelled drag
 // would otherwise leave its card raised and enlarged.
 .commander-table--settling {
@@ -7560,6 +7859,38 @@ kbd {
   }
 }
 
+// In the public chat, under its head: whether spectators may write (any player switches it).
+.public-spectators {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 6px $spacing-3;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  color: $color-text-muted;
+  font-family: $font-family-ui;
+  font-size: 0.72rem;
+  cursor: pointer;
+
+  input { accent-color: $color-accent; }
+}
+
+// A chat in a window of its own (UIChatWindow), locked as a log is.
+.chat.table-chat--locked :deep(.chat__head) { cursor: default; }
+
+.chat.table-chat--table {
+  position: absolute;
+  top: var(--lock-y) !important;
+  right: auto !important;
+  bottom: auto !important;
+  left: var(--lock-x) !important;
+  transform: scale(var(--lock-scale, 1));
+  transform-origin: 0 0;
+  // On the table its glass cannot blur what lies beneath: opaque, so the seats do not show through.
+  background: linear-gradient(180deg, rgb(12, 11, 9), rgb(5, 5, 5));
+  pointer-events: auto;
+}
+
 .log-tools {
   display: flex;
   align-items: center;
@@ -7567,7 +7898,7 @@ kbd {
   min-width: 0;
 }
 
-.commander-table .log-panel header button.log-tool {
+.commander-table :is(.log-panel, .table-chat) header button.log-tool {
   min-height: 26px;
   height: 26px;
   max-width: 150px;
@@ -7727,23 +8058,12 @@ kbd {
     vertical-align: 1px;
   }
 
-  // Opens a line that counts cards out to name them.
-  .log-list__more {
-    margin-left: 6px;
-    padding: 0 6px;
-    border: 1px solid rgba($color-accent, 0.35);
-    border-radius: 999px;
-    background: transparent;
-    color: $color-accent-light;
-    font-family: $font-family-ui;
-    font-size: 0.68rem;
-    font-weight: $font-weight-semibold;
-    line-height: 1.4;
-    vertical-align: 1px;
+  // The name on a line that counts cards: underlined, and a click opens the line out to name them.
+  .log-name--more {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 2px;
     cursor: pointer;
-
-    &:hover,
-    &[aria-expanded='true'] { background: rgba($color-accent, 0.16); }
   }
 
   // The cards such a line counts, one to a row under it.
@@ -7864,6 +8184,13 @@ kbd {
     resize: none;
     line-height: 1.35;
   }
+}
+
+.node-panel__hint {
+  margin: 0;
+  color: $color-text-muted;
+  font-size: 0.72rem;
+  line-height: 1.35;
 }
 
 // Placed beside the Token button at the board's left edge by inline left/bottom.

@@ -272,6 +272,11 @@ export const STACK_STYLES = ['straight', 'fanned'] as const
 export type StackStyle = typeof STACK_STYLES[number]
 export const STACK_STYLE_LABELS: Record<StackStyle, string> = { straight: 'Straight down', fanned: 'Fanned out' }
 
+// After how many whole seconds without input the table's HUD fades (your view setting).
+export const HUD_FADE_DEFAULT_S = 3
+export const HUD_FADE_MIN_S = 1
+export const HUD_FADE_MAX_S = 60
+
 export const PLAYMAT_MAX_LENGTH = 500
 export const MAX_DIE_SIDES = 1000
 
@@ -404,7 +409,7 @@ export type TableAction =
   | { type: 'endStep', respond: boolean }
   | { type: 'area', x: number, y: number, w: number, h: number, text: string }
   | { type: 'areaText', id: string, text: string }
-  | { type: 'areaMove', id: string, x: number, y: number }
+  | { type: 'areaMove', id: string, x: number, y: number, w?: number, h?: number }
   | { type: 'areaDelete', id: string }
   // Your creatures on the battlefield attack another player; attackClear takes those given, or
   // all of yours, out of combat again.
@@ -450,6 +455,23 @@ export type PlayEvent =
   | { type: 'notice', message: string }
   | { type: 'cursor', player: string, spot: CursorSpot | null, drag?: CursorDrag }
   | TableEmote
+  | { type: 'tableChat', message: TableChatMessage }
+  // Whether spectators may write in the public chat: on joining the table (with the messages so
+  // far) and whenever a player changes it.
+  | { type: 'tableChatState', spectators: boolean, messages?: TableChatMessage[] }
+
+// ── The table's public chat ─────────────────────────────────────────────────
+// Everyone at the table reads it. The players write in it, and the spectators too once any player
+// lets them (off at first). It passes through the table's server, which keeps it in memory only,
+// while the table is open: it is never saved with the game.
+export const TABLE_CHAT_LENGTH = 500
+// by, name: the writer's key and internal name. system: not written but a notice, "<name> <text>"
+// (who let spectators write).
+export type TableChatMessage = { id: string, at: number, by: string, name: string, text: string, spectator?: true, system?: true }
+// The public chat's text as it is sent; empty when there is nothing to send.
+export function normalizeTableChat(value: unknown) {
+  return typeof value === 'string' ? value.replace(/\r\n?/g, '\n').trim().slice(0, TABLE_CHAT_LENGTH) : ''
+}
 
 // ── Live cursors ────────────────────────────────────────────────────────────
 // Every player lays the seats out differently and has their own zoom, so a cursor travels
@@ -571,6 +593,18 @@ export function isLandCard(card: Pick<TableCard, 'name' | 'typeLine' | 'faceDown
   const faces = card.typeLine.split(' // ')
   const face = (card.transformed ? faces[1] : undefined) ?? faces[0]!
   return /\bLand\b/.test(face) && !/\bCreature\b/.test(face)
+}
+
+// Whether a land always enters tapped, by its rules text: "This land enters tapped." Lands that
+// enter tapped only sometimes ("…unless you control…", "If you don't, it enters tapped") are
+// left for their player to tap.
+export function entersTapped(card: Pick<TableCard, 'name' | 'typeLine' | 'text' | 'faceDown' | 'transformed'>) {
+  if (!card.text || !isLandCard(card)) return false
+  return card.text.split(/[.\n]/).some((sentence) => {
+    const line = sentence.trim().toLowerCase()
+    return /^[^,;]*\benters (?:the battlefield )?tapped$/.test(line)
+      && !/\b(?:if|unless|may|when|whenever|lands|creatures|permanents)\b/.test(line)
+  })
 }
 
 // Whether a card is a basic land: its type line says so, or, without one, its name does.

@@ -1,7 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto'
 import {
   AREA_TEXT_MAX, END_STEP_MS, LIBRARY_TOP, LINE_COLORS, LINE_WIDTHS, MAX_AREAS, MAX_DIE_SIDES, MAX_LINES, MAX_LINES_POINTS, MAX_LINE_PIECES, MAX_LINE_POINTS,
-  PLAY_ZONES, STACK_EDITS, TURN_TIMER_MINUTES, canEdit, canHandle, isBasicLandCard, isLandCard, scryfallImage,
+  PLAY_ZONES, STACK_EDITS, TURN_TIMER_MINUTES, canEdit, canHandle, entersTapped, isBasicLandCard, isLandCard, scryfallImage,
   type EndStep, type FinishVote, type LiveTable, type LogPart, type PlayPlacement, type PlayZone, type RestartVote, type TableArea, type TableCard, type TableLine,
   type TableEvent, type TableLogEntry, type TablePlayer, type TableSleeve, type TableView, type RingEvent, type FetchedBasic,
   PT_VALUE, MANA_TYPES, MAX_EXTRA_MANA,
@@ -981,6 +981,9 @@ function moveCard(table: PlayTable, actor: Seat, card: LiveCard, action: Record<
     }
   }
   if (!staysOnField) enterWithLoyalty(card)
+  // A land that always enters tapped comes in tapped, with no mana beside the portrait: it was
+  // not tapped for mana. Not one held up and put back, which lies as it did before.
+  if (zone === 'battlefield' && !staysOnField && shownFrom?.zone !== 'battlefield' && entersTapped(card)) card.tapped = true
   // Back on a battlefield from being held up: tapped and turned as it was, with its counters.
   if (shownFrom?.zone === 'battlefield' && zone === 'battlefield') {
     card.tapped = shownFrom.tapped
@@ -1574,11 +1577,18 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
         if (typeof action.text !== 'string') return false
         area.text = action.text.trim().slice(0, AREA_TEXT_MAX)
       } else {
-        const x = percent(action.x, 100 - area.w)
-        const y = percent(action.y, 100 - area.h)
+        // A new size too, when an edge was dragged: at least 2% each way, and inside the play area.
+        const resized = action.w !== undefined || action.h !== undefined
+        const w = resized ? percent(action.w, 100) : area.w
+        const h = resized ? percent(action.h, 100) : area.h
+        if (w === undefined || h === undefined || w < 2 || h < 2) return false
+        const x = percent(action.x, 100 - w)
+        const y = percent(action.y, 100 - h)
         if (x === undefined || y === undefined) return false
         area.x = x
         area.y = y
+        area.w = w
+        area.h = h
       }
       return true
     }

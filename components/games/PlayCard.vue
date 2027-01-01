@@ -454,14 +454,28 @@ function noteTitle(event: PointerEvent) {
   line-clamp: 3;
 }
 
+// +1/+1: a gold chip raised off the card: lit top edge, a darker ledge under it and a drop shadow.
 .table-card__counters .table-card__pt--up {
-  background: rgba(#1d4a35, 0.95);
-  border-color: rgba($color-secondary, 0.75);
+  position: relative;
+  background: linear-gradient(180deg, #fff09a 0%, #f7cf2a 45%, #dca906 100%);
+  border-color: #6e5000;
+  border-radius: 2px;
+  color: #0b0a08;
+  font-weight: $font-weight-bold;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.75),
+    inset 0 -1px 0 rgba(120, 80, 0, 0.55),
+    0 2px 0 #6e5000,
+    0 4px 7px rgba(0, 0, 0, 0.8);
+  transform: translateY(-1px);
 }
 
+// -1/-1: purple with white numbers.
 .table-card__counters .table-card__pt--down {
-  background: rgba(#3a1414, 0.95);
-  border-color: rgba($color-primary-light, 0.8);
+  background: rgba(#5b2a8c, 0.96);
+  border-color: rgba(#c9a2f0, 0.8);
+  color: #fff;
 }
 
 // Base power and toughness set at the table, over the printed box in the card's lower right
@@ -691,5 +705,18 @@ function noteTitle(event: PointerEvent) {
 .table-card--turned .table-card__counters {
   inset: 2px 2px auto;
   transform: rotate(180deg);
+}
+
+// The counters are turned upside down there, so the gold chip's light and ledge are flipped back
+// to keep it lit from above and raised towards the viewer.
+.table-card--turned .table-card__counters .table-card__pt--up {
+  background: linear-gradient(0deg, #fff09a 0%, #f7cf2a 45%, #dca906 100%);
+  text-shadow: 0 -1px 0 rgba(255, 255, 255, 0.45);
+  box-shadow:
+    inset 0 -1px 0 rgba(255, 255, 255, 0.75),
+    inset 0 1px 0 rgba(120, 80, 0, 0.55),
+    0 -2px 0 #6e5000,
+    0 -4px 7px rgba(0, 0, 0, 0.8);
+  transform: translateY(1px);
 }
 </style>

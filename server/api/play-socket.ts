@@ -2,7 +2,10 @@ import { voiceVisibility } from '../discord/visibility'
 import { randomUUID } from 'node:crypto'
 import type { Peer } from 'crossws'
 import { normalizeDeckIdentityKey } from '../../utils/deckLinks'
-import { MAX_RECORDED_PLAYERS, MIN_RECORDED_PLAYERS, OPEN_LOBBY_SIZE, normalizeCursor, normalizeEmote, normalizePlaymat, normalizeSleeve, type LiveTable, type LobbyPod, type PlayEvent, type PlayPresence, type PodMember, type PodPick } from '../../utils/play'
+import {
+  MAX_RECORDED_PLAYERS, MIN_RECORDED_PLAYERS, OPEN_LOBBY_SIZE, normalizeCursor, normalizeEmote, normalizePlaymat, normalizeSleeve, normalizeTableChat,
+  type LiveTable, type LobbyPod, type PlayEvent, type PlayPresence, type PodMember, type PodPick, type TableChatMessage,
+} from '../../utils/play'
 import { importPlayDecks } from '../utils/playDecks'
 import { lookupTokenFace } from '../utils/playTokens'
 import {
@@ -41,7 +44,7 @@ import {
   listPlayCheckpoints, loadPlayCheckpoint, recordFinishedPlayTable, savedPlaySummary, savePlayCheckpoint, validatePlacements,
 } from '../utils/runningGameStates'
 
-type PlayPeer = PlayPresence & { peer: Peer, active: boolean, seenAt: number, table?: string, spectator?: boolean, admin: boolean, cursorAt?: number, cursorCount?: number, cursorShown?: boolean, cursorDragging?: boolean, emotedAt?: number[], tableVisible?: boolean }
+type PlayPeer = PlayPresence & { peer: Peer, active: boolean, seenAt: number, table?: string, spectator?: boolean, admin: boolean, cursorAt?: number, cursorCount?: number, cursorShown?: boolean, cursorDragging?: boolean, emotedAt?: number[], chattedAt?: number[], tableVisible?: boolean }
 type Pod = {
   id: string
   host: string
@@ -80,6 +83,13 @@ const CURSOR_BUDGET = 40
 // Emotes are for a word in passing, not a stream: past this many in the window the rest are dropped.
 const EMOTE_BUDGET = 6
 const EMOTE_WINDOW = 10_000
+// The public chat of each table (utils/play TableChatMessage), the newest messages, and the tables
+// whose spectators may write in it. In memory only: gone with the table, or when the server restarts.
+const tableChats = new Map<string, TableChatMessage[]>()
+const spectatorChats = new Set<string>()
+const TABLE_CHAT_KEPT = 200
+const CHAT_BUDGET = 8
+const CHAT_WINDOW = 10_000
 // Actions that change who is playing or reset the game: each is saved to MongoDB before anyone sees it.
 const CHECKPOINTED = new Set(['pass', 'concede', 'unconcede', 'restart', 'restartVote'])
 let lastPresence = ''
@@ -252,6 +262,7 @@ function prune() {
   for (const [id, table] of tables) {
     if (now - table.updatedAt <= TABLE_TTL || pendingWrites.has(id) || audienceOf(table).online.size) continue
     tables.delete(id)
+    forgetTableChat(id)
     for (const player of table.players) {
       if (recentTable.get(player.key) === id) recentTable.delete(player.key)
     }
@@ -313,6 +324,51 @@ function relayEmote(state: PlayPeer, table: PlayTable, payload: Record<string, u
   }
 }
 
+function sendToTable(id: string, event: PlayEvent) {
+  for (const other of peers.values()) {
+    if (other.table === id) send(other.peer, event)
+  }
+}
+
+function postTableChat(id: string, message: TableChatMessage) {
+  const kept = tableChats.get(id) ?? []
+  kept.push(message)
+  if (kept.length > TABLE_CHAT_KEPT) kept.splice(0, kept.length - TABLE_CHAT_KEPT)
+  tableChats.set(id, kept)
+  sendToTable(id, { type: 'tableChat', message })
+}
+
+// A message in the public chat, from a player, or from a spectator while a player lets them.
+function writeTableChat(state: PlayPeer, table: PlayTable, value: unknown) {
+  if (state.spectator && !spectatorChats.has(table.id)) return send(state.peer, { type: 'error', message: 'Spectators cannot write in the public chat now.' })
+  const text = normalizeTableChat(value)
+  if (!text) return
+  const now = Date.now()
+  const recent = (state.chattedAt ?? []).filter(at => now - at < CHAT_WINDOW)
+  state.chattedAt = recent
+  if (recent.length >= CHAT_BUDGET) return send(state.peer, { type: 'error', message: 'Too many messages at once. Wait a moment.' })
+  recent.push(now)
+  postTableChat(table.id, { id: randomUUID(), at: now, by: state.key, name: state.name, text, ...(state.spectator ? { spectator: true as const } : {}) })
+}
+
+// Any player lets the spectators write in the public chat, or stops them; the chat says who.
+function setSpectatorChat(state: PlayPeer, table: PlayTable, on: unknown) {
+  if (state.spectator) return send(state.peer, { type: 'error', message: 'Only the players can let spectators write.' })
+  if (typeof on !== 'boolean' || spectatorChats.has(table.id) === on) return
+  if (on) spectatorChats.add(table.id)
+  else spectatorChats.delete(table.id)
+  sendToTable(table.id, { type: 'tableChatState', spectators: on })
+  postTableChat(table.id, {
+    id: randomUUID(), at: Date.now(), by: state.key, name: state.name, system: true,
+    text: on ? 'let the spectators write here' : 'stopped the spectators writing here',
+  })
+}
+
+function forgetTableChat(id: string) {
+  tableChats.delete(id)
+  spectatorChats.delete(id)
+}
+
 function hideCursor(state: PlayPeer) {
   if (!state.cursorShown || !state.table) return
   state.cursorShown = false
@@ -353,6 +409,7 @@ function closeTable(id: string, event: PlayEvent) {
   forgetFieldSizes(id)
   forgetBreaks(id)
   forgetCommanderTrips(id)
+  forgetTableChat(id)
   tables.delete(id)
   checkpoints.delete(id)
   for (const [key, recent] of recentTable) {
@@ -885,6 +942,7 @@ async function admit(peer: Peer) {
     if (spectator) noteSpectatorJoined(room.id, key, name)
     // Everyone at the table sees who came back or who is watching now.
     broadcastTable(room)
+    send(peer, { type: 'tableChatState', spectators: spectatorChats.has(room.id), messages: tableChats.get(room.id) ?? [] })
     publishPresence()
   } else {
     publishPresence(state)
@@ -941,6 +999,12 @@ export default defineWebSocketHandler({
       const room = state.table ? tables.get(state.table) : undefined
       if (room) relayEmote(state, room, payload)
       return
+    }
+    // The public chat: spectators write in it too, once a player lets them.
+    if (payload.type === 'tableChat' || payload.type === 'tableChatSpectators') {
+      const room = state.table ? tables.get(state.table) : undefined
+      if (!room) return
+      return payload.type === 'tableChat' ? writeTableChat(state, room, payload.text) : setSpectatorChat(state, room, payload.on)
     }
     prune()
     if (!state.table) return await handlePod(state, payload)

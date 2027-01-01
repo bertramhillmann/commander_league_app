@@ -19,6 +19,8 @@ const { displayName } = usePlayerNames()
 
 const props = defineProps<{
   game: ProcessedGame | null
+  /** Leaves out the date/id header, for a container that already shows it. */
+  hideHeader?: boolean
 }>()
 
 const { games, players, gameRecords } = useLeagueState()
@@ -359,7 +361,7 @@ function lPointsExplanation(who: string, record: PlayerGameRecord): RatingExplan
 <template>
   <section class="game-rating-analysis">
     <template v-if="game">
-      <header class="game-rating-analysis__header">
+      <header v-if="!hideHeader" class="game-rating-analysis__header">
         <span class="game-rating-analysis__eyebrow">Rating impact</span>
         <strong class="game-rating-analysis__date">{{ new Date(game.date).toLocaleDateString('de-DE') }}</strong>
         <span class="game-rating-analysis__id">{{ game.gameId }}</span>
@@ -470,6 +472,9 @@ function lPointsExplanation(who: string, record: PlayerGameRecord): RatingExplan
 
 .game-rating-analysis__players {
   display: grid;
+  // One column in a narrow panel, two side by side in the wide side drawer.
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
+  align-items: start;
   gap: $spacing-3;
 }
 
