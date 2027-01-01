@@ -2,7 +2,7 @@ import { randomInt, randomUUID } from 'node:crypto'
 import {
   AREA_TEXT_MAX, END_STEP_MS, LIBRARY_TOP, MAX_AREAS, MAX_DIE_SIDES, PLAY_ZONES, TURN_TIMER_MINUTES, canHandle, isBasicLandCard, scryfallImage,
   type EndStep, type FinishVote, type LiveTable, type LogPart, type PlayPlacement, type PlayZone, type RestartVote, type TableArea, type TableCard,
-  type TableEvent, type TableLogEntry, type TablePlayer, type TableSleeve, type TableView, type RingEvent,
+  type TableEvent, type TableLogEntry, type TablePlayer, type TableSleeve, type TableView, type RingEvent, type FetchedBasic,
   PT_VALUE,
 } from '../../utils/play'
 import { commanderIdentityName } from '../../utils/deckLinks'
@@ -120,6 +120,8 @@ export type PlayTable = {
   ringEvent?: RingEvent & { at: number }
   // THERE IS NO COW LEVEL (server/utils/cowLevel): no unlock is noted or handed out at this table.
   noUnlocks?: true
+  // The latest basic land searched into a hand, shown to everyone for a moment. In memory only.
+  fetched?: FetchedBasic & { at: number }
 }
 type HandReveal = { by: string, to: string, cards: string[] }
 
@@ -462,13 +464,15 @@ function shuffleLibrary(seat: Seat) {
 // The basic lands in a library by name, in the usual colour order, snow-covered ones after.
 const BASIC_ORDER = ['plains', 'island', 'swamp', 'mountain', 'forest', 'wastes']
 function basicsIn(library: LiveCard[]) {
-  const found = new Map<string, { name: string, count: number }>()
+  const found = new Map<string, { name: string, count: number, image?: string }>()
   for (const card of library) {
     if (!isBasicLandCard(card)) continue
     const key = card.name.toLowerCase()
     const entry = found.get(key)
-    if (entry) entry.count++
-    else found.set(key, { name: card.name, count: 1 })
+    if (entry) {
+      entry.count++
+      entry.image ??= card.image
+    } else found.set(key, { name: card.name, count: 1, ...(card.image ? { image: card.image } : {}) })
   }
   const rank = (key: string) => {
     const index = BASIC_ORDER.indexOf(key.replace(/^snow-covered /, ''))
@@ -698,6 +702,7 @@ export function viewPlayTable(
     })),
     areas: table.areas ?? [],
     ...(viewRingEvent(table) ? { ringEvent: viewRingEvent(table) } : {}),
+    ...(viewFetched(table) ? { fetched: viewFetched(table) } : {}),
     ...(table.restartVote ? { restartVote: table.restartVote } : {}),
     ...(table.finishVote ? { finishVote: table.finishVote } : {}),
     ...(table.endStep ? { endStep: viewEndStep(table.endStep) } : {}),
@@ -709,6 +714,15 @@ export function viewPlayTable(
     ...(Object.keys(marks).length ? { marks } : {}),
     ...(table.turnTimer && table.turnClock ? { turnTimer: { minutes: table.turnTimer, elapsedMs: Math.max(0, Date.now() - table.turnClock.at) } } : {}),
   }
+}
+
+// A fetched basic stays in the view a little while, long enough to reach everyone with the move.
+const FETCHED_SHOWN_MS = 10_000
+function viewFetched(table: PlayTable, now = Date.now()): FetchedBasic | undefined {
+  const fetched = table.fetched
+  if (!fetched || now - fetched.at >= FETCHED_SHOWN_MS) return undefined
+  const { at: _at, ...view } = fetched
+  return view
 }
 
 // ── Turn clock ──────────────────────────────────────────────────────────────
@@ -1008,6 +1022,8 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
       if (!card || !moveCard(table, seat, card, { zone }, false, true)) return false
       seat.searching = false
       shuffleLibrary(seat)
+      // Into a hand it would vanish from sight: everyone sees it on its way there.
+      if (zone === 'hand') table.fetched = { id: randomUUID(), by: seat.key, card: card.id, name: card.name, ...(card.image ? { image: card.image } : {}), at: Date.now() }
       addLog(table, seat, ['searched their library for ', cardPart(card), `, put it ${zone === 'hand' ? 'into their hand' : 'onto the battlefield'} and shuffled`])
       return true
     }

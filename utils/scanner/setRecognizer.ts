@@ -85,6 +85,9 @@ interface StoredSet {
 }
 
 const INDEX_URL = '/scanner/sets'
+// Codes Windows keeps for devices (Conflux is "con") are stored with an underscore: no file can
+// have such a name there (scripts/cardIndexData.mjs, indexFileStem).
+const indexFileStem = (code: string) => /^(?:con|prn|aux|nul|com\d|lpt\d)$/i.test(code) ? `${code}_` : code
 /** The guide is looked at this wide, with this much of the picture around it (a share of its width). */
 const GUIDE_WIDTH = 200
 const GUIDE_MARGIN = 0.14
@@ -113,8 +116,8 @@ async function loadSet(code: string): Promise<StoredSet | null> {
   if (usable?.hash === listed.hash) return usable
 
   const [file, bytes] = await Promise.all([
-    $fetch<SetFile>(`${INDEX_URL}/${code}.json`, { query: { v: listed.hash } }),
-    $fetch<ArrayBuffer>(`${INDEX_URL}/${code}.bin`, { query: { v: listed.hash }, responseType: 'arrayBuffer' }),
+    $fetch<SetFile>(`${INDEX_URL}/${indexFileStem(code)}.json`, { query: { v: listed.hash } }),
+    $fetch<ArrayBuffer>(`${INDEX_URL}/${indexFileStem(code)}.bin`, { query: { v: listed.hash }, responseType: 'arrayBuffer' }),
   ])
   if (file.version !== INDEX_VERSION || bytes.byteLength !== file.pictures.length * ENTRY_SIZE) {
     throw new Error(`The picture index of ${code} does not fit its card list`)

@@ -157,6 +157,678 @@
    "cards": 415,
    "pictures": 469,
    "hash": "830d60cf890e"
+  },
+  "woe": {
+   "name": "Wilds of Eldraine",
+   "cards": 484,
+   "pictures": 484,
+   "hash": "8b735992e832"
+  },
+  "mom": {
+   "name": "March of the Machine",
+   "cards": 647,
+   "pictures": 723,
+   "hash": "80a4d416ee22"
+  },
+  "one": {
+   "name": "Phyrexia: All Will Be One",
+   "cards": 479,
+   "pictures": 479,
+   "hash": "35a96194ff8f"
+  },
+  "bro": {
+   "name": "The Brothers' War",
+   "cards": 576,
+   "pictures": 576,
+   "hash": "9258cfd69b16"
+  },
+  "dmu": {
+   "name": "Dominaria United",
+   "cards": 436,
+   "pictures": 436,
+   "hash": "52cd93e2946a"
+  },
+  "vow": {
+   "name": "Innistrad: Crimson Vow",
+   "cards": 412,
+   "pictures": 487,
+   "hash": "fc5fb8263aea"
+  },
+  "afr": {
+   "name": "Adventures in the Forgotten Realms",
+   "cards": 402,
+   "pictures": 402,
+   "hash": "66962a08c7ad"
+  },
+  "stx": {
+   "name": "Strixhaven: School of Mages",
+   "cards": 509,
+   "pictures": 541,
+   "hash": "4452ca875e46"
+  },
+  "znr": {
+   "name": "Zendikar Rising",
+   "cards": 422,
+   "pictures": 475,
+   "hash": "b4d491f99625"
+  },
+  "m21": {
+   "name": "Core Set 2021",
+   "cards": 397,
+   "pictures": 397,
+   "hash": "fc4e7a3c850e"
+  },
+  "m20": {
+   "name": "Core Set 2020",
+   "cards": 345,
+   "pictures": 345,
+   "hash": "a5bd4e13337d"
+  },
+  "war": {
+   "name": "War of the Spark",
+   "cards": 311,
+   "pictures": 311,
+   "hash": "8a24e5eb5b56"
+  },
+  "rna": {
+   "name": "Ravnica Allegiance",
+   "cards": 273,
+   "pictures": 273,
+   "hash": "9f26845d888f"
+  },
+  "grn": {
+   "name": "Guilds of Ravnica",
+   "cards": 273,
+   "pictures": 273,
+   "hash": "ca56952a9da1"
+  },
+  "m19": {
+   "name": "Core Set 2019",
+   "cards": 314,
+   "pictures": 315,
+   "hash": "587154a5a217"
+  },
+  "dom": {
+   "name": "Dominaria",
+   "cards": 280,
+   "pictures": 280,
+   "hash": "b17254327857"
+  },
+  "rix": {
+   "name": "Rivals of Ixalan",
+   "cards": 205,
+   "pictures": 212,
+   "hash": "a8c389f98861"
+  },
+  "xln": {
+   "name": "Ixalan",
+   "cards": 289,
+   "pictures": 299,
+   "hash": "867f21d28e87"
+  },
+  "hou": {
+   "name": "Hour of Devastation",
+   "cards": 209,
+   "pictures": 209,
+   "hash": "3648dd7449f5"
+  },
+  "akh": {
+   "name": "Amonkhet",
+   "cards": 341,
+   "pictures": 341,
+   "hash": "126c0c32e0b4"
+  },
+  "aer": {
+   "name": "Aether Revolt",
+   "cards": 197,
+   "pictures": 197,
+   "hash": "cf49845af1cf"
+  },
+  "kld": {
+   "name": "Kaladesh",
+   "cards": 332,
+   "pictures": 332,
+   "hash": "1a6788755f4b"
+  },
+  "emn": {
+   "name": "Eldritch Moon",
+   "cards": 208,
+   "pictures": 223,
+   "hash": "adabce6bcbe9"
+  },
+  "soi": {
+   "name": "Shadows over Innistrad",
+   "cards": 302,
+   "pictures": 335,
+   "hash": "0cfb1b1ec1ed"
+  },
+  "ogw": {
+   "name": "Oath of the Gatewatch",
+   "cards": 187,
+   "pictures": 187,
+   "hash": "a64f919bd8a9"
+  },
+  "bfz": {
+   "name": "Battle for Zendikar",
+   "cards": 344,
+   "pictures": 344,
+   "hash": "1fdfd2c93a6c"
+  },
+  "ori": {
+   "name": "Magic Origins",
+   "cards": 288,
+   "pictures": 293,
+   "hash": "20b3c1ff7355"
+  },
+  "dtk": {
+   "name": "Dragons of Tarkir",
+   "cards": 264,
+   "pictures": 264,
+   "hash": "647dbb086889"
+  },
+  "frf": {
+   "name": "Fate Reforged",
+   "cards": 191,
+   "pictures": 191,
+   "hash": "8047e535d0de"
+  },
+  "ktk": {
+   "name": "Khans of Tarkir",
+   "cards": 293,
+   "pictures": 293,
+   "hash": "78bc5bc107af"
+  },
+  "m15": {
+   "name": "Magic 2015",
+   "cards": 284,
+   "pictures": 284,
+   "hash": "d8513d761946"
+  },
+  "jou": {
+   "name": "Journey into Nyx",
+   "cards": 165,
+   "pictures": 165,
+   "hash": "c73bc157fd55"
+  },
+  "bng": {
+   "name": "Born of the Gods",
+   "cards": 165,
+   "pictures": 165,
+   "hash": "2118fa1e4b15"
+  },
+  "ths": {
+   "name": "Theros",
+   "cards": 249,
+   "pictures": 249,
+   "hash": "a59d6e84797a"
+  },
+  "m14": {
+   "name": "Magic 2014",
+   "cards": 249,
+   "pictures": 249,
+   "hash": "cb1b7254e29f"
+  },
+  "dgm": {
+   "name": "Dragon's Maze",
+   "cards": 156,
+   "pictures": 156,
+   "hash": "33fe68b2b83a"
+  },
+  "gtc": {
+   "name": "Gatecrash",
+   "cards": 249,
+   "pictures": 249,
+   "hash": "51a1cb471f29"
+  },
+  "rtr": {
+   "name": "Return to Ravnica",
+   "cards": 274,
+   "pictures": 274,
+   "hash": "392da545efb2"
+  },
+  "m13": {
+   "name": "Magic 2013",
+   "cards": 249,
+   "pictures": 249,
+   "hash": "a7aca42759a5"
+  },
+  "avr": {
+   "name": "Avacyn Restored",
+   "cards": 244,
+   "pictures": 244,
+   "hash": "cb0c6a0e923c"
+  },
+  "dka": {
+   "name": "Dark Ascension",
+   "cards": 158,
+   "pictures": 171,
+   "hash": "8a3eb5266826"
+  },
+  "isd": {
+   "name": "Innistrad",
+   "cards": 264,
+   "pictures": 284,
+   "hash": "82e165780fc8"
+  },
+  "m12": {
+   "name": "Magic 2012",
+   "cards": 249,
+   "pictures": 249,
+   "hash": "7430adf2185e"
+  },
+  "nph": {
+   "name": "New Phyrexia",
+   "cards": 175,
+   "pictures": 175,
+   "hash": "15ae8505e680"
+  },
+  "mbs": {
+   "name": "Mirrodin Besieged",
+   "cards": 155,
+   "pictures": 155,
+   "hash": "5212c1794a7e"
+  },
+  "som": {
+   "name": "Scars of Mirrodin",
+   "cards": 249,
+   "pictures": 249,
+   "hash": "af7702cc40eb"
+  },
+  "m11": {
+   "name": "Magic 2011",
+   "cards": 249,
+   "pictures": 249,
+   "hash": "e5fdb23ed97b"
+  },
+  "roe": {
+   "name": "Rise of the Eldrazi",
+   "cards": 248,
+   "pictures": 248,
+   "hash": "e7d5c4f858f1"
+  },
+  "wwk": {
+   "name": "Worldwake",
+   "cards": 145,
+   "pictures": 145,
+   "hash": "34aed3d6c96d"
+  },
+  "zen": {
+   "name": "Zendikar",
+   "cards": 269,
+   "pictures": 269,
+   "hash": "ba8c350eab4e"
+  },
+  "m10": {
+   "name": "Magic 2010",
+   "cards": 249,
+   "pictures": 249,
+   "hash": "f9fa3b192374"
+  },
+  "arb": {
+   "name": "Alara Reborn",
+   "cards": 145,
+   "pictures": 145,
+   "hash": "b62eaf01db8c"
+  },
+  "con": {
+   "name": "Conflux",
+   "cards": 145,
+   "pictures": 145,
+   "hash": "558ee8712c1d"
+  },
+  "ala": {
+   "name": "Shards of Alara",
+   "cards": 250,
+   "pictures": 250,
+   "hash": "d6a55bdaadc9"
+  },
+  "eve": {
+   "name": "Eventide",
+   "cards": 180,
+   "pictures": 180,
+   "hash": "0735f234600a"
+  },
+  "shm": {
+   "name": "Shadowmoor",
+   "cards": 302,
+   "pictures": 302,
+   "hash": "203e82e1bc62"
+  },
+  "mor": {
+   "name": "Morningtide",
+   "cards": 150,
+   "pictures": 150,
+   "hash": "95b6b4706c6a"
+  },
+  "lrw": {
+   "name": "Lorwyn",
+   "cards": 301,
+   "pictures": 301,
+   "hash": "28e469aaa732"
+  },
+  "10e": {
+   "name": "Tenth Edition",
+   "cards": 510,
+   "pictures": 510,
+   "hash": "6e8032ba43c9"
+  },
+  "fut": {
+   "name": "Future Sight",
+   "cards": 180,
+   "pictures": 180,
+   "hash": "ddb4e5b9d5dd"
+  },
+  "plc": {
+   "name": "Planar Chaos",
+   "cards": 165,
+   "pictures": 165,
+   "hash": "26e83c4f542e"
+  },
+  "tsp": {
+   "name": "Time Spiral",
+   "cards": 422,
+   "pictures": 422,
+   "hash": "4a44e1c2a0e3"
+  },
+  "tsb": {
+   "name": "Time Spiral Timeshifted",
+   "cards": 121,
+   "pictures": 121,
+   "hash": "7c4908de7139"
+  },
+  "csp": {
+   "name": "Coldsnap",
+   "cards": 155,
+   "pictures": 155,
+   "hash": "0600196594f3"
+  },
+  "dis": {
+   "name": "Dissension",
+   "cards": 180,
+   "pictures": 180,
+   "hash": "3aa48b529586"
+  },
+  "gpt": {
+   "name": "Guildpact",
+   "cards": 167,
+   "pictures": 167,
+   "hash": "7485e5a35a29"
+  },
+  "rav": {
+   "name": "Ravnica: City of Guilds",
+   "cards": 306,
+   "pictures": 306,
+   "hash": "9f053058e775"
+  },
+  "9ed": {
+   "name": "Ninth Edition",
+   "cards": 710,
+   "pictures": 710,
+   "hash": "c0f635ab34d8"
+  },
+  "sok": {
+   "name": "Saviors of Kamigawa",
+   "cards": 165,
+   "pictures": 165,
+   "hash": "79c5ae447387"
+  },
+  "bok": {
+   "name": "Betrayers of Kamigawa",
+   "cards": 165,
+   "pictures": 165,
+   "hash": "584860108fe3"
+  },
+  "chk": {
+   "name": "Champions of Kamigawa",
+   "cards": 307,
+   "pictures": 307,
+   "hash": "01f960c2f5bb"
+  },
+  "5dn": {
+   "name": "Fifth Dawn",
+   "cards": 165,
+   "pictures": 165,
+   "hash": "981a8f21f053"
+  },
+  "dst": {
+   "name": "Darksteel",
+   "cards": 165,
+   "pictures": 165,
+   "hash": "445670d3d6c2"
+  },
+  "mrd": {
+   "name": "Mirrodin",
+   "cards": 306,
+   "pictures": 306,
+   "hash": "39abcf347da7"
+  },
+  "8ed": {
+   "name": "Eighth Edition",
+   "cards": 711,
+   "pictures": 711,
+   "hash": "5e9ff7bf2edf"
+  },
+  "scg": {
+   "name": "Scourge",
+   "cards": 143,
+   "pictures": 143,
+   "hash": "bfacc560ef84"
+  },
+  "lgn": {
+   "name": "Legions",
+   "cards": 145,
+   "pictures": 145,
+   "hash": "0b8e0a74402c"
+  },
+  "ons": {
+   "name": "Onslaught",
+   "cards": 351,
+   "pictures": 351,
+   "hash": "12e8038536b3"
+  },
+  "jud": {
+   "name": "Judgment",
+   "cards": 143,
+   "pictures": 143,
+   "hash": "4203fa173636"
+  },
+  "tor": {
+   "name": "Torment",
+   "cards": 143,
+   "pictures": 143,
+   "hash": "ba718e242c46"
+  },
+  "ody": {
+   "name": "Odyssey",
+   "cards": 353,
+   "pictures": 353,
+   "hash": "2e0d3d2d49d1"
+  },
+  "apc": {
+   "name": "Apocalypse",
+   "cards": 143,
+   "pictures": 143,
+   "hash": "3fb01d669250"
+  },
+  "7ed": {
+   "name": "Seventh Edition",
+   "cards": 708,
+   "pictures": 708,
+   "hash": "895f4c724b69"
+  },
+  "pls": {
+   "name": "Planeshift",
+   "cards": 146,
+   "pictures": 146,
+   "hash": "06a15d4c4138"
+  },
+  "inv": {
+   "name": "Invasion",
+   "cards": 354,
+   "pictures": 354,
+   "hash": "35123828c12b"
+  },
+  "pcy": {
+   "name": "Prophecy",
+   "cards": 144,
+   "pictures": 144,
+   "hash": "f75020ba759a"
+  },
+  "nem": {
+   "name": "Nemesis",
+   "cards": 143,
+   "pictures": 143,
+   "hash": "442623854572"
+  },
+  "mmq": {
+   "name": "Mercadian Masques",
+   "cards": 350,
+   "pictures": 350,
+   "hash": "d0d56b1d285f"
+  },
+  "uds": {
+   "name": "Urza's Destiny",
+   "cards": 143,
+   "pictures": 143,
+   "hash": "5af2c9f0fd7b"
+  },
+  "6ed": {
+   "name": "Classic Sixth Edition",
+   "cards": 351,
+   "pictures": 351,
+   "hash": "5a11814c34bc"
+  },
+  "ulg": {
+   "name": "Urza's Legacy",
+   "cards": 143,
+   "pictures": 143,
+   "hash": "3dd4c3e1615e"
+  },
+  "usg": {
+   "name": "Urza's Saga",
+   "cards": 357,
+   "pictures": 357,
+   "hash": "ee5817463bee"
+  },
+  "exo": {
+   "name": "Exodus",
+   "cards": 143,
+   "pictures": 143,
+   "hash": "1dfeefe1fc22"
+  },
+  "sth": {
+   "name": "Stronghold",
+   "cards": 143,
+   "pictures": 143,
+   "hash": "96c1430f0bcc"
+  },
+  "tmp": {
+   "name": "Tempest",
+   "cards": 350,
+   "pictures": 350,
+   "hash": "0a05e4b2adde"
+  },
+  "wth": {
+   "name": "Weatherlight",
+   "cards": 167,
+   "pictures": 167,
+   "hash": "286766ca4078"
+  },
+  "5ed": {
+   "name": "Fifth Edition",
+   "cards": 460,
+   "pictures": 460,
+   "hash": "f51c4821d5ec"
+  },
+  "vis": {
+   "name": "Visions",
+   "cards": 167,
+   "pictures": 167,
+   "hash": "a3caf3cf4513"
+  },
+  "mir": {
+   "name": "Mirage",
+   "cards": 353,
+   "pictures": 353,
+   "hash": "b45d09a2dd79"
+  },
+  "all": {
+   "name": "Alliances",
+   "cards": 199,
+   "pictures": 199,
+   "hash": "f24bec6b9596"
+  },
+  "hml": {
+   "name": "Homelands",
+   "cards": 140,
+   "pictures": 140,
+   "hash": "31cae243ee51"
+  },
+  "ice": {
+   "name": "Ice Age",
+   "cards": 383,
+   "pictures": 383,
+   "hash": "370e6554ce2e"
+  },
+  "4ed": {
+   "name": "Fourth Edition",
+   "cards": 380,
+   "pictures": 380,
+   "hash": "10c509658c53"
+  },
+  "fem": {
+   "name": "Fallen Empires",
+   "cards": 187,
+   "pictures": 187,
+   "hash": "942f63c10dd0"
+  },
+  "drk": {
+   "name": "The Dark",
+   "cards": 122,
+   "pictures": 122,
+   "hash": "eb98438101ae"
+  },
+  "leg": {
+   "name": "Legends",
+   "cards": 310,
+   "pictures": 310,
+   "hash": "dc1740af75e8"
+  },
+  "3ed": {
+   "name": "Revised Edition",
+   "cards": 306,
+   "pictures": 306,
+   "hash": "9010b0a04a97"
+  },
+  "atq": {
+   "name": "Antiquities",
+   "cards": 102,
+   "pictures": 102,
+   "hash": "d0ca650a8999"
+  },
+  "2ed": {
+   "name": "Unlimited Edition",
+   "cards": 302,
+   "pictures": 302,
+   "hash": "425a6fa26b96"
+  },
+  "arn": {
+   "name": "Arabian Nights",
+   "cards": 92,
+   "pictures": 92,
+   "hash": "866b5d3d3de4"
+  },
+  "leb": {
+   "name": "Limited Edition Beta",
+   "cards": 302,
+   "pictures": 302,
+   "hash": "13506cafb0b6"
+  },
+  "lea": {
+   "name": "Limited Edition Alpha",
+   "cards": 295,
+   "pictures": 295,
+   "hash": "bc6dcc947ea6"
   }
  }
 }

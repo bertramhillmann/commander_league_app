@@ -1136,6 +1136,17 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
     box-shadow: 0 0 0 1px $color-accent-light, 0 0 16px 2px rgba($color-accent, 0.6);
   }
 
+  // The card you carry will land here (set by the page while you drag, on your screen only):
+  // a soft gilt glow behind the pile.
+  &[data-snap] {
+    border-radius: $border-radius-md;
+    background: rgba($color-accent, 0.16);
+    box-shadow: 0 0 0 1px rgba($color-accent-light, 0.7), 0 0 18px 3px rgba($color-accent, 0.45);
+    transition: background 0.15s ease, box-shadow 0.15s ease;
+
+    h3 { color: $color-accent-light; }
+  }
+
   &--command { order: -2; }
   &--library { order: -1; }
 }

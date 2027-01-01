@@ -18,7 +18,7 @@ import { existsSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import path from 'node:path'
 import { ENTRY_SIZE, INDEX_VERSION } from '../utils/scanner/cardIndex.ts'
-import { INDEX_DIR, describePictures, readBoosterSets, readSetPictures } from './cardIndexData.mjs'
+import { INDEX_DIR, describePictures, indexFileStem, readBoosterSets, readSetPictures } from './cardIndexData.mjs'
 
 const boosterSets = await readBoosterSets()
 const args = process.argv.slice(2)
@@ -42,8 +42,8 @@ for (const code of codes) {
   })
   const name = cards[0]?.setName ?? code.toUpperCase()
   const hash = createHash('sha256').update(bytes).update(JSON.stringify(cards)).digest('hex').slice(0, 12)
-  await writeFile(path.join(INDEX_DIR, `${code}.bin`), bytes)
-  await writeFile(path.join(INDEX_DIR, `${code}.json`), JSON.stringify({
+  await writeFile(path.join(INDEX_DIR, `${indexFileStem(code)}.bin`), bytes)
+  await writeFile(path.join(INDEX_DIR, `${indexFileStem(code)}.json`), JSON.stringify({
     version: INDEX_VERSION,
     set: code,
     name,

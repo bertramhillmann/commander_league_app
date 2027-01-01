@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {
   AIMED_EMOTES, AREA_TEXT_MAX, CARD_BACK_IMAGE, FBLTHP_CLICK, MIN_RECORDED_PLAYERS, PT_VALUE, SNAP_GRIDS, STACK_STYLES, TABLE_FELTS, LIBRARY_TOP, PLAY_ZONES, PT_COUNTERS, boxOnArea, canHandle, clearAllOfBox, clearOfBox, formatCounter, isLandCard, landOrder, landSlots,
-  type CardToken, type CursorSpot, type FieldBox, type EmoteRequest, type LogPart, type TableLogEntry, type PlayEvent, type PlayPlacement, type PlayZone, type SnapGrid, type StackStyle, type TableAction, type TableArea, type TableCard,
+  type CardToken, type CursorSpot, type FetchedBasic, type FieldBox, type EmoteRequest, type LogPart, type TableLogEntry, type PlayEvent, type PlayPlacement, type PlayZone, type SnapGrid, type StackStyle, type TableAction, type TableArea, type TableCard,
   type TableEmote, type TableEvent, type TableFelt, type TablePlayer, type TableSleeve, type TableView,
 } from '~/utils/play'
 import { fetchCardByName, getCardImageUrl } from '~/services/scryfallService'
@@ -1886,10 +1886,145 @@ function arrangeClear(layouts: SortStack[][][], region: SortRegion, size: { w: n
   return below.blocked ? first.placed : below.placed
 }
 
+// ── Sorting a selection around the cards left out of it ─────────────────────
+
+function boxesMeet(a: FieldBox, b: FieldBox) {
+  return a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
+}
+// The box a battlefield card covers with its top left corner at spot: a tapped card turns
+// around its centre, so it lies wider and lower than tall.
+function cardBoxAt(card: TableCard, spot: { x: number, y: number }, size: { w: number, h: number }): FieldBox {
+  if (!card.tapped) return { x0: spot.x, y0: spot.y, x1: spot.x + size.w, y1: spot.y + size.h }
+  const w = size.w * TAPPED_SPAN
+  const h = size.h / TAPPED_SPAN
+  const cx = spot.x + size.w / 2
+  const cy = spot.y + size.h / 2
+  return { x0: cx - w / 2, y0: cy - h / 2, x1: cx + w / 2, y1: cy + h / 2 }
+}
+// The place for a w × h block nearest to near (its middle) inside bounds and off every block,
+// with how far it is from there; undefined when there is none. The nearest place touches an
+// edge of a block or of the bounds in each direction, unless it lies right at near.
+function freeSpot(w: number, h: number, near: { x: number, y: number }, bounds: SortRegion, blocks: FieldBox[]) {
+  const maxLeft = bounds.left + bounds.width - w
+  const maxTop = bounds.top + bounds.height - h
+  if (maxLeft < bounds.left - 1e-6 || maxTop < bounds.top - 1e-6) return undefined
+  const inX = (value: number) => Math.min(maxLeft, Math.max(bounds.left, value))
+  const inY = (value: number) => Math.min(maxTop, Math.max(bounds.top, value))
+  const lefts = new Set([near.x - w / 2, bounds.left, maxLeft, ...blocks.flatMap(block => [block.x1, block.x0 - w])].map(inX))
+  const tops = new Set([near.y - h / 2, bounds.top, maxTop, ...blocks.flatMap(block => [block.y1, block.y0 - h])].map(inY))
+  let best: { region: SortRegion, distance: number } | undefined
+  for (const left of lefts) {
+    for (const top of tops) {
+      const distance = (left + w / 2 - near.x) ** 2 + (top + h / 2 - near.y) ** 2
+      if (best && distance >= best.distance) continue
+      const box = { x0: left, y0: top, x1: left + w, y1: top + h }
+      if (blocks.some(block => boxesMeet(box, block))) continue
+      best = { region: { left, top, width: w, height: h }, distance }
+    }
+  }
+  return best
+}
+
+// Fallback when no free block is big enough: stacks go in rows from the top of bounds, each
+// band starting a row, and a stack that would land on a block moves right past it, or onto the
+// next row. Undefined when even the most stacked layout runs out of room.
+function flowAround(layouts: SortStack[][][], bounds: SortRegion, size: { w: number, h: number }, blocks: FieldBox[], grid?: SortGrid) {
+  const right = bounds.left + bounds.width
+  const foot = bounds.top + bounds.height
+  const gapX = grid?.gapX ?? size.w * 0.14
+  const gapY = grid?.gapY ?? size.h * 0.12
+  const snapY = (value: number) => grid ? gridAfter(value, size.h, grid.gapY, grid.step) : value
+  const maxX = Math.max(0, 100 - size.w)
+  const maxY = Math.max(0, 100 - size.h)
+  layouts: for (const option of layouts) {
+    const placed: Array<{ id: string, x: number, y: number }> = []
+    let rowTop = snapY(bounds.top)
+    let rowHeight = 0
+    let x = bounds.left
+    const nextRow = () => {
+      // An empty row was blocked all along: look a little lower.
+      const next = snapY(rowTop + (rowHeight ? rowHeight + gapY : size.h * 0.25))
+      if (next <= rowTop + 1e-6) return false
+      rowTop = next
+      rowHeight = 0
+      x = bounds.left
+      return true
+    }
+    for (const [index, band] of option.entries()) {
+      if (index && rowHeight && !nextRow()) continue layouts
+      for (const stack of band) {
+        for (;;) {
+          if (rowTop + stack.h > foot + 1e-6) continue layouts
+          const at = grid ? gridAfter(x, size.w, grid.gapX, grid.step) : x
+          if (at < x - 1e-6 || at + stack.w > right + 1e-6) {
+            if (!nextRow()) continue layouts
+            continue
+          }
+          const box = { x0: at, y0: rowTop, x1: at + stack.w, y1: rowTop + stack.h }
+          const hit = blocks.filter(block => boxesMeet(box, block))
+          if (hit.length) {
+            x = Math.max(...hit.map(block => block.x1))
+            continue
+          }
+          const start = at + (stack.base - size.w) / 2
+          stack.cards.forEach((card, copy) => placed.push({
+            id: card.id,
+            x: roundPercent(Math.min(maxX, Math.max(0, start + copy * stack.dx))),
+            y: roundPercent(Math.min(maxY, Math.max(0, rowTop + copy * stack.dy))),
+          }))
+          x = at + stack.w + gapX
+          rowHeight = Math.max(rowHeight, stack.h)
+          break
+        }
+      }
+    }
+    return placed
+  }
+  return undefined
+}
+
+// Lays the stacks out off the obstacles (the cards left out of a selection, the life tile):
+// in the free block nearest to near that holds them, roomiest layout first, each tried wide and
+// in one row, then narrower; else in rows flowing around them. Undefined when nothing fits.
+function arrangeAround(layouts: SortStack[][][], bounds: SortRegion, near: { x: number, y: number }, size: { w: number, h: number }, obstacles: FieldBox[], byId: Map<string, TableCard>, grid?: SortGrid) {
+  const mx = size.w * 0.07
+  const my = size.h * 0.05
+  const blocks = obstacles.map(box => ({ x0: box.x0 - mx, y0: box.y0 - my, x1: box.x1 + mx, y1: box.y1 + my }))
+  // A layout counts only if none of its cards ends up on an obstacle (a grid can shift them).
+  const clear = (placed: Array<{ id: string, x: number, y: number }>) => placed.every((move) => {
+    const card = byId.get(move.id)
+    if (!card) return true
+    const box = cardBoxAt(card, move, size)
+    const inner = { x0: box.x0 + 0.02, y0: box.y0 + 0.02, x1: box.x1 - 0.02, y1: box.y1 - 0.02 }
+    return obstacles.every(obstacle => !boxesMeet(inner, obstacle))
+  })
+  for (const option of layouts) {
+    const widest = Math.max(...option.flat().map(stack => stack.w))
+    const oneRow = Math.max(...option.map(band => packRows([band], Infinity, size, 1)[0]?.width ?? 0))
+    // Each step narrower counts as half a card's height further away, so a kind keeps to one
+    // row unless that row only fits much further off.
+    let best: { region: SortRegion, score: number } | undefined
+    for (const [index, share] of [1, 0.75, 0.5, 0.34, 0.25].entries()) {
+      const rows = packRows(option, Math.min(bounds.width, Math.max(widest, oneRow * share)), size, 1)
+      // On a snap grid a step more each way, so the rows and stacks can move onto grid points.
+      const width = Math.max(...rows.map(row => row.width)) + 1e-6 + (grid ? (size.w + grid.gapX) * grid.step : 0)
+      const height = rowsHeight(rows, size, 0.18) + (grid ? (size.h + grid.gapY) * grid.step : 0)
+      const spot = freeSpot(width, height, near, bounds, blocks)
+      const score = spot ? Math.sqrt(spot.distance) + index * size.h * 0.5 : Infinity
+      if (spot && (!best || score < best.score)) best = { region: spot.region, score }
+    }
+    if (!best) continue
+    const placed = arrangeStacks([option], best.region, size, undefined, grid).placed
+    if (clear(placed)) return placed
+  }
+  return flowAround(layouts, bounds, size, blocks, grid)
+}
+
 // Lays out your battlefield by kind: creatures nearest the opponents, then planeswalkers,
 // battles, enchantments, artifacts and the rest, then lands placed by hand. Copies of a card
 // lie side by side, stacked once room runs short. With cards selected, only those are sorted,
-// around where they lie now; lands in the automatic row keep the row, and are only put in order by name.
+// around where they lie now and off the cards left out, which stay put; lands in the automatic
+// row keep the row, and are only put in order by name.
 function sortField() {
   const player = you.value
   const size = fieldCardSize(player)
@@ -1951,7 +2086,9 @@ function sortField() {
     const floor = autoLands
       ? Math.max(size.h, 100 - size.h - landBottom(player) - size.h * 0.12)
       : 100 - Math.max(1, landBottom(player) - 1)
-    let region = { left: 1, top: 1, width: 98, height: floor - 1 }
+    const bounds = { left: 1, top: 1, width: 98, height: floor - 1 }
+    let region = bounds
+    let near = { x: 50, y: floor / 2 }
     if (selected.value.size) {
       const spots = loose.map(card => card.x !== undefined && card.y !== undefined ? { x: card.x, y: card.y } : fieldPosition(card.id)).filter(spot => spot !== undefined)
       if (spots.length) {
@@ -1965,6 +2102,7 @@ function sortField() {
         const needed = rowsHeight(rows, size, 0.18)
         const height = Math.min(floor - 1, Math.max(bottom - top, needed))
         const middle = { x: (left + right) / 2, y: (top + bottom) / 2 }
+        near = middle
         region = {
           left: Math.min(99 - width, Math.max(1, middle.x - width / 2)),
           top: Math.min(floor - height, Math.max(1, middle.y - height / 2)),
@@ -1974,7 +2112,22 @@ function sortField() {
     }
     // Lands placed by hand line up along your edge on a full sort, everything else above them.
     const isLand = (band: SortStack[]) => band[0]!.kind === 'land'
-    if (!selected.value.size && bands.some(isLand) && bands.length > 1) {
+    // Cards left out of a selection stay where they are, and the sorted ones keep off them
+    // (and off the life tile), as near to where they lay as there is room.
+    const sortingIds = new Set(sorting.map(card => card.id))
+    const others = selected.value.size
+      ? cards.value.filter(card => card.zone === 'battlefield' && card.controller === player && !sortingIds.has(card.id) && !(autoLands && isLandCard(card)))
+      : []
+    const obstacles = others.flatMap((card) => {
+      const spot = card.x !== undefined && card.y !== undefined ? { x: card.x, y: card.y } : fieldPosition(card.id)
+      return spot ? [cardBoxAt(card, spot, size)] : []
+    })
+    const around = obstacles.length
+      ? arrangeAround(layouts, bounds, near, size, avoid ? [...obstacles, avoid] : obstacles, new Map(loose.map(card => [card.id, card])), grid)
+      : undefined
+    if (around) {
+      moves.push(...around)
+    } else if (!selected.value.size && bands.some(isLand) && bands.length > 1) {
       // The lands take what they need, up to half the height: side by side if that fits.
       const landLayouts = layouts.map(option => option.filter(isLand))
       const half = region.height / 2
@@ -2104,39 +2257,42 @@ function startDrag(card: TableCard, event: DragEvent) {
   const rect = target.getBoundingClientRect()
   grab.x = rect.width ? (event.clientX - rect.left) / rect.width : 0.5
   grab.y = rect.height ? (event.clientY - rect.top) / rect.height : 0.5
-  if (card.tapped) dragTurned(target.closest<HTMLElement>('.table-card') ?? target, event)
+  const cardEl = target.closest<HTMLElement>('.table-card') ?? target
+  if (card.tapped) grabTurned(cardEl, event)
   event.dataTransfer.setData('text/plain', 'Commander card')
   event.dataTransfer.effectAllowed = 'move'
+  // The page draws the carried card itself (turned if tapped), so it can shrink onto a pile.
+  dragGhost.start(cardEl, event, card.tapped)
   cursorShare.now()
 }
 
-// Browsers draw the drag picture without the card's own transform, so a tapped card would
-// travel upright. It gets a turned copy as its drag picture instead, held where it was picked
-// up, and the grab point is counted on the upright card it lands as, around the same centre.
-function dragTurned(el: HTMLElement, event: DragEvent) {
+// A tapped card's grab point is counted on the upright card it lands as, around the same centre.
+function grabTurned(el: HTMLElement, event: DragEvent) {
   const rect = el.getBoundingClientRect()
   const width = el.offsetWidth
   const height = el.offsetHeight
   const transform = getComputedStyle(el).transform
-  if (!width || !height || !transform || transform === 'none' || !event.dataTransfer) return
-  const { a, b, c, d } = new DOMMatrix(transform)
+  if (!width || !height || !transform || transform === 'none') return
+  const { a, c } = new DOMMatrix(transform)
   // The camera's zoom, from how big the turned card is on screen against its own size.
   const zoom = rect.width / (Math.abs(a) * width + Math.abs(c) * height) || 1
-
-  const holder = document.createElement('div')
-  holder.style.cssText = `position:fixed;left:-10000px;top:0;width:${rect.width}px;height:${rect.height}px;pointer-events:none;`
-  const copy = el.cloneNode(true) as HTMLElement
-  copy.style.cssText = `--w:${width}px;position:absolute;left:50%;top:50%;margin:0;width:${width}px;height:${height}px;`
-    + `transition:none;transform:translate(-50%,-50%) scale(${zoom}) matrix(${a},${b},${c},${d},0,0);`
-  holder.append(copy)
-  document.body.append(holder)
-  event.dataTransfer.setDragImage(holder, event.clientX - rect.left, event.clientY - rect.top)
-  setTimeout(() => holder.remove())
-
   const upright = { width: width * zoom, height: height * zoom }
   grab.x = 0.5 + (event.clientX - (rect.left + rect.width / 2)) / upright.width
   grab.y = 0.5 + (event.clientY - (rect.top + rect.height / 2)) / upright.height
 }
+
+// Carried over your graveyard or exile, or a commander over your command zone, the card
+// shrinks onto the pile it will land in, and the pile lights up: only where a drop counts.
+const SNAP_ZONES: readonly PlayZone[] = ['graveyard', 'exile', 'command']
+const dragGhost = useDragGhost({
+  viewport: () => viewport.value,
+  snapsTo(zoneEl, seat) {
+    const card = dragging.value
+    const zone = zoneEl.dataset.zone as PlayZone
+    return Boolean(card && mine(card) && SNAP_ZONES.includes(zone) && zone !== card.zone && seat === card.owner
+      && (zone !== 'command' || card.commander))
+  },
+})
 
 // ── Live cursors ────────────────────────────────────────────────────────────
 
@@ -2166,6 +2322,7 @@ const stillCards = computed<ReadonlySet<string>>(() => landing.value.size
 
 // Dropped somewhere that takes no cards, or cancelled with Esc: everything returns to how it was.
 function endDrag() {
+  dragGhost.stop()
   dragging.value = undefined
   dragGroup = []
   hoveredId.value = ''
@@ -2669,6 +2826,28 @@ function fetchBasic(name: string, zone: 'hand' | 'battlefield') {
   libraryAction(() => act({ type: 'fetchBasic', name, zone }))
 }
 
+// The Search library button asks first: take one of your basic lands (the library is shuffled
+// after), or search the whole library freely, which shows it in order and leaves the shuffle to you.
+const librarySearchOpen = ref(false)
+watch(canPlay, (playing) => {
+  if (!playing) librarySearchOpen.value = false
+})
+
+function openLibrarySearch() {
+  if (library.value) closePile()
+  else librarySearchOpen.value = true
+}
+
+function fetchBasicFromSearch(name: string, zone: 'hand' | 'battlefield') {
+  librarySearchOpen.value = false
+  act({ type: 'fetchBasic', name, zone })
+}
+
+function searchFreely() {
+  librarySearchOpen.value = false
+  view('library', you.value)
+}
+
 // A clicked hand card keeps the focus, and with it stays raised in the fan: it settles back
 // two seconds later (while the pointer is still on it, hovering keeps it up as usual).
 let handFocusTimer: ReturnType<typeof setTimeout> | undefined
@@ -2767,6 +2946,10 @@ function onKey(event: KeyboardEvent) {
     alt.value = true
   }
   if (event.key === 'Escape') {
+    if (librarySearchOpen.value) {
+      librarySearchOpen.value = false
+      return
+    }
     closeMenu()
     sidePanel.value = null
     emoteTrayOpen.value = false
@@ -2777,6 +2960,8 @@ function onKey(event: KeyboardEvent) {
     clearSelection()
     return
   }
+  // The table's shortcuts wait while the library search modal is open.
+  if (librarySearchOpen.value) return
   if ((event.ctrlKey || event.metaKey) && !event.altKey && !typing(event.target)) {
     const key = event.key.toLowerCase()
     if (key === 'a' && canPlay.value) {
@@ -2902,18 +3087,64 @@ function flyCards(from: Element, to: Element, count: number, scale: number, owne
   }
 }
 
+// A basic land searched into a hand: it slips out beside its owner's library, face up and big
+// enough to read, rests there a moment, then goes up into the hand. Everyone sees which land it was.
+const FETCH_FLIGHT_MS = 1900
+function flyFetched(fetched: FetchedBasic, image: string, yours: boolean) {
+  const seat = `.seat[data-seat="${CSS.escape(fetched.by)}"]`
+  // The deck is gone once its last card is taken: then from the empty library pile.
+  const from = viewport.value?.querySelector(`[data-library="${CSS.escape(fetched.by)}"]`)
+    ?? viewport.value?.querySelector(`${seat} [data-zone="library"] .zone__cards`)
+  const to = yours ? document.querySelector('.hand-fan__cards') : viewport.value?.querySelector(`[data-hand="${CSS.escape(fetched.by)}"]`)
+  if (!from || !to) return
+  const a = from.getBoundingClientRect()
+  const b = to.getBoundingClientRect()
+  if (!a.width || !a.height || !b.width) return
+  // At rest it is at least about 160px tall, beside the deck on whichever side has room, and on screen.
+  const grow = Math.max(1, Math.min(3, 160 / a.height))
+  const half = { w: (a.width * grow) / 2, h: (a.height * grow) / 2 }
+  const cx = a.left + a.width / 2
+  const cy = a.top + a.height / 2
+  const reach = a.width / 2 + half.w + 12
+  const restX = cx + reach + half.w <= window.innerWidth - 8 ? reach : -reach
+  const restY = Math.min(Math.max(0, 8 + half.h - cy), window.innerHeight - 8 - half.h - cy)
+  const dx = b.left + b.width / 2 - cx
+  const dy = b.top + b.height / 2 - cy
+  const tilt = restX > 0 ? 4 : -4
+  const img = document.createElement('img')
+  Object.assign(img, { src: image, alt: '' })
+  Object.assign(img.style, {
+    position: 'fixed', left: `${a.left}px`, top: `${a.top}px`, width: `${a.width}px`, height: `${a.height}px`,
+    zIndex: '60', borderRadius: '5%', pointerEvents: 'none',
+    boxShadow: '0 14px 30px rgba(0,0,0,0.85), 0 0 0 1px rgba(227,173,92,0.6), 0 0 22px rgba(227,173,92,0.35)',
+  })
+  document.body.append(img)
+  img.animate([
+    { transform: 'translate(0, 0) rotate(0deg) scale(1)', opacity: 1, easing: 'cubic-bezier(0.2, 0.8, 0.3, 1)' },
+    { transform: `translate(${restX}px, ${restY}px) rotate(${tilt}deg) scale(${grow})`, opacity: 1, offset: 0.22 },
+    { transform: `translate(${restX}px, ${restY}px) rotate(${tilt}deg) scale(${grow})`, opacity: 1, offset: 0.64, easing: 'cubic-bezier(0.5, 0, 0.3, 1)' },
+    { transform: `translate(${dx}px, ${dy}px) rotate(0deg) scale(${yours ? 1.3 : 0.4})`, opacity: 0.15 },
+  ], { duration: FETCH_FLIGHT_MS, fill: 'both' })
+    .finished.catch(() => undefined).finally(() => img.remove())
+}
+
 watch(state, async (next, previous) => {
   if (!next || !previous || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  // A basic just searched into a hand shows face up on its way, instead of as a card back.
+  const fetched = next.fetched?.image && next.fetched.id !== previous.fetched?.id ? next.fetched : undefined
   const known = new Set([...previous.cards, ...(previous.library ?? [])].map(card => card.id))
-  const drawn = next.you ? next.cards.filter(card => card.zone === 'hand' && card.owner === next.you && !known.has(card.id)).length : 0
+  const drawn = next.you
+    ? next.cards.filter(card => card.zone === 'hand' && card.owner === next.you && !known.has(card.id) && card.id !== fetched?.card).length
+    : 0
   const others = next.players.flatMap((player) => {
     const before = previous.players.find(entry => entry.key === player.key)
     if (!before || player.key === next.you) return []
-    const count = Math.min(player.handCount - before.handCount, before.libraryCount - player.libraryCount)
+    const count = Math.min(player.handCount - before.handCount, before.libraryCount - player.libraryCount) - (fetched?.by === player.key ? 1 : 0)
     return count > 0 ? [{ key: player.key, count }] : []
   })
-  if (!drawn && !others.length) return
+  if (!drawn && !others.length && !fetched) return
   await nextTick()
+  if (fetched?.image) flyFetched(fetched, fetched.image, fetched.by === next.you)
   const libraryOf = (key: string) => viewport.value?.querySelector(`[data-library="${CSS.escape(key)}"]`)
   const ownLibrary = libraryOf(next.you)
   const fanEl = document.querySelector('.hand-fan__cards')
@@ -3336,7 +3567,7 @@ onBeforeUnmount(() => {
           <span class="hand-bar__rule" aria-hidden="true" />
           <button type="button" :disabled="!canPlay" @click="act({ type: 'untap' })">Untap all</button>
           <button type="button" :disabled="!canPlay || !self?.libraryCount || state.bottomRemaining > 0" @click="act({ type: 'draw' })">Draw</button>
-          <button type="button" :disabled="!canPlay" @click="library ? closePile() : view('library', you)">{{ library ? 'Close library' : 'Search library' }}</button>
+          <button type="button" :disabled="!canPlay" @click="openLibrarySearch">{{ library ? 'Close library' : 'Search library' }}</button>
           <button type="button" :disabled="!canPlay" @click="act({ type: 'shuffle' })">Shuffle</button>
           <button type="button" :disabled="!canPlay" :aria-expanded="tokenOpen" @click.stop="toggleToken">Create token</button>
           <button
@@ -3718,6 +3949,39 @@ onBeforeUnmount(() => {
           </div>
         </details>
       </aside>
+
+      <AdminDialog
+        id="library-search" :open="librarySearchOpen && canPlay" wide eyebrow="Your library" title="Search your library"
+        @close="librarySearchOpen = false"
+      >
+        <p class="admin-dialog__note">
+          {{ libraryBasics.length ? 'Take a basic land: your library is shuffled afterwards.' : 'No basic lands left in your library.' }}
+        </p>
+        <ul v-if="libraryBasics.length" class="library-search__basics">
+          <li v-for="basic in libraryBasics" :key="basic.name" class="library-search__basic">
+            <div class="library-search__card" :title="basic.name">
+              <img v-if="basic.image" :src="basic.image" :alt="basic.name" loading="lazy">
+              <span v-else class="library-search__name">{{ basic.name }}</span>
+              <span class="library-search__count">×{{ basic.count }}</span>
+            </div>
+            <button
+              type="button" class="admin-dialog__btn admin-dialog__btn--primary" :disabled="libraryBusy"
+              :aria-label="`Put a ${basic.name} from your library into your hand, then shuffle`" @click="fetchBasicFromSearch(basic.name, 'hand')"
+            >Hand</button>
+            <button
+              type="button" class="admin-dialog__btn" :disabled="libraryBusy"
+              :aria-label="`Put a ${basic.name} from your library onto the battlefield, then shuffle`" @click="fetchBasicFromSearch(basic.name, 'battlefield')"
+            >Battlefield</button>
+          </li>
+        </ul>
+        <p class="admin-dialog__notice library-search__notice">
+          Searching freely shows every card in your library in its current order. Shuffle your library afterwards.
+        </p>
+        <template #actions>
+          <button type="button" class="admin-dialog__btn" @click="librarySearchOpen = false">Cancel</button>
+          <button type="button" class="admin-dialog__btn admin-dialog__btn--primary" @click="searchFreely">Search freely</button>
+        </template>
+      </AdminDialog>
 
       <aside
         v-if="handMenu && canPlay" ref="handMenuEl" class="table-panel card-menu hand-menu" aria-label="Hand actions"
@@ -6294,6 +6558,64 @@ kbd {
   color: $color-text-muted;
   font-size: $font-size-sm;
 }
+
+// The Search library modal: your basic lands side by side, each with its two buttons below.
+.library-search__basics {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: $spacing-4;
+  margin: $spacing-2 0;
+  padding: 0;
+  list-style: none;
+}
+
+.library-search__basic {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 7.5rem;
+}
+
+.library-search__card {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 63 / 88;
+  margin-bottom: 4px;
+  border-radius: 4.5%;
+  background: $color-bg-sunken;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.7);
+
+  img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: 4.5%;
+  }
+}
+
+.library-search__name {
+  padding: $spacing-2;
+  color: $color-text;
+  font-size: $font-size-sm;
+}
+
+.library-search__count {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  min-width: 1.9rem;
+  padding: 2px 6px;
+  border: 1px solid rgba($color-accent, 0.55);
+  background: $color-bg-sunken;
+  color: $color-accent-light;
+  font-family: $font-family-ui;
+  font-size: $font-size-sm;
+  font-variant-numeric: tabular-nums;
+}
+
+.library-search__notice { max-width: 32rem; }
 
 .card-preview {
   position: fixed;
