@@ -4,7 +4,7 @@ import {
   PLAY_ZONES, TURN_TIMER_MINUTES, canHandle, isBasicLandCard, isLandCard, scryfallImage,
   type EndStep, type FinishVote, type LiveTable, type LogPart, type PlayPlacement, type PlayZone, type RestartVote, type TableArea, type TableCard, type TableLine,
   type TableEvent, type TableLogEntry, type TablePlayer, type TableSleeve, type TableView, type RingEvent, type FetchedBasic,
-  PT_VALUE,
+  PT_VALUE, MANA_TYPES, MAX_EXTRA_MANA,
 } from '../../utils/play'
 import { commanderIdentityName } from '../../utils/deckLinks'
 import { normalizeGameComment } from '../../utils/gameComments'
@@ -13,7 +13,7 @@ import { beforeAction, finalTally, tallyAction, tallyChanges, tallyCommanderEntr
 import { knownTokenFace } from './playTokens'
 import { noteOwnCommanderDamage } from './brute'
 import { noteCommanderDamage } from './sniper'
-import { noteBoard } from './boardUnlocks'
+import { isCreature, noteBoard } from './boardUnlocks'
 import { noteLeeroy } from './leeroy'
 import { noteTallyUnlocks } from './tallyUnlocks'
 import { noteCommanderMove } from './rick'
@@ -60,7 +60,11 @@ type LookResult = {
   other: Array<{ card: LogPart, dest: string }>
 }
 // Log entries keep what they need to fold later changes into themselves; players never see it.
-type LogRecord = TableLogEntry & { merge?: string, count?: number, look?: LookResult }
+// A card gone from the battlefield to a graveyard or exile, or a token gone anywhere: hidden, when
+// it lay face down where nobody else could see it.
+type GoneCard = { card: LogPart, token: boolean, creature: boolean }
+// Log entries keep what they need to fold later changes into themselves; players never see it.
+type LogRecord = TableLogEntry & { merge?: string, count?: number, look?: LookResult, gone?: GoneCard[] }
 
 // How long one commander card has spent in each zone, in play time. Its clock is stopped
 // (zone null) while its owner has conceded and once the game is over. since: the play time
@@ -109,6 +113,9 @@ export type PlayTable = {
   areas?: TableArea[]
   // Pencil lines on the battlefields. Older snapshots have none.
   lines?: TableLine[]
+  // Creatures declared as attacking: card id → the player they attack. The attacker is the
+  // card's controller. Cleared at every turn change.
+  attacks?: Record<string, string>
   restartVote?: RestartVote
   finishVote?: FinishVote
   // Lives in memory only: a table restored from its snapshot has none.
@@ -218,6 +225,10 @@ const BASIC_LANDS = new Set(['plains', 'island', 'swamp', 'mountain', 'forest', 
 function isLand(card: LiveCard) {
   return /\bLand\b/.test(card.typeLine ?? '') || BASIC_LANDS.has(card.name.toLowerCase())
 }
+// An instant or sorcery by its front face (an adventure's creature or an MDFC's land counts as a permanent).
+function isSpellOnly(card: LiveCard) {
+  return /\b(Instant|Sorcery)\b/.test(card.typeLine?.split(' // ')[0] ?? '')
+}
 
 function destination(table: PlayTable, actor: Seat, card: LiveCard, zone: PlayZone, bottom: boolean) {
   if (zone === 'library') return bottom ? 'the bottom of the library' : 'the top of the library'
@@ -229,7 +240,8 @@ function destination(table: PlayTable, actor: Seat, card: LiveCard, zone: PlayZo
 }
 
 // Only what the game log is for: draws, scry results, cards leaving the graveyard,
-// discards, lands played, library order, cards taken from the library and cards put into it.
+// discards, lands played, other cards from hand onto a battlefield (cast, or revealed if an instant
+// or sorcery), library order, cards taken from the library and cards put into it.
 function logMove(table: PlayTable, actor: Seat, card: LiveCard, from: PlayZone, zone: PlayZone, bottom: boolean, fromTop: boolean) {
   const dest = destination(table, actor, card, zone, bottom)
   const named = card.faceDown ? 'a face-down card' : cardPart(card)
@@ -250,6 +262,14 @@ function logMove(table: PlayTable, actor: Seat, card: LiveCard, from: PlayZone, 
   if (from === 'hand') {
     if (zone === 'graveyard') addLog(table, actor, ['put ', cardPart(card), ' from hand into the graveyard'])
     else if (zone === 'battlefield' && !card.faceDown && isLand(card)) addLog(table, actor, ['played the land ', cardPart(card)])
+    else if (zone === 'battlefield') {
+      // Onto someone else's battlefield: said where.
+      const onto = dest === 'the battlefield' ? '' : ` onto ${dest}`
+      if (card.faceDown) addLog(table, actor, [`put a face-down card from hand onto ${dest}`])
+      // An instant or sorcery never stays on the battlefield: it was only shown.
+      else if (isSpellOnly(card)) addLog(table, actor, ['revealed ', cardPart(card), ` from their hand${onto}`])
+      else addLog(table, actor, ['cast ', cardPart(card), onto])
+    }
     else if (zone === 'library') logCount(table, actor, `hand-library-${bottom}`, count => `put ${cardsWord(count)} from hand on ${bottom ? 'the bottom' : 'top'} of the library`)
     return
   }
@@ -282,6 +302,29 @@ function logShown(table: PlayTable, actor: Seat, card: LiveCard, from: PlayZone,
   }
   entry.at = Date.now()
   entry.parts = [...entry.parts.slice(0, -1), ', ', cardPart(card), entry.parts.at(-1)!]
+}
+
+// Creatures from the battlefield into a graveyard or exile, and tokens gone anywhere (moved where
+// they cannot live, or deleted: zone undefined). One alone is named; several in a row by the same
+// player to the same place read as one line, "moved 3 creatures to the graveyard", whose names
+// the log shows when it is opened out.
+function logGone(table: PlayTable, actor: Seat, card: LiveCard, hidden: boolean, creature: boolean, zone?: PlayZone, bottom = false) {
+  const gone: GoneCard = { card: hidden ? (card.token ? 'a face-down token' : 'a face-down card') : cardPart(card), token: Boolean(card.token), creature }
+  const key = `gone:${zone ?? 'delete'}:${bottom}:${actor.key}`
+  const entry = mergeable(table, key) ?? addLog(table, actor, [], key)
+  const all = entry.gone = [...(entry.gone ?? []), gone]
+  entry.at = Date.now()
+  const to = zone ? ` to ${destination(table, actor, card, zone, bottom)}` : ''
+  if (all.length === 1) {
+    const what = !card.token || hidden ? [gone.card] : ['the token ', gone.card]
+    entry.parts = [zone ? 'moved ' : 'removed ', ...what, ...(to ? [to] : [])]
+    delete entry.details
+    return
+  }
+  const noun = all.every(item => item.token) && !all.every(item => item.creature) ? 'tokens'
+    : all.every(item => item.creature) ? 'creatures' : 'permanents'
+  entry.parts = [`${zone ? 'moved' : 'removed'} ${all.length} ${noun}${to}`]
+  entry.details = all.map(item => (item.token && typeof item.card !== 'string' ? [item.card, ' (token)'] : [item.card]))
 }
 
 function logLife(table: PlayTable, actor: Seat, player: Seat, delta: number, ping?: 'all' | 'opponents') {
@@ -572,7 +615,7 @@ function restartPlayTable(table: PlayTable, by: Seat) {
       if (card.commander) table.cards.set(fresh.id, fresh)
       else seat.library.push(fresh)
     }
-    Object.assign(seat, { life: 40, damage: {}, mulligans: 0, searching: false, kept: false, bottomRemaining: 0, conceded: false })
+    Object.assign(seat, { life: 40, damage: {}, mulligans: 0, searching: false, kept: false, bottomRemaining: 0, conceded: false, extraMana: undefined })
     shuffleLibrary(seat)
     draw(table, seat, 7)
   }
@@ -719,6 +762,7 @@ export function viewPlayTable(
       manualLands: player.manualLands,
       sleeve: player.sleeve,
       lifeLocked: player.lifeLocked,
+      extraMana: player.extraMana,
       shuffles: player.shuffles ?? 0,
       libraryCount: player.library.length,
       handCount: cards.filter(card => card.owner === player.key && card.zone === 'hand').length,
@@ -735,11 +779,13 @@ export function viewPlayTable(
     }),
     // Events logged before names were capitalized still show their actor in capitals.
     events: (table.events ?? []).map(event => ({ ...event, by: shown(event.by) })),
-    log: (table.log ?? []).map(({ id, at, by, parts, kind, turn, active, ping }) => ({
+    log: (table.log ?? []).map(({ id, at, by, parts, kind, turn, active, ping, details }) => ({
       id, at, by, parts, ...(kind ? { kind } : {}), ...(turn ? { turn } : {}), ...(active ? { active } : {}), ...(ping ? { ping } : {}),
+      ...(details?.length ? { details } : {}),
     })),
     areas: table.areas ?? [],
     lines: table.lines ?? [],
+    ...(table.attacks && Object.keys(table.attacks).length ? { attacks: { ...table.attacks } } : {}),
     ...(viewRingEvent(table) ? { ringEvent: viewRingEvent(table) } : {}),
     ...(viewFetched(table) ? { fetched: viewFetched(table) } : {}),
     ...(table.restartVote ? { restartVote: table.restartVote } : {}),
@@ -859,6 +905,8 @@ function moveCard(table: PlayTable, actor: Seat, card: LiveCard, action: Record<
   const before = { from, controller: (shownFrom ?? card).controller, faceDown: (shownFrom ?? card).faceDown, x: (shownFrom ?? card).x, y: (shownFrom ?? card).y }
   // Read before the move changes it (SKULLCLAMP, server/utils/tallyUnlocks).
   const creatureToken = isCreatureToken(shownFrom ? { ...card, zone: from } : card)
+  // A creature as it lay on the battlefield, face down counting as one (the log, below).
+  const creature = from === 'battlefield' && isCreature(shownFrom ? { ...card, ...shownFrom } : card)
   const owner = table.players.find(player => player.key === card.owner)!
   const field = table.players.find(player => player.key === action.controller && !player.conceded)
   if (zone === 'battlefield' && action.controller !== undefined && !field) return false
@@ -951,6 +999,7 @@ function moveCard(table: PlayTable, actor: Seat, card: LiveCard, action: Record<
     // A creature token gone from the battlefield: counted for SKULLCLAMP (server/utils/tallyUnlocks).
     if (creatureToken) tallyTokenDeleted(table, actor.key)
     if (card.ability) addLog(table, actor, ['took ', cardPart(card), ' off the stack'])
+    else if (!quiet) logGone(table, actor, card, Boolean(before.faceDown), creature, zone, action.bottom === true)
     return true
   }
   if (zone === 'library') {
@@ -960,6 +1009,8 @@ function moveCard(table: PlayTable, actor: Seat, card: LiveCard, action: Record<
     table.cards.set(card.id, card)
   }
   if (!quiet && zone === 'highlight') logShown(table, actor, card, from, fromTop)
+  // A creature dies or is exiled: the log says so; in exile it may lie face down, nameless.
+  else if (!quiet && creature && (zone === 'graveyard' || zone === 'exile')) logGone(table, actor, card, Boolean(card.faceDown), true, zone)
   // Put into a library from the highlight zone: said so, with its name, which everyone has seen.
   else if (!quiet) logMove(table, actor, card, shownFrom && zone === 'library' ? 'highlight' : from, zone, action.bottom === true, fromTop)
   // Taking the top card of your library into your hand is a draw, as in the log.
@@ -989,8 +1040,11 @@ function putBack(table: PlayTable, actor: Seat, card: LiveCard) {
 
 function advanceTurn(table: PlayTable) {
   table.endStep = undefined
+  // Combat is over once the turn passes.
+  table.attacks = undefined
   // Mana empties between turns: the lands stay tapped, their symbols beside the portraits go.
   for (const card of table.cards.values()) delete card.mana
+  for (const player of table.players) delete player.extraMana
   const count = table.players.length
   const seatInRound = (index: number) => (index - table.startIndex + count) % count
   for (let offset = 1; offset <= count; offset++) {
@@ -1062,6 +1116,18 @@ export function finishEndStep(table: PlayTable) {
   return true
 }
 
+// An attack ends once its creature leaves the battlefield or comes under the control of the
+// player it attacked, or either player is out of the game.
+function pruneAttacks(table: PlayTable) {
+  if (!table.attacks) return
+  const playing = (key: string) => table.players.some(player => player.key === key && !player.conceded)
+  for (const [id, target] of Object.entries(table.attacks)) {
+    const card = table.cards.get(id)
+    if (!card || card.zone !== 'battlefield' || card.controller === target || !playing(target) || !playing(card.controller)) delete table.attacks[id]
+  }
+  if (!Object.keys(table.attacks).length) table.attacks = undefined
+}
+
 // online: the players who have the table open right now, for the restart vote.
 export function applyTableAction(table: PlayTable, actorKey: string, payload: unknown, online = new Set<string>()): boolean {
   const seat = table.players.find(player => player.key === actorKey)
@@ -1069,6 +1135,7 @@ export function applyTableAction(table: PlayTable, actorKey: string, payload: un
   const applied = applyAction(table, actorKey, payload, online)
   if (applied) {
     tidyReveals(table)
+    pruneAttacks(table)
     trackStats(table)
     // Counted for the game's statistics while it runs (server/utils/playTally).
     if (seat && before && table.stats?.endedAt === undefined) tallyAction(table, seat, payload, before)
@@ -1244,6 +1311,23 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
       // Locked before anyone else changed it: THE UNTOUCHABLE, if they lose 20 life (server/utils/gameUnlocks).
       if (action.locked) tallyLifeLock(table, seat.key)
       return true
+    case 'addMana': {
+      const type = MANA_TYPES.find(entry => entry === action.mana)
+      const pool = seat.extraMana ??= []
+      if (!type || pool.length >= MAX_EXTRA_MANA) return false
+      pool.push({ id: randomUUID(), type })
+      return true
+    }
+    case 'extraMana': {
+      const pool = seat.extraMana ?? []
+      const index = pool.findIndex(entry => entry.id === action.id)
+      const mana = pool[index]
+      if (!mana) return false
+      if (action.remove) pool.splice(index, 1)
+      else mana.used = !mana.used || undefined
+      if (!pool.length) delete seat.extraMana
+      return true
+    }
     case 'roll': {
       const sides = action.sides
       if (typeof sides !== 'number' || !Number.isInteger(sides) || sides < 2 || sides > MAX_DIE_SIDES) return false
@@ -1438,6 +1522,35 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
       addLog(table, seat, ['created a copy of ', source.faceDown ? 'a face-down card' : cardPart(source)])
       return true
     }
+    // Your creatures on the battlefield attack another player still in the game. A creature
+    // already attacking someone else turns on the new player.
+    case 'attack': {
+      const target = table.players.find(player => player.key === action.target)
+      if (!target || target.key === seat.key || target.conceded || !Array.isArray(action.ids)) return false
+      const attacks = table.attacks ??= {}
+      const fresh = action.ids.slice(0, MAX_BATCH).flatMap((id) => {
+        const card = typeof id === 'string' ? table.cards.get(id) : undefined
+        if (!card || card.zone !== 'battlefield' || card.controller !== seat.key || card.ability || attacks[card.id] === target.key) return []
+        attacks[card.id] = target.key
+        return [card]
+      })
+      if (!fresh.length) return false
+      addLog(table, seat, [`attacks ${shown(target.name)} with `, ...joinParts(fresh.map(card => [card.faceDown ? 'a face-down card' : cardPart(card)]))])
+      return true
+    }
+    // Takes your creatures out of combat: those given, or all of them.
+    case 'attackClear': {
+      const attacks = table.attacks
+      if (!attacks) return false
+      const ids = Array.isArray(action.ids) ? new Set(action.ids.filter(id => typeof id === 'string')) : undefined
+      let changed = false
+      for (const id of Object.keys(attacks)) {
+        if ((ids && !ids.has(id)) || table.cards.get(id)?.controller !== seat.key) continue
+        delete attacks[id]
+        changed = true
+      }
+      return changed
+    }
     case 'area': {
       const x = percent(action.x, 98)
       const y = percent(action.y, 98)
@@ -1566,6 +1679,7 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
     // Counted for SKULLCLAMP (server/utils/tallyUnlocks).
     if (isCreatureToken(card)) tallyTokenDeleted(table, seat.key)
     table.cards.delete(card.id)
+    logGone(table, seat, card, Boolean(card.faceDown), card.zone === 'battlefield' && isCreature(card))
     return true
   }
   if (action.type === 'tax' && card.commander && validDelta(action.delta)) {

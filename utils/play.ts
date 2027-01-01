@@ -178,7 +178,12 @@ export type TablePlayer = {
   lifeLocked?: boolean
   // Counts up each time the library is shuffled, so every viewer can animate it.
   shuffles?: number
+  // Mana the player added by hand (a ritual, a mana rock, a treasure), shown with the mana of
+  // their tapped lands until the turn passes. used: spent.
+  extraMana?: ExtraMana[]
 }
+export type ExtraMana = { id: string, type: ManaType, used?: boolean }
+export const MAX_EXTRA_MANA = 40
 
 // Whether a player may handle a card: their own cards wherever they are, and any card on their battlefield.
 export function canHandle(card: Pick<TableCard, 'owner' | 'controller'>, player: string) {
@@ -195,8 +200,10 @@ export type LogPart = string | { card: string, image?: string, backImage?: strin
 // names the player whose turn it starts. kind 'table' marks a line from the table settings
 // (rolls, seating, the turn timer) rather than the game. active marks a line by the player on turn.
 // A life change made with Ping all or Ping opponents; its log line shows that button's icon.
+// details: a line that counts cards ("moved 3 creatures to the graveyard") names them here, one
+// item each, for the log to show when the line is opened out.
 export type LifePing = 'all' | 'opponents'
-export type TableLogEntry = { id: string, at: number, by: string, parts: LogPart[], kind?: 'turn' | 'table', turn?: string, active?: boolean, ping?: LifePing }
+export type TableLogEntry = { id: string, at: number, by: string, parts: LogPart[], kind?: 'turn' | 'table', turn?: string, active?: boolean, ping?: LifePing, details?: LogPart[][] }
 
 // A labelled rectangle a player draws on their own battlefield, such as "+1/+1 here".
 // Position and size are percentages of the battlefield's play area.
@@ -330,6 +337,9 @@ export type TableView = {
   log?: TableLogEntry[]
   areas?: TableArea[]
   lines?: TableLine[]
+  // Creatures declared as attacking: card id → the player they attack (the attacker is the
+  // card's controller). Cleared when the turn passes.
+  attacks?: Record<string, string>
   // The One Ring was just dropped or kept (components/games/OneRingEvent).
   ringEvent?: RingEvent
   // A basic land just searched out of a library into its owner's hand, shown face up to everyone
@@ -364,6 +374,10 @@ export type TableAction =
   | { type: 'tap' | 'flip' | 'transform', id: string }
   // Marks one mana of a tapped land as spent, or takes the mark off again.
   | { type: 'mana', id: string, unit: number }
+  // Adds one mana of a type to your own pool by hand, until the turn passes.
+  | { type: 'addMana', mana: ManaType }
+  // One of the mana you added: marked spent or not (toggled), or taken away (remove).
+  | { type: 'extraMana', id: string, remove?: boolean }
   // Into your highlight zone (LIBRARY_TOP: the top card of your library), or, for a card already
   // in it, back to where it was taken from, as it lay there.
   | { type: 'highlight', id: string }
@@ -383,6 +397,10 @@ export type TableAction =
   | { type: 'areaText', id: string, text: string }
   | { type: 'areaMove', id: string, x: number, y: number }
   | { type: 'areaDelete', id: string }
+  // Your creatures on the battlefield attack another player; attackClear takes those given, or
+  // all of yours, out of combat again.
+  | { type: 'attack', ids: string[], target: string }
+  | { type: 'attackClear', ids?: string[] }
   // One pencil stroke, as a line for each battlefield it crosses.
   | { type: 'line', color: string, width: number, lines: Array<{ seat: string, points: number[] }> }
   // Lines you drew, and anyone's on your own battlefield.
@@ -694,4 +712,45 @@ export function clearAllOfBox<T extends { id: string, x: number, y: number }>(sp
     .find(offset => fits(offset.x, offset.y))
   if (best) return shifted(best.x, best.y)
   return spots.map((spot, index) => ({ ...spot, x: round(single[index]!.x), y: round(single[index]!.y) }))
+}
+
+// ── Attacking ───────────────────────────────────────────────────────────────
+
+// What an area's name does to the power of a creature lying in it: "+1/+1", "+2/0" or "-1/-1"
+// change it (a sign on either half makes it a change), "1/1 cowards" sets its base power.
+// Several in one name all count; of several base values the last one wins.
+export function areaPowerEffect(text: string): { base?: number, delta: number } {
+  let base: number | undefined
+  let delta = 0
+  for (const [, powerSign = '', power = '', toughnessSign = ''] of text.replace(/−/g, '-').matchAll(/(?<![\w/])([+-]?)(\d{1,3})\s*\/\s*([+-]?)\d{1,3}(?![\w/])/g)) {
+    if (powerSign || toughnessSign) delta += (powerSign === '-' ? -1 : 1) * Number(power)
+    else base = Number(power)
+  }
+  return { base, delta }
+}
+
+const WHOLE_POWER = /^[+-]?\d+$/
+/**
+ * The damage an attacking creature deals as it stands, or null when its power cannot be told
+ * ("*", X, a back face's unknown power). Base power: set by an area it lies in ("1/1 cowards"),
+ * else set at the table, else printed (a face-down card is a 2/2). Then every area's change
+ * ("+1/+1", "+2/0", "-1/-1") and its counters named like "+1/+1" or "+2/+0". Never below 0.
+ * areas: those on the creature's battlefield, size: a card's size there in percent, as areas
+ * and card places are measured; a card lies in an area when its middle does.
+ */
+export function attackDamage(card: Pick<TableCard, 'power' | 'pt' | 'faceDown' | 'transformed' | 'counters' | 'x' | 'y'>, areas: readonly TableArea[], size?: { w: number, h: number }) {
+  const cx = card.x === undefined || !size ? undefined : card.x + size.w / 2
+  const cy = card.y === undefined || !size ? undefined : card.y + size.h / 2
+  const effects = cx === undefined || cy === undefined
+    ? []
+    : areas.filter(area => cx >= area.x && cx <= area.x + area.w && cy >= area.y && cy <= area.y + area.h).map(area => areaPowerEffect(area.text))
+  const areaBase = effects.findLast(effect => effect.base !== undefined)?.base
+  const printed = card.pt?.power ?? (card.faceDown ? '2' : card.transformed ? undefined : card.power)
+  const base = areaBase ?? (printed && WHOLE_POWER.test(printed.trim()) ? Number(printed.trim()) : undefined)
+  if (base === undefined) return null
+  const counters = (card.counters ?? []).reduce((sum, { name, value }) => {
+    const match = /^([+-])(\d{1,3})\/[+-]?\d{1,3}$/.exec(name.replace(/−/g, '-').trim())
+    return match ? sum + (match[1] === '-' ? -1 : 1) * Number(match[2]) * value : sum
+  }, 0)
+  return Math.max(0, base + effects.reduce((sum, effect) => sum + effect.delta, 0) + counters)
 }

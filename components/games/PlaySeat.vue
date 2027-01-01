@@ -29,6 +29,8 @@ const props = defineProps<{
   playmat?: string
   // Battlefield cards picked with the selection rectangle or Ctrl-click.
   selected?: ReadonlySet<string>
+  // Creatures declared as attacking: card id → the player they attack. Those attacking you glow stronger.
+  attacks?: Record<string, string>
   // Labelled rectangles this player drew on their battlefield.
   areas?: TableArea[]
   // Pencil lines on this battlefield, whoever drew them: over the areas, under the cards.
@@ -44,9 +46,11 @@ const props = defineProps<{
   // Room below the row of lands, in percent of the play area's height: on your own seat it
   // clears your hand, which reaches up into your battlefield.
   landBottom?: number
-  // Your own seat at the start of your turn: the permanents that trigger at the beginning of
-  // your upkeep. The battlefield flashes a reminder while it is set.
-  upkeep?: string[]
+  // Your own seat: permanents that trigger at the beginning of a step or phase of your turn,
+  // under a title like "Upkeep trigger?". The battlefield flashes the reminder while it is set.
+  triggers?: { title: string, lines: string[] }
+  // The player's colour (their pointer's): the frame and its flame while they are on turn.
+  color?: string
 }>()
 const emit = defineEmits<{
   menu: [card: TableCard, event: MouseEvent]
@@ -70,6 +74,10 @@ const emit = defineEmits<{
   playerMenu: [player: TablePlayer, event: MouseEvent]
   // A mana symbol clicked: that mana of the land is spent, or no longer.
   mana: [card: TableCard, unit: number]
+  // One of the mana buttons over your life row: a mana of that type joins your pool.
+  addMana: [type: ManaType]
+  // Mana you added by hand: clicked, spent or not; right-clicked, taken away.
+  extraMana: [id: string, remove: boolean]
 }>()
 
 // Holding the left button on your graveyard or exile selects the whole pile, to move it at once.
@@ -153,8 +161,11 @@ const ZONE_ORDER = ['command', 'graveyard', 'exile'] as const
 const SHORT: Record<PlayZone, string> = { ...PLAY_ZONES, command: 'Command' }
 // The mana of this player's tapped lands, beside the portrait: one symbol for each mana, sorted
 // by type (W U B R G, then colourless); a land that makes one of several types shows them in a
-// row, above the single symbols; its name shows on hover.
-type ManaEntry = { key: string, card: TableCard, unit: number, types: ManaType[], used: boolean }
+// row, above the single symbols; its name shows on hover. Mana the player added by hand (extra)
+// sorts in with the lands' single symbols, ringed so it tells apart.
+type ManaEntry = { key: string, types: ManaType[], used: boolean } & (
+  { card: TableCard, unit: number, extra?: undefined } | { card?: undefined, unit?: undefined, extra: string }
+)
 const manaPool = computed(() => {
   const deckColors = [...new Set(props.cards
     .filter(card => card.commander && card.owner === props.player.key)
@@ -164,19 +175,38 @@ const manaPool = computed(() => {
     .flatMap(card => landMana(card, deckColors).map((types, unit): ManaEntry => ({
       key: `${card.id}:${unit}`, card, unit, types, used: card.mana!.used.includes(unit),
     })))
+  const extra = (props.player.extraMana ?? []).map((mana): ManaEntry => ({
+    key: `extra:${mana.id}`, extra: mana.id, types: [mana.type], used: Boolean(mana.used),
+  }))
   const rank = (entry: ManaEntry) => MANA_TYPES.indexOf(entry.types[0]!)
-  const single = entries.filter(entry => entry.types.length === 1).sort((a, b) => rank(a) - rank(b))
+  // Stable sort: within a type, the lands' mana first, then what was added, in the order added.
+  const single = [...entries.filter(entry => entry.types.length === 1), ...extra].sort((a, b) => rank(a) - rank(b))
   const choice = entries.filter(entry => entry.types.length > 1)
-    .sort((a, b) => a.types.length - b.types.length || a.types.join('').localeCompare(b.types.join('')) || (a.card.name ?? '').localeCompare(b.card.name ?? ''))
+    .sort((a, b) => a.types.length - b.types.length || a.types.join('').localeCompare(b.types.join('')) || (a.card?.name ?? '').localeCompare(b.card?.name ?? ''))
   return [...single, ...choice]
 })
-// Only the land's controller (or owner) spends its mana.
-const spendsMana = (card: TableCard) => props.canPlay && canHandle(card, props.you)
+// Only the land's controller (or owner) spends its mana; mana added by hand, only the player who added it.
+const spendsMana = (entry: ManaEntry) => props.canPlay && (entry.card ? canHandle(entry.card, props.you) : mine.value)
 function manaTitle(entry: ManaEntry) {
+  if (!entry.card) {
+    if (!spendsMana(entry)) return entry.used ? 'Added mana · spent' : 'Added mana'
+    return `Added mana · ${entry.used ? 'spent: click to take it back' : 'click when you spend it'} · right-click to remove`
+  }
   const name = entry.card.name ?? 'Land'
-  if (!spendsMana(entry.card)) return entry.used ? `${name} · spent` : name
+  if (!spendsMana(entry)) return entry.used ? `${name} · spent` : name
   return entry.used ? `${name} · spent: click to take it back` : `${name} · click when you spend it`
 }
+function clickMana(entry: ManaEntry) {
+  if (!spendsMana(entry)) return
+  if (entry.card) emit('mana', entry.card, entry.unit)
+  else emit('extraMana', entry.extra, false)
+}
+function removeMana(entry: ManaEntry) {
+  if (entry.extra && spendsMana(entry)) emit('extraMana', entry.extra, true)
+}
+// The buttons over your own life row that add mana to your pool by hand.
+const MANA_NAMES: Record<ManaType, string> = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green', C: 'colourless' }
+const addsMana = computed(() => mine.value && props.canPlay && !props.player.conceded)
 
 const piles = computed(() => ZONE_ORDER.map((zone) => {
   const cards = props.cards.filter(card => card.zone === zone && card.owner === props.player.key).reverse()
@@ -379,7 +409,7 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   <section
     class="seat" :data-seat="player.key"
     :class="{ 'seat--top': top, 'seat--zones-left': zones === 'left', 'seat--current': current, 'seat--out': player.conceded, 'seat--offline': player.online === false && !player.conceded, 'seat--self': mine, 'seat--blue': felt === 'blue', 'seat--slate': felt === 'slate', 'seat--ember': felt === 'ember', 'seat--lone': Boolean(spread) }"
-    :style="spread ? { '--spread': `${spread}px` } : undefined"
+    :style="{ ...(spread ? { '--spread': `${spread}px` } : {}), ...(color ? { '--seat-color': color } : {}) }"
   >
     <span v-if="spread" class="seat__outline" aria-hidden="true" />
     <!-- The cloth (or mat) lies under the battlefield and the zone column alike, so the piles sit
@@ -432,7 +462,7 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
           v-for="(card, index) in field"
           :key="card.id"
           class="seat__card" :data-card-id="card.id"
-          :class="{ 'seat__card--selected': selected?.has(card.id), 'seat__card--holding': holdingCard === card.id, 'seat__card--dragging': draggingId === card.id || lifted?.has(card.id), 'seat__card--still': still?.has(card.id) }"
+          :class="{ 'seat__card--selected': selected?.has(card.id), 'seat__card--attacking': Boolean(attacks?.[card.id]), 'seat__card--attacking-you': Boolean(you) && attacks?.[card.id] === you, 'seat__card--holding': holdingCard === card.id, 'seat__card--dragging': draggingId === card.id || lifted?.has(card.id), 'seat__card--still': still?.has(card.id) }"
           :style="cardStyle(card, index)"
         >
           <GamesPlayCard
@@ -468,9 +498,9 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
         <strong>{{ lifeFlash.life }}</strong>
       </div>
       <Transition name="seat-upkeep">
-        <div v-if="upkeep?.length" class="seat__upkeep" role="alert">
-          <strong>Upkeep trigger?</strong>
-          <span>{{ upkeep.join(' · ') }}</span>
+        <div v-if="triggers?.lines.length" class="seat__upkeep" role="alert">
+          <strong>{{ triggers.title }}</strong>
+          <span v-for="line in triggers.lines" :key="line">{{ line }}</span>
         </div>
       </Transition>
     </div>
@@ -502,17 +532,28 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
           <span v-else-if="current" class="seat__tag seat__tag--turn">On turn</span>
         </div>
         <slot name="life" />
+        <!-- Your own seat: one small button per type over the life row, each adding a mana of
+             that type to your pool beside the portrait until the turn passes. -->
+        <div v-if="addsMana" class="seat__add-mana" role="group" aria-label="Add mana to your pool">
+          <button
+            v-for="type in MANA_TYPES" :key="type" type="button" class="seat__add-mana-button"
+            :title="`Add one ${MANA_NAMES[type]} mana`" :aria-label="`Add one ${MANA_NAMES[type]} mana`"
+            @click.stop="emit('addMana', type)"
+          >
+            <img :src="manaSymbolUrl(type)" alt="" draggable="false" />
+          </button>
+        </div>
       </div>
       <!-- The mana of the tapped lands, on the portrait's axis in the table's rim, growing away
            from it along the zone column. -->
       <div v-if="manaPool.length" class="seat__mana">
         <component
-          :is="spendsMana(entry.card) ? 'button' : 'span'" v-for="entry in manaPool" :key="entry.key"
-          :type="spendsMana(entry.card) ? 'button' : undefined"
-          class="seat__mana-entry" :class="{ 'seat__mana-entry--used': entry.used, 'seat__mana-entry--choice': entry.types.length > 1 }"
-          :title="manaTitle(entry)" :aria-pressed="spendsMana(entry.card) ? entry.used : undefined"
-          @click.stop="spendsMana(entry.card) && emit('mana', entry.card, entry.unit)"
-          @mouseenter="emit('hover', entry.card)" @mouseleave="emit('hover', null)"
+          :is="spendsMana(entry) ? 'button' : 'span'" v-for="entry in manaPool" :key="entry.key"
+          :type="spendsMana(entry) ? 'button' : undefined"
+          class="seat__mana-entry" :class="{ 'seat__mana-entry--used': entry.used, 'seat__mana-entry--choice': entry.types.length > 1, 'seat__mana-entry--extra': entry.extra }"
+          :title="manaTitle(entry)" :aria-pressed="spendsMana(entry) ? entry.used : undefined"
+          @click.stop="clickMana(entry)" @contextmenu.prevent.stop="removeMana(entry)"
+          @mouseenter="entry.card && emit('hover', entry.card)" @mouseleave="entry.card && emit('hover', null)"
         >
           <img v-for="type in entry.types" :key="type" :src="manaSymbolUrl(type)" :alt="type" draggable="false" />
         </component>
@@ -622,6 +663,8 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   // The felt outside the play area is dimmed by this much, the zone column too: just enough to
   // tell them from the play area.
   --felt-dim: rgba(0, 0, 0, 0.07);
+  // The player's colour, for the frame while they are on turn (the table page sets it).
+  --seat-color: #{$color-primary-light};
   background: linear-gradient(180deg, rgba(16, 14, 12, 0.92), rgba(8, 7, 6, 0.94));
   border: 1px solid rgba($color-accent, 0.16);
   box-shadow: inset 0 0 0 1px rgba(8, 7, 6, 0.9), inset 0 0 0 2px rgba($color-accent, 0.06);
@@ -632,10 +675,10 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
     grid-template-columns: var(--dock-w, 162px) var(--field-w, 720px);
   }
 
-  // On turn: a blood-red frame, like the "Play a game" button. Every 5s a tongue of fire
-  // runs round it once and the glow flares; in between the frame rests.
+  // On turn: a frame in the player's colour (--seat-color; blood red without one). Every 5s a
+  // tongue of fire runs round it once and the glow flares; in between the frame rests.
   &--current {
-    border-color: rgba($color-primary-light, 0.6);
+    border-color: color-mix(in srgb, var(--seat-color) 60%, transparent);
     animation: seat-smoulder 5s ease-in-out infinite;
 
     &::before {
@@ -648,10 +691,10 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
         from var(--seat-flame-angle),
         transparent 0deg,
         transparent 160deg,
-        rgba($color-primary-dark, 0.6) 230deg,
-        rgba($color-primary, 0.9) 290deg,
-        $color-primary-light 330deg,
-        #f48034 352deg,
+        color-mix(in srgb, var(--seat-color) 35%, transparent) 230deg,
+        color-mix(in srgb, var(--seat-color) 80%, transparent) 290deg,
+        var(--seat-color) 330deg,
+        color-mix(in srgb, var(--seat-color) 55%, #fff) 352deg,
         transparent 360deg
       );
       -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
@@ -700,20 +743,20 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   40%, 100% { --seat-flame-angle: 360deg; opacity: 0; }
 }
 
-// The red glow flares unevenly, like a forge, while the flame runs, then rests;
-// the dark inner rings stay put.
+// The glow, in the player's colour, flares unevenly, like a forge, while the flame runs, then
+// rests; the dark inner rings stay put.
 @keyframes seat-smoulder {
   0%, 45%, 100% {
-    box-shadow: inset 0 0 0 1px rgba(8, 7, 6, 0.9), inset 0 0 0 2px rgba($color-primary-light, 0.2), 0 0 10px rgba($color-primary, 0.35);
+    box-shadow: inset 0 0 0 1px rgba(8, 7, 6, 0.9), inset 0 0 0 2px color-mix(in srgb, var(--seat-color) 20%, transparent), 0 0 10px color-mix(in srgb, var(--seat-color) 35%, transparent);
   }
   14% {
-    box-shadow: inset 0 0 0 1px rgba(8, 7, 6, 0.9), inset 0 0 0 2px rgba($color-primary-light, 0.4), 0 0 24px rgba($color-primary-light, 0.5);
+    box-shadow: inset 0 0 0 1px rgba(8, 7, 6, 0.9), inset 0 0 0 2px color-mix(in srgb, var(--seat-color) 40%, transparent), 0 0 24px color-mix(in srgb, var(--seat-color) 50%, transparent);
   }
   22% {
-    box-shadow: inset 0 0 0 1px rgba(8, 7, 6, 0.9), inset 0 0 0 2px rgba($color-primary-light, 0.25), 0 0 14px rgba($color-primary, 0.4);
+    box-shadow: inset 0 0 0 1px rgba(8, 7, 6, 0.9), inset 0 0 0 2px color-mix(in srgb, var(--seat-color) 25%, transparent), 0 0 14px color-mix(in srgb, var(--seat-color) 40%, transparent);
   }
   32% {
-    box-shadow: inset 0 0 0 1px rgba(8, 7, 6, 0.9), inset 0 0 0 2px rgba(#f48034, 0.35), 0 0 28px rgba($color-primary-light, 0.55);
+    box-shadow: inset 0 0 0 1px rgba(8, 7, 6, 0.9), inset 0 0 0 2px color-mix(in srgb, var(--seat-color) 35%, transparent), 0 0 28px color-mix(in srgb, var(--seat-color) 55%, transparent);
   }
 }
 
@@ -724,7 +767,7 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   }
 
   .seat--current {
-    box-shadow: inset 0 0 0 1px rgba(8, 7, 6, 0.9), inset 0 0 0 2px rgba($color-primary-light, 0.3), 0 0 18px rgba($color-primary, 0.45);
+    box-shadow: inset 0 0 0 1px rgba(8, 7, 6, 0.9), inset 0 0 0 2px color-mix(in srgb, var(--seat-color) 30%, transparent), 0 0 18px color-mix(in srgb, var(--seat-color) 45%, transparent);
   }
 }
 
@@ -805,6 +848,11 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
 
     &:hover { transform: scale(1.08); }
     &:focus-visible { outline: 2px solid $color-accent; outline-offset: 2px; border-radius: 999px; }
+  }
+
+  // Added by hand: a thin gold ring tells it from a land's mana.
+  &--extra img {
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.8), 0 0 0 2px rgba($color-accent, 0.85);
   }
 
   // Spent: grey and sunk, clearly apart even from black mana, which is grey already.
@@ -952,6 +1000,51 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
       border-right: 1px solid rgba($color-accent, 0.18);
     }
   }
+}
+
+// The add-mana buttons: small symbols on the table's side of the life row (the name is on the
+// other side), beside the portrait and reading W U B R G C from left to right on either side.
+.seat__add-mana {
+  position: absolute;
+  z-index: 2;
+  bottom: calc(100% + 5px);
+  right: calc(var(--portrait) / 2 + 10px);
+  display: flex;
+  gap: 5px;
+
+  .seat__plate--left & {
+    right: auto;
+    left: calc(var(--portrait) / 2 + 10px);
+  }
+
+  .seat__plate--across & {
+    bottom: auto;
+    top: calc(100% + 5px);
+  }
+}
+
+.seat__add-mana-button {
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+  opacity: 0.7;
+  transition: opacity $transition-fast, transform $transition-fast;
+
+  img {
+    display: block;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(0, 0, 0, 0.55);
+  }
+
+  &:hover,
+  &:focus-visible { opacity: 1; transform: scale(1.15); }
+  &:active { transform: scale(0.95); }
+  &:focus-visible { outline: 2px solid $color-accent; outline-offset: 2px; }
 }
 
 // Name and any tag: the target of the right-click menu.
@@ -1306,6 +1399,23 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   &:is(:hover, :focus-within) { z-index: 500; }
 
   // A selected card wears a bright gilt ring until the selection is cleared.
+  // Attacking: an ember ring; attacking you, a stronger red glow that breathes. A selection's
+  // gilt ring, after it, still shows over either.
+  &--attacking > .table-card {
+    box-shadow:
+      0 0 0 2px rgba(#ff9440, 0.85),
+      0 0 14px 1px rgba(#ff9440, 0.45),
+      0 6px 14px -4px rgba(0, 0, 0, 0.9);
+  }
+
+  &--attacking-you > .table-card {
+    box-shadow:
+      0 0 0 3px #ff5a4d,
+      0 0 26px 6px rgba(#ff3b2f, 0.75),
+      0 6px 14px -4px rgba(0, 0, 0, 0.9);
+    animation: seat-card-attacking-you 1.4s ease-in-out infinite;
+  }
+
   &--selected > .table-card {
     box-shadow:
       0 0 0 2px $color-accent-light,
@@ -1324,6 +1434,19 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
 }
 
 .table-card--dragging { opacity: 0.35; }
+
+@keyframes seat-card-attacking-you {
+  50% {
+    box-shadow:
+      0 0 0 3px #ff7a6e,
+      0 0 38px 12px rgba(#ff3b2f, 0.9),
+      0 6px 14px -4px rgba(0, 0, 0, 0.9);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seat__card--attacking-you > .table-card { animation: none; }
+}
 
 // ── Highlight zone ──────────────────────────────────────────────────────────
 

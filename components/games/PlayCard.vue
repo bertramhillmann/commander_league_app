@@ -4,7 +4,8 @@ import fblthpImage from '~/assets/img/player_icons/fblthp_2.webp'
 
 // tapLeft: the controller taps a quarter turn left (-90°) instead of right.
 // tokens: what this card can make; each gets a small button on the card's right edge while hovered.
-// turned: the face is upside down, facing an owner across the table; counters and badges stay readable.
+// turned: the face is upside down, facing an owner across the table; its counters, loyalty and set
+// power/toughness turn with it, on the card's lower end. Commander badges stay upright, in its name corner.
 const props = defineProps<{ card: TableCard, movable: boolean, tapLeft?: boolean, tokens?: CardToken[], turned?: boolean }>()
 const emit = defineEmits<{ token: [token: CardToken], counter: [name: string, delta: number] }>()
 const face = computed(() => props.card.transformed ? props.card.backImage : props.card.image)
@@ -379,6 +380,22 @@ function noteTitle(event: PointerEvent) {
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.8);
 }
 
+// On a turned card the counters take its lower end (the top as you see it), so the commander
+// diamond and tax move to its name corner, lower right as you see it, still upright.
+.table-card--turned .table-card__commander {
+  top: auto;
+  left: auto;
+  bottom: calc(var(--w) * 0.06);
+  right: calc(var(--w) * 0.06);
+}
+
+.table-card--turned .table-card__tax {
+  top: auto;
+  left: auto;
+  bottom: calc(var(--w) * 0.03);
+  right: calc(var(--w) * 0.22);
+}
+
 // The note across the middle of the art, three lines at most, then "…".
 .table-card__note {
   position: absolute;
@@ -418,7 +435,7 @@ function noteTitle(event: PointerEvent) {
 
 // Base power and toughness set at the table, over the printed box in the card's lower right
 // corner: a pale stone plate with a dark rim, as on the card frame. On a card turned towards its
-// owner across the table, that box is in the upper left; the numbers stay upright.
+// owner across the table, that box is in the upper left, and the numbers are upside down with it.
 .table-card__pt {
   position: absolute;
   right: 5%;
@@ -446,10 +463,12 @@ function noteTitle(event: PointerEvent) {
   right: auto;
   bottom: auto;
   left: 5%;
+  transform: rotate(180deg);
 }
 
 // Counters keep clear of the box and the loyalty shield.
 .table-card:is(.table-card--pt, .table-card--loyalty):not(.table-card--turned) .table-card__counters { right: 26%; }
+.table-card:is(.table-card--pt, .table-card--loyalty).table-card--turned .table-card__counters { left: 26%; }
 
 // A planeswalker's loyalty, as on the card: a dark shield with a pale rim and the number in
 // white, over the printed one in the lower right corner (upper left on a turned card).
@@ -493,6 +512,7 @@ function noteTitle(event: PointerEvent) {
     right: auto;
     bottom: auto;
     left: 4.5%;
+    transform: rotate(180deg);
   }
 }
 
@@ -578,5 +598,12 @@ function noteTitle(event: PointerEvent) {
     line-height: 1.35;
     white-space: nowrap;
   }
+}
+
+// On a turned card the counters sit on its lower end (the top edge as you see it), upside down
+// with the face.
+.table-card--turned .table-card__counters {
+  inset: 2px 2px auto;
+  transform: rotate(180deg);
 }
 </style>

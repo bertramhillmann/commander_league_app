@@ -4,6 +4,7 @@ import {
   type CardToken, type CursorSpot, type FetchedBasic, type FieldBox, type EmoteRequest, type LifePing, type LogPart, type TableLogEntry, type PlayEvent, type PlayPlacement, type PlayZone, type SnapGrid, type StackStyle, type TableAction, type TableArea, type TableCard,
   type TableEmote, type TableEvent, type TableFelt, type TablePlayer, type TableSleeve, type TableView,
 } from '~/utils/play'
+import { playerColor } from '~/utils/playSpot'
 import { fetchCardByName, getCardImageUrl } from '~/services/scryfallService'
 import { forgetPanel, movePanel, savePanelPlace, vDraggablePanel } from '~/composables/useDraggablePanel'
 import type { IntroFighter } from '~/components/games/PlayIntro.vue'
@@ -499,6 +500,9 @@ const CONTROL_GROUPS: { title: string, rows: ControlRow[] }[] = [
       { keys: ['Ctrl+C'], text: 'Copy the hovered card' },
       { keys: ['Ctrl+V'], text: 'Put a copy on your battlefield' },
       { keys: ['Del'], text: 'Delete the hovered token' },
+      { keys: ['A'], text: 'Attack: on your creature (or a selection), then click another player\'s battlefield · on an attacker, take it out of combat' },
+      { keys: ['Shift+A'], text: 'Take all your attackers out of combat (passing the turn does too)' },
+      { keys: ['Click'], text: 'On an attack\'s total: hide the damage numbers · on an arrow: show them again' },
     ],
   },
   {
@@ -540,8 +544,9 @@ const CONTROL_GROUPS: { title: string, rows: ControlRow[] }[] = [
       { keys: ['Wheel', 'Pinch'], text: 'Zoom the table' },
       { keys: ['Right-drag', 'Middle-drag'], text: 'Move the table (one finger on a touch screen)' },
       { keys: ['0'], text: 'Fit the whole table on screen' },
-      { keys: ['A'], text: 'Centre the table, every portrait just on screen' },
-      { keys: ['P', 'Middle-click'], text: 'Ping the spot under your pointer for everyone' },
+      { keys: ['C'], text: 'Centre the table, every portrait just on screen' },
+      { keys: ['P'], text: 'Pass the turn (on your turn, when Pass turn can be clicked)' },
+      { keys: ['Middle-click'], text: 'Ping the spot under your pointer for everyone' },
       { keys: ['Drag'], text: 'Area (at the left edge), then drag on your battlefield to mark it' },
       { keys: ['Drag'], text: 'Draw (at the left edge), then drag on any battlefield: lines lie under the cards' },
       { keys: ['Drag'], text: 'Move a popup by its title' },
@@ -799,8 +804,16 @@ watch(state, (view) => {
 // A new turn, announced in the middle of the screen. Everyone else sees it for a second;
 // the player now on turn keeps it, after that second, until they click, press a key or
 // move the mouse, so it is still there when they come back to the table.
+// The banner is in the colour of the player now on turn (their pointer's), and for that second a
+// faint wash of it lies over the whole screen. On your own turn a flame in your colour also runs
+// once round the edge of the screen, as round your seat.
 const TURN_BANNER_MS = 1000
-const turnBanner = ref<{ id: number, name: string, number: number, yours: boolean }>()
+const turnBanner = ref<{ id: number, name: string, number: number, yours: boolean, color: string }>()
+const turnWash = ref<{ id: number, color: string, yours: boolean }>()
+// The flame's lap round the screen (the styles' turn-flame animation takes as long).
+const TURN_FLAME_MS = 2000
+let turnWashTimer: ReturnType<typeof setTimeout> | undefined
+onBeforeUnmount(() => clearTimeout(turnWashTimer))
 let turnBannerId = 0
 let turnBannerTimer: ReturnType<typeof setTimeout> | undefined
 let turnBannerSince = 0
@@ -817,7 +830,11 @@ function dismissTurnBanner() {
 function showTurnBanner() {
   hideTurnBanner()
   const yours = yourTurn.value && !spectating.value
-  turnBanner.value = { id: ++turnBannerId, name: displayName(turnPlayer.value?.name) || '—', number: state.value?.turnNumber ?? 0, yours }
+  const color = playerColor(players.value, state.value?.turn)
+  turnBanner.value = { id: ++turnBannerId, name: displayName(turnPlayer.value?.name) || '—', number: state.value?.turnNumber ?? 0, yours, color }
+  clearTimeout(turnWashTimer)
+  turnWash.value = { id: turnBannerId, color, yours }
+  turnWashTimer = setTimeout(() => { turnWash.value = undefined }, yours ? TURN_FLAME_MS : TURN_BANNER_MS)
   turnBannerSince = Date.now()
   if (yours) for (const type of TURN_BANNER_EVENTS) window.addEventListener(type, dismissTurnBanner, { capture: true, passive: true })
   else turnBannerTimer = setTimeout(hideTurnBanner, TURN_BANNER_MS)
@@ -867,49 +884,90 @@ const passLabel = computed(() => {
   return endStepHeld.value ? 'Pass anyway' : 'Pass turn'
 })
 
-// ── Upkeep reminder ─────────────────────────────────────────────────────────
+// ── Trigger reminders ───────────────────────────────────────────────────────
 
-// When the turn passes to you and a face-up permanent on your battlefield triggers at the
-// beginning of your upkeep, your board flashes "Upkeep trigger?" until you click, press a
-// key or scroll. Moving the mouse alone does not count, so it is not missed.
-const UPKEEP_TRIGGER = /\bat the beginning of (?:your|each(?: player's)?) upkeep\b/i
-const UPKEEP_GRACE_MS = 400
-const UPKEEP_EVENTS = ['pointerdown', 'keydown', 'wheel'] as const
-const upkeepReminder = ref<string[]>()
-let upkeepSince = 0
+// Face-up permanents on your battlefield that trigger at the beginning of a step or phase of
+// your turn make your board flash "… trigger?" until you click, press a key or scroll. Moving
+// the mouse alone does not count, so it is not missed. The table does not follow the phases,
+// so the reminders come at the two moments it knows: when the turn passes to you (upkeep to
+// beginning of combat) and when you first press Pass turn (second main phase and end step):
+// that press only shows the reminder, the next one passes.
+// Delayed triggers ("at the beginning of the next end step") and triggers in other players'
+// turns ("each opponent's upkeep") are left out.
+const TRIGGER_PHASES = [
+  { label: 'Upkeep', late: false, pattern: /\bat the beginning of (?:your|each(?: player's)?) upkeep\b/i },
+  { label: 'Draw step', late: false, pattern: /\bat the beginning of (?:your|each(?: player's)?) draw step\b/i },
+  { label: 'First main phase', late: false, pattern: /\bat the beginning of (?:(?:your|each(?: player's)?) (?:first|precombat) main phase|each of your main phases)\b/i },
+  { label: 'Combat', late: false, pattern: /\bat the beginning of (?:combat on your turn|each combat)\b/i },
+  { label: 'Second main phase', late: true, pattern: /\bat the beginning of (?:(?:your|each(?: player's)?) (?:second|postcombat) main phase|each of your main phases)\b/i },
+  { label: 'End step', late: true, pattern: /\bat the beginning of (?:your|each(?: player's)?|the) end step\b/i },
+] as const
+const TRIGGER_GRACE_MS = 400
+const TRIGGER_EVENTS = ['pointerdown', 'keydown', 'wheel'] as const
+type TriggerReminder = { title: string, lines: string[] }
+const triggerReminder = ref<TriggerReminder>()
+let triggerSince = 0
+// The turn whose Pass turn press has already shown the late reminder.
+let lateRemindedTurn = ''
 
-function hideUpkeepReminder() {
-  for (const type of UPKEEP_EVENTS) window.removeEventListener(type, dismissUpkeepReminder, true)
-  upkeepReminder.value = undefined
+function hideTriggerReminder() {
+  for (const type of TRIGGER_EVENTS) window.removeEventListener(type, dismissTriggerReminder, true)
+  triggerReminder.value = undefined
 }
-function dismissUpkeepReminder() {
-  if (Date.now() - upkeepSince >= UPKEEP_GRACE_MS) hideUpkeepReminder()
+function dismissTriggerReminder() {
+  if (Date.now() - triggerSince >= TRIGGER_GRACE_MS) hideTriggerReminder()
 }
-function showUpkeepReminder() {
-  hideUpkeepReminder()
-  if (!yourTurn.value || spectating.value || self.value?.conceded) return
-  const names = [...new Set(cards.value
-    .filter(card => card.zone === 'battlefield' && card.controller === you.value && !card.faceDown && UPKEEP_TRIGGER.test(card.text ?? ''))
-    .map(card => card.name || 'A permanent'))]
-  if (!names.length) return
-  upkeepReminder.value = names
-  upkeepSince = Date.now()
-  for (const type of UPKEEP_EVENTS) window.addEventListener(type, dismissUpkeepReminder, { capture: true, passive: true })
+// One phase: "Upkeep trigger?" over the cards' names. Several: "Triggers?" over a line each.
+function triggerReminderFor(late: boolean): TriggerReminder | undefined {
+  if (!yourTurn.value || spectating.value || self.value?.conceded) return undefined
+  const yours = cards.value.filter(card => card.zone === 'battlefield' && card.controller === you.value && !card.faceDown && card.text)
+  const phases = TRIGGER_PHASES.filter(phase => phase.late === late)
+    .map(phase => ({ label: phase.label, names: [...new Set(yours.filter(card => phase.pattern.test(card.text!)).map(card => card.name || 'A permanent'))] }))
+    .filter(phase => phase.names.length)
+  if (!phases.length) return undefined
+  if (phases.length === 1) return { title: `${phases[0]!.label} trigger?`, lines: [phases[0]!.names.join(' · ')] }
+  return { title: 'Triggers?', lines: phases.map(phase => `${phase.label}: ${phase.names.join(' · ')}`) }
+}
+function showTriggerReminder(late: boolean) {
+  hideTriggerReminder()
+  const reminder = triggerReminderFor(late)
+  if (!reminder) return false
+  triggerReminder.value = reminder
+  triggerSince = Date.now()
+  for (const type of TRIGGER_EVENTS) window.addEventListener(type, dismissTriggerReminder, { capture: true, passive: true })
+  return true
+}
+
+// Pass turn, from the button or P. The first press in a turn with second-main or end-step
+// triggers shows their reminder instead.
+function passTurn() {
+  const turn = state.value ? `${state.value.turnNumber}:${state.value.turn}` : ''
+  if (turn && lateRemindedTurn !== turn) {
+    lateRemindedTurn = turn
+    if (showTriggerReminder(true)) return
+  }
+  act({ type: 'pass' })
 }
 
 // Only a change while you are at the table: opening or reloading it announces nothing.
 watch(() => state.value && `${state.value.turnNumber}:${state.value.turn}`, (turn, previous) => {
   if (!turn || !previous || turn === previous) return
   showTurnBanner()
-  showUpkeepReminder()
+  showTriggerReminder(false)
   sound.turn(yourTurn.value && !spectating.value)
 })
 onBeforeUnmount(hideTurnBanner)
-onBeforeUnmount(hideUpkeepReminder)
+onBeforeUnmount(hideTriggerReminder)
 
 // ── Game log ────────────────────────────────────────────────────────────────
 
 const logOpen = ref(false)
+// Log lines opened out to show the cards they count, by id.
+const logDetailsOpen = reactive(new Set<string>())
+function toggleLogDetails(id: string) {
+  if (logDetailsOpen.has(id)) logDetailsOpen.delete(id)
+  else logDetailsOpen.add(id)
+}
 // One line of a log window. The server writes names into the log; show display names instead,
 // but keep its own (name, turnName) for filtering. The same line by the same player several
 // times in a row shows once, with how often: "created a copy of Kithkin ×17". It keeps the
@@ -918,7 +976,7 @@ type LogLine = TableLogEntry & { repeat: number, same: string, name: string, tur
 function logLines(entries: TableLogEntry[]) {
   const lines: LogLine[] = []
   for (const entry of entries) {
-    const same = entry.kind === 'turn' ? '' : JSON.stringify([entry.by, entry.kind, entry.active, entry.ping, entry.parts])
+    const same = entry.kind === 'turn' ? '' : JSON.stringify([entry.by, entry.kind, entry.active, entry.ping, entry.parts, entry.details])
     const last = lines.at(-1)
     if (same && last?.same === same) {
       Object.assign(last, { id: entry.id, at: entry.at, repeat: last.repeat + 1 })
@@ -931,6 +989,7 @@ function logLines(entries: TableLogEntry[]) {
       by: withKnownDisplayNames(entry.by),
       turn: entry.turn && withKnownDisplayNames(entry.turn),
       parts: entry.parts.map(part => (typeof part === 'string' ? withKnownDisplayNames(part) : part)),
+      details: entry.details?.map(item => item.map(part => (typeof part === 'string' ? withKnownDisplayNames(part) : part))),
       repeat: 1,
       same,
     })
@@ -2777,6 +2836,10 @@ const dragging = shallowRef<TableCard>()
 const settling = ref(false)
 // The selection travels with a dragged card that belongs to it.
 let dragGroup: string[] = []
+// Every card being carried, the picked-up one and the rest of its selection: all dimmed where they lie.
+const carrying = shallowRef<ReadonlySet<string>>(new Set())
+// Cards carried by you or by the others, dimmed the same way.
+const liftedCards = computed<ReadonlySet<string>>(() => carrying.value.size ? new Set([...carrying.value, ...remoteLifted.value]) : remoteLifted.value)
 // Where on the card the pointer picked it up, as a fraction of its size.
 const grab = { x: 0.5, y: 0.5 }
 function startDrag(card: TableCard, event: DragEvent) {
@@ -2786,6 +2849,7 @@ function startDrag(card: TableCard, event: DragEvent) {
   dragging.value = card
   dragGroup = selected.value.has(card.id) && selected.value.size > 1 ? [...selected.value] : []
   if (!dragGroup.length && card.zone === 'battlefield') clearSelection()
+  carrying.value = new Set([card.id, ...dragGroup])
   const target = event.target as HTMLElement
   const rect = target.getBoundingClientRect()
   grab.x = rect.width ? (event.clientX - rect.left) / rect.width : 0.5
@@ -2794,8 +2858,15 @@ function startDrag(card: TableCard, event: DragEvent) {
   if (card.tapped) grabTurned(cardEl, event)
   event.dataTransfer.setData('text/plain', 'Commander card')
   event.dataTransfer.effectAllowed = 'move'
-  // The page draws the carried card itself (turned if tapped), so it can shrink onto a pile.
-  dragGhost.start(cardEl, event, card.tapped)
+  // The page draws the carried cards itself (turned if tapped), so they can shrink onto a pile:
+  // the rest of a selection travels along, each where it lies from the picked-up card.
+  const byId = new Map(cards.value.map(entry => [entry.id, entry]))
+  const others = dragGroup.flatMap((id) => {
+    const el = id === card.id ? null : document.querySelector<HTMLElement>(`[data-card-id="${CSS.escape(id)}"]`)
+    const shown = el?.matches('.table-card') ? el : el?.querySelector<HTMLElement>('.table-card')
+    return shown ? [{ el: shown, turned: Boolean(byId.get(id)?.tapped) }] : []
+  })
+  dragGhost.start(cardEl, event, card.tapped, others)
   cursorShare.now()
 }
 
@@ -2884,6 +2955,7 @@ function endDrag() {
   dragGhost.stop()
   dragging.value = undefined
   dragGroup = []
+  carrying.value = new Set()
   hoveredId.value = ''
   settling.value = true
 }
@@ -3053,6 +3125,14 @@ const hoveredId = ref('')
 const alt = ref(false)
 const counterName = ref('')
 const note = ref('')
+// Opening "Edit note" puts the cursor in the note, after what it says already.
+function focusNote(event: Event) {
+  const section = event.currentTarget as HTMLDetailsElement
+  const field = section.open ? section.querySelector('textarea') : null
+  if (!field) return
+  field.focus()
+  field.setSelectionRange(field.value.length, field.value.length)
+}
 const tokenOpen = ref(false)
 const tokenName = ref('')
 const tokenNote = ref('')
@@ -3570,6 +3650,39 @@ function highlightHovered(card?: TableCard) {
   }
 }
 
+// ── Attacking ───────────────────────────────────────────────────────────────
+
+// Creatures declared as attacking, shared with the table: card id → the player they attack.
+const attacks = computed(() => state.value?.attacks ?? {})
+// Your creatures waiting for the click on the battlefield of the player they attack.
+const aiming = ref<string[] | null>(null)
+// A: on your creature (over a selection: every creature of yours in it), the next click on
+// another player's battlefield sends them to attack that player. On a creature already
+// attacking, it (or the selection's attackers) leaves combat. Shift+A: all of yours leave.
+function attackKey(all: boolean, card?: TableCard) {
+  if (!canPlay.value) return
+  const attacking = (entry: TableCard) => Boolean(attacks.value[entry.id])
+  if (all) {
+    aiming.value = null
+    if (cards.value.some(entry => entry.controller === you.value && attacking(entry))) act({ type: 'attackClear' })
+    return
+  }
+  const group = selected.value.size && (!card || selected.value.has(card.id)) ? selectedCards.value : card ? [card] : []
+  const creatures = group.filter(entry => entry.zone === 'battlefield' && entry.controller === you.value && !entry.ability)
+  if (card && attacking(card) && creatures.some(entry => entry.id === card.id)) {
+    aiming.value = null
+    act({ type: 'attackClear', ids: creatures.filter(attacking).map(entry => entry.id) })
+    return
+  }
+  aiming.value = creatures.length ? creatures.map(entry => entry.id) : null
+}
+function declareAttack(target: string) {
+  if (aiming.value?.length) act({ type: 'attack', ids: aiming.value, target })
+  aiming.value = null
+}
+// Combat ends with the turn; a table you cannot act at lets go of the aim.
+watch(() => [state.value?.turn, canPlay.value], () => { aiming.value = null })
+
 const typing = (target: EventTarget | null) => Boolean((target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable]'))
 
 function onKey(event: KeyboardEvent) {
@@ -3590,6 +3703,7 @@ function onKey(event: KeyboardEvent) {
     nodeDraft.value = undefined
     nodeForm.value = undefined
     drawTool.value = null
+    aiming.value = null
     clearSelection()
     return
   }
@@ -3613,11 +3727,15 @@ function onKey(event: KeyboardEvent) {
   const key = event.key.toLowerCase()
   const card = hovered.value
   if (key === 'e' && canEmote.value) emoteTrayOpen.value = !emoteTrayOpen.value
-  else if (key === 'p') ping(cursorShare.current())
+  // P: pass the turn, only when the Pass turn button could be clicked.
+  else if (key === 'p') {
+    if (!spectating.value && canPlay.value && yourTurn.value && !endStep.value?.open) passTurn()
+  }
   else if (key === 'd') act({ type: 'draw' })
   else if (key === 'u') act({ type: 'untap' })
   else if (key === '0') resetZoom()
-  else if (key === 'a') anchorTable()
+  else if (key === 'c') anchorTable()
+  else if (key === 'a') attackKey(event.shiftKey, card)
   else if (key === 's' && event.shiftKey) sortField()
   else if (key === 't' && selected.value.size && (!card || selected.value.has(card.id))) tapSelected()
   // G: into the graveyard, the hovered card or, over a selection or nothing, the whole selection.
@@ -4046,7 +4164,7 @@ onBeforeUnmount(() => {
               <div>
                 <button
                   type="button" class="pass-turn" :class="{ 'pass-turn--active': yourTurn && canPlay, 'pass-turn--overtime': overtime && yourTurn && canPlay }"
-                  :disabled="!canPlay || !yourTurn || endStep?.open" @click.stop="act({ type: 'pass' })"
+                  :disabled="!canPlay || !yourTurn || endStep?.open" @click.stop="passTurn()"
                 >
                   <span class="pass-turn__label">{{ passLabel }}</span>
                   <small>Next: {{ displayName(nextPlayer?.name) || '—' }}</small>
@@ -4069,13 +4187,16 @@ onBeforeUnmount(() => {
           <button type="button" aria-label="Zoom out" title="Zoom out (wheel or pinch)" :disabled="camera.zoom <= zoomRange.min + 0.001" @click="zoomStep(1 / 1.25)">−</button>
           <button
             type="button" class="zoom-tools__anchor" :class="{ 'zoom-tools__anchor--on': anchored }" :aria-pressed="anchored"
-            aria-label="Centre the table" title="Centre the table, every portrait just on screen (A)" @click="anchorTable"
+            aria-label="Centre the table" title="Centre the table, every portrait just on screen (C)" @click="anchorTable"
           >
             <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="5" r="2.4" /><path d="M12 7.4V21M7 11h10M4.5 14.5C5 18.5 8.2 21 12 21s7-2.5 7.5-6.5" />
             </svg>
           </button>
         </div>
+        <p v-if="aiming?.length" class="attack-hint" role="status">
+          Click the battlefield of the player {{ aiming.length === 1 ? 'it attacks' : `these ${aiming.length} attack` }}<kbd>Esc</kbd>
+        </p>
         <!-- Table tools, halfway down the board's left edge: a token, a labelled area, the pencil.
              Part of the HUD: they rest with it. -->
         <GamesPlayTableTools
@@ -4085,7 +4206,7 @@ onBeforeUnmount(() => {
         />
         <div
           ref="viewport" class="board-viewport"
-          :class="{ 'board-viewport--panning': panning, 'board-viewport--drawing': nodeMode, 'board-viewport--pen': drawTool === 'pen', 'board-viewport--eraser': drawTool === 'eraser' }"
+          :class="{ 'board-viewport--panning': panning, 'board-viewport--drawing': nodeMode, 'board-viewport--pen': drawTool === 'pen', 'board-viewport--eraser': drawTool === 'eraser', 'board-viewport--aiming': Boolean(aiming?.length) }"
           @wheel="zoom" @pointerdown="startPan" @pointermove="movePan" @pointerup="stopPan"
           @pointercancel="stopPan" @lostpointercapture="stopPan" @contextmenu.prevent
         >
@@ -4099,12 +4220,13 @@ onBeforeUnmount(() => {
                 <GamesPlaySeat
                   v-for="(player, index) in row" :key="player.key" :top="rowIndex === 0" :mirrored="rowIndex === 0" :turned="turnOpponents && rowIndex === 0" :hand-in-dock="player.key === you"
                   :zones="zoneSide(row, index)" :player="player" :you="you" :cards="cards"
-                  :current="state.turn === player.key" :can-play="canPlay" :felt="felt" :playmat="playmatOf(player)" :selected="selected"
-                  :land-bottom="landBottom(player.key)" :areas="areasOf(player.key)" :lines="linesBySeat.get(player.key)" :dragging-id="dragging?.id" :lifted="remoteLifted" :still="stillCards" :tokens-of="tokensOf"
-                  :upkeep="player.key === you ? upkeepReminder : undefined" :spread="row.length === 1 ? tableLayout.spread : 0"
+                  :current="state.turn === player.key" :can-play="canPlay" :felt="felt" :playmat="playmatOf(player)" :selected="selected" :attacks="attacks"
+                  :land-bottom="landBottom(player.key)" :areas="areasOf(player.key)" :lines="linesBySeat.get(player.key)" :dragging-id="dragging?.id" :lifted="liftedCards" :still="stillCards" :tokens-of="tokensOf"
+                  :triggers="player.key === you ? triggerReminder : undefined" :spread="row.length === 1 ? tableLayout.spread : 0" :color="playerColor(players, player.key)"
                   @menu="openMenu" @hover="hover" @drag="startDrag" @drop="drop" @view="viewFromSeat" @drag-top="startTopDrag" @library-menu="openLibraryMenu" @select-pile="selectPile" @select-stack="selectStack" @player-menu="openPlayerMenu"
                   @token="createTokenFrom" @counter="bumpCounter" @area-edit="editArea" @area-delete="act({ type: 'areaDelete', id: $event })"
                   @area-move="(id, x, y) => act({ type: 'areaMove', id, x, y })" @mana="(card, unit) => act({ type: 'mana', id: card.id, unit })"
+                  @add-mana="act({ type: 'addMana', mana: $event })" @extra-mana="(id, remove) => act({ type: 'extraMana', id, ...(remove ? { remove } : {}) })"
                 >
                   <template #life>
                     <GamesPlayLifeTile
@@ -4129,6 +4251,11 @@ onBeforeUnmount(() => {
               <small>Drop to show it to the table</small>
             </div>
           </div>
+          <!-- Attacking creatures: arrows into the battlefields of the players they attack. -->
+          <GamesPlayAttackLayer
+            :attacks="attacks" :aiming="aiming" :cards="cards" :areas="state.areas ?? []" :players="players" :you="you"
+            @attack="declareAttack" @cancel="aiming = null"
+          />
           <!-- A log locked onto the table lies here, in table pixels, and zooms and pans with it. -->
           <div class="board-log-layer" />
           </div>
@@ -4147,7 +4274,7 @@ onBeforeUnmount(() => {
           <div class="stack-rail__cards">
             <GamesPlayCard
               v-for="card in stack" :key="card.id" :card="card" :movable="canPlay" :data-card-id="card.id"
-              :class="{ 'table-card--dragging': dragging?.id === card.id || remoteLifted.has(card.id) }"
+              :class="{ 'table-card--dragging': liftedCards.has(card.id) }"
               :tokens="canPlay && mine(card) ? tokensOf(card) : undefined"
               @click.stop="openMenu(card, $event)" @contextmenu.prevent.stop="openMenu(card, $event)"
               @mouseenter="hover(card)" @mouseleave="hover(null)" @dragstart="startDrag(card, $event)" @token="createTokenFrom(card, $event)"
@@ -4243,7 +4370,7 @@ onBeforeUnmount(() => {
             <div
               v-for="(slot, index) in opening ? [] : fan" :key="slot.card.id" class="hand-fan__slot"
               :class="{
-                'hand-fan__slot--dragging': dragging?.id === slot.card.id,
+                'hand-fan__slot--dragging': carrying.has(slot.card.id),
                 'hand-fan__slot--marked': Boolean(marks[slot.card.id]) && !randomDiscard,
                 'hand-fan__slot--lit': randomDiscard?.lit === index,
                 'hand-fan__slot--picked': randomDiscard?.landed && randomDiscard.lit === index,
@@ -4251,11 +4378,10 @@ onBeforeUnmount(() => {
               :data-card-id="slot.card.id" :style="slot.style"
             >
               <GamesPlayCard
-                :card="fanFace(slot.card)" :movable="canPlay && !randomDiscard" :tokens="canPlay && !randomDiscard ? tokensOf(slot.card) : undefined"
+                :card="fanFace(slot.card)" :movable="canPlay && !randomDiscard"
                 @click.stop="openMenu(slot.card, $event); settleHandCard($event)"
                 @contextmenu.prevent.stop="openMenu(slot.card, $event); settleHandCard($event)"
                 @mouseenter="hover(slot.card)" @mouseleave="hover(null)" @dragstart="startDrag(slot.card, $event)"
-                @token="createTokenFrom(slot.card, $event)"
               />
               <span
                 v-if="marks[slot.card.id] && !randomDiscard" class="hand-mark"
@@ -4495,7 +4621,19 @@ onBeforeUnmount(() => {
                 <span v-else class="log-card" @mouseenter="logCard = part" @mouseleave="logCard = undefined">{{ part.card }}</span>
               </template>
               <span v-if="entry.repeat > 1" class="log-list__repeat" :title="`${entry.repeat} times in a row`">×{{ entry.repeat }}</span>
+              <button
+                v-if="entry.details?.length" type="button" class="log-list__more" :aria-expanded="logDetailsOpen.has(entry.id)"
+                :title="logDetailsOpen.has(entry.id) ? 'Hide which cards' : 'Show which cards'" @click="toggleLogDetails(entry.id)"
+              >{{ logDetailsOpen.has(entry.id) ? 'hide' : 'show' }}</button>
             </p>
+            <ul v-if="entry.details?.length && logDetailsOpen.has(entry.id)" class="log-list__details">
+              <li v-for="(item, at) in entry.details" :key="at">
+                <template v-for="(part, index) in item" :key="index">
+                  <template v-if="typeof part === 'string'">{{ part }}</template>
+                  <span v-else class="log-card" @mouseenter="logCard = part" @mouseleave="logCard = undefined">{{ part.card }}</span>
+                </template>
+              </li>
+            </ul>
           </li>
         </ol>
         <p v-if="!linesOf(win).length" class="pile-panel__order">{{ fullLog.length ? 'Nothing by these players yet' : 'Nothing has happened yet' }}</p>
@@ -4574,10 +4712,16 @@ onBeforeUnmount(() => {
         <button v-if="youRespond" type="button" :disabled="!connected" @click="answerEndStep(false)">Done, go on</button>
       </div>
 
+      <!-- For the banner's second: a faint wash of the colour of the player on turn over the whole
+           screen, and on your own turn a flame in your colour running once round its edge. -->
+      <div
+        v-if="turnWash" :key="turnWash.id" class="turn-wash" :class="{ 'turn-wash--yours': turnWash.yours }"
+        :style="{ '--turn-color': turnWash.color }" aria-hidden="true"
+      />
       <Transition name="turn-banner">
         <div
           v-if="turnBanner" :key="turnBanner.id" class="turn-banner" :class="{ 'turn-banner--yours': turnBanner.yours }"
-          role="status" aria-live="polite"
+          :style="{ '--turn-color': turnBanner.color }" role="status" aria-live="polite"
         >
           <div class="turn-banner__plate">
             <small>Turn {{ turnBanner.number }}</small>
@@ -4695,7 +4839,7 @@ onBeforeUnmount(() => {
               <button v-if="menuCard.pt" type="button" class="tbtn--danger" title="Back to the printed power and toughness" @click="setBasePt(true)">Clear</button>
             </form>
           </details>
-          <details>
+          <details @toggle="focusNote">
             <summary>Edit note</summary>
             <textarea v-model="note" aria-label="Card note" maxlength="500" rows="2" />
             <button type="button" @click="act({ type: 'note', id: menuCard.id, note }); closeMenu()">Save note</button>
@@ -5504,9 +5648,12 @@ kbd {
   min-width: min(28rem, calc(100vw - 2rem));
   max-width: calc(100vw - 2rem);
   padding: 22px 48px 24px;
-  border-block: 1px solid rgba($color-accent, 0.5);
-  background: radial-gradient(ellipse at center, rgba(18, 15, 12, 0.94), rgba(6, 5, 4, 0.88));
-  box-shadow: 0 20px 60px -12px rgba(0, 0, 0, 0.95), 0 0 40px -12px rgba($color-accent, 0.45);
+  // In the colour of the player on turn (--turn-color), gold without one.
+  border-block: 1px solid color-mix(in srgb, var(--turn-color, #{$color-accent}) 55%, transparent);
+  background:
+    radial-gradient(ellipse at center, color-mix(in srgb, var(--turn-color, #{$color-accent}) 12%, transparent), transparent 70%),
+    radial-gradient(ellipse at center, rgba(18, 15, 12, 0.94), rgba(6, 5, 4, 0.88));
+  box-shadow: 0 20px 60px -12px rgba(0, 0, 0, 0.95), 0 0 40px -12px color-mix(in srgb, var(--turn-color, #{$color-accent}) 45%, transparent);
   backdrop-filter: blur(10px);
   text-align: center;
 
@@ -5518,13 +5665,13 @@ kbd {
   strong {
     overflow: hidden;
     max-width: 100%;
-    color: $color-accent-light;
+    color: color-mix(in srgb, var(--turn-color, #{$color-accent}) 80%, #fff);
     font-family: $font-family-ui;
     font-size: clamp(1.6rem, 3vw, 2.6rem);
     font-weight: $font-weight-bold;
     letter-spacing: 0.14em;
     text-overflow: ellipsis;
-    text-shadow: 0 0 18px rgba($color-accent, 0.55);
+    text-shadow: 0 0 18px color-mix(in srgb, var(--turn-color, #{$color-accent}) 55%, transparent);
     text-transform: uppercase;
     white-space: nowrap;
   }
@@ -5532,8 +5679,73 @@ kbd {
 
 // Your own turn: a brighter edge and glow.
 .turn-banner--yours .turn-banner__plate {
-  border-color: $color-accent;
-  box-shadow: 0 20px 60px -12px rgba(0, 0, 0, 0.95), 0 0 70px -10px rgba($color-accent, 0.8);
+  border-color: var(--turn-color, #{$color-accent});
+  box-shadow: 0 20px 60px -12px rgba(0, 0, 0, 0.95), 0 0 70px -10px color-mix(in srgb, var(--turn-color, #{$color-accent}) 80%, transparent);
+}
+
+// The banner's second: a wash of the colour of the player on turn (10%) over the whole screen,
+// under the banner; clicks pass through.
+.turn-wash {
+  position: fixed;
+  z-index: 45;
+  inset: 0;
+  pointer-events: none;
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--turn-color);
+    opacity: 0;
+    animation: turn-wash 1s ease-in-out forwards;
+  }
+}
+
+// Your own turn: a flame in your colour runs once round the edge of the screen, as it does round
+// your seat.
+.turn-wash--yours::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 4px;
+  background: conic-gradient(
+    from var(--turn-flame-angle),
+    transparent 0deg,
+    transparent 160deg,
+    color-mix(in srgb, var(--turn-color) 35%, transparent) 230deg,
+    color-mix(in srgb, var(--turn-color) 80%, transparent) 290deg,
+    var(--turn-color) 330deg,
+    color-mix(in srgb, var(--turn-color) 55%, #fff) 352deg,
+    transparent 360deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  filter: drop-shadow(0 0 6px var(--turn-color));
+  animation: turn-flame 2s linear forwards;
+}
+
+@property --turn-flame-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes turn-wash {
+  0% { opacity: 0; }
+  20%, 70% { opacity: 0.1; }
+  100% { opacity: 0; }
+}
+
+@keyframes turn-flame {
+  0% { --turn-flame-angle: 0deg; opacity: 0; }
+  8% { opacity: 1; }
+  85% { opacity: 1; }
+  100% { --turn-flame-angle: 360deg; opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .turn-wash--yours::before { display: none; }
 }
 
 // The end-step question takes the whole screen: everyone sees it, and the table waits behind it.
@@ -5753,6 +5965,10 @@ kbd {
   &--eraser :deep(.seat__field) { cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='22' height='22'><circle cx='11' cy='11' r='9' fill='rgba(255,255,255,0.2)' stroke='black' stroke-width='2.4'/><circle cx='11' cy='11' r='9' fill='none' stroke='white' stroke-width='1.2'/></svg>") 11 11, cell; }
   &--pen :deep(.seat__area *),
   &--eraser :deep(.seat__area *) { pointer-events: none !important; }
+
+  // A: choosing the player to attack.
+  &--aiming,
+  &--aiming :deep(*) { cursor: crosshair !important; }
 }
 
 // Everything the camera moves: the table, and the strips above and below it where opponents
@@ -5854,6 +6070,37 @@ kbd {
   display: flex;
   justify-content: center;
   gap: var(--seam);
+}
+
+// A's aim, waiting for the click: centred at the top of the board.
+.attack-hint {
+  position: absolute;
+  z-index: 13;
+  top: 10px;
+  left: 50%;
+  margin: 0;
+  padding: 5px 11px;
+  border: 1px solid rgba(#ff9440, 0.6);
+  border-radius: $border-radius-md;
+  background: rgba(8, 7, 6, 0.92);
+  color: #ffd9ae;
+  @include ui-label(0.65rem);
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+
+  kbd {
+    margin-left: 7px;
+    padding: 0 0 0 7px;
+    border: 0;
+    border-left: 1px solid rgba(#ff9440, 0.3);
+    background: none;
+    color: $color-text-muted;
+    font: inherit;
+    font-weight: $font-weight-normal;
+    letter-spacing: 0.04em;
+    text-transform: none;
+  }
 }
 
 // + 100% − and the anchor: the zoom, 100% being the whole table on screen; the percentage fits
@@ -7407,6 +7654,42 @@ kbd {
     font-variant-numeric: tabular-nums;
     line-height: 1.5;
     vertical-align: 1px;
+  }
+
+  // Opens a line that counts cards out to name them.
+  .log-list__more {
+    margin-left: 6px;
+    padding: 0 6px;
+    border: 1px solid rgba($color-accent, 0.35);
+    border-radius: 999px;
+    background: transparent;
+    color: $color-accent-light;
+    font-family: $font-family-ui;
+    font-size: 0.68rem;
+    font-weight: $font-weight-semibold;
+    line-height: 1.4;
+    vertical-align: 1px;
+    cursor: pointer;
+
+    &:hover,
+    &[aria-expanded='true'] { background: rgba($color-accent, 0.16); }
+  }
+
+  // The cards such a line counts, one to a row under it.
+  .log-list__details {
+    grid-column: 2;
+    display: grid;
+    gap: 1px;
+    margin: 0;
+    padding: 0 0 0 10px;
+    border-left: 1px solid rgba($color-accent, 0.25);
+    list-style: none;
+
+    li {
+      display: block;
+      padding: 0;
+      border: 0;
+    }
   }
 
   // Lines by the player on turn: a gilt edge and a marker before the name.
