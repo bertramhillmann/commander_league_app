@@ -316,7 +316,7 @@ export type TableView = {
   cards: TableCard[]
   library?: TableCard[]
   // The basic lands in your own library, by name, for searching one out without opening it.
-  basics?: Array<{ name: string, count: number }>
+  basics?: Array<{ name: string, count: number, image?: string }>
   turn: string
   turnNumber: number
   savedAt: number
@@ -332,6 +332,9 @@ export type TableView = {
   lines?: TableLine[]
   // The One Ring was just dropped or kept (components/games/OneRingEvent).
   ringEvent?: RingEvent
+  // A basic land just searched out of a library into its owner's hand, shown face up to everyone
+  // on its way. card: its id; id: this search, so the same card fetched twice still shows twice.
+  fetched?: FetchedBasic
   restartVote?: RestartVote
   finishVote?: FinishVote
   // leftMs: what is left of the time to answer, as of this message.
@@ -402,6 +405,8 @@ export type TableAction =
   | { type: 'markHandCard', id: string }
   // Sets the table's turn timer, in minutes; 0 turns it off.
   | { type: 'turnTimer', minutes: number }
+
+export type FetchedBasic = { id: string, by: string, card: string, name: string, image?: string }
 
 export type PlayEvent =
   | { type: 'pong' }

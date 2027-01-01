@@ -10,6 +10,12 @@ import { ENTRY_SIZE, describe, rasterFrom, storeDescription, wholePose } from '.
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 export const IMAGES_DIR = path.join(ROOT, 'assets', 'img', 'cards')
 export const INDEX_DIR = path.join(ROOT, 'public', 'scanner', 'sets')
+// A set's files are named after its code, except codes Windows keeps for devices (Conflux is
+// "con"): no file can have such a name there, and git could not check it out. They get an
+// underscore. utils/scanner/setRecognizer.ts reads them the same way.
+export function indexFileStem(code) {
+  return /^(?:con|prn|aux|nul|com\d|lpt\d)$/i.test(code) ? `${code}_` : code
+}
 
 /**
  * Booster set → the Scryfall sets whose cards come out of its boosters (assets/img/cards/sets.json),

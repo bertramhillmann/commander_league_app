@@ -11,7 +11,7 @@
         @click.self="$emit('close')"
         @keydown.esc="$emit('close')"
       >
-        <div class="admin-dialog__panel">
+        <div class="admin-dialog__panel" :class="{ 'admin-dialog__panel--wide': wide }">
           <p v-if="eyebrow" class="admin-dialog__eyebrow">{{ eyebrow }}</p>
           <h2 :id="`${id}-title`" class="admin-dialog__title">{{ title }}</h2>
           <slot />
@@ -26,7 +26,8 @@
 
 <script setup lang="ts">
 // layer: a z-index above the default, for dialogs that open over other dialogs.
-const props = defineProps<{ open: boolean, id: string, title: string, eyebrow?: string, layer?: number }>()
+// wide: room for a row of cards instead of the usual narrow column.
+const props = defineProps<{ open: boolean, id: string, title: string, eyebrow?: string, layer?: number, wide?: boolean }>()
 defineEmits<{ close: [] }>()
 
 useScrollLock(() => props.open)
@@ -60,6 +61,8 @@ useScrollLock(() => props.open)
   gap: $spacing-4;
   max-width: min(32rem, 100%);
   text-align: center;
+
+  &--wide { max-width: min(52rem, 100%); }
 }
 
 .admin-dialog__eyebrow {
