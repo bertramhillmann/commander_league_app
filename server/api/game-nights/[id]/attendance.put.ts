@@ -1,6 +1,7 @@
 import { GameNight } from '../../../models/GameNight'
 import { assertActivePlayer, formatGameNight, gameNightIdParam, readGameNightTime, tellProposer } from '../../../utils/gameNights'
 import { requirePlayerSession } from '../../../utils/playerAuth'
+import { noteGameNightJoined } from '../../../utils/hivemind'
 import { leagueToday } from '~/utils/timeZone'
 
 // A player registers for a game night, or changes the time from which they can come: { from: 'HH:MM' }.
@@ -28,5 +29,7 @@ export default defineEventHandler(async (event) => {
   ).lean()
   if (!updated) throw createError({ statusCode: 409, statusMessage: 'Could not register, please try again' })
   if (!changed) await tellProposer(updated, session.user, session.userKey)
+  // Two players besides the proposer: HIVEMIND (server/utils/hivemind).
+  if (!changed) noteGameNightJoined(updated)
   return formatGameNight(updated)
 })

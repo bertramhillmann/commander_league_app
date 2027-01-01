@@ -45,7 +45,7 @@ export interface PictureLook {
 }
 
 export interface SetRecognizer {
-  /** The starter set's code. */
+  /** The booster set's code. */
   code: string
   /** Pictures in the index (cards, printings and faces). */
   pictures: number
@@ -205,7 +205,7 @@ function toResult(card: IndexedCard, method: PrintingMethod, exact: boolean, sco
 
 /**
  * The recogniser of a set's cards, ready to look. Null when the set has no picture
- * index (only the starter sets have): its cards are read by their title as before.
+ * index (sets not out yet have none): its cards are read by their title as before.
  * Throws when the index should be there but could not be loaded.
  */
 export async function loadSetRecognizer(code: string): Promise<SetRecognizer | null> {

@@ -1,32 +1,37 @@
-// Downloads card data and card pictures from Scryfall for the starter sets and the bonus-sheet
-// sets that come in their boosters. The pictures are the reference data for a camera-based
-// card recogniser, so every printing of every set is fetched and each file is named after the
-// card it shows.
+// Downloads card data and card pictures from Scryfall for every allowed set (utils/standardSets.ts,
+// the list on /rules/sets) that is out, and for the bonus sheets that come in its boosters. The
+// pictures are the reference data for a camera-based card recogniser, so every printing of every
+// set is fetched and each file is named after the card it shows.
+//
+// A booster set's bonus sheets are its child sets of type "masterpiece" on Scryfall (Mystical
+// Archive, Retro Artifacts, Multiverse Legends, ...) plus the few in EXTRA_SHEETS that Scryfall
+// files as another type.
 //
 // Result, all under assets/img/cards/:
-//   sets.json            starter set -> Scryfall sets, plus name / card count / image count per set
+//   sets.json            booster set -> Scryfall sets, plus name / card count / image count per set
 //   <code>/cards.json    the full Scryfall card objects of the set (every printing, order=set)
 //   <code>/images.json   one entry per picture: card id, name, collector number, face, file
 //   <code>/<file>.jpg    the pictures (normal size, 488x680); the back face is <number>_back.jpg
 //
 // Run from the repo root:
-//   node scripts/fetchCardImages.mjs              all sets
-//   node scripts/fetchCardImages.mjs tmt pza      only these sets
+//   node scripts/fetchCardImages.mjs              all sets, newest first
+//   node scripts/fetchCardImages.mjs otj tmt      only these booster sets (with their bonus sheets)
+//   node scripts/fetchCardImages.mjs --missing    only booster sets not downloaded yet, newest first
+//   node scripts/fetchCardImages.mjs --list       print the booster sets not downloaded yet, newest first
 //   node scripts/fetchCardImages.mjs --refresh    fetch the card lists again
 // Safe to run again: finished pictures and card lists are kept, so an interrupted run just
-// carries on. Exit code 1 when a picture is still missing.
+// carries on. sets.json is written after every set. Exit code 1 when a picture is still missing.
 import { setTimeout as delay } from 'node:timers/promises'
 import { mkdir, readFile, writeFile, rename, rm, stat, readdir } from 'node:fs/promises'
 import { open } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { STANDARD_SETS } from '../utils/standardSets.ts'
 
-// Starter set -> the Scryfall sets whose cards can come out of its boosters.
-const STARTER_SETS = {
-  eld: ['eld'], thb: ['thb'], khm: ['khm'], mid: ['mid'], neo: ['neo'],
-  snc: ['snc'], iko: ['iko'], tdm: ['tdm'], ecl: ['ecl'],
-  tmt: ['tmt', 'pza'], sos: ['sos', 'soa'], msh: ['msh'], hob: ['hob'],
-  fra: ['fra'], trk: ['trk', 'sds'],
+// Sheets in a set's boosters that Scryfall does not file as "masterpiece" children of the set.
+const EXTRA_SHEETS = {
+  tsp: ['tsb'], // Timeshifted: one card in every Time Spiral booster
+  otj: ['big'], // The Big Score: one card in every Thunder Junction play booster
 }
 
 const HEADERS = { 'User-Agent': 'CardScannerIndexBuilder/1.0', Accept: 'application/json' }
@@ -161,18 +166,53 @@ async function dirSize(dir) {
   return total
 }
 
+/**
+ * Booster set -> the Scryfall sets whose cards come out of its boosters, newest set first:
+ * every allowed set that Scryfall has and that is out today, with its bonus sheets.
+ */
+async function readBoosterSets() {
+  const { data } = await apiGet('https://api.scryfall.com/sets')
+  const known = new Map(data.map(set => [set.code, set]))
+  const today = new Date().toISOString().slice(0, 10)
+  const result = {}
+  for (const { code } of STANDARD_SETS) {
+    const set = known.get(code)
+    if (!set || !set.released_at || set.released_at > today) continue
+    const sheets = data
+      .filter(child => child.parent_set_code === code && child.set_type === 'masterpiece' && child.card_count > 0 && child.released_at <= today)
+      .map(child => child.code)
+    result[code] = [code, ...new Set([...sheets, ...(EXTRA_SHEETS[code] ?? [])].filter(sheet => known.has(sheet)))]
+  }
+  return result
+}
+
+async function writeSetsFile(boosterSets, sets) {
+  const ordered = {}
+  for (const code of new Set(Object.values(boosterSets).flat())) if (sets[code]) ordered[code] = sets[code]
+  await writeFile(path.join(OUT_DIR, 'sets.json'), JSON.stringify({ boosterSets, sets: ordered }, null, 1))
+}
+
 async function main() {
   const args = process.argv.slice(2)
   const refresh = args.includes('--refresh')
-  const allCodes = Object.values(STARTER_SETS).flat()
-  const wanted = args.filter(arg => !arg.startsWith('--')).map(arg => arg.toLowerCase())
-  for (const code of wanted) if (!allCodes.includes(code)) throw new Error('Unknown set code: ' + code)
-  const codes = wanted.length ? allCodes.filter(code => wanted.includes(code)) : allCodes
+  const boosterSets = await readBoosterSets()
 
   await mkdir(OUT_DIR, { recursive: true })
-  let previousSets = {}
-  try { previousSets = JSON.parse(await readFile(path.join(OUT_DIR, 'sets.json'), 'utf8')).sets ?? {} } catch { /* first run */ }
-  const sets = wanted.length ? previousSets : {}
+  let sets = {}
+  try { sets = JSON.parse(await readFile(path.join(OUT_DIR, 'sets.json'), 'utf8')).sets ?? {} } catch { /* first run */ }
+
+  const wanted = args.filter(arg => !arg.startsWith('--')).map(arg => arg.toLowerCase())
+  for (const code of wanted) if (!boosterSets[code]) throw new Error('Not an allowed set that is out: ' + code)
+  let boosters = wanted.length ? Object.keys(boosterSets).filter(code => wanted.includes(code)) : Object.keys(boosterSets)
+  // Downloaded: every Scryfall set of the booster has its pictures.
+  const downloaded = code => boosterSets[code].every(member => sets[member] && sets[member].images > 0)
+  if (args.includes('--missing') || args.includes('--list')) boosters = boosters.filter(code => !downloaded(code))
+  if (args.includes('--list')) {
+    console.log(boosters.map(code => boosterSets[code].join('+')).join('\n'))
+    return
+  }
+  const codes = [...new Set(boosters.flatMap(code => boosterSets[code]))]
+
   const failures = []
   const missing = []
   const summary = []
@@ -222,6 +262,7 @@ async function main() {
     const mb = (await dirSize(dir)) / 1048576
     summary.push({ code, cards: cards.length, images: present, planned: images.length, twoFaced, mb })
     console.log(`${code}: ${cards.length} cards, ${present}/${images.length} images, ${mb.toFixed(1)} MB`)
+    await writeSetsFile(boosterSets, sets)
   }
 
   // Leftover temp files of an interrupted run are useless; remove them.
@@ -231,9 +272,7 @@ async function main() {
     }
   }
 
-  const ordered = {}
-  for (const code of allCodes) if (sets[code]) ordered[code] = sets[code]
-  await writeFile(path.join(OUT_DIR, 'sets.json'), JSON.stringify({ starterSets: STARTER_SETS, sets: ordered }, null, 1))
+  await writeSetsFile(boosterSets, sets)
 
   console.log('\nSummary')
   for (const row of summary) {

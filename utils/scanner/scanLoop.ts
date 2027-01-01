@@ -8,7 +8,7 @@ import type { PictureLook, SetRecognizer } from './setRecognizer'
 
 // The scanner's loop: look at the card guide a few times a second; once the picture
 // holds still, find out which card it is. Cards of a set whose pictures are known (the
-// starter sets, see setRecognizer) are recognised by their picture: two looks that agree
+// allowed sets, see setRecognizer) are recognised by their picture: two looks that agree
 // give the card and its printing at once. Otherwise, and whenever the picture is not
 // clear, the title bar is read, matched to a card name, and the card accepted when
 // two readings agree. While the card stays in view, its bottom line (set code and

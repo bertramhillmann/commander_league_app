@@ -4,6 +4,7 @@ import { loadRecentEarnedLoosterPoints, loosterPointBalance } from '../utils/loo
 import { resolveLoosterCost } from '../utils/loosterCost'
 import { findLoosterDebt } from '../utils/prizePoolDebt'
 import { noteLPointBalance } from '../utils/krabs'
+import { noteNothingLeft } from '../utils/nothing'
 import { Player } from '../models/Player'
 import { Settings } from '../models/Settings'
 import { getShopItemByType, isShopReleased } from '~/utils/shopOptions'
@@ -23,6 +24,8 @@ export default defineEventHandler(async (event) => {
   ])
   // 3000 unspent may unlock Krabs (server/utils/krabs).
   if (player) noteLPointBalance({ name: player.name, nameKey: session.userKey }, balance)
+  // Nothing left at all: ONE WITH NOTHING (server/utils/nothing).
+  if (player) noteNothingLeft({ name: player.name, nameKey: session.userKey }, balance)
   return { balance, loosters: await openableLoosters(balance, settingsDoc, player) }
 })
 

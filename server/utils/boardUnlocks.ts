@@ -236,6 +236,8 @@ export function endBoardNotes(table: { cards: Map<string, BoardCard>, players: r
   for (const player of table.players) {
     const dreadmaw = [...table.cards.values()].some(card => card.zone === 'battlefield' && card.controller === player.key && isColossalDreadmaw(card))
     if (dreadmaw) notes.push({ id: 'colossal', key: player.key, name: player.name, ifWinner: true })
+    // THE MANIAC: the winner's library is empty at the end of the game.
+    if (!player.library.length) notes.push({ id: 'maniac', key: player.key, name: player.name, ifWinner: true })
   }
   return notes
 }

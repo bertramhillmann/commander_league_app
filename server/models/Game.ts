@@ -55,6 +55,8 @@ export interface IGamePlayerPlayStats {
   swampsTapped?: number | null
   /** Creature tokens the player removed from the battlefield (SKULLCLAMP). */
   tokensDeleted?: number | null
+  /** 1: the player locked their life before any other player changed it (THE UNTOUCHABLE). */
+  lifeLockedFirst?: number | null
   /** Times one of the player's commanders went back to the command zone. */
   commanderReturns?: number | null
   /** The player's own cards (no tokens) put into their graveyard. */
@@ -140,7 +142,7 @@ const CommanderStatsSchema = new Schema<IGameCommanderStats>(
 const TALLY_FIELDS = [
   'mulligans', 'turnsTaken', 'turnMs', 'longestTurnMs', 'lifeLost', 'lifeGained', 'biggestHit', 'lowestLife',
   'spellsCast', 'landsPlayed', 'tokensCreated', 'cardsLooked', 'searches', 'commanderRemovals',
-  'commanderTurn', 'landsTapped', 'commanderReturns', 'graveyardCards', 'fieldDragPx', 'swampsTapped', 'tokensDeleted',
+  'commanderTurn', 'landsTapped', 'commanderReturns', 'graveyardCards', 'fieldDragPx', 'swampsTapped', 'tokensDeleted', 'lifeLockedFirst',
 ] as const
 
 const PlayerPlayStatsSchema = new Schema<IGamePlayerPlayStats>(

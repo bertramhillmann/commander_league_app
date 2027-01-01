@@ -116,6 +116,12 @@ function mythicDragons(copies: PoolCopy[], rarities: ReadonlyArray<string | null
 type Player = { name: string, nameKey: string }
 
 /** The front face of the type line is an Artifact. */
+/**
+ * THE COLLECTOR (unlock 'ouphe', utils/unlocks), checked at the same moments: the first player with
+ * COLLECTOR_NAMES different cards (by name, case-insensitive; any printing, foil or not) in their cardpool.
+ */
+export const COLLECTOR_NAMES = 1000
+
 export const isArtifactTypeLine = (typeLine: string) => /\bArtifact\b/i.test(typeLine.split(' // ')[0] ?? '')
 
 /** Different card names (case-insensitive, by cardNameKey) in a stored pool: old pools hold plain names. */
@@ -133,7 +139,7 @@ export function countArtifacts(typeLines: ReadonlyArray<string | null | undefine
   return typeLines.filter(typeLine => typeLine && isArtifactTypeLine(typeLine)).length
 }
 
-const POOL_UNLOCKS = ['urza', 'mother', 'smaug', 'zobel', 'mancer', 'wanderer_2']
+const POOL_UNLOCKS = ['urza', 'mother', 'smaug', 'zobel', 'mancer', 'wanderer_2', 'ouphe']
 // Once all are owned, nothing more to watch.
 let settled = false
 // One check per player at a time; a gain during a check runs it once more afterwards.
@@ -162,6 +168,7 @@ async function checkPool(player: Player) {
     const spellNames = new Set(names.filter((_, index) => isSpellTypeLine(typeLines[index] ?? '')).map(cardNameKey))
     if (copies.filter(copy => spellNames.has(cardNameKey(copy.name))).length >= MANCER_SPELLS) candidates.push({ id: 'mancer', player })
   }
+  if (names.length >= COLLECTOR_NAMES) candidates.push({ id: 'ouphe', player })
   if (!candidates.length || settled) return
   await grantFirstUnlocks(candidates)
   settled = await Unlock.countDocuments({ key: { $in: POOL_UNLOCKS }, ownerKey: { $ne: null } }) === POOL_UNLOCKS.length

@@ -10,7 +10,7 @@
  * To add one: see .claude/skills/unlocks/SKILL.md.
  */
 
-export type UnlockId = 'rhystic' | 'sniper' | 'gimli' | 'vegeta' | 'fuuu' | 'krabs' | 'bond' | 'trek_2' | 'data' | 'time' | 'brute' | 'ash' | 'mirror' | 'gollum' | 'forrest' | 'bugsbunny' | 'robinhood' | 'homer' | 'thisisfine' | 'gandalf' | 'spongebob' | 'rick' | 'shrek' | 'keanu' | 'rick_2' | 'jace' | 'liliana' | 'chandra' | 'nissa' | 'clippy' | 'gideon' | 'ajani' | 'teferi' | 'nicol' | 'emrakul' | 'garruk' | 'edgar' | 'sorin' | 'karn' | 'aminatou' | 'atraxa' | 'fortytwo' | 'elesh' | 'krenko' | 'squee' | 'sidisi' | 'gisa' | 'bria' | 'ygra' | 'sparkles' | 'pony' | 'jeff' | 'fullmoon' | 'gitrog' | 'colossal' | 'leo' | 'travolta' | 'chrome' | 'hackerman' | 'nedry' | 'glados' | 'sauron' | 'jackson' | 'leo_2' | 'el' | 'laura' | 'mellon' | 'diablo' | 'beetlejuice' | 'grievous' | 'starshiptroopers' | 'arbiter' | 'hearthstone' | 'batman' | 'offer' | 'wilson' | 'gremlin' | 'stillhere' | 'gangban' | 'fblthp' | 'thanos' | 'dovin' | 'urza' | 'sheoldred' | 'wanderer' | 'ragavan' | 'norin' | 'pennywise' | 'hans' | 'cat' | 'tom' | 'trek_1' | 'demonic' | 'demonic_2' | 'gavin' | 'vampiric' | 'leeroy' | 'sylvanas' | 'wrynn' | 'greed' | 'ring' | 'money' | 'peon' | 'ragnaros' | 'sparta' | 'tamiyo' | 'frodo' | 'lotus' | 'sisay' | 'spiderman' | 'mother' | 'geralt' | 'masterpiece' | 'illidan' | 'navi' | 'tinybones' | 'smaug' | 'gray' | 'richard' | 'yugi' | 'samara' | 'herobrine' | 'khajiit' | 'samwise' | 'nazgul' | 'cowking' | 'mimic' | 'zobel' | 'maritlage' | 'ditto' | 'king' | 'backrooms' | 'deadpool' | 'solring' | 'manacrypt' | 'elves' | 'hornet' | 'mancer' | 'taty' | 'sadrobot' | 'thassa' | 'wanderer_2' | 'urdragon' | 'bloodartist' | 'counterspell' | 'witness' | 'darkritual' | 'skullclamp' | 'kitten' | 'godo' | 'sphinx' | 'crater' | 'joff'
+export type UnlockId = 'rhystic' | 'sniper' | 'gimli' | 'vegeta' | 'fuuu' | 'krabs' | 'bond' | 'trek_2' | 'data' | 'time' | 'brute' | 'ash' | 'mirror' | 'gollum' | 'forrest' | 'bugsbunny' | 'robinhood' | 'homer' | 'thisisfine' | 'gandalf' | 'spongebob' | 'rick' | 'shrek' | 'keanu' | 'rick_2' | 'jace' | 'liliana' | 'chandra' | 'nissa' | 'clippy' | 'gideon' | 'ajani' | 'teferi' | 'nicol' | 'emrakul' | 'garruk' | 'edgar' | 'sorin' | 'karn' | 'aminatou' | 'atraxa' | 'fortytwo' | 'elesh' | 'krenko' | 'squee' | 'sidisi' | 'gisa' | 'bria' | 'ygra' | 'sparkles' | 'pony' | 'jeff' | 'fullmoon' | 'gitrog' | 'colossal' | 'leo' | 'travolta' | 'chrome' | 'hackerman' | 'nedry' | 'glados' | 'sauron' | 'jackson' | 'leo_2' | 'el' | 'laura' | 'mellon' | 'diablo' | 'beetlejuice' | 'grievous' | 'starshiptroopers' | 'arbiter' | 'hearthstone' | 'batman' | 'offer' | 'wilson' | 'gremlin' | 'stillhere' | 'gangban' | 'fblthp' | 'thanos' | 'dovin' | 'urza' | 'sheoldred' | 'wanderer' | 'ragavan' | 'norin' | 'pennywise' | 'hans' | 'cat' | 'tom' | 'trek_1' | 'demonic' | 'demonic_2' | 'gavin' | 'vampiric' | 'leeroy' | 'sylvanas' | 'wrynn' | 'greed' | 'ring' | 'money' | 'peon' | 'ragnaros' | 'sparta' | 'tamiyo' | 'frodo' | 'lotus' | 'sisay' | 'spiderman' | 'mother' | 'geralt' | 'masterpiece' | 'illidan' | 'navi' | 'tinybones' | 'smaug' | 'gray' | 'richard' | 'yugi' | 'samara' | 'herobrine' | 'khajiit' | 'samwise' | 'nazgul' | 'cowking' | 'mimic' | 'zobel' | 'maritlage' | 'ditto' | 'king' | 'backrooms' | 'deadpool' | 'solring' | 'manacrypt' | 'elves' | 'hornet' | 'mancer' | 'taty' | 'sadrobot' | 'thassa' | 'wanderer_2' | 'urdragon' | 'bloodartist' | 'counterspell' | 'witness' | 'darkritual' | 'skullclamp' | 'kitten' | 'godo' | 'sphinx' | 'crater' | 'joff' | 'sliver' | 'ouphe' | 'phage' | 'maniac' | 'maze' | 'balrog' | 'theoden' | 'nothing' | 'break' | 'denethor' | 'saruman' | 'begins' | 'draw' | 'fuchur' | 'sylvanas_2' | 'wololo'
 
 export interface UnlockDefinition {
   id: UnlockId
@@ -1841,6 +1841,197 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     missive: {
       title: 'Unlocked: WHO THREW DAT POOP ON MAY?!',
       message: 'A tomato, straight at another player, in the middle of a game. Somewhere a little king is very upset. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // HIVEMIND: a game night the player proposed got two other players registered
+  // (server/utils/hivemind, from the attendance endpoint).
+  sliver: {
+    id: 'sliver',
+    label: 'HIVEMIND',
+    file: 'sliver.webp',
+    how: 'First to propose a game night that at least two other players signed up for.',
+    missive: {
+      title: 'Unlocked: HIVEMIND',
+      message: 'You called, and the hive answered: two players and counting signed up for your game night. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // THE COLLECTOR: 1000 different cards (by name) in the player's cardpool (server/utils/urza.ts
+  // `checkPool`, whenever the pool gains cards).
+  ouphe: {
+    id: 'ouphe',
+    label: 'THE COLLECTOR',
+    file: 'ouphe.webp',
+    how: 'First to own 1000 different cards in their cardpool.',
+    missive: {
+      title: 'Unlocked: THE COLLECTOR',
+      message: 'One thousand different cards, and not a single one you would part with. Probably. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // THE UNTOUCHABLE: life locked before anyone else changed it, and 20 life lost in that game
+  // anyway (game rule, server/utils/gameUnlocks; `lifeLockedFirst` from playTally).
+  phage: {
+    id: 'phage',
+    label: 'THE UNTOUCHABLE',
+    file: 'phage.webp',
+    how: 'First to lock their life before anyone else touched it, and still lose 20 life in that game.',
+    missive: {
+      title: 'Unlocked: THE UNTOUCHABLE',
+      message: 'Nobody else was allowed near your life total, and still twenty points of it are gone. Untouchable, and yet. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // THE MANIAC: sole winner of a recorded table game with an empty library at its end
+  // (end-board note, server/utils/boardUnlocks `endBoardNotes`).
+  maniac: {
+    id: 'maniac',
+    label: 'THE MANIAC',
+    file: 'themaniac.webp',
+    how: 'First to win a game with no cards left in their library at the end.',
+    missive: {
+      title: 'Unlocked: THE MANIAC',
+      message: 'Not a single card left to draw, and you won anyway. Absolutely unhinged. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // MAZE OF ITH: 500 turns taken over the league's table games (game rule, server/utils/gameUnlocks).
+  maze: {
+    id: 'maze',
+    label: 'MAZE OF ITH',
+    file: 'maze.webp',
+    how: 'First to take 500 turns over the league\'s table games.',
+    missive: {
+      title: 'Unlocked: MAZE OF ITH',
+      message: 'Five hundred turns, and you are still wandering these halls. Is there even a way out? The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // YOU DIGGED TOO DEEP: the 50th Looster opened in the league (server/utils/balrog, after a
+  // Looster is recorded or imported).
+  balrog: {
+    id: 'balrog',
+    label: 'YOU DIGGED TOO DEEP',
+    file: 'balrog.webp',
+    how: 'First to open 50 Loosters.',
+    missive: {
+      title: 'Unlocked: YOU DIGGED TOO DEEP',
+      message: 'Fifty Loosters opened. You dug and dug, and something down there woke up. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // YOU HAVE NO POWER HERE: "@sudo" sent in a chat window (components/UI/ChatWindow →
+  // server/api/unlocks/theoden.post.ts).
+  theoden: {
+    id: 'theoden',
+    label: 'YOU HAVE NO POWER HERE',
+    file: 'theoden.webp',
+    how: 'First to try @sudo in a chat.',
+    missive: {
+      title: 'Unlocked: YOU HAVE NO POWER HERE',
+      message: 'You reached for root, and the chat said no. Nice try, though. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // ONE WITH NOTHING: 0 L-Points, an empty wantlist and no open trade, after a Looster and a
+  // completed trade in the league (server/utils/nothing, from GET /api/l-points).
+  nothing: {
+    id: 'nothing',
+    label: 'ONE WITH NOTHING',
+    file: 'nothing.webp',
+    how: 'First to be left with no L-Points, no wishes and no open trades after their first Looster and trade.',
+    missive: {
+      title: 'Unlocked: ONE WITH NOTHING',
+      message: 'No L-Points, no wishes, no deals on the table. You have nothing, and nothing has you. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // TAKING A BREAK: AWAY for 7 minutes straight while seated at a running table
+  // (server/utils/takingBreak, from the table's ping; handed out at once).
+  break: {
+    id: 'break',
+    label: 'TAKING A BREAK',
+    file: 'break.webp',
+    how: 'First to step away for seven minutes straight in the middle of a game.',
+    missive: {
+      title: 'Unlocked: TAKING A BREAK',
+      message: 'Seven minutes away from a running game. The others waited. Hopefully the snacks were worth it. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // SON OF ECTHELION: the league's 50th tomato thrown at a table (server/utils/denethor, counted
+  // in the unlock's state).
+  denethor: {
+    id: 'denethor',
+    label: 'SON OF ECTHELION',
+    file: 'denethor.webp',
+    how: 'First to throw the league\'s fiftieth tomato.',
+    missive: {
+      title: 'Unlocked: SON OF ECTHELION',
+      message: 'Fifty tomatoes have flown across the league\'s tables, and yours was the fiftieth. Messy, but memorable. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // A NEW POWER IS RISING: three places up in the standings within one league day (game rule,
+  // server/utils/gameUnlocks `risingPlayers`).
+  saruman: {
+    id: 'saruman',
+    label: 'A NEW POWER IS RISING',
+    file: 'saruman.webp',
+    how: 'First to climb three places in the standings in a single day.',
+    missive: {
+      title: 'Unlocked: A NEW POWER IS RISING',
+      message: 'Three places up the standings in a single day. The others will have to deal with you now. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // SO IT BEGINS: the first starting display chosen from the opening day (2027-01-09) on
+  // (server/utils/soItBegins, from the initial-set choose endpoint).
+  begins: {
+    id: 'begins',
+    label: 'SO IT BEGINS',
+    file: 'theoden_2.webp',
+    how: 'First to choose their starting display once the league\'s opening day had come.',
+    missive: {
+      title: 'Unlocked: SO IT BEGINS',
+      message: 'The opening day has come, and you were the first to choose your display. The league is on. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // TIS BUT A SCRATCH: pressed "Finish game" for a table game recorded as a draw (shared 1st)
+  // (server/utils/scratch, read off the table at recording).
+  draw: {
+    id: 'draw',
+    label: 'TIS BUT A SCRATCH',
+    file: 'draw.webp',
+    how: 'First to finish a game at the table as a draw.',
+    missive: {
+      title: 'Unlocked: TIS BUT A SCRATCH',
+      message: 'Nobody won, nobody lost, and you were the one to call it. Let\'s call it a draw. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // THE NEVERENDING STORY: a sole table win in a game that reached round 20 (game rule,
+  // server/utils/gameUnlocks).
+  fuchur: {
+    id: 'fuchur',
+    label: 'THE NEVERENDING STORY',
+    file: 'fuchur.webp',
+    how: 'First to win a game that went on for 20 turns or more.',
+    missive: {
+      title: 'Unlocked: THE NEVERENDING STORY',
+      message: 'Twenty turns and more, and at the end of it all, the story was yours. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // WHAT ARE WE IF NOT SLAVES TO THIS TORMENT?: sitting down at a new table game after eight last
+  // places in a row (server/utils/torment, from the play socket's launch).
+  sylvanas_2: {
+    id: 'sylvanas_2',
+    label: 'WHAT ARE WE IF NOT SLAVES TO THIS TORMENT?',
+    file: 'sylvanas_2.webp',
+    how: 'First to sit down for another game after finishing last eight times in a row.',
+    missive: {
+      title: 'Unlocked: WHAT ARE WE IF NOT SLAVES TO THIS TORMENT?',
+      message: 'Eight last places in a row, and still you sat down for another game. That is dedication. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // WOLOLO: a player takes commander damage from their own commander while you control it on your
+  // battlefield (server/utils/wololo, from the damage action; handed out when the game is recorded).
+  wololo: {
+    id: 'wololo',
+    label: 'WOLOLO',
+    file: 'wololo.webp',
+    how: 'First to hit a player with their own commander while it fights on your side.',
+    missive: {
+      title: 'Unlocked: WOLOLO',
+      message: 'Their own commander, converted to your side, and turned against them. Wololo. The icon is yours alone. Choose it on your account page.',
     },
   },
 }

@@ -17,6 +17,7 @@ import { saveLoosterPullValue } from '../../../utils/loosterValues'
 import { formatPlayerName } from '~/utils/playerNames'
 import { getShopItemByType, getStartedSeasonCount, isOnceOnlyShopCard, isShopReleased, shopReleaseMoment } from '~/utils/shopOptions'
 import { checkTrekBoosters } from '../../../utils/trek'
+import { checkLoosterCount } from '../../../utils/balrog'
 import { noteLooster } from '../../../utils/gremlin'
 
 type PurchaseBody = {
@@ -155,6 +156,8 @@ export default defineEventHandler(async (event) => {
   if (shopItem.purchaseType === 'looster' && cards.length > 0) await saveLoosterPullValue(purchaseId)
   // A Star Trek booster may unlock trek_1 (server/utils/trek).
   if (/^trk$/i.test(set ?? '')) void checkTrekBoosters()
+  // The 50th Looster: YOU DIGGED TOO DEEP (server/utils/balrog).
+  if (shopItem.purchaseType === 'looster') void checkLoosterCount()
 
   const player = await Player.findOne({ name: playerName }).lean()
   // Their own Looster just after midnight: DON'T FEED THEM AFTER MIDNIGHT (server/utils/gremlin).

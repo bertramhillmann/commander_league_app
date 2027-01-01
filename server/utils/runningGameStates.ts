@@ -1,3 +1,4 @@
+import { finishNotes } from './scratch'
 import { config, enabled } from '../discord/config'
 import { identity } from '../discord/store'
 import mongoose, { Schema, type Model } from 'mongoose'
@@ -201,7 +202,8 @@ export async function recordFinishedPlayTable(table: PlayTable, input: unknown):
         return gameId
       })
       // Recorded now (not before): what the game and the table bring in unlocks (server/utils/gameUnlocks).
-      if (created) awardRecordedGame(gameId, [...table.stats?.unlocks ?? [], ...endBoardNotes(table), ...spectatorNotes(table)], tableSpectators(table))
+      // A draw put to the table by its proposer: TIS BUT A SCRATCH (server/utils/scratch).
+      if (created) awardRecordedGame(gameId, [...table.stats?.unlocks ?? [], ...endBoardNotes(table), ...spectatorNotes(table), ...finishNotes(table)], tableSpectators(table))
       return gameId
     } catch (error) {
       if ((error as { code?: number }).code !== 11000 || attempt === 4) throw error

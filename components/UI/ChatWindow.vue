@@ -64,6 +64,7 @@ import { SAMARA } from '~/utils/samara'
 import { DEADPOOL } from '~/utils/deadpool'
 import { withQuickTradeCard, startsQuickTrade } from '~/utils/quickTrade'
 import type { StoredChatMessage } from '~/composables/useChat'
+import { isUnlockFound } from '~/composables/useUnlocks'
 
 // The name its dragged position is remembered under: the play table keeps one of its own.
 withDefaults(defineProps<{ place?: string }>(), { place: 'chat' })
@@ -147,8 +148,16 @@ watch([draft, active], () => { commandError.value = '' })
 
 const noteElementId = (command: string) => `chat-note-${command}`
 
+const SUDO = /^\s*@sudo\b/i
+
 /** Runs `text` when it is a command, or looks like one; false for a message. */
 function run(text: string) {
+  // YOU HAVE NO POWER HERE (server/api/unlocks/theoden.post.ts): "@sudo" is no command and never sent.
+  if (SUDO.test(text)) {
+    commandError.value = 'You have no power here.'
+    if (!isUnlockFound('theoden')) void $fetch('/api/unlocks/theoden', { method: 'POST' }).catch(() => undefined)
+    return true
+  }
   const command = parseChatCommand(text)
   if (!command) {
     commandError.value = mistypedCommand(text, taggable.value, isAdmin.value)

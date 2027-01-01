@@ -91,6 +91,72 @@
    "cards": 617,
    "pictures": 617,
    "hash": "a0217b35b9c8"
+  },
+  "tla": {
+   "name": "Avatar: The Last Airbender",
+   "cards": 394,
+   "pictures": 414,
+   "hash": "766d73339a9f"
+  },
+  "spm": {
+   "name": "Marvel's Spider-Man",
+   "cards": 286,
+   "pictures": 301,
+   "hash": "d138b8364f12"
+  },
+  "eoe": {
+   "name": "Edge of Eternities",
+   "cards": 580,
+   "pictures": 580,
+   "hash": "6a8f1c2d8624"
+  },
+  "fin": {
+   "name": "Final Fantasy",
+   "cards": 663,
+   "pictures": 745,
+   "hash": "bbbf667a0d04"
+  },
+  "dft": {
+   "name": "Aetherdrift",
+   "cards": 553,
+   "pictures": 553,
+   "hash": "1cd05814f6dd"
+  },
+  "fdn": {
+   "name": "Foundations",
+   "cards": 771,
+   "pictures": 771,
+   "hash": "a04cd3cc014a"
+  },
+  "dsk": {
+   "name": "Duskmourn: House of Horror",
+   "cards": 417,
+   "pictures": 417,
+   "hash": "86c93d7f13b4"
+  },
+  "blb": {
+   "name": "Bloomburrow",
+   "cards": 397,
+   "pictures": 397,
+   "hash": "95cfbf82b5b2"
+  },
+  "otj": {
+   "name": "Outlaws of Thunder Junction",
+   "cards": 549,
+   "pictures": 549,
+   "hash": "714ea8cc1f84"
+  },
+  "mkm": {
+   "name": "Murders at Karlov Manor",
+   "cards": 451,
+   "pictures": 451,
+   "hash": "7fa34134f7ad"
+  },
+  "lci": {
+   "name": "The Lost Caverns of Ixalan",
+   "cards": 415,
+   "pictures": 469,
+   "hash": "830d60cf890e"
   }
  }
 }

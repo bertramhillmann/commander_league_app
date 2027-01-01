@@ -518,7 +518,7 @@ watch(() => props.preferredSet?.code, async (code) => {
   }
 }, { immediate: true })
 
-// The set's card pictures, when the player named a set that has them (the starter sets): its
+// The set's card pictures, when the player named a set that has them (every allowed set that is out): its
 // cards are then recognised by their picture, without reading or looking anything up
 // (utils/scanner/setRecognizer). Without them, and for every card the pictures do not
 // settle, the title is read as before; scanning does not wait for them either.

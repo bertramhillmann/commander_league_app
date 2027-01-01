@@ -23,9 +23,11 @@ import { forgetSpectators, noteSpectatorJoined, noteSpectatorLeft } from '../uti
 import { notePresenceTick } from '../utils/stillHere'
 import { catchFblthp } from '../utils/fblthp'
 import { noteTomatoThrown } from '../utils/joff'
+import { forgetBreaks, noteBackFromBreak, noteTableHidden } from '../utils/takingBreak'
 import { forgetFieldSizes, noteFieldSize } from '../utils/wanderer'
 import { forgetCommanderTrips } from '../utils/norin'
 import { noteDuelStarted } from '../utils/yugi'
+import { noteGameJoined } from '../utils/torment'
 import { provideOnlinePlayers } from '../utils/onlinePlayers'
 import { ringDueIn, settleRing } from '../utils/oneRing'
 import { noticeKingPresence } from '../utils/forgottenKing'
@@ -39,7 +41,7 @@ import {
   listPlayCheckpoints, loadPlayCheckpoint, recordFinishedPlayTable, savedPlaySummary, savePlayCheckpoint, validatePlacements,
 } from '../utils/runningGameStates'
 
-type PlayPeer = PlayPresence & { peer: Peer, active: boolean, seenAt: number, table?: string, spectator?: boolean, admin: boolean, cursorAt?: number, cursorCount?: number, cursorShown?: boolean, cursorDragging?: boolean, emotedAt?: number[] }
+type PlayPeer = PlayPresence & { peer: Peer, active: boolean, seenAt: number, table?: string, spectator?: boolean, admin: boolean, cursorAt?: number, cursorCount?: number, cursorShown?: boolean, cursorDragging?: boolean, emotedAt?: number[], tableVisible?: boolean }
 type Pod = {
   id: string
   host: string
@@ -349,6 +351,7 @@ function closeTable(id: string, event: PlayEvent) {
   forgetTableConnections(id)
   forgetSpectators(id)
   forgetFieldSizes(id)
+  forgetBreaks(id)
   forgetCommanderTrips(id)
   tables.delete(id)
   checkpoints.delete(id)
@@ -653,6 +656,8 @@ async function handlePod(state: PlayPeer, payload: Record<string, unknown>) {
   const fail = (message: string) => send(peer, { type: 'error', message })
   if (payload.type === 'presence') {
     state.active = payload.active === true
+    // Looking at the app again: a break at a table is over (TAKING A BREAK, server/utils/takingBreak).
+    if (state.active) noteBackFromBreak(key)
     // Looking at the app: maybe the first player online tonight (Myspace Tom, server/utils/tom).
     if (state.active) noticeActivePlayer(key, state.name)
     // Up in the middle of the night (THAT'S INTERESTING..., I AM THE NIGHT: server/utils/earlyBird).
@@ -793,6 +798,8 @@ async function handlePod(state: PlayPeer, payload: Record<string, unknown>) {
       }
       // IT'S TIME TO D-D-DUEL! (server/utils/yugi): whoever invited someone to this game.
       noteDuelStarted([...pod.members.values()])
+      // Back for more after eight last places in a row (WHAT ARE WE IF NOT SLAVES TO THIS TORMENT?, server/utils/torment).
+      noteGameJoined([...pod.members.values()])
       removePod(pod)
     } catch (error) {
       const expected = error instanceof Error && picks.some(pick => error.message.startsWith(pick.name + ' '))
@@ -950,6 +957,14 @@ export default defineWebSocketHandler({
       // Their own play area's size on screen, and a card's on it, for THE DARK WANDERER (server/utils/wanderer) and GODO (server/utils/godo).
       if (!state.spectator) noteFieldSize(table.id, state.key, payload.field, payload.card)
       noticeEarlyHour(state.key, state.name)
+      // AWAY while seated, or back (TAKING A BREAK, server/utils/takingBreak). Pages from before send nothing.
+      if (typeof payload.visible === 'boolean') state.tableVisible = payload.visible
+      if (!state.spectator && payload.visible === true) noteBackFromBreak(state.key)
+      if (!state.spectator && payload.visible === false && isPlayTableRunning(table)) {
+        const elsewhere = [...peers.values()].some(other => other !== state && other.key === state.key
+          && (other.table ? other.tableVisible === true : isActive(other)))
+        noteTableHidden(table, state.key, elsewhere)
+      }
       return send(peer, { type: 'pong' })
     }
     if (cowLevels.has(table.id)) return cowLevelMessage(state, table, payload)

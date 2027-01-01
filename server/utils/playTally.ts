@@ -39,6 +39,8 @@ export type PlayerTally = {
   swampsTapped?: number
   /** Creature tokens the player removed from the battlefield, deleted or moved away ("SKULLCLAMP", server/utils/tallyUnlocks). */
   tokensDeleted?: number
+  /** 1 once the player locked their life before any other player had changed it ("THE UNTOUCHABLE", server/utils/gameUnlocks). */
+  lifeLockedFirst?: number
   /** Times one of the player's commanders went back to the command zone from another zone ("THE IMMORTAL", server/utils/gameUnlocks). */
   commanderReturns?: number
   /** The player's own cards (no tokens) put into their graveyard from any other zone, milled ones too ("LORD OF TERROR", server/utils/gameUnlocks). */
@@ -67,6 +69,8 @@ export type TallyState = {
   /** Cards gone from the battlefield into exile and not out again; and how often each came back onto the battlefield ("DISPLACER KITTEN", server/utils/kitten). */
   blinking?: string[]
   blinks?: Record<string, number>
+  /** Players whose life (or commander damage) another player has changed ("THE UNTOUCHABLE", server/utils/gameUnlocks). */
+  lifeTouched?: string[]
 }
 
 type Seat = PlayTable['players'][number]
@@ -153,6 +157,21 @@ export function tallyLandTap(table: PlayTable, card: BoardCard & { zone: PlayZon
 /** A token on the battlefield as a creature, before it is deleted or moved where it ceases to exist. */
 export function isCreatureToken(card: BoardCard) {
   return Boolean(card.token) && !card.ability && card.zone === 'battlefield' && isCreature(card)
+}
+
+/** Another player changed this player's life or commander damage, while the game runs. */
+export function tallyLifeTouched(table: PlayTable, targetKey: string) {
+  if (!table.stats || table.stats.endedAt !== undefined) return
+  const state = tallyState(table)
+  if (!state.lifeTouched?.includes(targetKey)) (state.lifeTouched ??= []).push(targetKey)
+}
+
+/** The player locked their life: noted when nobody else had changed it yet, while the game runs. */
+export function tallyLifeLock(table: PlayTable, key: string) {
+  if (!table.stats || table.stats.endedAt !== undefined) return
+  const state = tallyState(table)
+  if (state.lifeTouched?.includes(key)) return
+  tallyOf(state, key).lifeLockedFirst = 1
 }
 
 /** A creature token left the battlefield for good, by this player's hand (delete, or moved off it), while the game runs. */
