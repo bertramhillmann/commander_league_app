@@ -17,7 +17,7 @@ const props = defineProps<{
   // A tile on the battlefield: the big tile's keys and medallions, a size smaller. Every one
   // is the same size, its commanders in a single row.
   board?: boolean
-  // Folded away: only the total. Click for one more, right-click for one less (Shift: 5).
+  // Folded away: only the total. Click for one less, right-click for one more (Shift: 5).
   mini?: boolean
   // Beside a player's portrait outside the fixed table: the total and its keys, then the
   // commanders, in one row. Sized in table pixels, the same on every screen.
@@ -59,8 +59,9 @@ function lifeStep(sign: 1 | -1, event: MouseEvent) {
   emit('life', sign * (event.shiftKey ? 5 : 1))
 }
 
-// The folded total: a click adds, a right-click takes away.
-function miniStep(event: MouseEvent, sign: 1 | -1) {
+// The total itself, folded or not: a click takes one away, a right-click gives one, like the
+// life totals in the table bar.
+function totalStep(event: MouseEvent, sign: 1 | -1) {
   if (!disabled.value) lifeStep(sign, event)
 }
 
@@ -76,11 +77,11 @@ function damageStep(commander: string, sign: 1 | -1) {
   <span v-if="mini" class="life-mini-wrap">
     <button
       type="button" class="life-mini"
-      :class="{ 'life-mini--current': current, 'life-mini--out': player.conceded, 'life-mini--dead': danger >= 1 }"
+      :class="{ 'life-mini--current': current, 'life-mini--out': player.conceded, 'life-mini--dead': danger >= 1, 'life-mini--sealed': locked }"
       :style="{ '--danger': danger }" :aria-disabled="disabled"
-      :aria-label="`${displayName(player.name)}: ${player.life} life. Click to add one, right-click to remove one (Shift: 5).`"
-      :title="`${displayName(player.name)} · click +1 · right-click −1 · Shift ±5${lockedNote}`"
-      @click="miniStep($event, 1)" @contextmenu.prevent.stop="miniStep($event, -1)"
+      :aria-label="`${displayName(player.name)}: ${player.life} life. Click to take one, right-click to give one (Shift: 5).`"
+      :title="`${displayName(player.name)} · click −1 · right-click +1 · Shift ±5${lockedNote}`"
+      @click="totalStep($event, -1)" @contextmenu.prevent.stop="totalStep($event, 1)"
     >{{ player.life }}</button>
   </span>
   <article
@@ -96,13 +97,18 @@ function damageStep(commander: string, sign: 1 | -1) {
       'life-tile--board': board,
       'life-tile--many': threats.length > 5,
       'life-tile--locked': locked && !own,
+      'life-tile--sealed': locked,
     }"
     :style="{ '--danger': danger }"
   >
     <div class="life-tile__life">
       <button type="button" :aria-label="`Remove life from ${displayName(player.name)} (Shift: 5)`" :title="`−1 · Shift −5${lockedNote}`" :disabled="disabled" @click="lifeStep(-1, $event)"><svg class="life-tile__sign" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6h8" /></svg></button>
       <!-- Keyed by its value, so every change plays the jump again. -->
-      <strong :key="player.life" :class="moved && `life-tile__total--${moved}`">{{ player.life }}</strong>
+      <strong
+        :key="player.life" :class="[moved && `life-tile__total--${moved}`, { 'life-tile__total--live': !disabled }]"
+        :title="`click −1 · right-click +1 · Shift ±5${lockedNote}`"
+        @click="totalStep($event, -1)" @contextmenu.prevent.stop="totalStep($event, 1)"
+      >{{ player.life }}</strong>
       <button type="button" :aria-label="`Add life to ${displayName(player.name)} (Shift: 5)`" :title="`+1 · Shift +5${lockedNote}`" :disabled="disabled" @click="lifeStep(1, $event)"><svg class="life-tile__sign" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6h8M6 2v8" /></svg></button>
       <button
         v-if="own && (big || board || row)" type="button" class="life-tile__lock" :class="{ 'life-tile__lock--on': locked }"
@@ -146,13 +152,39 @@ function damageStep(commander: string, sign: 1 | -1) {
 </template>
 
 <style lang="scss" scoped>
+// The tile's gilt, as variables: a locked life total (seen by everyone) turns them to pewter,
+// and --danger still runs them red.
+.life-tile,
+.life-mini {
+  --gold: #{$color-accent};
+  --gold-light: #{$color-accent-light};
+  --gold-dark: #{$color-accent-dark};
+  --gold-pale: #fff1cf;
+  --key-top: #2e271d;
+  --key-bottom: #15110c;
+  --key-hover-top: #43382a;
+  --key-hover-bottom: #1f1911;
+
+  &.life-tile--sealed,
+  &.life-mini--sealed {
+    --gold: #a3a3a3;
+    --gold-light: #d2d2d2;
+    --gold-dark: #575757;
+    --gold-pale: #f1f1f1;
+    --key-top: #2a2a2a;
+    --key-bottom: #131313;
+    --key-hover-top: #3b3b3b;
+    --key-hover-bottom: #1b1b1b;
+  }
+}
+
 .life-tile {
   // --danger (0–1, set inline) blends every gold and smoke tone of the tile towards blood red.
   --danger: 0;
   --heat: calc(var(--danger) * 100%);
   --cool: calc(100% - var(--heat));
-  --glow: #{rgba($color-accent, 0)};
-  --edge: #{$color-accent};
+  --glow: color-mix(in srgb, var(--gold) 0%, transparent);
+  --edge: var(--gold);
   --rim: color-mix(in srgb, var(--edge) var(--cool), #ff4a32);
   // An opponent's tile sits at the top of their narrow zone column: the total over a row of
   // commander chips, four to a row.
@@ -186,8 +218,8 @@ function damageStep(commander: string, sign: 1 | -1) {
   transition: box-shadow $transition-base, opacity $transition-base, filter $transition-base;
 
   &--current {
-    --glow: #{rgba($color-accent, 0.55)};
-    --edge: #{$color-accent-light};
+    --glow: color-mix(in srgb, var(--gold) 55%, transparent);
+    --edge: var(--gold-light);
   }
 
   // At 0 life or 21 commander damage the whole tile throbs.
@@ -210,9 +242,9 @@ function damageStep(commander: string, sign: 1 | -1) {
     cursor: var(--cursor-pointer, pointer);
 
     &:hover:not(:disabled) {
-      border-color: rgba($color-accent, 0.45);
-      background: rgba($color-accent, 0.08);
-      color: $color-accent-light;
+      border-color: color-mix(in srgb, var(--gold) 45%, transparent);
+      background: color-mix(in srgb, var(--gold) 8%, transparent);
+      color: var(--gold-light);
     }
 
     &:disabled {
@@ -256,18 +288,18 @@ function damageStep(commander: string, sign: 1 | -1) {
       button {
         width: 40px;
         height: 40px;
-        border-color: rgba($color-accent, 0.38);
+        border-color: color-mix(in srgb, var(--gold) 38%, transparent);
         border-radius: $border-radius-md;
-        background: linear-gradient(180deg, #2e271d, #15110c);
-        color: $color-accent-light;
+        background: linear-gradient(180deg, var(--key-top), var(--key-bottom));
+        color: var(--gold-light);
         font-size: 1.6rem;
         line-height: 1;
         box-shadow: inset 0 1px 0 rgba(255, 240, 210, 0.16), 0 3px 0 #050403, 0 6px 10px -3px #000;
         transition: transform 70ms ease, box-shadow 70ms ease, border-color $transition-fast, background $transition-fast;
 
         &:hover:not(:disabled) {
-          border-color: $color-accent;
-          background: linear-gradient(180deg, #43382a, #1f1911);
+          border-color: var(--gold);
+          background: linear-gradient(180deg, var(--key-hover-top), var(--key-hover-bottom));
         }
 
         &:active:not(:disabled) {
@@ -284,7 +316,7 @@ function damageStep(commander: string, sign: 1 | -1) {
       width: 100%;
       padding: 8px 0 0;
       border-left: 0;
-      border-top: 1px solid rgba($color-accent, 0.18);
+      border-top: 1px solid color-mix(in srgb, var(--gold) 18%, transparent);
     }
   }
 
@@ -370,13 +402,13 @@ function damageStep(commander: string, sign: 1 | -1) {
     button {
       width: 28px;
       height: 28px;
-      border-color: rgba($color-accent, 0.38);
+      border-color: color-mix(in srgb, var(--gold) 38%, transparent);
       border-radius: $border-radius-md;
-      background: linear-gradient(180deg, #2e271d, #15110c);
-      color: $color-accent-light;
+      background: linear-gradient(180deg, var(--key-top), var(--key-bottom));
+      color: var(--gold-light);
       box-shadow: inset 0 1px 0 rgba(255, 240, 210, 0.16), 0 3px 0 #050403;
 
-      &:hover:not(:disabled) { border-color: $color-accent; }
+      &:hover:not(:disabled) { border-color: var(--gold); }
     }
 
     // In the row, after the keys, instead of hanging outside the tile.
@@ -389,7 +421,7 @@ function damageStep(commander: string, sign: 1 | -1) {
     width: auto;
     padding: 0 0 0 8px;
     border-top: 0;
-    border-left: 1px solid rgba($color-accent, 0.18);
+    border-left: 1px solid color-mix(in srgb, var(--gold) 18%, transparent);
   }
 }
 
@@ -408,14 +440,14 @@ function damageStep(commander: string, sign: 1 | -1) {
     font-variant-numeric: tabular-nums;
     background: linear-gradient(
       180deg,
-      color-mix(in srgb, #fff1cf var(--cool), #ffc9b8),
-      color-mix(in srgb, $color-accent var(--cool), #f0472f) 70%,
-      color-mix(in srgb, $color-accent-dark var(--cool), $color-primary-dark)
+      color-mix(in srgb, var(--gold-pale) var(--cool), #ffc9b8),
+      color-mix(in srgb, var(--gold) var(--cool), #f0472f) 70%,
+      color-mix(in srgb, var(--gold-dark) var(--cool), $color-primary-dark)
     );
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
-    filter: drop-shadow(0 0 10px color-mix(in srgb, rgba($color-accent, 0.25) var(--cool), rgba(255, 70, 40, 0.5)));
+    filter: drop-shadow(0 0 10px color-mix(in srgb, color-mix(in srgb, var(--gold) 25%, transparent) var(--cool), rgba(255, 70, 40, 0.5)));
   }
 }
 
@@ -427,22 +459,28 @@ function damageStep(commander: string, sign: 1 | -1) {
   left: calc(100% + 5px);
   width: 26px;
   height: 26px;
-  border-color: rgba($color-accent, 0.3);
+  border-color: color-mix(in srgb, var(--gold) 30%, transparent);
   border-radius: $border-radius-md;
   background: linear-gradient(180deg, rgba(22, 19, 16, 0.92), rgba(8, 7, 6, 0.95));
   color: $color-text-muted;
   box-shadow: 0 4px 12px -6px rgba(0, 0, 0, 0.95);
 
   &--on {
-    border-color: rgba($color-accent, 0.6);
-    background: rgba($color-accent, 0.14);
-    color: $color-accent-light;
+    border-color: color-mix(in srgb, var(--gold) 60%, transparent);
+    background: color-mix(in srgb, var(--gold) 14%, transparent);
+    color: var(--gold-light);
   }
 }
 
 .life-tile--big .life-tile__total {
   &--up { animation: life-up 260ms ease-out; }
   &--down { animation: life-down 260ms ease-out; }
+}
+
+// The total takes clicks too: −1, or +1 on a right-click.
+.life-tile__total--live {
+  cursor: pointer;
+  user-select: none;
 }
 
 // One round chip per opposing commander, its art behind the damage it has dealt.
@@ -692,10 +730,10 @@ function damageStep(commander: string, sign: 1 | -1) {
   min-width: 2.6rem;
   min-height: 0;
   padding: 2px 8px;
-  border: 1px solid color-mix(in srgb, rgba($color-accent, 0.45) var(--cool), #ff4a32);
+  border: 1px solid color-mix(in srgb, color-mix(in srgb, var(--gold) 45%, transparent) var(--cool), #ff4a32);
   border-radius: $border-radius-md;
   background: color-mix(in srgb, rgba(10, 9, 8, 0.88) var(--cool), rgba(60, 6, 4, 0.92));
-  color: color-mix(in srgb, $color-accent-light var(--cool), #ff8a6d);
+  color: color-mix(in srgb, var(--gold-light) var(--cool), #ff8a6d);
   font-family: $font-family-ui;
   font-size: 1.25rem;
   font-weight: $font-weight-bold;
@@ -707,10 +745,10 @@ function damageStep(commander: string, sign: 1 | -1) {
   user-select: none;
 
   // Kept clickable when it cannot change, so a right-click never opens the browser's menu.
-  &:hover:not([aria-disabled='true']) { border-color: $color-accent; }
+  &:hover:not([aria-disabled='true']) { border-color: var(--gold); }
   &[aria-disabled='true'] { cursor: var(--cursor-disabled, not-allowed); }
 
-  &--current { box-shadow: 0 0 12px -2px rgba($color-accent, 0.6); }
+  &--current { box-shadow: 0 0 12px -2px color-mix(in srgb, var(--gold) 60%, transparent); }
   &--out { color: $color-text-muted; text-decoration: line-through; }
   &--dead { animation: life-throb 1.4s ease-in-out infinite; }
 }

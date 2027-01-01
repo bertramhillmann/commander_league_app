@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import {
   AIMED_EMOTES, AREA_TEXT_MAX, CARD_BACK_IMAGE, FBLTHP_CLICK, MIN_RECORDED_PLAYERS, PT_VALUE, SNAP_GRIDS, STACK_STYLES, TABLE_FELTS, LIBRARY_TOP, PLAY_ZONES, PT_COUNTERS, boxOnArea, canHandle, clearAllOfBox, clearOfBox, formatCounter, isLandCard, landOrder, landSlots,
-  type CardToken, type CursorSpot, type FieldBox, type EmoteRequest, type LogPart, type TableLogEntry, type PlayEvent, type PlayPlacement, type PlayZone, type SnapGrid, type StackStyle, type TableAction, type TableArea, type TableCard,
+  type CardToken, type CursorSpot, type FieldBox, type EmoteRequest, type LifePing, type LogPart, type TableLogEntry, type PlayEvent, type PlayPlacement, type PlayZone, type SnapGrid, type StackStyle, type TableAction, type TableArea, type TableCard,
   type TableEmote, type TableEvent, type TableFelt, type TablePlayer, type TableSleeve, type TableView,
 } from '~/utils/play'
 import { fetchCardByName, getCardImageUrl } from '~/services/scryfallService'
-import { vDraggablePanel } from '~/composables/useDraggablePanel'
+import { forgetPanel, movePanel, savePanelPlace, vDraggablePanel } from '~/composables/useDraggablePanel'
 import type { IntroFighter } from '~/components/games/PlayIntro.vue'
 import type { CardMenuItem } from '~/utils/cardpool'
 import type { Ref } from 'vue'
@@ -325,8 +325,8 @@ function threats(player: TablePlayer) {
   ]
 }
 
-function changeLife(player: TablePlayer, delta: number) {
-  act({ type: 'life', player: player.key, delta })
+function changeLife(player: TablePlayer, delta: number, ping?: LifePing) {
+  act({ type: 'life', player: player.key, delta, ...(ping ? { ping } : {}) })
 }
 // Others cannot touch a locked life total; its player always can.
 function canTouchLife(player: TablePlayer) {
@@ -339,7 +339,7 @@ const pingTargets = computed(() => players.value.filter(player => !player.conced
 const canPing = computed(() => canPlay.value && !pingLocked.value && pingTargets.value.length > 0)
 function pingAll(sign: 1 | -1, event: MouseEvent) {
   if (!canPing.value) return
-  for (const player of pingTargets.value) changeLife(player, sign * (event.shiftKey ? 5 : 1))
+  for (const player of pingTargets.value) changeLife(player, sign * (event.shiftKey ? 5 : 1), 'all')
 }
 // Ping opponents: the same for everyone but you. Locked while one of them has locked their
 // life total; your own lock does not matter, your life is not touched.
@@ -348,7 +348,7 @@ const opponentsLocked = computed(() => opponentTargets.value.some(player => play
 const canPingOpponents = computed(() => canPlay.value && !opponentsLocked.value && opponentTargets.value.length > 0)
 function pingOpponents(sign: 1 | -1, event: MouseEvent) {
   if (!canPingOpponents.value) return
-  for (const player of opponentTargets.value) changeLife(player, sign * (event.shiftKey ? 5 : 1))
+  for (const player of opponentTargets.value) changeLife(player, sign * (event.shiftKey ? 5 : 1), 'opponents')
 }
 function changeDamage(player: TablePlayer, commander: string, delta: number) {
   act({ type: 'damage', player: player.key, commander, delta })
@@ -530,6 +530,7 @@ const CONTROL_GROUPS: { title: string, rows: ControlRow[] }[] = [
     title: 'Life',
     rows: [
       { keys: ['Shift+Click'], text: 'On life ±: change it by 5' },
+      { keys: ['Click', 'Right-click'], text: 'On a life total, in the table bar or on a seat: −1 or +1 life (Shift: 5)' },
       { keys: ['Click', 'Right-click'], text: 'On a commander under a life total: +1 or −1 commander damage' },
     ],
   },
@@ -909,13 +910,15 @@ onBeforeUnmount(hideUpkeepReminder)
 // ── Game log ────────────────────────────────────────────────────────────────
 
 const logOpen = ref(false)
-// The server writes names into the log; show display names instead. The same line by the
-// same player several times in a row shows once, with how often: "created a copy of Kithkin ×17".
-// It keeps the newest line's id and time, so the log still follows it.
-const log = computed(() => {
-  const lines: (TableLogEntry & { repeat: number, same: string })[] = []
-  for (const entry of state.value?.log ?? []) {
-    const same = entry.kind === 'turn' ? '' : JSON.stringify([entry.by, entry.kind, entry.active, entry.parts])
+// One line of a log window. The server writes names into the log; show display names instead,
+// but keep its own (name, turnName) for filtering. The same line by the same player several
+// times in a row shows once, with how often: "created a copy of Kithkin ×17". It keeps the
+// newest line's id and time, so the log still follows it.
+type LogLine = TableLogEntry & { repeat: number, same: string, name: string, turnName?: string }
+function logLines(entries: TableLogEntry[]) {
+  const lines: LogLine[] = []
+  for (const entry of entries) {
+    const same = entry.kind === 'turn' ? '' : JSON.stringify([entry.by, entry.kind, entry.active, entry.ping, entry.parts])
     const last = lines.at(-1)
     if (same && last?.same === same) {
       Object.assign(last, { id: entry.id, at: entry.at, repeat: last.repeat + 1 })
@@ -923,6 +926,8 @@ const log = computed(() => {
     }
     lines.push({
       ...entry,
+      name: entry.by,
+      turnName: entry.turn,
       by: withKnownDisplayNames(entry.by),
       turn: entry.turn && withKnownDisplayNames(entry.turn),
       parts: entry.parts.map(part => (typeof part === 'string' ? withKnownDisplayNames(part) : part)),
@@ -931,24 +936,290 @@ const log = computed(() => {
     })
   }
   return lines
+}
+// Only the lines by these players (names as the server writes them); none chosen shows everyone.
+// A turn band stays when it is by or for one of them, or when one of their lines falls in that turn.
+function filterLog(entries: TableLogEntry[], names: string[]) {
+  if (!names.length) return entries
+  const chosen = new Set(names)
+  const kept: TableLogEntry[] = []
+  let inTurn = false
+  for (let index = entries.length - 1; index >= 0; index--) {
+    const entry = entries[index]!
+    if (entry.kind === 'turn') {
+      if (inTurn || chosen.has(entry.by) || (entry.turn && chosen.has(entry.turn))) kept.push(entry)
+      inTurn = false
+    }
+    else if (chosen.has(entry.by)) {
+      kept.push(entry)
+      inTurn = true
+    }
+  }
+  return kept.reverse()
+}
+
+// A log window: the game log itself (id 'log'), or a temporary one, dragged out of a log by a
+// player's name (id 'log-…'), which stays, reloads included, until its × closes it for good.
+// filter: whose lines it shows. lock: on the table, where it zooms and pans with it (x and y
+// its corner in table pixels, scale how big it lies there: the size it had on screen when it
+// was locked), or in place on the screen.
+type LogLock = { on: 'table', x: number, y: number, scale: number } | { on: 'screen' }
+type LogWindow = { id: string, filter: string[], lock?: LogLock }
+const mainLog = reactive<LogWindow>({ id: 'log', filter: [] })
+const tempLogs = ref<LogWindow[]>([])
+const logWindows = computed(() => (logOpen.value ? [mainLog, ...tempLogs.value] : tempLogs.value))
+const fullLog = computed(() => logLines(state.value?.log ?? []))
+const logViews = computed(() => new Map(logWindows.value.map(win =>
+  [win.id, win.filter.length ? logLines(filterLog(state.value?.log ?? [], win.filter)) : fullLog.value])))
+const linesOf = (win: LogWindow) => logViews.value.get(win.id) ?? []
+const filterLabel = (win: LogWindow) => win.filter.length === 1 ? displayName(win.filter[0]!) : win.filter.length ? `${win.filter.length} players` : 'Everyone'
+// Every player ticked is the same as no filter. Not before the players are known: a saved
+// window's filter would go.
+watch([() => logWindows.value.map(win => win.filter.length), () => players.value.length], () => {
+  if (!players.value.length) return
+  for (const win of logWindows.value) {
+    if (win.filter.length && players.value.every(player => win.filter.includes(player.name))) win.filter = []
+  }
 })
+function showEveryone(win: LogWindow, event: Event) {
+  (event.target as HTMLInputElement).checked = true
+  win.filter = []
+}
+// Which windows have their player choice open, and which lie whole over the table.
+const logFilterOpen = reactive(new Set<string>())
+const logOverTable = reactive(new Set<string>())
+function toggleLogFilter(win: LogWindow) {
+  if (logFilterOpen.has(win.id)) logFilterOpen.delete(win.id)
+  else logFilterOpen.add(win.id)
+}
 // A turn line marks the player whose turn it starts, wherever their name is written in it.
 function turnPieces(text: string, name?: string) {
   if (!name || !text.includes(name)) return [{ text, mark: false }]
   return text.split(name).flatMap((piece, index) => index ? [{ text: name, mark: true }, { text: piece, mark: false }] : [{ text: piece, mark: false }])
 }
-const logList = ref<HTMLElement>()
-// The card under the pointer in the log, shown beside it.
+// The card under the pointer in a log, shown beside it.
 const logCard = ref<Exclude<LogPart, string>>()
 const logTime = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' })
-// Opened, or still at the bottom: follow the newest line.
-watch([logOpen, () => log.value.at(-1)?.id, () => log.value.at(-1)?.parts], async ([open], [wasOpen]) => {
-  const list = logList.value
-  const atBottom = !list || list.scrollHeight - list.scrollTop - list.clientHeight < 40
+
+// Each open window's panel and list of lines, by its id. A window opens at its newest line.
+const logPanels = new Map<string, HTMLElement>()
+const logLists = new Map<string, HTMLElement>()
+const seenLogParts = new WeakSet<HTMLElement>()
+function setLogPanel(id: string, element: unknown) {
+  if (!(element instanceof HTMLElement)) return void logPanels.delete(id)
+  logPanels.set(id, element)
+  if (seenLogParts.has(element)) return
+  seenLogParts.add(element)
+  void nextTick(() => measureLogOverTable(id))
+}
+function setLogList(id: string, element: unknown) {
+  if (!(element instanceof HTMLElement)) return void logLists.delete(id)
+  logLists.set(id, element)
+  if (seenLogParts.has(element)) return
+  seenLogParts.add(element)
+  void nextTick(() => { element.scrollTop = element.scrollHeight })
+}
+// A new line: the windows still at their bottom follow it.
+watch([() => fullLog.value.at(-1)?.id, () => fullLog.value.at(-1)?.parts], async () => {
+  const following = [...logLists].filter(([, list]) => list.scrollHeight - list.scrollTop - list.clientHeight < 40).map(([id]) => id)
   await nextTick()
-  if (open && (!wasOpen || atBottom) && logList.value) logList.value.scrollTop = logList.value.scrollHeight
+  for (const id of following) {
+    const list = logLists.get(id)
+    if (list) list.scrollTop = list.scrollHeight
+  }
 })
-watch(logOpen, (open) => { if (!open) logCard.value = undefined })
+// Another filter: that window starts again from its newest line.
+watch(() => logWindows.value.map(win => `${win.id}:${win.filter.join('|')}`), async (now, before) => {
+  const changed = now.filter(key => !before?.includes(key)).map(key => key.slice(0, key.indexOf(':')))
+  await nextTick()
+  for (const id of changed) {
+    const list = logLists.get(id)
+    if (list) list.scrollTop = list.scrollHeight
+  }
+})
+watch(logOpen, (open) => {
+  if (open) return
+  logFilterOpen.delete(mainLog.id)
+  logCard.value = undefined
+})
+
+// The game log's lock is kept for the next visit; the temporary windows are kept per table.
+const LOG_LOCK_KEY = 'lcl-log-lock'
+const LOG_WINDOWS_KEY = 'lcl-log-windows'
+const LOG_WINDOW_TABLES = 20
+function readLogLock(saved: unknown): LogLock | undefined {
+  const lock = saved as Partial<{ on: string, x: number, y: number, scale: number }> | null
+  if (lock?.on === 'screen') return { on: 'screen' }
+  if (lock?.on === 'table' && [lock.x, lock.y, lock.scale].every(Number.isFinite) && lock.scale! > 0) return { on: 'table', x: lock!.x!, y: lock!.y!, scale: lock!.scale! }
+}
+function readLogWindows(): Record<string, LogWindow[]> {
+  try {
+    const saved = JSON.parse(localStorage.getItem(LOG_WINDOWS_KEY) ?? '{}')
+    return saved && typeof saved === 'object' ? saved : {}
+  }
+  catch {
+    return {}
+  }
+}
+onMounted(() => {
+  try {
+    mainLog.lock = readLogLock(JSON.parse(localStorage.getItem(LOG_LOCK_KEY) ?? 'null'))
+  }
+  catch { /* nothing saved, or storage blocked: the log starts unlocked */ }
+  const saved = readLogWindows()[String(route.params.id)]
+  if (Array.isArray(saved)) {
+    tempLogs.value = saved
+      .filter(win => typeof win?.id === 'string' && win.id.startsWith('log-') && Array.isArray(win.filter))
+      .map(win => ({ id: win.id, filter: win.filter.filter(name => typeof name === 'string'), lock: readLogLock(win.lock) }))
+  }
+})
+watch(() => mainLog.lock, (lock) => {
+  try {
+    if (lock) localStorage.setItem(LOG_LOCK_KEY, JSON.stringify(lock))
+    else localStorage.removeItem(LOG_LOCK_KEY)
+  }
+  catch { /* storage blocked: the lock still holds until the page reloads */ }
+}, { deep: true })
+watch(tempLogs, (windows) => {
+  const table = String(route.params.id)
+  const all = readLogWindows()
+  delete all[table]
+  if (windows.length) all[table] = windows
+  // Only the latest tables: an old table's windows go once enough newer ones came.
+  const tables = Object.keys(all)
+  for (const old of tables.slice(0, Math.max(0, tables.length - LOG_WINDOW_TABLES))) delete all[old]
+  try {
+    if (Object.keys(all).length) localStorage.setItem(LOG_WINDOWS_KEY, JSON.stringify(all))
+    else localStorage.removeItem(LOG_WINDOWS_KEY)
+  }
+  catch { /* storage blocked: the windows stay until the page reloads */ }
+}, { deep: true })
+
+function measureLogOverTable(id: string) {
+  const panel = logPanels.get(id)?.getBoundingClientRect()
+  const board = viewport.value?.getBoundingClientRect()
+  const over = Boolean(panel?.width && board && panel.left >= board.left - 2 && panel.top >= board.top - 2
+    && panel.right <= board.right + 2 && panel.bottom <= board.bottom + 2)
+  if (over) logOverTable.add(id)
+  else logOverTable.delete(id)
+  return over
+}
+const measureAllLogs = () => logPanels.forEach((_, id) => measureLogOverTable(id))
+onMounted(() => window.addEventListener('resize', measureAllLogs))
+onBeforeUnmount(() => window.removeEventListener('resize', measureAllLogs))
+function logLockTitle(win: LogWindow) {
+  if (win.lock?.on === 'table') return 'Locked onto the table: it zooms and moves with it. Click to unlock.'
+  if (win.lock) return 'Locked in place on the screen. Click to unlock.'
+  return logOverTable.has(win.id) ? 'Lock onto the table: it zooms and moves with it' : 'Lock in place on the screen (over the table, it locks onto the table)'
+}
+// Moving a log between the screen and the table moves it in the page, which loses its scroll.
+async function keepLogScroll(id: string, change: () => void) {
+  const top = logLists.get(id)?.scrollTop
+  change()
+  await nextTick()
+  const list = logLists.get(id)
+  if (list && top !== undefined) list.scrollTop = top
+}
+// Over the table it locks onto the table; anywhere else in place on the screen.
+function toggleLogLock(win: LogWindow) {
+  const panel = logPanels.get(win.id)
+  if (!panel) return
+  if (win.lock) return void unlockLog(win)
+  const world = viewport.value?.querySelector<HTMLElement>('.table-world')
+  const rect = panel.getBoundingClientRect()
+  const onTable = measureLogOverTable(win.id) && world
+  void keepLogScroll(win.id, () => {
+    if (!onTable) {
+      win.lock = { on: 'screen' }
+      return
+    }
+    const origin = world.getBoundingClientRect()
+    win.lock = { on: 'table', x: (rect.left - origin.left) / camera.zoom, y: (rect.top - origin.top) / camera.zoom, scale: 1 / camera.zoom }
+  })
+}
+// Unlocked, it is back on the screen at its usual size, where its corner lay, and wholly in view
+// below the table bar (zoomed in, a log locked onto the table may lie off screen).
+async function unlockLog(win: LogWindow) {
+  const rect = logPanels.get(win.id)?.getBoundingClientRect()
+  await keepLogScroll(win.id, () => { win.lock = undefined })
+  const panel = logPanels.get(win.id)
+  const bar = document.querySelector('.table-bar')?.getBoundingClientRect().bottom ?? 0
+  if (panel && rect) movePanel(panel, win.id, rect.left, Math.max(rect.top, bar + 6), true)
+  measureLogOverTable(win.id)
+}
+// The padlock on the Log button in the bar: opens the game log if it was closed, and unlocks it.
+async function unlockMainLog() {
+  if (!logOpen.value) {
+    logOpen.value = true
+    await nextTick()
+  }
+  await unlockLog(mainLog)
+}
+function closeLog(win: LogWindow) {
+  if (win.id === mainLog.id) {
+    logOpen.value = false
+    return
+  }
+  tempLogs.value = tempLogs.value.filter(other => other.id !== win.id)
+  logFilterOpen.delete(win.id)
+  logOverTable.delete(win.id)
+  logCard.value = undefined
+  // Once it is gone: its size is saved as it unmounts.
+  void nextTick(() => forgetPanel(win.id))
+}
+// On the table, the wheel scrolls a log while it can scroll and zooms the table otherwise,
+// and a left press in it neither selects nor clears cards.
+function logWheel(win: LogWindow, event: WheelEvent) {
+  const list = logLists.get(win.id)
+  if (win.lock?.on !== 'table' || !list?.contains(event.target as Node)) return
+  const canScroll = event.deltaY < 0 ? list.scrollTop > 0 : list.scrollTop + list.clientHeight < list.scrollHeight - 1
+  if (canScroll) event.stopPropagation()
+}
+function logPress(win: LogWindow, event: PointerEvent) {
+  if (win.lock?.on === 'table' && event.button === 0) event.stopPropagation()
+}
+
+// A player's name pressed in a log and dragged away opens a temporary log of only their lines,
+// which follows the pointer until it lets go.
+let nameDrag: { name: string, x: number, y: number, pointer: number, id?: string } | undefined
+const NAME_GRIP = { x: 28, y: 16 }
+function pressLogName(name: string | undefined, event: PointerEvent) {
+  if (event.button !== 0 || !name) return
+  event.preventDefault()
+  event.stopPropagation()
+  nameDrag = { name, x: event.clientX, y: event.clientY, pointer: event.pointerId }
+  window.addEventListener('pointermove', dragLogName)
+  window.addEventListener('pointerup', dropLogName)
+  window.addEventListener('pointercancel', dropLogName)
+}
+function dragLogName(event: PointerEvent) {
+  const drag = nameDrag
+  if (!drag || event.pointerId !== drag.pointer) return
+  const left = event.clientX - NAME_GRIP.x
+  const top = event.clientY - NAME_GRIP.y
+  if (!drag.id) {
+    if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 6) return
+    drag.id = `log-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
+    savePanelPlace(drag.id, { left, top })
+    tempLogs.value.push({ id: drag.id, filter: [drag.name] })
+    return
+  }
+  const panel = logPanels.get(drag.id)
+  if (panel) movePanel(panel, drag.id, left, top)
+}
+function dropLogName(event: PointerEvent) {
+  if (nameDrag && event.pointerId !== nameDrag.pointer) return
+  const id = nameDrag?.id
+  nameDrag = undefined
+  stopNameDrag()
+  if (id) void nextTick(() => measureLogOverTable(id))
+}
+function stopNameDrag() {
+  window.removeEventListener('pointermove', dragLogName)
+  window.removeEventListener('pointerup', dropLogName)
+  window.removeEventListener('pointercancel', dropLogName)
+}
+onBeforeUnmount(stopNameDrag)
 
 function toBottom(card: TableCard) {
   act({ type: 'move', id: card.id, zone: 'library', bottom: true })
@@ -1196,7 +1467,7 @@ const TABLE = {
   dockW: 104,
   // A seat's frame (padding and border), the seams between seats, the rim around them.
   frame: 4,
-  seam: 3,
+  seam: 1,
   pad: 28,
   // Outside the rim: above and below the table the strips where players hold their hands and
   // their name plates lie (portrait, name, life), and room at the sides for the portraits.
@@ -3403,10 +3674,23 @@ onBeforeUnmount(() => {
           :title="stackLocked ? 'The stack stays open while cards are on it' : `${state.stackOpen ? 'Close' : 'Open'} the stack for everyone · drop a card here to put it on the stack`"
           @click.stop="toggleStack" @dragover.prevent @drop.prevent.stop="drop($event, 'stack')"
         >Stack <span>{{ stack.length }}</span></button>
-        <button
-          type="button" class="stack-toggle" :class="{ 'stack-toggle--open': logOpen }" :aria-pressed="logOpen"
-          title="Show the game log: turns, life, draws, scry results and more" @click.stop="logOpen = !logOpen"
-        >Log <span>{{ log.length }}</span></button>
+        <!-- Locked, the game log gets a padlock here that unlocks it and brings it back into view. -->
+        <div class="log-toggle" :class="{ 'log-toggle--locked': mainLog.lock }">
+          <button
+            type="button" class="stack-toggle" :class="{ 'stack-toggle--open': logOpen }" :aria-pressed="logOpen"
+            title="Show the game log: turns, life, draws, scry results and more" @click.stop="logOpen = !logOpen"
+          >Log <span>{{ fullLog.length }}</span></button>
+          <button
+            v-if="mainLog.lock" type="button" class="log-toggle__lock" aria-label="Unlock the game log"
+            :title="mainLog.lock.on === 'table' ? 'Locked onto the table. Click to unlock it and bring it back into view.' : 'Locked on the screen. Click to unlock it.'"
+            @click.stop="unlockMainLog"
+          >
+            <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6">
+              <rect x="3" y="7" width="10" height="7" rx="1" />
+              <path d="M5 7V5a3 3 0 0 1 6 0v2" />
+            </svg>
+          </button>
+        </div>
         <button
           type="button" class="side-toggle" data-side-toggle :class="{ 'side-toggle--on': sidePanel }"
           :aria-expanded="Boolean(sidePanel)" aria-controls="table-side" title="Settings, and the mouse and keyboard controls"
@@ -3589,7 +3873,7 @@ onBeforeUnmount(() => {
                   :upkeep="player.key === you ? upkeepReminder : undefined" :spread="row.length === 1 ? tableLayout.spread : 0"
                   @menu="openMenu" @hover="hover" @drag="startDrag" @drop="drop" @view="viewFromSeat" @drag-top="startTopDrag" @library-menu="openLibraryMenu" @select-pile="selectPile" @select-stack="selectStack" @player-menu="openPlayerMenu"
                   @token="createTokenFrom" @counter="bumpCounter" @area-edit="editArea" @area-delete="act({ type: 'areaDelete', id: $event })"
-                  @area-move="(id, x, y) => act({ type: 'areaMove', id, x, y })"
+                  @area-move="(id, x, y) => act({ type: 'areaMove', id, x, y })" @mana="(card, unit) => act({ type: 'mana', id: card.id, unit })"
                 >
                   <template #life>
                     <GamesPlayLifeTile
@@ -3614,6 +3898,8 @@ onBeforeUnmount(() => {
               <small>Drop to show it to the table</small>
             </div>
           </div>
+          <!-- A log locked onto the table lies here, in table pixels, and zooms and pans with it. -->
+          <div class="board-log-layer" />
           </div>
 
         </div>
@@ -3913,23 +4199,64 @@ onBeforeUnmount(() => {
         <p v-if="!pileCards.length" class="pile-panel__order">No cards</p>
       </aside>
 
-      <aside v-if="logOpen" v-draggable-panel="'log'" class="table-panel log-panel" aria-label="Game log" @click.stop>
+      <!-- The game log and the temporary logs dragged out of it by a player's name. -->
+      <Teleport v-for="win in logWindows" :key="win.id" defer to=".board-log-layer" :disabled="win.lock?.on !== 'table'">
+      <aside
+        :ref="element => setLogPanel(win.id, element)" v-draggable-panel="win.id" class="table-panel log-panel"
+        :class="{ 'log-panel--temp': win.id !== mainLog.id, 'log-panel--locked': win.lock, 'log-panel--table': win.lock?.on === 'table' }"
+        :style="win.lock?.on === 'table' ? { '--lock-x': `${win.lock.x}px`, '--lock-y': `${win.lock.y}px`, '--lock-scale': win.lock.scale } : {}"
+        :data-panel-locked="win.lock ? '' : undefined" :aria-label="win.id === mainLog.id ? 'Game log' : `Log of ${filterLabel(win)}`"
+        @click.stop @pointerdown="logPress(win, $event)" @pointerup="measureLogOverTable(win.id)" @wheel="logWheel(win, $event)"
+      >
         <header>
-          <h2>Log <span>{{ log.length }}</span></h2>
-          <button type="button" class="table-close" aria-label="Close" title="Close" @click="logOpen = false">×</button>
+          <h2>Log <span>{{ linesOf(win).length }}</span></h2>
+          <div class="log-tools">
+            <button
+              type="button" class="log-tool" :class="{ 'log-tool--on': win.filter.length }" :aria-expanded="logFilterOpen.has(win.id)" :aria-controls="`${win.id}-filter`"
+              title="Only show the lines of some players" @click="toggleLogFilter(win)"
+            >{{ filterLabel(win) }} <span aria-hidden="true">▾</span></button>
+            <button
+              type="button" class="log-tool log-tool--icon" :class="{ 'log-tool--on': win.lock }" :aria-pressed="Boolean(win.lock)"
+              :aria-label="win.lock ? 'Unlock the log' : 'Lock the log'" :title="logLockTitle(win)"
+              @mouseenter="measureLogOverTable(win.id)" @click="toggleLogLock(win)"
+            >
+              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5">
+                <rect x="3" y="7" width="10" height="7" rx="1" />
+                <path :d="win.lock ? 'M5 7V5a3 3 0 0 1 6 0v2' : 'M5 7V5a3 3 0 0 1 5.8-1'" />
+              </svg>
+            </button>
+            <button
+              type="button" class="table-close" :aria-label="win.id === mainLog.id ? 'Close' : 'Close this log for good'"
+              :title="win.id === mainLog.id ? 'Close' : 'Close this log for good'" @click="closeLog(win)"
+            >×</button>
+          </div>
         </header>
-        <ol ref="logList" class="log-list">
+        <fieldset v-if="logFilterOpen.has(win.id)" :id="`${win.id}-filter`" class="log-filter">
+          <legend>Show the lines of</legend>
+          <label><input type="checkbox" :checked="!win.filter.length" @change="showEveryone(win, $event)"> Everyone</label>
+          <label v-for="player in players" :key="player.key">
+            <input v-model="win.filter" type="checkbox" :value="player.name"> {{ displayName(player.name) }}<template v-if="player.key === you"> (you)</template>
+          </label>
+        </fieldset>
+        <ol :ref="element => setLogList(win.id, element)" class="log-list">
           <li
-            v-for="entry in log" :key="entry.id" :class="{ 'log-list__turn': entry.kind === 'turn', 'log-list__table': entry.kind === 'table', 'log-list__active': entry.active && !entry.kind }"
+            v-for="entry in linesOf(win)" :key="entry.id" :class="{ 'log-list__turn': entry.kind === 'turn', 'log-list__table': entry.kind === 'table', 'log-list__active': entry.active && !entry.kind }"
             :title="entry.kind === 'turn' ? `${entry.by} ${entry.parts.map(part => typeof part === 'string' ? part : part.card).join('')}` : entry.kind === 'table' ? 'From the table settings, not the game' : entry.active ? `${entry.by} is on turn` : undefined"
           >
             <time :datetime="new Date(entry.at).toISOString()">{{ logTime.format(entry.at) }}</time>
             <p>
-              <strong :class="{ 'log-list__on-turn': entry.kind === 'turn' && entry.by === entry.turn }">{{ entry.by }}</strong>
+              <GamesPlayPingIcon v-if="entry.ping" :kind="entry.ping" :title="entry.ping === 'all' ? 'With Ping all' : 'With Ping opponents'" />
+              <strong
+                class="log-name" :class="{ 'log-list__on-turn': entry.kind === 'turn' && entry.by === entry.turn }"
+                :title="`Drag out for a log of only ${entry.by}`" @pointerdown="pressLogName(entry.name, $event)"
+              >{{ entry.by }}</strong>
               {{ ' ' }}<template v-for="(part, index) in entry.parts" :key="index">
                 <template v-if="typeof part === 'string' && entry.kind === 'turn'">
                   <template v-for="(piece, at) in turnPieces(part, entry.turn)" :key="at">
-                    <mark v-if="piece.mark" class="log-list__on-turn">{{ piece.text }}</mark>
+                    <mark
+                      v-if="piece.mark" class="log-list__on-turn log-name" :title="`Drag out for a log of only ${piece.text}`"
+                      @pointerdown="pressLogName(entry.turnName, $event)"
+                    >{{ piece.text }}</mark>
                     <template v-else>{{ piece.text }}</template>
                   </template>
                 </template>
@@ -3940,8 +4267,9 @@ onBeforeUnmount(() => {
             </p>
           </li>
         </ol>
-        <p v-if="!log.length" class="pile-panel__order">Nothing has happened yet</p>
+        <p v-if="!linesOf(win).length" class="pile-panel__order">{{ fullLog.length ? 'Nothing by these players yet' : 'Nothing has happened yet' }}</p>
       </aside>
+      </Teleport>
 
       <form
         v-if="tokenOpen" ref="tokenForm" class="table-panel token-panel"
@@ -5171,6 +5499,17 @@ kbd {
   left: 0;
   box-sizing: border-box;
   transform-origin: 0 0;
+}
+
+// Over everything else on the table: a log locked onto it lies here. Lets the pointer through.
+.board-log-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 60;
+  width: 0;
+  height: 0;
+  pointer-events: none;
 }
 
 // The table itself. A dark wooden rim around the seats shows where it ends.
@@ -6592,23 +6931,140 @@ kbd {
   }
 }
 
-// Its height follows the grip in the lower right corner, and is kept for the next time it opens.
+// Its size follows the grip in the lower right corner, and is kept for the next time it opens.
+// Placed by its left edge, so the grip widens it to the right.
 .log-panel {
-  right: 10px;
+  --log-w: min(460px, calc(100vw - 20px));
+  left: calc(100vw - var(--log-w) - 10px);
   top: 56px;
-  width: min(380px, calc(100vw - 20px));
+  width: var(--log-w);
+  min-width: min(260px, calc(100vw - 20px));
+  max-width: calc(100vw - 20px);
   height: min(55vh, calc(100vh - 80px));
   min-height: 140px;
   max-height: calc(100vh - 20px);
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
-  resize: vertical;
+  resize: both;
+
+  > header { flex: none; }
 
   h2 span { color: $color-text-muted; }
+
+  // A temporary log, dragged out by a player's name: smaller, with a dashed edge.
+  &--temp {
+    --log-w: min(380px, calc(100vw - 20px));
+    height: min(320px, calc(100vh - 80px));
+    border-style: dashed;
+    border-color: rgba($color-accent, 0.3);
+  }
+
+  // Locked: it stays where it is.
+  &--locked > header { cursor: default; }
+
+  // Locked onto the table: lies at its spot there (in table pixels), and zooms and pans with it.
+  &--table {
+    position: absolute;
+    top: var(--lock-y) !important;
+    right: auto !important;
+    bottom: auto !important;
+    left: var(--lock-x) !important;
+    max-width: none;
+    max-height: none;
+    transform: scale(var(--lock-scale, 1));
+    transform-origin: 0 0;
+    pointer-events: auto;
+  }
+}
+
+.log-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.commander-table .log-panel header button.log-tool {
+  min-height: 26px;
+  height: 26px;
+  max-width: 150px;
+  padding: 0 8px;
+  overflow: hidden;
+  border: 1px solid rgba($color-accent, 0.25);
+  border-radius: $border-radius-md;
+  background: rgba(0, 0, 0, 0.25);
+  box-shadow: none;
+  color: $color-text-muted;
+  font-family: $font-family-ui;
+  font-size: 0.7rem;
+  font-weight: $font-weight-semibold;
+  letter-spacing: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+
+  &:hover,
+  &:focus-visible {
+    border-color: rgba($color-accent, 0.55);
+    color: $color-accent-light;
+  }
+
+  &.log-tool--icon {
+    display: grid;
+    place-items: center;
+    width: 26px;
+    padding: 0;
+  }
+
+  &.log-tool--on {
+    border-color: rgba($color-accent, 0.6);
+    background: rgba($color-accent, 0.14);
+    color: $color-accent-light;
+  }
+}
+
+// Which players' lines the log shows, between its title and the lines.
+.log-filter {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid rgba($color-accent, 0.14);
+  border-radius: $border-radius-md;
+  background: rgba(0, 0, 0, 0.2);
+  font-family: $font-family-ui;
+  font-size: 0.72rem;
+
+  legend {
+    float: left;
+    width: 100%;
+    margin-bottom: 2px;
+    color: $color-text-muted;
+    font-size: 0.64rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: $color-text;
+    cursor: var(--cursor-pointer, pointer);
+  }
+
+  input[type='checkbox'] {
+    margin: 0;
+    padding: 0;
+    accent-color: $color-accent;
+  }
 }
 
 // Newest line at the bottom; hover a card name to see the card.
 .log-list {
+  flex: 1 1 auto;
   display: grid;
   align-content: start;
   gap: 4px;
@@ -6717,6 +7173,44 @@ kbd {
     color: $color-accent-light;
     font-weight: $font-weight-semibold;
   }
+}
+
+// A player's name: dragged out of the log, it opens a log of only their lines.
+.log-name {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+// The game log's button in the bar, and its padlock once the log is locked.
+.table-bar__tools > .log-toggle {
+  display: flex;
+  align-items: stretch;
+  height: 26px;
+
+  > button {
+    box-sizing: border-box;
+    height: 26px;
+    min-height: 26px;
+    line-height: 1;
+  }
+
+  &--locked > button.stack-toggle {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+}
+
+.commander-table .table-bar__tools button.log-toggle__lock {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  padding: 0;
+  border-left: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  color: $color-accent-light;
+  background: rgba($color-accent, 0.14);
 }
 
 .log-card {

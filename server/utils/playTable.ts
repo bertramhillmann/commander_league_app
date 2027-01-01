@@ -1,7 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto'
 import {
   AREA_TEXT_MAX, END_STEP_MS, LIBRARY_TOP, LINE_COLORS, LINE_WIDTHS, MAX_AREAS, MAX_DIE_SIDES, MAX_LINES, MAX_LINES_POINTS, MAX_LINE_PIECES, MAX_LINE_POINTS,
-  PLAY_ZONES, TURN_TIMER_MINUTES, canHandle, isBasicLandCard, scryfallImage,
+  PLAY_ZONES, TURN_TIMER_MINUTES, canHandle, isBasicLandCard, isLandCard, scryfallImage,
   type EndStep, type FinishVote, type LiveTable, type LogPart, type PlayPlacement, type PlayZone, type RestartVote, type TableArea, type TableCard, type TableLine,
   type TableEvent, type TableLogEntry, type TablePlayer, type TableSleeve, type TableView, type RingEvent,
   PT_VALUE,
@@ -282,8 +282,9 @@ function logShown(table: PlayTable, actor: Seat, card: LiveCard, from: PlayZone,
   entry.parts = [...entry.parts.slice(0, -1), ', ', cardPart(card), entry.parts.at(-1)!]
 }
 
-function logLife(table: PlayTable, actor: Seat, player: Seat, delta: number) {
-  const key = `life:${actor.key}:${player.key}`
+function logLife(table: PlayTable, actor: Seat, player: Seat, delta: number, ping?: 'all' | 'opponents') {
+  // A ping keeps to lines of its own button, so the line can show its icon.
+  const key = `life:${actor.key}:${player.key}${ping ? `:${ping}` : ''}`
   const entry = mergeable(table, key)
   const total = (entry?.count ?? 0) + delta
   if (entry && !total) {
@@ -293,6 +294,7 @@ function logLife(table: PlayTable, actor: Seat, player: Seat, delta: number) {
   const line = entry ?? addLog(table, actor, [], key)
   line.count = total
   line.at = Date.now()
+  if (ping) line.ping = ping
   const signed = `${total > 0 ? '+' : '−'}${Math.abs(total)}`
   line.parts = [actor.key === player.key
     ? `${total > 0 ? 'gained' : 'lost'} ${Math.abs(total)} life (now ${player.life})`
@@ -562,7 +564,7 @@ function restartPlayTable(table: PlayTable, by: Seat) {
         ...card, controller: seat.key, zone: card.commander ? 'command' : 'library',
         tapped: false, faceDown: false, transformed: false,
       }
-      for (const key of ['x', 'y', 'note', 'counters', 'casts', 'pt', 'back'] as const) delete fresh[key]
+      for (const key of ['x', 'y', 'note', 'counters', 'casts', 'pt', 'back', 'mana'] as const) delete fresh[key]
       if (card.commander) table.cards.set(fresh.id, fresh)
       else seat.library.push(fresh)
     }
@@ -729,8 +731,8 @@ export function viewPlayTable(
     }),
     // Events logged before names were capitalized still show their actor in capitals.
     events: (table.events ?? []).map(event => ({ ...event, by: shown(event.by) })),
-    log: (table.log ?? []).map(({ id, at, by, parts, kind, turn, active }) => ({
-      id, at, by, parts, ...(kind ? { kind } : {}), ...(turn ? { turn } : {}), ...(active ? { active } : {}),
+    log: (table.log ?? []).map(({ id, at, by, parts, kind, turn, active, ping }) => ({
+      id, at, by, parts, ...(kind ? { kind } : {}), ...(turn ? { turn } : {}), ...(active ? { active } : {}), ...(ping ? { ping } : {}),
     })),
     areas: table.areas ?? [],
     lines: table.lines ?? [],
@@ -872,9 +874,11 @@ function moveCard(table: PlayTable, actor: Seat, card: LiveCard, action: Record<
     // Held up as it is: the face it shows, its counters and its note; only upright. A face-down
     // card stays face down until its player flips it.
     card.tapped = false
+    delete card.mana
     card.fblthp = undefined
   } else if (!staysOnField) {
     card.tapped = false
+    delete card.mana
     // A card held up face down stays face down where it can lie face down.
     card.faceDown = (action.faceDown === true || Boolean(shownFrom && card.faceDown)) && ['battlefield', 'exile', 'stack'].includes(zone)
     card.transformed = false
@@ -971,6 +975,8 @@ function putBack(table: PlayTable, actor: Seat, card: LiveCard) {
 
 function advanceTurn(table: PlayTable) {
   table.endStep = undefined
+  // Mana empties between turns: the lands stay tapped, their symbols beside the portraits go.
+  for (const card of table.cards.values()) delete card.mana
   const count = table.players.length
   const seatInRound = (index: number) => (index - table.startIndex + count) % count
   for (let offset = 1; offset <= count; offset++) {
@@ -984,6 +990,11 @@ function advanceTurn(table: PlayTable) {
     table.turnIndex = next
     break
   }
+}
+
+// A land just tapped shows its mana beside its controller's portrait, none of it spent yet.
+function tapForMana(card: LiveCard) {
+  if (isLandCard(card)) card.mana = { used: [] }
 }
 
 function passTurn(table: PlayTable, seat: Seat) {
@@ -1139,7 +1150,10 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
       return true
     case 'untap':
       for (const card of table.cards.values()) {
-        if (card.controller === seat.key && card.zone === 'battlefield') card.tapped = false
+        if (card.controller === seat.key && card.zone === 'battlefield') {
+          card.tapped = false
+          delete card.mana
+        }
       }
       return true
     case 'pass': {
@@ -1184,7 +1198,7 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
       if (player.lifeLocked && player.key !== seat.key) return false
       if (action.type === 'life') {
         player.life = Math.min(9999, Math.max(-9999, player.life + action.delta))
-        logLife(table, seat, player, action.delta)
+        logLife(table, seat, player, action.delta, action.ping === 'all' || action.ping === 'opponents' ? action.ping : undefined)
       } else {
         const commander = table.players.flatMap(entry => entry.commanders).find(entry => entry.id === action.commander)
         if (!commander) return false
@@ -1493,7 +1507,11 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
       if (action.type === 'tapMany') {
         if (card.zone !== 'battlefield' || typeof action.tapped !== 'boolean') continue
         changed = card.tapped !== action.tapped || changed
-        if (!card.tapped && action.tapped) tallyLandTap(table, card)
+        if (!card.tapped && action.tapped) {
+          tallyLandTap(table, card)
+          tapForMana(card)
+        }
+        if (!action.tapped) delete card.mana
         card.tapped = action.tapped
       } else {
         changed = moveCard(table, seat, card, {
@@ -1572,7 +1590,19 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
   if (card.zone !== 'battlefield') return false
   if (action.type === 'tap') {
     card.tapped = !card.tapped
-    if (card.tapped) tallyLandTap(table, card)
+    if (card.tapped) {
+      tallyLandTap(table, card)
+      tapForMana(card)
+    } else {
+      delete card.mana
+    }
+    return true
+  }
+  if (action.type === 'mana') {
+    const unit = action.unit
+    if (!card.mana || typeof unit !== 'number' || !Number.isInteger(unit) || unit < 0 || unit > 7) return false
+    const used = card.mana.used
+    card.mana.used = used.includes(unit) ? used.filter(entry => entry !== unit) : [...used, unit]
     return true
   }
   if (action.type === 'counter' && typeof action.name === 'string' && validDelta(action.delta)) {

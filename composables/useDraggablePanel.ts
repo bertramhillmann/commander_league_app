@@ -58,11 +58,37 @@ function place(element: HTMLElement, left: number, top: number) {
 
 const cleanups = new WeakMap<HTMLElement, () => void>()
 
+// Puts a popup at a spot on screen, as a drag there would, and keeps it there for next time.
+// whole: all of it in view, below the top bar, not just its header. Not for .inside popups:
+// they would go back to their old spot when the window resizes.
+export function movePanel(element: HTMLElement, key: string | undefined, left: number, top: number, whole = false) {
+  const rect = element.getBoundingClientRect()
+  const spot = whole ? clampInside(left, top, rect) : { left: clampLeft(left, rect.width), top: clampTop(top) }
+  place(element, spot.left, spot.top)
+  if (key) save(key, spot)
+}
+
+// Where a named popup opens the first time, before it is mounted.
+export function savePanelPlace(key: string, place: PanelPlace) {
+  save(key, place)
+}
+
+// A named popup that will not open again leaves nothing behind.
+export function forgetPanel(key: string) {
+  const all = load()
+  if (!(key in all)) return
+  delete all[key]
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(all))
+  }
+  catch { /* storage blocked: nothing was kept there either */ }
+}
+
 // v-draggable-panel: a popup can be moved by dragging its <header>. Buttons and fields in
 // the header still work. Given a name (v-draggable-panel="'log'"), the popup reopens where it
 // was last left, at the height it was last resized to.
 // v-draggable-panel.inside: no part of it can leave the screen, also when the window shrinks.
-// For popups whose CSS sets their height.
+// For popups whose CSS sets their height. A popup with a data-panel-locked attribute stays put.
 export const vDraggablePanel: Directive<HTMLElement, string | undefined, 'inside'> = {
   mounted(element, binding) {
     element.dataset.draggablePanel = ''
@@ -103,6 +129,7 @@ export const vDraggablePanel: Directive<HTMLElement, string | undefined, 'inside
       const target = event.target as HTMLElement
       const header = target.closest('header')
       if (event.button !== 0 || !header || header.parentElement !== element) return
+      if (element.dataset.panelLocked !== undefined) return
       if (target.closest('button, input, select, textarea, a, summary, label')) return
       event.preventDefault()
       event.stopPropagation()

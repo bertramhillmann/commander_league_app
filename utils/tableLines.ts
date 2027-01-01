@@ -2,11 +2,12 @@ import { MAX_LINE_PIECES, MAX_LINE_POINTS, type TableLine } from './play'
 
 // The pencil's geometry. A stroke is taken in table pixels (the fixed table every screen
 // shows), then laid on each battlefield it crosses as percentages of that play area.
+// Lines are never mirrored: unlike the cards, a line on a seat across the table keeps the
+// shape it was drawn in, so writing reads the right way round on every screen.
 
 export type LinePoint = { x: number, y: number }
-// A battlefield's play area on the table, in table pixels. A mirrored one (a seat across the
-// table) measures y from its bottom edge, like its cards.
-export type LineField = { seat: string, left: number, top: number, width: number, height: number, mirrored: boolean }
+// A battlefield's play area on the table, in table pixels.
+export type LineField = { seat: string, left: number, top: number, width: number, height: number }
 
 // How far p lies from the stretch between a and b.
 export function segmentDistance(p: LinePoint, a: LinePoint, b: LinePoint) {
@@ -83,10 +84,7 @@ function edgePoint(p: LinePoint, q: LinePoint, field: LineField) {
 
 function toPercent(points: LinePoint[], field: LineField) {
   const round = (value: number) => Math.round(Math.min(100, Math.max(0, value)) * 10) / 10
-  return points.flatMap((point) => {
-    const y = (point.y - field.top) / field.height * 100
-    return [round((point.x - field.left) / field.width * 100), round(field.mirrored ? 100 - y : y)]
-  })
+  return points.flatMap(point => [round((point.x - field.left) / field.width * 100), round((point.y - field.top) / field.height * 100)])
 }
 
 // A stroke as one line for each stretch of it that lies on a battlefield, each reaching to
@@ -114,22 +112,18 @@ export function splitLine(points: LinePoint[], fields: LineField[]) {
 }
 
 // The SVG path of a line on a play area of the given size.
-export function linePath(points: number[], width: number, height: number, mirrored: boolean) {
+export function linePath(points: number[], width: number, height: number) {
   const round = (value: number) => Math.round(value * 10) / 10
   let path = ''
   for (let i = 0; i + 1 < points.length; i += 2) {
-    const y = mirrored ? 100 - points[i + 1]! : points[i + 1]!
-    path += `${i ? 'L' : 'M'}${round(points[i]! / 100 * width)} ${round(y / 100 * height)}`
+    path += `${i ? 'L' : 'M'}${round(points[i]! / 100 * width)} ${round(points[i + 1]! / 100 * height)}`
   }
   return path
 }
 
 // Whether the eraser at `point` (table pixels), reaching `reach` around it, touches the line.
 export function touchesLine(point: LinePoint, reach: number, line: TableLine, field: LineField) {
-  const spot = (i: number) => {
-    const y = field.mirrored ? 100 - line.points[i + 1]! : line.points[i + 1]!
-    return { x: field.left + line.points[i]! / 100 * field.width, y: field.top + y / 100 * field.height }
-  }
+  const spot = (i: number) => ({ x: field.left + line.points[i]! / 100 * field.width, y: field.top + line.points[i + 1]! / 100 * field.height })
   const limit = reach + line.width / 2
   for (let i = 0; i + 3 < line.points.length; i += 2) {
     if (segmentDistance(point, spot(i), spot(i + 2)) <= limit) return true

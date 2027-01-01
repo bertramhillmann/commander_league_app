@@ -72,7 +72,6 @@ export function useTablePencil(options: {
       return [{
         seat: seat.dataset.seat!, left: corner.x, top: corner.y,
         width: rect.width / options.camera.zoom, height: rect.height / options.camera.zoom,
-        mirrored: area.classList.contains('seat__area--mirrored'),
       }]
     })
   }

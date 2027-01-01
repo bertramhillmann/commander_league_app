@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { PLAY_ZONES, boxOnArea, canHandle, clearOfBox, isLandCard, landOrder, landSlots, type CardToken, type FieldBox, type PlayZone, type TableArea, type TableCard, type TableFelt, type TableLine, type TablePlayer } from '~/utils/play'
+import { MANA_TYPES, PLAY_ZONES, boxOnArea, canHandle, clearOfBox, isLandCard, landMana, landOrder, landSlots, type CardToken, type ManaType, type FieldBox, type PlayZone, type TableArea, type TableCard, type TableFelt, type TableLine, type TablePlayer } from '~/utils/play'
 import { linePath } from '~/utils/tableLines'
+import { manaSymbolUrl } from '~/utils/cardpool'
 
 const { displayName } = usePlayerNames()
 
@@ -67,6 +68,8 @@ const emit = defineEmits<{
   selectStack: [card: TableCard]
   // Right-clicking another player's portrait or name.
   playerMenu: [player: TablePlayer, event: MouseEvent]
+  // A mana symbol clicked: that mana of the land is spent, or no longer.
+  mana: [card: TableCard, unit: number]
 }>()
 
 // Holding the left button on your graveyard or exile selects the whole pile, to move it at once.
@@ -148,6 +151,33 @@ function dropOnShown(event: DragEvent) {
 const ZONE_ORDER = ['command', 'graveyard', 'exile'] as const
 // Short enough for the narrow zone column.
 const SHORT: Record<PlayZone, string> = { ...PLAY_ZONES, command: 'Command' }
+// The mana of this player's tapped lands, beside the portrait: one symbol for each mana, sorted
+// by type (W U B R G, then colourless); a land that makes one of several types shows them in a
+// row, above the single symbols, with its name.
+type ManaEntry = { key: string, card: TableCard, unit: number, types: ManaType[], used: boolean }
+const manaPool = computed(() => {
+  const deckColors = [...new Set(props.cards
+    .filter(card => card.commander && card.owner === props.player.key)
+    .flatMap(card => card.colorIdentity ?? []))]
+  const entries = field.value
+    .filter(card => card.mana && card.tapped && isLandCard(card))
+    .flatMap(card => landMana(card, deckColors).map((types, unit): ManaEntry => ({
+      key: `${card.id}:${unit}`, card, unit, types, used: card.mana!.used.includes(unit),
+    })))
+  const rank = (entry: ManaEntry) => MANA_TYPES.indexOf(entry.types[0]!)
+  const single = entries.filter(entry => entry.types.length === 1).sort((a, b) => rank(a) - rank(b))
+  const choice = entries.filter(entry => entry.types.length > 1)
+    .sort((a, b) => a.types.length - b.types.length || a.types.join('').localeCompare(b.types.join('')) || (a.card.name ?? '').localeCompare(b.card.name ?? ''))
+  return [...single, ...choice]
+})
+// Only the land's controller (or owner) spends its mana.
+const spendsMana = (card: TableCard) => props.canPlay && canHandle(card, props.you)
+function manaTitle(entry: ManaEntry) {
+  const name = entry.card.name ?? 'Land'
+  if (!spendsMana(entry.card)) return entry.used ? `${name} · spent` : name
+  return entry.used ? `${name} · spent: click to take it back` : `${name} · click when you spend it`
+}
+
 const piles = computed(() => ZONE_ORDER.map((zone) => {
   const cards = props.cards.filter(card => card.zone === zone && card.owner === props.player.key).reverse()
   // A pile shows only its newest card; the count and the list still cover the whole pile.
@@ -394,7 +424,7 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
         <!-- Pencil lines: after the areas and before the cards, so they lie between the two. -->
         <svg v-if="lines?.length" class="seat__lines" :viewBox="`0 0 ${areaSize.w} ${areaSize.h}`" aria-hidden="true">
           <path
-            v-for="line in lines" :key="line.id" :d="linePath(line.points, areaSize.w, areaSize.h, Boolean(mirrored))"
+            v-for="line in lines" :key="line.id" :d="linePath(line.points, areaSize.w, areaSize.h)"
             :stroke="line.color" :stroke-width="line.width"
           />
         </svg>
@@ -462,7 +492,7 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
         />
         <i v-if="lifeFlash" :key="lifeFlash.id" class="seat__crest-flash" :class="lifeFlash.gain ? 'seat__crest-flash--gain' : 'seat__crest-flash--loss'" aria-hidden="true" />
       </div>
-      <div class="seat__who">
+      <div class="seat__who" :class="{ 'seat__who--sealed': player.lifeLocked }">
         <div
           class="seat__player" :title="mine ? commanderLine : `${commanderLine}\nRight-click to chat with ${displayName(player.name)} or aim an emote at them`"
           @contextmenu.prevent.stop="!mine && emit('playerMenu', player, $event)"
@@ -472,6 +502,21 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
           <span v-else-if="current" class="seat__tag seat__tag--turn">On turn</span>
         </div>
         <slot name="life" />
+      </div>
+      <!-- The mana of the tapped lands, on the portrait's axis in the table's rim, growing away
+           from it along the zone column. -->
+      <div v-if="manaPool.length" class="seat__mana">
+        <component
+          :is="spendsMana(entry.card) ? 'button' : 'span'" v-for="entry in manaPool" :key="entry.key"
+          :type="spendsMana(entry.card) ? 'button' : undefined"
+          class="seat__mana-entry" :class="{ 'seat__mana-entry--used': entry.used, 'seat__mana-entry--choice': entry.types.length > 1 }"
+          :title="manaTitle(entry)" :aria-pressed="spendsMana(entry.card) ? entry.used : undefined"
+          @click.stop="spendsMana(entry.card) && emit('mana', entry.card, entry.unit)"
+          @mouseenter="emit('hover', entry.card)" @mouseleave="emit('hover', null)"
+        >
+          <img v-for="type in entry.types" :key="type" :src="manaSymbolUrl(type)" :alt="type" draggable="false" />
+          <span v-if="entry.types.length > 1" class="seat__mana-name">{{ entry.card.name }}</span>
+        </component>
       </div>
     </div>
 
@@ -703,6 +748,90 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
   > * { pointer-events: auto; }
 }
 
+// One column on the portrait's axis, from just past the portrait towards the middle of the table;
+// a long one wraps into a second column further out. A land with a choice of types lies across,
+// its name beyond the symbols, reaching away from the table.
+.seat__mana {
+  --pip: 38px;
+  position: absolute;
+  left: calc(100% + var(--rim, 29px) - var(--pip) / 2);
+  bottom: calc(var(--portrait) / 2 - var(--rim, 29px) + 10px);
+  max-height: calc(100% - var(--portrait) / 2 + var(--rim, 29px) - 16px);
+  display: flex;
+  flex-direction: column-reverse;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  align-content: flex-start;
+  gap: 4px 10px;
+  pointer-events: none;
+
+  .seat__plate--left & {
+    left: auto;
+    right: calc(100% + var(--rim, 29px) - var(--pip) / 2);
+    // Wrapped in reverse, the cross axis runs right to left: flex-start is the portrait's side.
+    flex-wrap: wrap-reverse;
+  }
+
+  .seat__plate--across & {
+    bottom: auto;
+    top: calc(var(--portrait) / 2 - var(--rim, 29px) + 10px);
+    flex-direction: column;
+  }
+}
+
+.seat__mana-entry {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  pointer-events: auto;
+  transition: filter $transition-fast, opacity $transition-fast, transform $transition-fast;
+
+  .seat__plate--left & { flex-direction: row-reverse; }
+
+  img {
+    display: block;
+    width: var(--pip);
+    height: var(--pip);
+    border-radius: 50%;
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(0, 0, 0, 0.55);
+  }
+
+  &:is(button) {
+    cursor: pointer;
+
+    &:hover { transform: scale(1.08); }
+    &:focus-visible { outline: 2px solid $color-accent; outline-offset: 2px; border-radius: 999px; }
+  }
+
+  // Spent: grey and sunk, clearly apart even from black mana, which is grey already.
+  &--used {
+    filter: grayscale(1) brightness(0.45);
+    opacity: 0.5;
+
+    img { box-shadow: none; }
+  }
+}
+
+.seat__mana-name {
+  max-width: 150px;
+  overflow: hidden;
+  padding: 2px 7px;
+  margin-inline: 2px;
+  border-radius: 999px;
+  background: rgba(8, 7, 6, 0.78);
+  box-shadow: inset 0 0 0 1px rgba($color-accent, 0.18);
+  color: $color-text;
+  @include ui-label(0.7rem);
+  letter-spacing: 0.02em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .seat__crest {
   position: absolute;
   z-index: 1;
@@ -810,6 +939,18 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
       radial-gradient(120% 140% at 50% 0%, color-mix(in srgb, rgba(#4a3524, 0.55) var(--cool), rgba(150, 24, 14, 0.6)), transparent 70%),
       linear-gradient(180deg, color-mix(in srgb, #1f1711 var(--cool), #5a0a06), color-mix(in srgb, #100c09 var(--cool), #2e0504));
     box-shadow: none;
+  }
+
+  // A locked life total, for everyone: pewter and slate instead of gilt and wood, still running
+  // red with --danger.
+  &.seat__who--sealed::before {
+    background: linear-gradient(180deg, rgba(#a3a3a3, 0.55), rgba(#a3a3a3, 0.25));
+  }
+
+  &.seat__who--sealed :deep(.life-tile.life-tile--row) {
+    background:
+      radial-gradient(120% 140% at 50% 0%, color-mix(in srgb, rgba(#3c3c3c, 0.55) var(--cool), rgba(150, 24, 14, 0.6)), transparent 70%),
+      linear-gradient(180deg, color-mix(in srgb, #1a1a1a var(--cool), #5a0a06), color-mix(in srgb, #0d0d0d var(--cool), #2e0504));
   }
 
   .seat__plate--left & :deep(.life-tile.life-tile--row) {

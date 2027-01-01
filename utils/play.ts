@@ -114,6 +114,9 @@ export type TableCard = {
   // Times this commander was cast from the command zone; its tax is 2 per cast.
   casts?: number
   tapped: boolean
+  // A land tapped on the battlefield: its mana shows beside its controller's portrait until it
+  // untaps or the turn passes. used: which of the mana (landMana's entries, by index) is spent.
+  mana?: { used: number[] }
   faceDown: boolean
   transformed: boolean
   x?: number
@@ -191,7 +194,9 @@ export type LogPart = string | { card: string, image?: string, backImage?: strin
 // kind 'turn' marks a turn change, which the log shows set apart from everything else; turn
 // names the player whose turn it starts. kind 'table' marks a line from the table settings
 // (rolls, seating, the turn timer) rather than the game. active marks a line by the player on turn.
-export type TableLogEntry = { id: string, at: number, by: string, parts: LogPart[], kind?: 'turn' | 'table', turn?: string, active?: boolean }
+// A life change made with Ping all or Ping opponents; its log line shows that button's icon.
+export type LifePing = 'all' | 'opponents'
+export type TableLogEntry = { id: string, at: number, by: string, parts: LogPart[], kind?: 'turn' | 'table', turn?: string, active?: boolean, ping?: LifePing }
 
 // A labelled rectangle a player draws on their own battlefield, such as "+1/+1 here".
 // Position and size are percentages of the battlefield's play area.
@@ -354,6 +359,8 @@ export type TableAction =
   | { type: 'delete', id: string }
   | { type: 'move', id: string, zone: PlayZone, controller?: string, bottom?: boolean, faceDown?: boolean, x?: number, y?: number }
   | { type: 'tap' | 'flip' | 'transform', id: string }
+  // Marks one mana of a tapped land as spent, or takes the mark off again.
+  | { type: 'mana', id: string, unit: number }
   // Into your highlight zone (LIBRARY_TOP: the top card of your library), or, for a card already
   // in it, back to where it was taken from, as it lay there.
   | { type: 'highlight', id: string }
@@ -378,7 +385,7 @@ export type TableAction =
   // Lines you drew, and anyone's on your own battlefield.
   | { type: 'lineErase', ids: string[] }
   | { type: 'lineClear' }
-  | { type: 'life', player: string, delta: number }
+  | { type: 'life', player: string, delta: number, ping?: LifePing }
   | { type: 'damage', player: string, commander: string, delta: number }
   | { type: 'moveMany', cards: Array<{ id: string, x?: number, y?: number }>, zone: PlayZone, controller?: string, bottom?: boolean, discardHand?: true }
   | { type: 'tapMany', cards: Array<{ id: string }>, tapped: boolean }
@@ -538,6 +545,46 @@ export function isLandCard(card: Pick<TableCard, 'name' | 'typeLine' | 'faceDown
 export function isBasicLandCard(card: Pick<TableCard, 'name' | 'typeLine'>) {
   if (card.typeLine) return /\bBasic\b/.test(card.typeLine) && /\bLand\b/.test(card.typeLine)
   return BASIC_LAND_NAMES.has(card.name?.toLowerCase() ?? '')
+}
+
+// ── Mana from tapped lands ──────────────────────────────────────────────────
+
+// Mana symbols are sorted in this order: the colour pie, then colourless.
+export const MANA_TYPES = ['W', 'U', 'B', 'R', 'G', 'C'] as const
+export type ManaType = typeof MANA_TYPES[number]
+const BASIC_MANA: Record<string, ManaType> = { plains: 'W', island: 'U', swamp: 'B', mountain: 'R', forest: 'G', wastes: 'C' }
+const MAX_LAND_MANA = 4
+
+// What one tap of a land makes: an entry for each mana, listing the types it can be (one, or a
+// choice, like Watery Grave's U or B). "Any colour" means the colours of the controller's
+// commanders. A land with several mana abilities taps for one of them: one entry with all their
+// types. Lands that make no mana (fetch lands, Maze of Ith) give none.
+export function landMana(card: Pick<TableCard, 'name' | 'typeLine' | 'text' | 'colorIdentity' | 'transformed'>, deckColors: readonly string[]): ManaType[][] {
+  const sorted = (types: Iterable<string>) => { const set = new Set(types); return MANA_TYPES.filter(type => set.has(type)) }
+  const basicTypes = (line: string) => Object.entries(BASIC_MANA).filter(([type]) => new RegExp(`\\b${type}\\b`, 'i').test(line)).map(([, mana]) => mana)
+  const faces = (card.typeLine ?? '').split(' // ')
+  const face = (card.transformed ? faces[1] : undefined) ?? faces[0]!
+  // Double-faced cards have no rules text of their own: their basic types, else their colour identity.
+  const text = card.transformed ? undefined : card.text
+  if (!text) {
+    const found = sorted(card.typeLine ? basicTypes(face) : basicTypes(card.name ?? ''))
+    if (found.length) return [found]
+    const identity = sorted(card.colorIdentity ?? [])
+    return identity.length ? [identity] : card.typeLine ? [] : [['C']]
+  }
+  const any = deckColors.length ? deckColors : MANA_TYPES.slice(0, 5)
+  const clauses = [...text.matchAll(/\badd\b([^.\n]*)/gi)].flatMap(([, made = '']) => {
+    const symbols = [...made.matchAll(/\{([WUBRGC])\}/gi)].map(([, symbol = '']) => symbol.toUpperCase())
+    const anyColor = /\bany (?:one )?(?:color|type)\b|\bchosen color\b|\bcolor identity\b|\bcombination of colors\b/i.test(made)
+    if (!symbols.length && !anyColor) return []
+    // "{G} or {U}", "any color": one mana, of a choice of types. "{W}{U}", "{C}{C}": each its own.
+    if (anyColor || /\bor\b/i.test(made)) return [[sorted([...symbols, ...(anyColor ? any : [])])]]
+    return [symbols.slice(0, MAX_LAND_MANA).map(symbol => [symbol as ManaType])]
+  })
+  if (clauses.length > 1) return [sorted(clauses.flat(2))]
+  if (clauses.length) return clauses[0]!
+  const found = sorted(basicTypes(face))
+  return found.length ? [found] : []
 }
 
 // Lands in their row, left to right. A land's x only keeps its place in the order; one
