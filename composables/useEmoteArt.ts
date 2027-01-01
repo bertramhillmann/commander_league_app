@@ -1,9 +1,11 @@
 /**
  * Card art for the table's emotes (utils/play), shown in place of their emoji. The emoji stay
- * as the fallback for an emote without a picture, such as the ping.
+ * as the fallback for an emote without a picture: the ping, and the tomato, which is thrown
+ * as itself and lands as a splash (splat.svg).
  *
- * Pictures: assets/img/emotes/<emote id>.webp, square cuts (192 px) of these cards' art:
- *   nice    Skyknight Squire (FDN), Arif Wijaya
+ * Pictures: assets/img/emotes/<emote id>.webp, square cuts (320 px) of these cards' art, with
+ * the subject in the middle: on the table they show in a diamond, which hides the corners.
+ *   nice    Turnabout (USG), Heather Hudson
  *   haha    Electric Revelation (MID), Liiga Smilshkalne
  *   wow     Miscast (M21), Steve Argyle
  *   think   Cayth, Famed Mechanist (M3C), Boell Oyino
@@ -15,7 +17,6 @@
  *   deal    Truce (5ED), Donato Giancola
  *   coming  Prowess of the Fair (LRW), Jeremy Jarvis
  *   eyes    Evil Eye of Orms-by-Gore (LEG), Jesper Myrfors
- *   tomato  Tato Farmer (PIP), Xavier Ribeiro
  *   hurry   Sands of Time (VIS), Paul Lee
  */
 
