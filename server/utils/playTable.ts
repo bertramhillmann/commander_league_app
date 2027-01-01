@@ -1,7 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto'
 import {
   AREA_TEXT_MAX, END_STEP_MS, LIBRARY_TOP, LINE_COLORS, LINE_WIDTHS, MAX_AREAS, MAX_DIE_SIDES, MAX_LINES, MAX_LINES_POINTS, MAX_LINE_PIECES, MAX_LINE_POINTS,
-  PLAY_ZONES, TURN_TIMER_MINUTES, canHandle, isBasicLandCard, isLandCard, scryfallImage,
+  PLAY_ZONES, STACK_EDITS, TURN_TIMER_MINUTES, canEdit, canHandle, isBasicLandCard, isLandCard, scryfallImage,
   type EndStep, type FinishVote, type LiveTable, type LogPart, type PlayPlacement, type PlayZone, type RestartVote, type TableArea, type TableCard, type TableLine,
   type TableEvent, type TableLogEntry, type TablePlayer, type TableSleeve, type TableView, type RingEvent, type FetchedBasic,
   PT_VALUE, MANA_TYPES, MAX_EXTRA_MANA,
@@ -1671,7 +1671,9 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
     return moveCard(table, seat, top, action, true)
   }
   const card = table.cards.get(id) ?? (seat.searching ? seat.library.find(entry => entry.id === id) : undefined)
-  if (!card || !canHandle(card, seat.key)) return false
+  if (!card || !canEdit(card, seat.key)) return false
+  // Someone else's card on the stack: moved, flipped, transformed or noted, never held up.
+  if (!canHandle(card, seat.key) && (!(STACK_EDITS as readonly unknown[]).includes(action.type) || action.zone === 'highlight')) return false
   if (action.type === 'move') return moveCard(table, seat, card, action)
   if (action.type === 'highlight') return card.zone === 'highlight' ? putBack(table, seat, card) : moveCard(table, seat, card, { zone: 'highlight' })
   if (action.type === 'delete') {

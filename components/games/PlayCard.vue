@@ -4,11 +4,14 @@ import fblthpImage from '~/assets/img/player_icons/fblthp_2.webp'
 
 // tapLeft: the controller taps a quarter turn left (-90°) instead of right.
 // tokens: what this card can make; each gets a small button on the card's right edge while hovered.
-// turned: the face is upside down, facing an owner across the table; its counters, loyalty and set
-// power/toughness turn with it, on the card's lower end. Commander badges stay upright, in its name corner.
-const props = defineProps<{ card: TableCard, movable: boolean, tapLeft?: boolean, tokens?: CardToken[], turned?: boolean }>()
-const emit = defineEmits<{ token: [token: CardToken], counter: [name: string, delta: number] }>()
+// turned: the card faces an owner across the table: everything on it turns with the face, to the
+// same place on the card, so upside down and at the opposite edge as you see it.
+// transformable: the viewer may transform this card; a double-faced one face up on the battlefield
+// or the stack then gets a small button in its top left corner while hovered (as Shift+F does).
+const props = defineProps<{ card: TableCard, movable: boolean, tapLeft?: boolean, tokens?: CardToken[], turned?: boolean, transformable?: boolean }>()
+const emit = defineEmits<{ token: [token: CardToken], counter: [name: string, delta: number], transform: [] }>()
 const face = computed(() => props.card.transformed ? props.card.backImage : props.card.image)
+const transformButton = computed(() => props.transformable && Boolean(props.card.backImage) && !props.card.faceDown && ['battlefield', 'stack'].includes(props.card.zone))
 // Face down, the card shows its owner's sleeve, if they put one on.
 const sleeveOf = useSleeveOf()
 const sleeve = computed(() => props.card.faceDown ? sleeveOf(props.card.owner) : undefined)
@@ -181,6 +184,13 @@ function noteTitle(event: PointerEvent) {
         @contextmenu.stop.prevent @pointerdown.stop
       >+</span>
     </span>
+    <span
+      v-if="transformButton" role="button" tabindex="0" class="table-card__transform"
+      :title="card.transformed ? 'Transform it back to its front face (Shift+F)' : 'Transform it to its back face (Shift+F)'"
+      aria-label="Transform"
+      @click.stop="emit('transform')" @keydown.enter.stop.prevent="emit('transform')"
+      @contextmenu.stop.prevent @pointerdown.stop
+    ><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 6.5A5.5 5.5 0 0 0 3.2 4.6M2.5 9.5a5.5 5.5 0 0 0 10.3 1.9" /><path d="M2.6 1.8v3.2h3.2M13.4 14.2v-3.2h-3.2" /></svg></span>
   </button>
 </template>
 
@@ -380,8 +390,7 @@ function noteTitle(event: PointerEvent) {
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.8);
 }
 
-// On a turned card the counters take its lower end (the top as you see it), so the commander
-// diamond and tax move to its name corner, lower right as you see it, still upright.
+// On a turned card the commander diamond and tax stay in its name corner, lower right as you see it.
 .table-card--turned .table-card__commander {
   top: auto;
   left: auto;
@@ -394,6 +403,28 @@ function noteTitle(event: PointerEvent) {
   left: auto;
   bottom: calc(var(--w) * 0.03);
   right: calc(var(--w) * 0.22);
+  transform: rotate(180deg);
+}
+
+// The rest turn the same way: "copy" low on the art, the note mid-card, a face-down card's name
+// strip high, Fblthp upside down, and the token buttons on the left edge.
+.table-card--turned .table-card__copy {
+  top: 70%;
+  transform: translateY(-50%) rotate(180deg);
+}
+
+.table-card--turned .table-card__note { transform: translateY(-50%) rotate(180deg); }
+
+.table-card--turned .table-card__peek {
+  inset: 18% 0 auto 0;
+  transform: rotate(180deg);
+}
+
+.table-card--turned .table-card__fblthp img { transform: rotate(180deg); }
+
+.table-card--turned .table-card__tokens {
+  right: auto;
+  left: 2px;
 }
 
 // The note across the middle of the art, three lines at most, then "…".
@@ -532,6 +563,61 @@ function noteTitle(event: PointerEvent) {
     border-color: $color-accent-light;
     filter: brightness(1.25);
   }
+}
+
+// The transform button sits in the top left corner (below a commander's diamond), shown while the
+// card is hovered or focused; on a turned card, in the same corner of the card as it faces its owner.
+.table-card__transform {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  display: grid;
+  place-items: center;
+  width: max(16px, calc(var(--w) * 0.2));
+  height: max(16px, calc(var(--w) * 0.2));
+  border: 1px solid rgba($color-accent, 0.8);
+  border-radius: 999px;
+  background: rgba(10, 9, 8, 0.92);
+  color: $color-accent-light;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.8), 0 0 8px -2px rgba($color-accent, 0.6);
+  cursor: var(--cursor-pointer, pointer);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity $transition-fast;
+
+  svg {
+    width: 68%;
+    height: 68%;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .table-card:is(:hover, :focus-within) & {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  &:hover,
+  &:focus-visible {
+    outline: none;
+    background: $color-accent;
+    color: #120f0b;
+  }
+
+  .table-card--commander & { top: max(18px, calc(var(--w) * 0.22)); }
+
+  .table-card--turned & {
+    top: auto;
+    left: auto;
+    bottom: 2px;
+    right: 2px;
+    transform: rotate(180deg);
+  }
+
+  .table-card--turned.table-card--commander & { bottom: max(18px, calc(var(--w) * 0.22)); }
 }
 
 // Token buttons hug the right edge, shown while the card is hovered or focused.

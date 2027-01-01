@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {
-  AIMED_EMOTES, AREA_TEXT_MAX, CARD_BACK_IMAGE, FBLTHP_CLICK, MIN_RECORDED_PLAYERS, PT_VALUE, SNAP_GRIDS, STACK_STYLES, TABLE_FELTS, LIBRARY_TOP, PLAY_ZONES, PT_COUNTERS, boxOnArea, canHandle, clearAllOfBox, clearOfBox, formatCounter, isLandCard, landOrder, landSlots,
+  AIMED_EMOTES, AREA_TEXT_MAX, CARD_BACK_IMAGE, FBLTHP_CLICK, MIN_RECORDED_PLAYERS, PT_VALUE, SNAP_GRIDS, STACK_STYLES, TABLE_FELTS, LIBRARY_TOP, PLAY_ZONES, PT_COUNTERS, boxOnArea, canEdit, canHandle, clearAllOfBox, clearOfBox, formatCounter, isLandCard, landOrder, landSlots,
   type CardToken, type CursorSpot, type FetchedBasic, type FieldBox, type EmoteRequest, type LifePing, type LogPart, type TableLogEntry, type PlayEvent, type PlayPlacement, type PlayZone, type SnapGrid, type StackStyle, type TableAction, type TableArea, type TableCard,
   type TableEmote, type TableEvent, type TableFelt, type TablePlayer, type TableSleeve, type TableView,
 } from '~/utils/play'
@@ -225,6 +225,8 @@ provide(FBLTHP_CLICK, (id: string) => send({ type: 'fblthp', id }))
 const canPlay = computed(() => connected.value && !savingTurn.value && !finishOpen.value && Boolean(self.value && !self.value.conceded))
 // Your own cards wherever they are, and anything on your battlefield.
 const mine = (card: TableCard) => canHandle(card, you.value)
+// What you may change: your own cards, and anything on the stack (utils/play canEdit).
+const editable = (card: TableCard) => canEdit(card, you.value)
 const savedTime = computed(() => state.value?.savedAt
   ? new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(state.value.savedAt)
   : '')
@@ -543,6 +545,7 @@ const CONTROL_GROUPS: { title: string, rows: ControlRow[] }[] = [
     rows: [
       { keys: ['Wheel', 'Pinch'], text: 'Zoom the table' },
       { keys: ['Right-drag', 'Middle-drag'], text: 'Move the table (one finger on a touch screen)' },
+      { keys: ['← ↑ → ↓'], text: 'Move the camera while held (Shift: faster)' },
       { keys: ['0'], text: 'Fit the whole table on screen' },
       { keys: ['C'], text: 'Centre the table, every portrait just on screen' },
       { keys: ['P'], text: 'Pass the turn (on your turn, when Pass turn can be clicked)' },
@@ -1824,6 +1827,50 @@ function stopPan(event?: PointerEvent) {
   panning.value = false
 }
 
+// Holding the arrow keys moves the camera smoothly over the table, as far as a drag could
+// take it; with Shift it moves faster. Each key's push on the table, in screen pixels.
+const ARROW_PUSH: Record<string, [number, number]> = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }
+const ARROW_SPEED = 800
+const ARROW_SPEED_FAST = 2000
+const heldArrows = new Set<string>()
+let arrowFast = false
+let arrowFrame = 0
+let arrowTime = 0
+function arrowStep(time: number) {
+  const seconds = Math.min(0.05, Math.max(0, time - arrowTime) / 1000)
+  arrowTime = time
+  let dx = 0
+  let dy = 0
+  for (const key of heldArrows) {
+    dx += ARROW_PUSH[key]![0]
+    dy += ARROW_PUSH[key]![1]
+  }
+  const length = Math.hypot(dx, dy)
+  if (length) {
+    const step = (arrowFast ? ARROW_SPEED_FAST : ARROW_SPEED) * seconds / length
+    camera.x += dx * step
+    camera.y += dy * step
+    fitMode.value = null
+    clampCamera()
+  }
+  arrowFrame = heldArrows.size ? requestAnimationFrame(arrowStep) : 0
+}
+function holdArrow(key: string, fast: boolean) {
+  heldArrows.add(key)
+  arrowFast = fast
+  if (arrowFrame) return
+  arrowTime = performance.now()
+  arrowFrame = requestAnimationFrame(arrowStep)
+}
+function releaseArrow(key?: string) {
+  if (key) heldArrows.delete(key)
+  else heldArrows.clear()
+  if (!heldArrows.size && arrowFrame) {
+    cancelAnimationFrame(arrowFrame)
+    arrowFrame = 0
+  }
+}
+
 // The board and the HUD change size with the window, the HUD also with your hand's size and the
 // screen's breakpoints: a fitted table fits again, a zoomed one stays inside the room.
 let viewObserver: ResizeObserver | undefined
@@ -2844,7 +2891,7 @@ const liftedCards = computed<ReadonlySet<string>>(() => carrying.value.size ? ne
 const grab = { x: 0.5, y: 0.5 }
 function startDrag(card: TableCard, event: DragEvent) {
   // Any spell on the stack can be picked up, to put it in another place on the stack.
-  if (!canPlay.value || !(mine(card) || card.zone === 'stack') || !event.dataTransfer || (randomDiscard.value && card.zone === 'hand')) return event.preventDefault()
+  if (!canPlay.value || !editable(card) || !event.dataTransfer || (randomDiscard.value && card.zone === 'hand')) return event.preventDefault()
   closeMenu()
   dragging.value = card
   dragGroup = selected.value.has(card.id) && selected.value.size > 1 ? [...selected.value] : []
@@ -2893,7 +2940,7 @@ const dragGhost = useDragGhost({
   snapsTo(zoneEl, seat) {
     const card = dragging.value
     const zone = zoneEl.dataset.zone as PlayZone
-    return Boolean(card && mine(card) && SNAP_ZONES.includes(zone) && zone !== card.zone && seat === card.owner
+    return Boolean(card && editable(card) && SNAP_ZONES.includes(zone) && zone !== card.zone && seat === card.owner
       && (zone !== 'command' || card.commander))
   },
 })
@@ -2993,8 +3040,8 @@ function dropCard(event: DragEvent, zone: PlayZone, player?: string) {
     if ((event.currentTarget as HTMLElement).classList.contains('stack-rail')) placeOnStack(card, stackIndexAt(event.clientY, card.id))
     return
   }
-  // Someone else's spell only moves within the stack.
-  if (!mine(card)) return
+  // Someone else's spell goes anywhere but into your highlight zone (to its owner's piles, below).
+  if (!editable(card) || (zone === 'highlight' && !mine(card))) return
   // A selection goes to each card's owner's pile, wherever it is dropped.
   if (group.length && zone !== 'battlefield') return moveSelected(zone)
   if (player && zone !== 'battlefield' && zone !== 'highlight' && player !== card.owner) return
@@ -3554,8 +3601,11 @@ function hover(card: TableCard | null) {
 }
 
 function moveFromMenu(zone: PlayZone, options: { bottom?: boolean, faceDown?: boolean } = {}) {
-  if (!menuCard.value) return
-  act({ type: 'move', id: menuCard.value.id, zone, ...options })
+  const card = menuCard.value
+  if (!card) return
+  // A spell resolved from the stack by anyone lands on its caster's battlefield.
+  const caster = card.zone === 'stack' && zone === 'battlefield' ? players.value.find(player => player.key === card.controller && !player.conceded)?.key : undefined
+  act({ type: 'move', id: card.id, zone, ...options, ...(caster ? { controller: caster } : {}) })
   closeMenu()
 }
 
@@ -3723,6 +3773,12 @@ function onKey(event: KeyboardEvent) {
     }
     return
   }
+  // The arrow keys move the camera while held (their repeats included, so the page never scrolls).
+  if (ARROW_PUSH[event.key] && !event.altKey && !typing(event.target)) {
+    event.preventDefault()
+    holdArrow(event.key, event.shiftKey)
+    return
+  }
   if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || typing(event.target)) return
   const key = event.key.toLowerCase()
   const card = hovered.value
@@ -3749,7 +3805,7 @@ function onKey(event: KeyboardEvent) {
   // F or Shift+F on a double-faced card in your hand shows its back, to you alone.
   else if (key === 'f' && card?.zone === 'hand' && card.backImage) toggleBack(card)
   else if (key === 'h') highlightHovered(card)
-  else if (card && mine(card)) {
+  else if (card && editable(card)) {
     if (key === 't' && card.zone === 'battlefield') act({ type: 'tap', id: card.id })
     if ((key === 'delete' || key === 'backspace') && card.token) {
       act({ type: 'delete', id: card.id })
@@ -3768,11 +3824,15 @@ function onKey(event: KeyboardEvent) {
 
 function releaseKey(event: KeyboardEvent) {
   if (event.key === 'Alt') alt.value = false
+  if (ARROW_PUSH[event.key]) releaseArrow(event.key)
+  // Letting go of Shift while an arrow is held slows the camera again.
+  arrowFast = event.shiftKey
 }
 
 function blur() {
   alt.value = false
   stopPan()
+  releaseArrow()
 }
 
 // The token form opens right beside the button that asked for it, at the board's left edge:
@@ -3918,6 +3978,7 @@ onMounted(() => {
   window.addEventListener('dragover', trackPointer, { passive: true })
 })
 onBeforeUnmount(() => {
+  releaseArrow()
   window.removeEventListener('keydown', onKey)
   window.removeEventListener('keyup', releaseKey)
   window.removeEventListener('blur', blur)
@@ -4177,8 +4238,8 @@ onBeforeUnmount(() => {
             <strong>{{ turnRunning }}</strong>
           </p>
         </aside>
-        <!-- The camera, floating at the board's top left under the menu. -->
-        <div ref="zoomToolsEl" class="zoom-tools" role="group" aria-label="Zoom" @click.stop @pointerdown.stop>
+        <!-- The camera, floating at the board's top left under the menu. Rests with the HUD. -->
+        <div ref="zoomToolsEl" class="zoom-tools" :class="{ 'zoom-tools--idle': hudResting }" role="group" aria-label="Zoom" @click.stop @pointerdown.stop>
           <button type="button" aria-label="Zoom in" title="Zoom in (wheel or pinch)" :disabled="camera.zoom >= zoomRange.max - 0.001" @click="zoomStep(1.25)">+</button>
           <button
             type="button" class="zoom-tools__fit" :class="{ 'zoom-tools__fit--off': !fitted }" :aria-pressed="fitted"
@@ -4224,7 +4285,7 @@ onBeforeUnmount(() => {
                   :land-bottom="landBottom(player.key)" :areas="areasOf(player.key)" :lines="linesBySeat.get(player.key)" :dragging-id="dragging?.id" :lifted="liftedCards" :still="stillCards" :tokens-of="tokensOf"
                   :triggers="player.key === you ? triggerReminder : undefined" :spread="row.length === 1 ? tableLayout.spread : 0" :color="playerColor(players, player.key)"
                   @menu="openMenu" @hover="hover" @drag="startDrag" @drop="drop" @view="viewFromSeat" @drag-top="startTopDrag" @library-menu="openLibraryMenu" @select-pile="selectPile" @select-stack="selectStack" @player-menu="openPlayerMenu"
-                  @token="createTokenFrom" @counter="bumpCounter" @area-edit="editArea" @area-delete="act({ type: 'areaDelete', id: $event })"
+                  @token="createTokenFrom" @counter="bumpCounter" @transform="act({ type: 'transform', id: $event.id })" @area-edit="editArea" @area-delete="act({ type: 'areaDelete', id: $event })"
                   @area-move="(id, x, y) => act({ type: 'areaMove', id, x, y })" @mana="(card, unit) => act({ type: 'mana', id: card.id, unit })"
                   @add-mana="act({ type: 'addMana', mana: $event })" @extra-mana="(id, remove) => act({ type: 'extraMana', id, ...(remove ? { remove } : {}) })"
                 >
@@ -4275,9 +4336,10 @@ onBeforeUnmount(() => {
             <GamesPlayCard
               v-for="card in stack" :key="card.id" :card="card" :movable="canPlay" :data-card-id="card.id"
               :class="{ 'table-card--dragging': liftedCards.has(card.id) }"
-              :tokens="canPlay && mine(card) ? tokensOf(card) : undefined"
+              :tokens="canPlay && mine(card) ? tokensOf(card) : undefined" :transformable="canPlay && editable(card)"
               @click.stop="openMenu(card, $event)" @contextmenu.prevent.stop="openMenu(card, $event)"
               @mouseenter="hover(card)" @mouseleave="hover(null)" @dragstart="startDrag(card, $event)" @token="createTokenFrom(card, $event)"
+              @transform="act({ type: 'transform', id: card.id })"
             />
             <p v-if="!stack.length" class="stack-rail__empty">Drop spells here</p>
           </div>
@@ -4781,19 +4843,19 @@ onBeforeUnmount(() => {
             @click="placeOnStack(menuCard, stack.findIndex(entry => entry.id === menuCard?.id) - 1)"
           >Down the stack</button>
         </div>
-        <template v-if="canPlay && mine(menuCard)">
+        <template v-if="canPlay && editable(menuCard)">
           <div class="card-menu__actions">
             <button v-if="menuCard.zone === 'battlefield'" type="button" @click="cardAction('tap')">{{ menuCard.tapped ? 'Untap' : 'Tap' }}<span class="tkey">T</span></button>
             <button v-if="['battlefield', 'exile', 'stack', 'highlight'].includes(menuCard.zone)" type="button" :title="menuCard.faceDown ? 'Turn it face up' : 'Turn it face down'" @click="cardAction('flip')">Flip<span class="tkey">F</span></button>
             <button
-              v-if="!menuCard.ability" type="button" :disabled="state.bottomRemaining > 0"
+              v-if="!menuCard.ability && mine(menuCard)" type="button" :disabled="state.bottomRemaining > 0"
               :title="menuCard.zone === 'highlight' ? 'Back to where it was taken from' : 'Hold it up large over your battlefield, for everyone to see'"
               @click="highlightCard(menuCard)"
             >{{ menuCard.zone === 'highlight' ? 'Put back' : 'Highlight' }}<span class="tkey">H</span></button>
             <button v-if="menuCard.backImage && !menuCard.faceDown && ['battlefield', 'stack'].includes(menuCard.zone)" type="button" @click="cardAction('transform')">Transform<span class="tkey">Shift+F</span></button>
             <button v-if="menuCard.token" type="button" class="tbtn--danger" @click="act({ type: 'delete', id: menuCard.id }); closeMenu()">{{ menuCard.ability ? 'Remove from the stack' : 'Delete token' }}<span class="tkey">Del</span></button>
             <button
-              v-for="token in tokensOf(menuCard)" :key="token.id" type="button"
+              v-for="token in mine(menuCard) ? tokensOf(menuCard) : []" :key="token.id" type="button"
               @click="createTokenFrom(menuCard, token); closeMenu()"
             >+ {{ token.name }} token</button>
           </div>
@@ -6115,6 +6177,15 @@ kbd {
   flex-direction: column;
   align-items: stretch;
   filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.8));
+  transition: opacity 0.15s ease-out;
+
+  // Resting with the HUD: fades slowly, comes back at once, and lets the pointer through
+  // meanwhile, so a tap there only wakes it.
+  &--idle {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.8s ease-in;
+  }
 
   .commander-table & > button {
     min-width: 46px;

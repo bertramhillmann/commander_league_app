@@ -64,6 +64,8 @@ const emit = defineEmits<{
   token: [card: TableCard, token: CardToken]
   // A counter chip clicked on a battlefield card: name and how many more (or fewer).
   counter: [card: TableCard, name: string, delta: number]
+  // The transform button on a double-faced battlefield card.
+  transform: [card: TableCard]
   areaEdit: [area: TableArea]
   areaDelete: [id: string]
   areaMove: [id: string, x: number, y: number]
@@ -467,12 +469,12 @@ onBeforeUnmount(() => clearTimeout(shuffleTimer))
         >
           <GamesPlayCard
             :card="card" :movable="canHandle(card, you)" :tap-left="player.tapLeft" :turned="turned"
-            :tokens="canPlay && canHandle(card, you) ? tokensOf?.(card) : undefined"
+            :tokens="canPlay && canHandle(card, you) ? tokensOf?.(card) : undefined" :transformable="canPlay && canHandle(card, you)"
             @contextmenu.prevent.stop="emit('menu', card, $event)" @click.stop="clickFieldCard(card, $event)"
             @mouseenter="emit('hover', card)" @mouseleave="emit('hover', null); cancelHold()"
             @pointerdown="startCardHold($event, card)" @pointerup="cancelHold" @pointercancel="cancelHold"
             @dragstart="cancelHold(); emit('drag', card, $event)" @token="emit('token', card, $event)"
-            @counter="(name, delta) => emit('counter', card, name, delta)"
+            @counter="(name, delta) => emit('counter', card, name, delta)" @transform="emit('transform', card)"
           />
         </div>
       </div>

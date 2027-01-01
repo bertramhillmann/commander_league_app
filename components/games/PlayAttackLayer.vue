@@ -93,14 +93,19 @@ function measure() {
     const box = card?.zone === 'battlefield' ? cardBox(id) : undefined
     if (!card || !areaEl || !box) continue
     const field = toWorld(areaEl.getBoundingClientRect())
-    // The tip lies a little way into the battlefield, on the side facing the creature.
-    const inset = Math.min(field.w, field.h) * 0.16
+    const ownEl = areaOf(card.controller)
+    const own = ownEl ? toWorld(ownEl.getBoundingClientRect()) : box
     const group = groups.get(target) ?? { field, across: box.cy < field.top || box.cy > field.bottom, items: [] }
     groups.set(target, group)
+    // The tip sits on the edge between the two battlefields: midway across the seam between the
+    // attacker's and the defender's, on the defender's side facing the creature.
+    const seam = (near: number, far: number) => (near + far) / 2
+    const edgeY = box.cy < field.top ? seam(Math.min(own.bottom, field.top), field.top) : seam(Math.max(own.top, field.bottom), field.bottom)
+    const edgeX = box.cx < field.left ? seam(Math.min(own.right, field.left), field.left) : seam(Math.max(own.left, field.right), field.right)
     group.items.push({
       id, card: box,
-      x: clamp(box.cx, field.left + inset, field.right - inset),
-      y: clamp(box.cy, field.top + inset, field.bottom - inset),
+      x: group.across ? clamp(box.cx, field.left + r * 2, field.right - r * 2) : edgeX,
+      y: group.across ? edgeY : clamp(box.cy, field.top + r * 2, field.bottom - r * 2),
       damage: attackDamage(card, props.areas.filter(area => area.owner === card.controller), sizeOn(card.controller)),
     })
   }
@@ -112,7 +117,7 @@ function measure() {
     const axis = across ? 'x' : 'y'
     const low = across ? field.left + r * 2 : field.top + r * 2
     const high = across ? field.right - r * 2 : field.bottom - r * 2
-    const gap = r * 2.5
+    const gap = r * 2.7
     items.sort((a, b) => a[axis] - b[axis])
     for (let index = 1; index < items.length; index++) items[index]![axis] = Math.max(items[index]![axis], items[index - 1]![axis] + gap)
     const overflow = items.at(-1)![axis] - high
@@ -269,11 +274,17 @@ function totalTitle(total: Total) {
         >
           <title>Show the damage numbers</title>
         </line>
-        <g v-else class="attack-badge" :transform="`translate(${arrow.bx} ${arrow.by})`">
+      </g>
+      <!-- The numbers after every arrow, so no arrow crosses one. -->
+      <template v-if="!numbersHidden">
+        <g
+          v-for="arrow in layout.arrows" :key="arrow.id" class="attack-badge" :class="{ 'attack-badge--you': arrow.you }"
+          :transform="`translate(${arrow.bx} ${arrow.by})`"
+        >
           <circle :r="layout.r" />
           <text dy="0.36em" :font-size="layout.r * 1.15">{{ arrow.damage ?? '?' }}</text>
         </g>
-      </g>
+      </template>
       <template v-if="!numbersHidden">
         <g
           v-for="total in layout.totals" :key="total.target" class="attack-total" :class="{ 'attack-total--you': total.you }"
@@ -352,7 +363,7 @@ function totalTitle(total: Total) {
     text-anchor: middle;
   }
 
-  .attack-arrow--you & circle {
+  &--you circle {
     fill: #3a0f0c;
     stroke: #ff5a4d;
     stroke-width: 3;

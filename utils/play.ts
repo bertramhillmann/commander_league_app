@@ -190,6 +190,15 @@ export function canHandle(card: Pick<TableCard, 'owner' | 'controller'>, player:
   return Boolean(player) && (card.owner === player || card.controller === player)
 }
 
+// Whether a player may change a card: whatever they may handle, and anything on the stack, so
+// whoever resolves or counters a spell can move it, flip it or note it. Seeing a face-down card
+// still goes by canHandle.
+export function canEdit(card: Pick<TableCard, 'owner' | 'controller' | 'zone'>, player: string) {
+  return canHandle(card, player) || (Boolean(player) && card.zone === 'stack')
+}
+// What anyone may do to someone else's card on the stack; holding it up or its tax stay with its player.
+export const STACK_EDITS = ['move', 'flip', 'transform', 'note', 'delete'] as const
+
 // Something everyone at the table should see happen: a die roll, the starting
 // player being rolled, the seats being shuffled.
 export type TableEvent = { id: string, at: number, by: string, text: string }
