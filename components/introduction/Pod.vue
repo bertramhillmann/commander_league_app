@@ -1,9 +1,9 @@
 <template>
   <IntroductionChapter
     layout="stack"
-    eyebrow="Losspielen"
-    title="Pod wählen, einladen, Fight!"
-    lead="Auf der Play-Seite siehst du, wer gerade online ist. Klick deine Mitspieler an, schick die Einladungen los, und sobald alle bereit sind, eröffnet der Launcher die Partie."
+    eyebrow="Spielen direkt in der App"
+    title="Lobby erstellen, einladen, Fight!"
+    lead="Auf der Play-Seite siehst du, wer online ist. Lad deine Mitspieler ein, wählt eure Commander und die Zockung beginnt!"
   >
     <!-- The /play page, played back: three players picked, invited, and the fight intro. -->
     <div class="pod" role="img" aria-label="Auf der Play-Seite werden drei Mitspieler ausgewählt und eingeladen, dann startet das Kampf-Intro der Partie.">
@@ -56,9 +56,9 @@
     </div>
     <template #notes>
       <ul>
-        <li><strong>Jeder wählt selbst.</strong> Wer annimmt, sucht sich im Lobby-Fenster seinen Commander aus und meldet sich bereit.</li>
-        <li><strong>Offene Pods.</strong> Fehlt noch wer? Spring in einen offenen Pod oder schau einer laufenden Partie zu.</li>
-        <li><strong>Mit großem Auftritt.</strong> Jede Partie startet mit eurem Kampf-Intro: Commander, Namen, Fight.</li>
+        <li><strong>Choose your fighter.</strong> Alle deine Decks in der Lobby direkt available.</li>
+        <li><strong>Eigener Discord-Server.</strong> Unser Discord-Server erstelt automatisch einen geschlossen Table für eure Partie.</li>
+        <li><strong>Game Night Events.</strong> Erstell ein Event für eine bestimmte Zeit und lass andere Spieler joinen.</li>
       </ul>
     </template>
   </IntroductionChapter>

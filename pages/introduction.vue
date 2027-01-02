@@ -71,7 +71,7 @@
 import IntroductionWelcome from '~/components/introduction/Welcome.vue'
 import {
   LazyIntroductionDeck, LazyIntroductionDisplay, LazyIntroductionIdea, LazyIntroductionJoin, LazyIntroductionLeague, LazyIntroductionLooster,
-  LazyIntroductionLoserPoints, LazyIntroductionMmr, LazyIntroductionMmrLadder, LazyIntroductionPod, LazyIntroductionRating,
+  LazyIntroductionLoserPoints, LazyIntroductionMmr, LazyIntroductionMmrLadder, LazyIntroductionPaper, LazyIntroductionPod, LazyIntroductionRating,
   LazyIntroductionScan, LazyIntroductionSeasons, LazyIntroductionSets, LazyIntroductionTable, LazyIntroductionTrade,
 } from '#components'
 import type { StarterSetView } from '~/utils/starterSets'
@@ -107,6 +107,7 @@ const chapters = [
   { id: 'tausch', label: 'Traden', component: LazyIntroductionTrade },
   { id: 'pod', label: 'Losspielen', component: LazyIntroductionPod },
   { id: 'tisch', label: 'Online spielen', component: LazyIntroductionTable },
+  { id: 'paper', label: 'Echte Pappe', component: LazyIntroductionPaper },
   { id: 'seasons', label: 'Vier Seasons', component: LazyIntroductionSeasons },
   { id: 'mmr', label: 'Commander-MMR', component: LazyIntroductionMmrLadder },
   { id: 'platz', label: 'Jeder Platz zählt', component: LazyIntroductionMmr },

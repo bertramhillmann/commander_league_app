@@ -63,7 +63,7 @@
     </div>
     <template #notes>
       <ul class="idea-notes">
-        <li><strong>Nur Sets, die mal Standard-legal waren.</strong> Commander-Produkte bleiben draußen.</li>
+        <li><strong>Nur Sets, die mal Standard-legal waren.</strong> Nicht alles voller Modern Staples, Evergreens & Powerhouses.</li>
         <li><strong>Geld baut hier kein Deck.</strong> Niemand kauft sich teure Einzelkarten dazu.</li>
         <li><strong>Jede Karte zählt.</strong> Was du öffnest, erspielst und ertauschst, macht dein Deck Stück für Stück besser.</li>
       </ul>

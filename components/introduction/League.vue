@@ -164,9 +164,9 @@
     </div>
     <template #notes>
       <ul>
-        <li><strong>Ausbalanciert.</strong> L‑Punkte für die Letzten, MMR nach Tischstärke: Wer hinten liegt, holt auf.</li>
-        <li><strong>Erprobt.</strong> Regeln und Zahlen haben sich ein ganzes Ligajahr lang bewährt.</li>
-        <li><strong>Alles offen.</strong> Jede Partie, jede Platzierung, jeder Commander ist für alle einsehbar.</li>
+        <li><strong>Ausbalanciert.</strong> L‑Punkte für die Letzten, MMR nach Tischstärke: Wer hinten liegt, kann aufholen.</li>
+        <li><strong>Erprobt.</strong> Das System hat sich ein ganzes Ligajahr lang bewährt.</li>
+        <li><strong>Community.</strong> Fun first! Salz zuletzt! Gemeinsam Freude teilen im Discord (oder am Küchentisch)</li>
       </ul>
     </template>
   </IntroductionChapter>

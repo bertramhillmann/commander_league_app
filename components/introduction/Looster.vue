@@ -1,8 +1,8 @@
 <template>
   <IntroductionChapter
     eyebrow="Liga-Shop"
-    title="Ein Looster für die Verlierer"
-    :lead="`Für ${germanNumber(cost)} L‑Punkte gibt es einen Looster: einen Booster aus einem erlaubten Set, den du vor Zeugen öffnest. Jede Karte darin wandert in deinen Pool, und die Liga hat neue Karten.`"
+    title="Verlieren kann richtig Spaß machen!"
+    :lead="`Für L‑Punkte gibt's Looster: einen Booster aus einem erlaubten Set! Jede Karte daraus ist ganz allein dein, ready zum Spielen und Traden!`"
   >
     <!-- The shop, played back: a Looster bought, torn open, and its cards into the pool. -->
     <div ref="stage" class="looster" role="img" aria-label="Im Liga-Shop wird ein Looster gekauft und aufgerissen, seine Karten wandern in den Pool.">
@@ -51,8 +51,8 @@
     </div>
     <template #notes>
       <ul>
-        <li><strong>Vor Zeugen geöffnet.</strong> Ein anderes Ligamitglied bestätigt deinen Looster, am Tisch oder per Webcam.</li>
-        <li><strong>Einzelkarten und Slots</strong> für Game Changer gibt es im Shop auch.</li>
+        <li><strong>Paper bleibt das Rückgrat der Liga.</strong> Nur echte, aus Loostern geöffnete Karten wandern in den digitalen Pool.</li>
+        <li><strong>Einzelkarten.</strong> Für Balancing zwischen den Farben gibt's bestimmte Einzelkarten im Shop.</li>
       </ul>
     </template>
   </IntroductionChapter>

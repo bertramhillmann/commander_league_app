@@ -1,5 +1,5 @@
 <template>
-  <IntroductionChapter layout="flip" eyebrow="Player Rating" title="So entsteht dein Tabellenplatz" lead="Fünf Werte, ein Rating. Tipp einen an.">
+  <IntroductionChapter layout="flip" eyebrow="Player Rating" title="So entsteht dein Rating" lead="Fünf Werte, ein Rating. Ein ausbalanciertes und durchgetestetes System, das jeden Spielstil belohnt.">
     <div class="rating">
       <div class="rating__bar" aria-hidden="true">
         <span
@@ -105,11 +105,11 @@ const tributes = computed(() => ['diamond', 'platinum', 'gold', 'silver', 'silve
 const factors = computed(() => {
   const { weights, minimumGamesForAverageCommanderMmr } = rating.value
   const all: Array<{ key: keyof PlayerRatingWeights, label: string, color: string, text: string }> = [
-    { key: 'seasonPoints', label: 'Season Rating', color: RATING_FACTOR_COLORS.seasonPoints, text: 'Jeder Platz bringt Punkte. Es zählt dein Schnitt, jede Season gleich viel. Zu viert gibt es:' },
-    { key: 'averageCommanderMMR', label: 'Commander-MMR', color: RATING_FACTOR_COLORS.averageCommanderMMR, text: `Die Bestwerte deiner ${count.value} besten Commander, jeder mit mindestens ${minimumGamesForAverageCommanderMmr} Spielen. Ein starkes Deck allein reicht also nicht.` },
-    { key: 'winRate', label: 'Winrate', color: RATING_FACTOR_COLORS.winRate, text: 'Der Anteil deiner Spiele, die du gewinnst. Ein Unentschieden zählt nicht mit.' },
-    { key: 'commanderMMRContext', label: 'Pod Diff', color: RATING_FACTOR_COLORS.commanderMMRContext, text: 'Aus der MMR am Tisch ergibt sich, welcher Platz von dir erwartet wird. Schneidest du besser ab, steigt dein Pod Diff. Probier’s aus:' },
-    { key: 'commanderPoints', label: 'Aktivität', color: RATING_FACTOR_COLORS.activityPoints, text: 'Wer viel spielt, bekommt einen kleinen Bonus. Mehr als das Ziel musst du nicht schaffen.' },
+    { key: 'seasonPoints', label: 'Season Rating', color: RATING_FACTOR_COLORS.seasonPoints, text: 'Jeder Platz bringt Punkte. Es zählt dein Schnitt über alle Seasons.' },
+    { key: 'averageCommanderMMR', label: 'Commander-MMR', color: RATING_FACTOR_COLORS.averageCommanderMMR, text: `Deine ${count.value} stärksten Commander werden zu deinen Tributen, jeder mit mindestens ${minimumGamesForAverageCommanderMmr} Spielen. Ein starkes Deck allein reicht also nicht.` },
+    { key: 'winRate', label: 'Winrate', color: RATING_FACTOR_COLORS.winRate, text: 'Gewinnen lohnt sich immer.' },
+    { key: 'commanderMMRContext', label: 'Pod Diff', color: RATING_FACTOR_COLORS.commanderMMRContext, text: 'Aus der MMR am Tisch ergibt sich, welcher Platz du vorraussichtlich machst. Schneidest du besser ab als erwartet, steigt deine Pod Diff. Probier’s aus:' },
+    { key: 'commanderPoints', label: 'Activity', color: RATING_FACTOR_COLORS.activityPoints, text: 'Vielspielen lohnt sich. Ein kleiner Boost für die, die die Liga am Leben erhalten!' },
   ]
   return all
     .map(factor => ({ ...factor, weight: weights[factor.key] }))

@@ -2,8 +2,8 @@
   <IntroductionChapter
     layout="stack"
     eyebrow="Commander-MMR"
-    title="Die Kraftprobe der Commander"
-    :lead="`Jeder Commander startet bei ${germanNumber(start)} MMR und muss sich Partie für Partie beweisen: Siege tragen ihn die Tiers hinauf, Niederlagen werfen ihn zurück. Wie weit schafft es deiner?`"
+    title="Kräftemessen der Legenden"
+    :lead="`Jeder neue Commander startet bei ${germanNumber(start)} MMR und muss sich Partie für Partie beweisen: Siege tragen ihn die Tiers hinauf, Niederlagen werfen ihn zurück. Wie weit schafft es deiner?`"
   >
     <div class="ladder">
       <div ref="stage" class="ladder__stage">
@@ -70,9 +70,9 @@
     </template>
     <template #notes>
       <ul>
-        <li><strong>Rauf und runter.</strong> Ein Sieg gegen einen starken Tisch katapultiert dich nach oben, eine Pleite gegen schwächere kostet richtig.</li>
-        <li><strong>Jeder Commander für sich.</strong> Spielst du mehrere Decks, kämpft sich jedes einzeln durch die Tiers.</li>
-        <li><strong>Legend und God</strong> erreichen nur die wenigsten. Dein Bestwert bleibt dir, auch nach einem schlechten Abend.</li>
+        <li><strong>Ausgeklügeltes MMR-System.</strong> Ein Sieg gegen einen starken Pod katapultiert dich in unbekannte Sphären, eine Niederlage gegen schwächere kostet richtig.</li>
+        <li><strong>4 Seasons, 4 Commander.</strong> Jeder deiner Commander muss sich in mindestens 8 Matches behaupten, um als Tribut auserkoren zu werden.</li>
+        <li><strong>God-Tier</strong> ist bisher nie erreicht worden. Hast du das Zeug dazu, eine Legende zu formen?</li>
       </ul>
     </template>
   </IntroductionChapter>

@@ -3,7 +3,7 @@
     layout="stack"
     eyebrow="L‑Punkte"
     title="Verlieren lohnt sich"
-    lead="L‑Punkte sind der Motor der Liga: Je schlechter dein Platz, desto mehr bekommst du. Und genau damit kommen neue Karten ins Spiel. Wer verliert, rüstet auf, und die Liga bleibt ausgeglichen."
+    lead="L‑Punkte bringen neue Karten in die Liga: Je schlechter deine Platzierungen, desto mehr regnets Schotter! L-Punkte kaufen dir Looster und andere Benefits. Wer verliert, rüstet auf!"
   >
     <div class="loser">
       <ol class="loser__places">
@@ -33,9 +33,9 @@
     </div>
     <template #notes>
       <ul>
-        <li><strong>Der wichtigste Weg für neue Karten.</strong> Was im Lauf des Jahres neu in die Liga kommt, kaufen vor allem die Verlierer mit ihren L‑Punkten.</li>
-        <li><strong>Wer verliert, bringt frische Karten.</strong> Über Trades landen sie früher oder später bei allen am Tisch.</li>
-        <li><strong>Nicht dabei gewesen?</strong> Für verpasste Partien bekommst du trotzdem L‑Punkte.</li>
+        <li><strong>Der wichtigste Weg für neue Karten.</strong> Was im Laufe des Jahres neu in die Liga kommt, kaufen vor allem die Verlierer mit ihren L‑Punkten.</li>
+        <li><strong>Kein Bock Geld auszugeben.</strong> Vertrade deine L-Punkte für die Karten der anderen.</li>
+        <li><strong>Nicht dabei gewesen?</strong> Wer wenig spielen kann, wird nicht vergessen: Für verpasste Partien gibt's auch L‑Punkte.</li>
       </ul>
     </template>
 

@@ -12,14 +12,14 @@
       </span>
     </h1>
     <p class="welcome__lead">
-      Du öffnest ein Booster-Display, baust daraus dein erstes Commander-Deck und verbesserst es ein Jahr lang mit Karten, die du in der Liga bekommst.
+      Du öffnest ein Booster-Display, baust daraus dein erstes Commander-Deck. Du stockst deinen Cardpool ein Jahr lang mit immer mehr Karten auf, die du in der Liga bekommst.
     </p>
     <dl class="welcome__facts">
       <div v-if="seasons.leagueStartDate"><dt>Start</dt><dd>{{ germanDay(seasons.leagueStartDate) }}</dd></div>
       <div><dt>Seasons</dt><dd>{{ seasons.seasonCount }}</dd></div>
       <div v-if="seasons.leagueEndDate"><dt>Ende</dt><dd>{{ germanDay(seasons.leagueEndDate) }}</dd></div>
     </dl>
-    <p class="welcome__hint"><span aria-hidden="true">←</span> Wischen, um dich umzusehen</p>
+    <p class="welcome__hint"><span aria-hidden="true">←</span> Swipe, um dich umzusehen</p>
   </div>
 </template>
 

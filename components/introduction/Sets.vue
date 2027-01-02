@@ -2,8 +2,8 @@
   <IntroductionChapter
     layout="flip"
     eyebrow="Erlaubte Sets"
-    title="Nur was mal Standard war"
-    lead="Neue Karten kommen nur aus Sets, die einmal in Standard legal waren, von Alpha bis heute. Keine Commander-Decks, keine Reprint-Sammlungen: So bleiben die typischen Staples und Powerhouses draußen, und jeder Pool fühlt sich an wie die eigene Sammlung damals auf dem Schulhof."
+    title="Limited Liga. Limited Cardpool."
+    lead="Neue Karten kommen nur aus Core & Expansion Sets, von Alpha bis heute. Keine Precons, Staples, Modern und Commander Sets. Traden und spielen wie damals auf dem Schulhof."
   >
     <div class="sets">
       <!-- The list of /rules/sets, scrolling by on its own. -->
@@ -40,8 +40,8 @@
     </div>
     <template #notes>
       <ul>
-        <li><strong>Von Alpha bis heute.</strong> Jedes Core Set und jede Expansion, die je in Standard legal war.</li>
-        <li><strong>Eine Liga wie keine andere.</strong> Decks, die man so noch nicht gesehen hat, statt der immer gleichen Commander-Listen.</li>
+        <li><strong>Mal ohne Sol Ring.</strong> Kein First Turn Sol Ring into Arcane Signet möglich.</li>
+        <li><strong>Eine Liga wie keine andere.</strong> Decks, die man so noch nicht gesehen hat, statt der immer gleichen Net-Decks.</li>
       </ul>
     </template>
   </IntroductionChapter>

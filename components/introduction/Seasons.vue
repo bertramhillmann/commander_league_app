@@ -3,7 +3,7 @@
     eyebrow="Das Ligajahr"
     :title="`${ranges.length} Seasons, ein Ziel`"
     layout="flip"
-    :lead="`Spiel in jeder Season mindestens ${SEASON_MINIMUM_GAMES} Partien, wann und mit wem, macht ihr selbst aus. Schlechter Start oder eine verkorkste Season? Abgehakt: Jede neue beginnt mit frischem Punkteschnitt, und alles ist wieder drin.`"
+    :lead="`Spiel in jeder Season mindestens ${SEASON_MINIMUM_GAMES} Partien, wann und mit wem, macht ihr selbst aus. Schlechter Start oder eine Season voll reingeschissen? Halb so wild: Jede Season beginnt mit frischem Rating, und alles ist wieder drin.`"
   >
     <div class="seasons">
       <div class="seasons__tabs" role="group" aria-label="Season wählen">
@@ -27,8 +27,8 @@
         </ul>
       </div>
       <dl class="seasons__carry">
-        <div><dt>Beginnt neu</dt><dd>dein Punkteschnitt</dd></div>
-        <div><dt>Nimmst du mit</dt><dd>Kartenpool, Commander-MMR, L‑Punkte</dd></div>
+        <div><dt>Neue Chancen</dt><dd>Neue Season, neues Rating</dd></div>
+        <div><dt>Grinde weiter</dt><dd>Kartenpool + Commander-MMR</dd></div>
       </dl>
     </div>
   </IntroductionChapter>

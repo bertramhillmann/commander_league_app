@@ -1,8 +1,8 @@
 <template>
   <IntroductionChapter
     eyebrow="Commander-MMR"
-    title="Jeder Platz zählt"
-    lead="Jede Partie misst deinen Commander an allen am Tisch. Probier aus, was dein Platz bringt, gegen schwächere, gleich starke oder stärkere Gegner."
+    title="Jede Platzierung zählt"
+    lead="Die MMR deines Commander beeinflusst das Ergebnis erheblich. Mit Underdogs die Liga von hinten aufzurollen, kann sich richtig lohnen!"
   >
     <div class="mmr">
       <fieldset class="mmr__choice">
@@ -52,8 +52,8 @@
     </template>
     <template #notes>
       <ul>
-        <li><strong>Gegen Stärkere zu gewinnen, bringt mehr.</strong> Gegen Schwächere zu verlieren, kostet mehr.</li>
-        <li><strong>Der beste Stand zählt.</strong> Ein schlechter Abend kostet dich den Bestwert nicht.</li>
+        <li><strong>Wähle deinen Champion mit Bedacht.</strong> Gegen schwache Herausforderer zu verlieren, kostet richig!</li>
+        <li><strong>Die Peak-MMR zählt.</strong> Der Grind ist real. Kämpf dich vor in ungeahnte Höhen!</li>
       </ul>
     </template>
   </IntroductionChapter>

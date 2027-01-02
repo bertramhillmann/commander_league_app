@@ -3,7 +3,7 @@
     layout="flip"
     eyebrow="Karten scannen"
     title="Vom Booster direkt in deinen Pool"
-    lead="Booster auf, Karten vor die Handykamera, fertig. Die App erkennt jede Karte und legt sie in deinen digitalen Pool. Erst was dort liegt, kannst du spielen und traden."
+    lead="Booster auf -> Karten direkt einscannen -> fertig! Die App erkennt jede Karte und legt sie in deinen digitalen Pool. Erst was erfasst wurde, darfst du spielen und traden."
   >
     <!-- The app's scanner, played back: card after card is held up, read, and counted. -->
     <div class="scan" role="img" aria-label="Der Kartenscanner der Liga-App erkennt eine Karte nach der anderen und zählt sie zum Booster.">
@@ -47,8 +47,8 @@
     </div>
     <template #notes>
       <ul>
-        <li><strong>Ganzer Booster auf einmal.</strong> Karten einzeln hochhalten oder ausbreiten und mit der Kamera drüberstreichen.</li>
-        <li><strong>Zählt mit.</strong> Die App weiß, wie viele Karten in einen Booster gehören, und sagt dir, wenn eine fehlt.</li>
+        <li><strong>Scanne deine Booster.</strong> Direkt der App ist ein Kartenscanner implementiert.</li>
+        <li><strong>Die App denkt denkt mit.</strong> Wie viele Karten gehören in einen Booster, was ist legal? Alle Infos direkt verfügbar.</li>
       </ul>
     </template>
   </IntroductionChapter>
