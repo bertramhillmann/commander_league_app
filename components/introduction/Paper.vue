@@ -1,9 +1,9 @@
 <template>
   <IntroductionChapter
     layout="stack"
-    eyebrow="Echte Pappe"
-    title="Jede Karte gibt’s auch in Paper"
-    lead="Dein Pool ist kein reines Online-Inventar: Jede Karte darin hältst du auch in der Hand. Spielen und traden am Küchentisch ist ausdrücklich erlaubt und erwünscht! Eingetragen wird danach einfach in der App."
+    eyebrow="Der Duft frischer Magic-Karten"
+    title="Pappe ist das Rückgrat der Liga"
+    lead="Die Liga ist keine reine Online-Veranstaltung: Jede Karte hat ein physisches Pendant. Spielen und Traden am Küchentisch ist ausdrücklich erlaubt und erwünscht! Eingetragen wird danach einfach in der App."
   >
     <!-- A kitchen table under a lamp, played back in three acts: a paper game, a paper trade
          across the table, and the game recorded afterwards on a phone. Everything follows from `step`. -->
@@ -82,9 +82,9 @@
     </div>
     <template #notes>
       <ul class="paper-notes">
-        <li><strong>Alles existiert in Paper.</strong> Was in deinem Pool liegt, liegt auch in deiner Sammlung. Keine Proxys, kein reines Online-Inventar.</li>
-        <li><strong>Paper-Partien zählen genauso.</strong> Unter Games auf „Add paper game“: Pod, Commander und Platzierungen eintragen, und MMR und Rating rechnen mit.</li>
-        <li><strong>Paper-Trades? Kurz scannen.</strong> Karte übergeben, mit „Paper Trade Cards“ scannen, Empfänger wählen: fertig.</li>
+        <li><strong>Alles existiert in Paper.</strong> Was in deinem Pool liegt, liegt auch in deiner Sammlung.</li>
+        <li><strong>Paper-Partien zählen genauso.</strong> Nach einem Spiel einfach Pod, Commander und Platzierungen eintragen und das Spiel zählt!</li>
+        <li><strong>Paper-Trades.</strong> Karte übergeben, kurz Scannen und digital bestätigen: fertig.</li>
       </ul>
     </template>
   </IntroductionChapter>
@@ -196,11 +196,8 @@ onBeforeUnmount(() => clearTimeout(timer))
   position: absolute;
   inset: 0;
   overflow: hidden;
-  border: 1px solid rgba($color-accent, 0.22);
-  background:
-    radial-gradient(60% 70% at 50% 0%, rgba(#f4a75a, 0.08), transparent 70%),
-    #0b0806;
-  box-shadow: 0 2cqi 5cqi -1cqi #000;
+  // No frame: the lamp's glow and the table float on the page's own dark.
+  background: radial-gradient(60% 70% at 50% 0%, rgba(#f4a75a, 0.08), transparent 70%);
   perspective: 120cqi;
   perspective-origin: 50% 0%;
   filter: brightness(0.35) saturate(0.6);
@@ -256,7 +253,7 @@ onBeforeUnmount(() => clearTimeout(timer))
   inset: 0;
   background:
     radial-gradient(45% 55% at 50% 38%, rgba(#ffd9a0, 0.16), transparent 70%),
-    radial-gradient(120% 90% at 50% 40%, transparent 55%, rgba(0, 0, 0, 0.7));
+    radial-gradient(120% 90% at 50% 40%, transparent 55%, rgba(0, 0, 0, 0.5));
   pointer-events: none;
 }
 

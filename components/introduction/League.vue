@@ -166,7 +166,7 @@
       <ul>
         <li><strong>Ausbalanciert.</strong> L‑Punkte für die Letzten, MMR nach Tischstärke: Wer hinten liegt, kann aufholen.</li>
         <li><strong>Erprobt.</strong> Das System hat sich ein ganzes Ligajahr lang bewährt.</li>
-        <li><strong>Community.</strong> Fun first! Salz zuletzt! Gemeinsam Freude teilen im Discord (oder am Küchentisch)</li>
+        <li><strong>Community.</strong> Fun first! Salz zuletzt! Gemeinsam Freude teilen im Discord (oder am Küchentisch).</li>
       </ul>
     </template>
   </IntroductionChapter>
