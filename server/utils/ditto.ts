@@ -5,7 +5,7 @@ import { unlockOffers } from './unlockOffers'
 /**
  * THE IMPOSTER (unlock 'ditto'): once the league has DITTO_GAMES games, a player in the top
  * DITTO_TOP who opens the dashboard sees, 1 time in 50 (rolled in the browser,
- * composables/useImposter), one of the other podium cards as a copy of their own
+ * composables/unlocks/useImposter), one of the other podium cards as a copy of their own
  * (components/players/PlayerRoster). Showing it asks here first (GET), which checks the games and
  * the rank (StandingsSnapshot, as for THAT'S ME) and notes the offer; clicking the copy claims it
  * (POST), within an hour of the offer.

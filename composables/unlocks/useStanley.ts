@@ -1,9 +1,9 @@
 import type { RouteLocationNormalizedLoaded } from 'vue-router'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { formatPlayerName } from '~/utils/playerNames'
-import { isUnlockFound } from '~/composables/useUnlocks'
-import { endNarrator, narratorSays } from '~/composables/useChat'
-import { NARRATOR_LINES as LINES, NARRATOR_PATIENCE, STANLEY_CHANCE, storyPage, wrongPage, type StanleyPlace } from '~/utils/stanley'
+import { isUnlockFound } from '~/composables/unlocks/useUnlocks'
+import { endPartnerChat, narratorSays } from '~/composables/useChat'
+import { NARRATOR, NARRATOR_LINES as LINES, NARRATOR_PATIENCE, STANLEY_CHANCE, storyPage, wrongPage, type StanleyPlace } from '~/utils/stanley'
 
 /**
  * THE STANLEY PARABLE (unlock 'stanley', server/utils/stanley): 1 app load in 100 (signed in, where the
@@ -73,7 +73,7 @@ function end() {
   running = false
   epoch++
   stanleyTrail.value = 0
-  endNarrator()
+  endPartnerChat(NARRATOR)
 }
 
 function begin() {
@@ -86,7 +86,7 @@ function begin() {
   backs = 0
   guides = Array.from({ length: LINES.guides }, (_, index) => index).sort(() => Math.random() - 0.5)
   nextLineAt = 0
-  endNarrator()
+  endPartnerChat(NARRATOR)
   say(LINES.start(name))
   // Already there: he said so.
   if (where().place === 'statistics') afterLines(1200, arrive)
@@ -169,7 +169,6 @@ export function useStanley() {
   const { displayName } = usePlayerNames()
   const { locked } = useStarterStatus()
   // Where the chat window shows (app.vue, components/UI/SignedInLayer), and the pages of the story can be reached.
-  const chatShown = () => route.meta.standalone !== true && !route.path.startsWith('/play/table/') && !route.path.startsWith('/admin') && route.path !== '/login'
 
   where = () => whereIs(route, user.value ?? '', displayName)
   let rolled = false
@@ -177,7 +176,7 @@ export function useStanley() {
 
   // Left over from before a reload: his chat is not kept.
   onMounted(() => setTimeout(() => {
-    if (!running) endNarrator()
+    if (!running) endPartnerChat(NARRATOR)
   }))
 
   watch(user, (who) => {
@@ -186,9 +185,9 @@ export function useStanley() {
     rolled = true
     if (Math.random() >= STANLEY_CHANCE) return
     setTimeout(async () => {
-      if (user.value !== who || running || !chatShown() || locked.value || isUnlockFound('stanley') || document.visibilityState !== 'visible') return
+      if (user.value !== who || running || !usesLeagueShell(route) || locked.value || isUnlockFound('stanley') || document.visibilityState !== 'visible') return
       const free = await $fetch<{ free: boolean }>('/api/unlocks/stanley').then(answer => answer.free, () => false)
-      if (!free || user.value !== who || !chatShown()) return
+      if (!free || user.value !== who || !usesLeagueShell(route)) return
       name = displayName(who)
       last = where().key
       begin()

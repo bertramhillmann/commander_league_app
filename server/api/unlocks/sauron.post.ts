@@ -8,7 +8,7 @@ let settled = false
 
 /**
  * ALWAYS WATCHING: the profiles (nameKeys) the player opened in this session without being away
- * (composables/useSauron). It unlocks once they hold every other league member (dormant players
+ * (composables/unlocks/useSauron). It unlocks once they hold every other league member (dormant players
  * left out, as for ALL WILL BE ONE).
  */
 export default defineEventHandler(async (event) => {

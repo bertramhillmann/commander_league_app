@@ -187,6 +187,7 @@
 import { formatApproxCents } from '~/utils/cardValue'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { playerColorMap } from '~/utils/playerColors'
+import { MISSINGNO_CARDS } from '~/utils/missingno'
 import {
   cardNameKey,
   createDeckCardCounter,
@@ -423,12 +424,11 @@ const filteredEntries = computed(() =>
 )
 const visibleCards = computed(() => sortCardpool(filteredEntries.value, sortKey.value))
 
-// THE IDIOT SANDWICH (composables/useCardSearchUnlocks): searched here too; nobody's own cardpool.
+// THE IDIOT SANDWICH (composables/unlocks/useCardSearchUnlocks): searched here too; nobody's own cardpool.
 useCardSearchUnlocks(query, () => 'other')
 
 // CORRUPTED DATA (server/api/unlocks/missingno): the whole list (no filter, no player picked, 600
 // different cards or more; the server counts again) scrolled down to the bottom, then back to the top.
-const MISSINGNO_CARDS = 600
 let reachedBottom = false
 let corrupted = false
 const wholeList = computed(() => !pending.value && !selectedPlayers.value.size

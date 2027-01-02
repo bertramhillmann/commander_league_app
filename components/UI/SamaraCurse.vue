@@ -1,5 +1,5 @@
 <template>
-  <!-- YOU ARE DEAD (composables/useSamara): the tapes, and the phone in between. -->
+  <!-- YOU ARE DEAD (composables/unlocks/useSamara): the tapes, and the phone in between. -->
   <Teleport to="body">
     <div
       v-if="samaraTape"
@@ -33,7 +33,7 @@
 <script setup lang="ts">
 import firstTape from '~/assets/video/thering.mp4'
 import secondTape from '~/assets/video/thering_2.mp4'
-import { answerPhone, endTape, samaraStage, samaraTape, useSamara } from '~/composables/useSamara'
+import { answerPhone, endTape, samaraStage, samaraTape, useSamara } from '~/composables/unlocks/useSamara'
 
 useSamara()
 

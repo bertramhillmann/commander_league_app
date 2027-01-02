@@ -1,5 +1,5 @@
 /**
- * LET THE RIGHT ONE IN (unlock 'dracula', composables/useVlad): Vlad, "the new one in the league", is
+ * LET THE RIGHT ONE IN (unlock 'dracula', composables/unlocks/useVlad): Vlad, "the new one in the league", is
  * no player and only exists in the browser (composables/useChat), like Samara and Deadpool. He wants
  * to be invited. Letting him in (his door, or "@inv: vlad") ends it in blood; looking him up first,
  * on his profile (/players/Vlad), finds his weakness in his cardpool.

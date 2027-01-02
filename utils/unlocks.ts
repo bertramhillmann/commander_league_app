@@ -380,7 +380,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
       message: 'You have tapped 111 lands at the table. Nobody drew this much from the land before you, so this icon is yours alone. Choose it on your account page.',
     },
   },
-  // LOOKS LIKE YOU NEED HELP (composables/useClippy, server/api/unlocks/clippy.post.ts): the first
+  // LOOKS LIKE YOU NEED HELP (composables/unlocks/useClippy, server/api/unlocks/clippy.post.ts): the first
   // player to sit idle for 15 seconds in the deck builder over a deck of 66 to 93 cards. Its
   // missive shows Clippy with a speech bubble (components/UI/Notifications).
   clippy: {
@@ -723,7 +723,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
       message: 'Your connection dropped mid-game, and you found your way back to the table. Nobody came back from the dinosaur screen before you, so this icon is yours alone. Choose it on your account page.',
     },
   },
-  // HACKERMAN (composables/useHackerman, server/api/unlocks/hackerman.post.ts): the first player to
+  // HACKERMAN (composables/unlocks/useHackerman, server/api/unlocks/hackerman.post.ts): the first player to
   // open the browser's developer tools (by their keys) while in the app.
   hackerman: {
     id: 'hackerman',
@@ -747,7 +747,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
       message: 'Ah ah ah! You reminded someone of the trade they still owe you. Nobody nagged like this before you, so this icon is yours alone. Choose it on your account page.',
     },
   },
-  // THERE IS NO CAKE (composables/useCake, server/api/unlocks/glados.*): the first player to click
+  // THERE IS NO CAKE (composables/unlocks/useCake, server/api/unlocks/glados.*): the first player to click
   // the cake that turns up in the top menu on 1 page load in 200.
   glados: {
     id: 'glados',
@@ -759,7 +759,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
       message: 'You found the cake. The cake was a lie, but this icon is not: nobody reached it before you, and it will never be served again. Choose it on your account page.',
     },
   },
-  // ALWAYS WATCHING (composables/useSauron, server/api/unlocks/sauron.post.ts): the first player to
+  // ALWAYS WATCHING (composables/unlocks/useSauron, server/api/unlocks/sauron.post.ts): the first player to
   // open every other player's profile in one session without going away in between.
   sauron: {
     id: 'sauron',
@@ -807,7 +807,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
       message: 'Four in the morning, and you are looking at the league. Nobody was up this early (or this late) before you, so this icon is yours alone. Choose it on your account page.',
     },
   },
-  // SUB PAGE RAIDER (utils/subPages, composables/useSubPageRaider, server/api/unlocks/laura.post.ts):
+  // SUB PAGE RAIDER (utils/subPages, composables/unlocks/useSubPageRaider, server/api/unlocks/laura.post.ts):
   // the first player to have opened every page of the app.
   laura: {
     id: 'laura',
@@ -1461,7 +1461,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     },
   },
   // YOU ARE DEAD: late at night a tape in the chat, a phone call, and seven days later the second
-  // tape (server/utils/samara, composables/useSamara, components/UI/SamaraCurse).
+  // tape (server/utils/samara, composables/unlocks/useSamara, components/UI/SamaraCurse).
   samara: {
     id: 'samara',
     label: 'YOU ARE DEAD',
@@ -1473,7 +1473,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     },
   },
   // THE MISSING PLAYER: at night, now and then, one card too many in /players' carousel; clicking it
-  // closes the tab, and the next visit unlocks (composables/useHerobrine, server/api/unlocks/herobrine.post.ts).
+  // closes the tab, and the next visit unlocks (composables/unlocks/useHerobrine, server/api/unlocks/herobrine.post.ts).
   herobrine: {
     id: 'herobrine',
     label: 'THE MISSING PLAYER',
@@ -1569,7 +1569,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     },
   },
   // THE IMPOSTER: in the top three of a league with 50+ games, 1 dashboard visit in 50 shows a
-  // copy of your own podium card; clicking it unlocks (composables/useImposter, server/utils/ditto).
+  // copy of your own podium card; clicking it unlocks (composables/unlocks/useImposter, server/utils/ditto).
   ditto: {
     id: 'ditto',
     label: 'THE IMPOSTER',
@@ -1582,7 +1582,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
   },
   // THE FORGOTTEN KING: in a league with 30+ games, opening your own profile (1 in 100) makes the
   // app forget you for everyone, but the tables; clicking your true name there unlocks
-  // (server/utils/forgottenKing, composables/useForgottenKing).
+  // (server/utils/forgottenKing, composables/unlocks/useForgottenKing).
   king: {
     id: 'king',
     label: 'THE FORGOTTEN KING',
@@ -1594,7 +1594,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     },
   },
   // THE BACKROOMS: five page changes through links within a second lead to /level-0, a yellow
-  // page with no way out but this missive (composables/useBackrooms, pages/level-0).
+  // page with no way out but this missive (composables/unlocks/useBackrooms, pages/level-0).
   backrooms: {
     id: 'backrooms',
     label: 'THE BACKROOMS',
@@ -1618,7 +1618,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     },
   },
   // FIRST TURN SOL RING: on the day's first visit, 1 in 100, your own picture is Sol Ring until you
-  // change the page or go AWAY; clicking it unlocks (server/utils/solRing, composables/useSolRing).
+  // change the page or go AWAY; clicking it unlocks (server/utils/solRing, composables/unlocks/useSolRing).
   solring: {
     id: 'solring',
     label: 'FIRST TURN SOL RING',
@@ -2335,7 +2335,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     },
   },
   // THE EYE UPON YOU (number 192, was placeholder slot_192): the profile of every other active player opened,
-  // across visits (composables/useSauron → server/api/unlocks/spotted.post.ts, kept in state.viewed.<nameKey>).
+  // across visits (composables/unlocks/useSauron → server/api/unlocks/spotted.post.ts, kept in state.viewed.<nameKey>).
   spotted: {
     id: 'spotted',
     label: 'THE EYE UPON YOU',
@@ -2359,7 +2359,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     },
   },
   // NIGHTMARE WEAVER (number 194, was placeholder slot_194): at night, now and then one game of the game list shows
-  // Ashiok instead of its winning commander; clicking it (composables/useNightmare, server/utils/ashiok).
+  // Ashiok instead of its winning commander; clicking it (composables/unlocks/useNightmare, server/utils/ashiok).
   ashiok: {
     id: 'ashiok',
     label: 'NIGHTMARE WEAVER',
@@ -2502,7 +2502,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     },
   },
   // THE KONAMI CODE (number 206): up up down down left right left right B A typed on the dashboard within a minute
-  // (composables/useKonami → server/api/unlocks/konami.post.ts).
+  // (composables/unlocks/useKonami → server/api/unlocks/konami.post.ts).
   konami: {
     id: 'konami',
     label: 'THE KONAMI CODE',
@@ -2538,7 +2538,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     },
   },
   // RIDDLES IN THE DARK (number 209): a riddle missive, now and then on the rules pages; clicking it, the answer
-  // typed in (composables/useRiddle, components/UI/Notifications → server/utils/riddles).
+  // typed in (composables/unlocks/useRiddle, components/UI/Notifications → server/utils/riddles).
   riddles: {
     id: 'riddles',
     label: 'RIDDLES IN THE DARK',
@@ -2549,7 +2549,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
       message: 'Teeth! Of course. You answered the riddle in the dark, and you keep your precious. The icon is yours alone. Choose it on your account page.',
     },
   },
-  // LAVA AXE (number 210): "lava axe" searched in your own cardpool (composables/useCardSearchUnlocks →
+  // LAVA AXE (number 210): "lava axe" searched in your own cardpool (composables/unlocks/useCardSearchUnlocks →
   // server/api/unlocks/cardsearch.post.ts).
   lava: {
     id: 'lava',
@@ -2585,7 +2585,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
       message: 'Forty-one times through your library. By now you know every card in there, and so does the Opposition Agent. The icon is yours alone. Choose it on your account page.',
     },
   },
-  // THE IDIOT SANDWICH (number 213): "toast" or "bread" searched in a cardpool (composables/useCardSearchUnlocks →
+  // THE IDIOT SANDWICH (number 213): "toast" or "bread" searched in a cardpool (composables/unlocks/useCardSearchUnlocks →
   // server/api/unlocks/cardsearch.post.ts).
   idiot: {
     id: 'idiot',
@@ -2599,7 +2599,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
   },
   // THE STANLEY PARABLE (number 214): 1 in 100 app loads, the Narrator's chat leads the player to the statistics,
   // their profile and their cardpool, where a yellow line through the cards has to be followed
-  // (composables/useStanley, components/UI/StanleyTrail → server/utils/stanley).
+  // (composables/unlocks/useStanley, components/UI/StanleyTrail → server/utils/stanley).
   stanley: {
     id: 'stanley',
     label: 'THE STANLEY PARABLE',
@@ -2623,7 +2623,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     },
   },
   // LET THE RIGHT ONE IN (number 216): at night Vlad asks for an invitation in the chat; on his fake profile,
-  // Thirst for Discovery in his cardpool (composables/useVlad, utils/vlad → server/utils/vlad).
+  // Thirst for Discovery in his cardpool (composables/unlocks/useVlad, utils/vlad → server/utils/vlad).
   dracula: {
     id: 'dracula',
     label: 'LET THE RIGHT ONE IN',
@@ -2635,7 +2635,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     },
   },
   // THE GREAT DISTORTION (number 217): 1 app load in 100, letters of KOZILEK go missing from the app, one more
-  // per page change; "kozilek" typed into the black box (composables/useKozilek, components/UI/KozilekDistortion
+  // per page change; "kozilek" typed into the black box (composables/unlocks/useKozilek, components/UI/KozilekDistortion
   // → server/utils/kozilek).
   kozilek: {
     id: 'kozilek',
@@ -2648,7 +2648,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     },
   },
   // WHY CAN'T YOU BE NORMAL?! (number 218): 1 app load in 100, his verses fill text fields; focusing one brings
-  // him, and three minutes of not clicking him claim it (composables/useBabadook, components/UI/Babadook →
+  // him, and three minutes of not clicking him claim it (composables/unlocks/useBabadook, components/UI/Babadook →
   // server/utils/babadook).
   babadook: {
     id: 'babadook',
@@ -2661,7 +2661,7 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
     },
   },
   // THE QUIET PLACE (number 219): 1 in 100 on an app load or page change with another player online, their chat
-  // seemingly asks not to be answered, then begs for an answer; none at all claims it (composables/useQuiet →
+  // seemingly asks not to be answered, then begs for an answer; none at all claims it (composables/unlocks/useQuiet →
   // server/utils/quiet).
   quiet: {
     id: 'quiet',

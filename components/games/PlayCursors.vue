@@ -32,8 +32,7 @@ const drawn = shallowRef<Array<{ key: string, dragId?: string, dragging: boolean
 let lifted = ''
 
 const shown = computed(() => drawn.value.flatMap(({ key, dragId, dragging }) => {
-  const index = props.players.findIndex(player => player.key === key)
-  const player = props.players[index]
+  const player = props.players.find(entry => entry.key === key)
   if (!player) return []
   // A card shows its face only where you could see it anyway.
   const card = dragId ? props.cards.find(entry => entry.id === dragId) : undefined
@@ -42,7 +41,7 @@ const shown = computed(() => drawn.value.flatMap(({ key, dragId, dragging }) => 
   return [{
     key,
     name: player.name,
-    color: PLAYER_COLORS[index % PLAYER_COLORS.length],
+    color: playerColor(props.players, key),
     // A hidden card shows its back, in its owner's sleeve: the dragging player's when it is unknown.
     ghost: dragging
       ? { image: face || undefined, name: open?.name, back: !face && !open?.name, sleeve: sleeveOf(card?.owner ?? key) }

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { MANA_TYPES, PLAY_ZONES, boxOnArea, canHandle, clearOfBox, isLandCard, landMana, landOrder, landSlots, type CardToken, type ManaType, type FieldBox, type PlayZone, type TableArea, type TableCard, type TableFelt, type TableLine, type TablePlayer } from '~/utils/play'
+import { cardPercentIn } from '~/utils/playSpot'
 import { linePath } from '~/utils/tableLines'
 import { manaSymbolUrl } from '~/utils/cardpool'
 
@@ -373,11 +374,10 @@ const lifeBox = ref<FieldBox>()
 // same on every battlefield.
 const areaSize = ref({ w: 1200, h: 660 })
 function measureCard() {
-  const probe = area.value?.querySelector<HTMLElement>('.seat__probe')
   const width = area.value?.offsetWidth
   const height = area.value?.offsetHeight
   if (width && height && (width !== areaSize.value.w || height !== areaSize.value.h)) areaSize.value = { w: width, h: height }
-  cardSize.value = probe && width && height ? { w: probe.offsetWidth / width * 100, h: probe.offsetHeight / height * 100 } : undefined
+  cardSize.value = cardPercentIn(area.value)
   const box = life.value && area.value && boxOnArea(life.value.getBoundingClientRect(), area.value.getBoundingClientRect(), Boolean(props.mirrored))
   const old = lifeBox.value
   // Rounded, so a redraw that moves nothing leaves the cards be.

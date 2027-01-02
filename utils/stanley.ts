@@ -1,5 +1,5 @@
 /**
- * THE STANLEY PARABLE (unlock 'stanley', composables/useStanley): the Narrator is no player and only
+ * THE STANLEY PARABLE (unlock 'stanley', composables/unlocks/useStanley): the Narrator is no player and only
  * exists in the browser (composables/useChat), like Samara. Nobody can answer him. His lines are
  * here; `{name}` in them is the player's shown name.
  */

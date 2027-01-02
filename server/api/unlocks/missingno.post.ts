@@ -4,11 +4,10 @@ import { noStore, requirePlayerSession } from '../../utils/playerAuth'
 import { grantUnlock, unlockPlayerOf } from '../../utils/unlocks'
 import { distinctPoolNames } from '../../utils/urza'
 import { cardNameKey } from '~/utils/cardpool'
+import { MISSINGNO_CARDS } from '~/utils/missingno'
 
 // Once it was handed out (here or before this process started), nothing more to do.
 let settled = false
-/** CORRUPTED DATA: different cards (by name) in all cardpools together. */
-export const MISSINGNO_CARDS = 600
 
 /**
  * CORRUPTED DATA ('missingno'): /cardpool (every player's cards) scrolled down to the bottom and

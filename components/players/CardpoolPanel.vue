@@ -2860,7 +2860,7 @@ const filterMatchCount = computed(() => {
   return filteredEntries.value.length
 })
 
-// LAVA AXE and THE IDIOT SANDWICH (composables/useCardSearchUnlocks): the text search, not the wantlist's.
+// LAVA AXE and THE IDIOT SANDWICH (composables/unlocks/useCardSearchUnlocks): the text search, not the wantlist's.
 useCardSearchUnlocks(query, () => (wantlistOpen.value ? null : isOwner.value ? 'own' : 'other'))
 
 // DIRECTIVE? (server/api/unlocks/walle): the player's own cardpool (not a deck, the builder or the

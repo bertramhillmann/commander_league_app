@@ -6,7 +6,7 @@ let settled = false
 
 /**
  * HACKERMAN: the app saw the player press the keys that open the browser's developer tools
- * (composables/useHackerman). Only the browser can see that. Calling this by hand is fair game too.
+ * (composables/unlocks/useHackerman). Only the browser can see that. Calling this by hand is fair game too.
  */
 export default defineEventHandler(async (event) => {
   noStore(event)

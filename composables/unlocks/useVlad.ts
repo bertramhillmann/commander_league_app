@@ -1,8 +1,8 @@
-import { isUnlockFound } from '~/composables/useUnlocks'
-import { endVladChat, openVladChat, vladSays } from '~/composables/useChat'
+import { isUnlockFound } from '~/composables/unlocks/useUnlocks'
+import { endPartnerChat, openVladChat, vladSays } from '~/composables/useChat'
 import { leagueTimeOf } from '~/utils/timeZone'
 import {
-  isVladNight, VLAD_CHANCE, VLAD_GIVES_UP, VLAD_INSIST, VLAD_INTRO, VLAD_PATIENCE, VLAD_THANKS, vladReply,
+  isVladNight, VLAD, VLAD_CHANCE, VLAD_GIVES_UP, VLAD_INSIST, VLAD_INTRO, VLAD_PATIENCE, VLAD_THANKS, vladReply,
 } from '~/utils/vlad'
 
 /**
@@ -76,7 +76,7 @@ function end() {
   epoch++
   clearTimeout(insistTimer)
   vladHere.value = false
-  endVladChat()
+  endPartnerChat(VLAD)
 }
 
 /** composables/useChat: the player wrote to him. He answers, and waits again before insisting. */
@@ -123,16 +123,15 @@ export function useVlad() {
   const route = useRoute()
   const { user } = useAuth()
   // Where the chat window shows (app.vue, components/UI/SignedInLayer).
-  const chatShown = () => route.meta.standalone !== true && !route.path.startsWith('/play/table/') && !route.path.startsWith('/admin') && route.path !== '/login'
   let asking = false
 
   // Left over from before a reload: his chat is not kept.
   onMounted(() => setTimeout(() => {
-    if (!vladHere.value) endVladChat()
+    if (!vladHere.value) endPartnerChat(VLAD)
   }))
 
   watch(() => route.path, async () => {
-    if (!user.value || vladHere.value || asking || !chatShown() || isUnlockFound('dracula')) return
+    if (!user.value || vladHere.value || asking || !usesLeagueShell(route) || isUnlockFound('dracula')) return
     if (!isVladNight(leagueTimeOf(Date.now())) || Math.random() >= VLAD_CHANCE) return
     asking = true
     const who = user.value

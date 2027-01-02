@@ -5,7 +5,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted } from 'vue'
 
-// THE BACKROOMS (composables/useBackrooms): level 0. Yellow, humming, and nothing to do here.
+// THE BACKROOMS (composables/unlocks/useBackrooms): level 0. Yellow, humming, and nothing to do here.
 definePageMeta({ standalone: true })
 useHead({ title: 'Level 0' })
 

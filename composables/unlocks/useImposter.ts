@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import { isUnlockFound } from '~/composables/useUnlocks'
+import { isUnlockFound } from '~/composables/unlocks/useUnlocks'
 
 /**
  * THE IMPOSTER (unlock 'ditto', server/utils/ditto): on the dashboard's podium one of the other

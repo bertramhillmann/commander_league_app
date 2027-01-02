@@ -1,5 +1,5 @@
 <template>
-  <!-- THE GREAT DISTORTION (composables/useKozilek): the black box at the bottom of the screen. -->
+  <!-- THE GREAT DISTORTION (composables/unlocks/useKozilek): the black box at the bottom of the screen. -->
   <div v-if="kozilekLetters" class="kozilek-box">
     <input
       v-model="spoken"
@@ -9,13 +9,12 @@
       autocomplete="off"
       spellcheck="false"
       aria-label="THE GREAT DISTORTION"
-      @keydown.enter="listen"
     >
   </div>
 </template>
 
 <script setup lang="ts">
-import { kozilekLetters, speakKozilek } from '~/composables/useKozilek'
+import { kozilekLetters, speakKozilek } from '~/composables/unlocks/useKozilek'
 import { distortionPattern, isKozilek } from '~/utils/kozilek'
 import { distortPage } from '~/utils/distortion'
 

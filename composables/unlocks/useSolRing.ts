@@ -1,9 +1,9 @@
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { formatPlayerName } from '~/utils/playerNames'
 import { leagueToday } from '~/utils/timeZone'
-import { isUnlockFound } from '~/composables/useUnlocks'
+import { isUnlockFound } from '~/composables/unlocks/useUnlocks'
 import { iconUrl } from '~/composables/usePlayerIcons'
-import { solRingKey } from '~/composables/useSolRingState'
+import { solRingKey } from '~/composables/unlocks/useSolRingState'
 
 /**
  * FIRST TURN SOL RING (unlock 'solring', server/utils/solRing): on the day's first visit the server

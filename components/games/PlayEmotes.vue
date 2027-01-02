@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { AIMED_EMOTES, TABLE_EMOTES, emoteInfo } from '~/utils/play'
 import type { AimedEmoteId, CursorSpot, EmoteId, TableEmote, TablePlayer } from '~/utils/play'
-import { PLAYER_COLORS, locateSpot } from '~/utils/playSpot'
+import { locateSpot, playerColor } from '~/utils/playSpot'
 import splatImage from '~/assets/img/emotes/splat.svg'
 
 const { displayName } = usePlayerNames()
@@ -62,9 +62,8 @@ function say(text: string) {
 }
 
 function playerOf(key: string) {
-  const index = props.players.findIndex(player => player.key === key)
-  const player = props.players[index]
-  return { name: player ? displayName(player.name) : '', color: PLAYER_COLORS[Math.max(0, index) % PLAYER_COLORS.length]! }
+  const player = props.players.find(entry => entry.key === key)
+  return { name: player ? displayName(player.name) : '', color: playerColor(props.players, key) }
 }
 
 type Anchor = {

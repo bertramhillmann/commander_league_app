@@ -27,7 +27,7 @@
 
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
-import { isUnlockFound } from '~/composables/useUnlocks'
+import { isUnlockFound } from '~/composables/unlocks/useUnlocks'
 
 /**
  * HORNET QUEEN (unlock 'hornet', server/utils/hornet): on 1 page load in 250 (not at a table) a

@@ -1,7 +1,7 @@
-import { isCreature, type BoardCard } from './boardUnlocks'
+import { isCreature, shownTypeLine, type BoardCard } from './boardUnlocks'
 import type { PlayTable } from './playTable'
 import { noteTableUnlock } from './tableUnlocks'
-import { fieldCardPercent } from './wanderer'
+import { liveBattlefields } from './wanderer'
 import { isLandCard } from '~/utils/play'
 
 /**
@@ -22,12 +22,8 @@ const STACK_OVERLAP = 0.4
 
 type PileCard = BoardCard & { id: string, x?: number, y?: number }
 
-function shownTypeLine(card: PileCard) {
-  if (card.faceDown || !card.typeLine) return ''
-  const faces = card.typeLine.split(' // ')
-  return (card.transformed ? faces[1] : undefined) ?? faces[0]!
-}
-const isEquipment = (card: PileCard) => /\bEquipment\b/.test(shownTypeLine(card))
+/** An Equipment, by the face it shows. */
+export const isEquipment = (card: Pick<BoardCard, 'typeLine' | 'transformed' | 'faceDown'>) => /\bEquipment\b/.test(shownTypeLine(card))
 const isCreatureCard = (card: PileCard) => !card.token && !card.faceDown && Boolean(card.typeLine) && isCreature(card)
 
 /** The piles among these cards (positions and size in percent of the play area): groups joined by overlaps. */
@@ -60,12 +56,7 @@ export function hasGodoPile(cards: readonly PileCard[], size: { w: number, h: nu
 }
 
 export function noteGodo(table: PlayTable) {
-  if (!table.stats || table.stats.endedAt !== undefined) return
-  for (const seat of table.players) {
-    if (seat.conceded) continue
-    const size = fieldCardPercent(table.id, seat.key)
-    if (!size) continue
-    const own = [...table.cards.values()].filter(card => card.zone === 'battlefield' && card.controller === seat.key)
-    if (hasGodoPile(own, size, Boolean(seat.manualLands))) noteTableUnlock(table, 'godo', seat)
+  for (const { seat, cards, size } of liveBattlefields(table)) {
+    if (size && hasGodoPile(cards, size, Boolean(seat.manualLands))) noteTableUnlock(table, 'godo', seat)
   }
 }

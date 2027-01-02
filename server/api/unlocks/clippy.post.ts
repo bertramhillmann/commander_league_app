@@ -6,7 +6,7 @@ let settled = false
 
 /**
  * LOOKS LIKE YOU NEED HELP: the deck builder saw the player sit idle over a deck of 66 to 93
- * cards for 15 seconds (composables/useClippy). The idle time can only be seen in the browser.
+ * cards for 15 seconds (composables/unlocks/useClippy). The idle time can only be seen in the browser.
  */
 export default defineEventHandler(async (event) => {
   noStore(event)

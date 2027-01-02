@@ -12,7 +12,7 @@
     <div class="top-menu__links">
       <!-- Players are in the widget at the right edge (UIPlayersWidget). -->
       <template v-for="(item, index) in desktopItems" :key="item.to">
-      <!-- Now and then, a cake (THERE IS NO CAKE, composables/useCake). -->
+      <!-- Now and then, a cake (THERE IS NO CAKE, composables/unlocks/useCake). -->
       <div v-if="index === slotIn(desktopItems.length)" class="top-menu__item">
         <button type="button" class="top-menu__link top-menu__cake" aria-label="Cake" title="Cake" @click="eatCake">
           <svg class="menu-icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="CAKE_ICON" /></svg>
@@ -331,7 +331,7 @@ const adminItem: NavItem = {
 
 const navItems = computed(() => (isAdmin.value ? [...items, adminItem] : items))
 
-// THERE IS NO CAKE: on 1 page load in 200, a cake between the entries (composables/useCake).
+// THERE IS NO CAKE: on 1 page load in 200, a cake between the entries (composables/unlocks/useCake).
 const { slotIn, eat: eatCake } = useCake()
 
 // Open trades the player takes part in, as a small count next to "Trades";
@@ -816,7 +816,7 @@ async function signOut() {
   }
 }
 
-// The cake (composables/useCake): a menu entry like the others, as a button.
+// The cake (composables/unlocks/useCake): a menu entry like the others, as a button.
 .top-menu__cake {
   appearance: none;
   border: 0;

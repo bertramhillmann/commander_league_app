@@ -1,5 +1,5 @@
 <template>
-  <!-- LET THE RIGHT ONE IN (composables/useVlad): he was let in. Blood runs down the screen until it is red. -->
+  <!-- LET THE RIGHT ONE IN (composables/unlocks/useVlad): he was let in. Blood runs down the screen until it is red. -->
   <Transition name="vlad-blood">
     <div v-if="vladBlood" class="vlad-blood" aria-hidden="true">
       <div class="vlad-blood__flood" />
@@ -21,7 +21,7 @@
 </template>
 
 <script setup lang="ts">
-import { vladBlood } from '~/composables/useVlad'
+import { vladBlood } from '~/composables/unlocks/useVlad'
 
 /** Streaks of blood across the width, each its own speed; new ones every time it starts. */
 const drips = computed(() => {

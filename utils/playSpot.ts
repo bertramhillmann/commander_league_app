@@ -7,6 +7,14 @@ export function playerColor(players: readonly { key: string }[], key: string | u
   return PLAYER_COLORS[Math.max(0, index) % PLAYER_COLORS.length]!
 }
 
+// A card's size on a battlefield (its `.seat__area`) in percent of it, from the seat's probe card.
+export function cardPercentIn(area: HTMLElement | null | undefined) {
+  const probe = area?.querySelector<HTMLElement>('.seat__probe')
+  return probe && area!.offsetWidth && area!.offsetHeight
+    ? { w: probe.offsetWidth / area!.offsetWidth * 100, h: probe.offsetHeight / area!.offsetHeight * 100 }
+    : undefined
+}
+
 // Where a spot is on your screen right now, with your zoom, and how big a card is drawn there.
 export function locateSpot(viewport: HTMLElement | undefined, spot: CursorSpot) {
   if (!viewport) return undefined
@@ -17,7 +25,7 @@ export function locateSpot(viewport: HTMLElement | undefined, spot: CursorSpot) 
       : seat?.querySelector(`[data-zone="${spot.zone}"]`)
     const bounds = target?.getBoundingClientRect()
     if (!bounds?.width) return undefined
-    const probe = viewport.querySelector('.seat__probe')?.getBoundingClientRect()
+    const probe = (seat ?? viewport).querySelector('.seat__probe')?.getBoundingClientRect()
     const width = (probe?.width || 63) * 0.8
     return { x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2, width, height: width * 1.397, flip: false }
   }

@@ -1,5 +1,5 @@
 <template>
-  <!-- LET THE RIGHT ONE IN (composables/useVlad): Vlad's door, a message that reads like a link. -->
+  <!-- LET THE RIGHT ONE IN (composables/unlocks/useVlad): Vlad's door, a message that reads like a link. -->
   <button type="button" class="chat-door" :disabled="!vladHere" @click="letVladIn">
     <svg class="chat-door__icon" viewBox="0 0 20 28" aria-hidden="true">
       <path d="M2 27V6a8 5 0 0 1 16 0v21z" fill="#3a2418" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" />
@@ -11,7 +11,7 @@
 </template>
 
 <script setup lang="ts">
-import { letVladIn, vladHere } from '~/composables/useVlad'
+import { letVladIn, vladHere } from '~/composables/unlocks/useVlad'
 
 defineProps<{ text: string }>()
 </script>

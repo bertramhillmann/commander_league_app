@@ -1,5 +1,5 @@
 import { closeChatWith, openSamaraChat, receiveTape, samaraSays } from '~/composables/useChat'
-import { isUnlockFound } from '~/composables/useUnlocks'
+import { isUnlockFound } from '~/composables/unlocks/useUnlocks'
 import { SAMARA, SAMARA_LINE } from '~/utils/samara'
 
 /**
@@ -119,7 +119,7 @@ export function useSamara() {
   if (import.meta.server) return
   const route = useRoute()
   const { user } = useAuth()
-  // Where the chat window shows (app.vue, components/UI/SignedInLayer): not at a table, not on full-screen pages.
+  // Where the chat window shows (components/UI/SignedInLayer): not at a table, not on full-screen pages.
   const chatShown = () => route.meta.standalone !== true && !route.path.startsWith('/play/table/')
 
   watch(user, (signedIn) => {

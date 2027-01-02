@@ -386,7 +386,7 @@ const suggestions = computed(() => {
 
 watch(search, () => (activeIndex.value = 0))
 
-// Sitting idle over a deck in the making may bring Clippy (composables/useClippy).
+// Sitting idle over a deck in the making may bring Clippy (composables/unlocks/useClippy).
 useClippy(() => props.validation?.mainCount ?? 0)
 
 function moveActive(delta: 1 | -1) {

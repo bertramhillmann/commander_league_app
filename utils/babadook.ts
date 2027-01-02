@@ -1,5 +1,5 @@
 /**
- * WHY CAN'T YOU BE NORMAL?! (unlock 'babadook', composables/useBabadook): his verses, written into text
+ * WHY CAN'T YOU BE NORMAL?! (unlock 'babadook', composables/unlocks/useBabadook): his verses, written into text
  * fields, and how long he has to be ignored.
  */
 

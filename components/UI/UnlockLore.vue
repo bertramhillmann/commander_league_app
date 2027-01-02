@@ -16,7 +16,7 @@
 <script setup lang="ts">
 import { UNLOCK_IDS, unlockNumber, type UnlockId } from '~/utils/unlocks'
 import { iconUrl } from '~/composables/usePlayerIcons'
-import { loadUnlockTexts, unlockHow, unlockLabel } from '~/composables/useUnlockTexts'
+import { loadUnlockTexts, unlockHow, unlockLabel } from '~/composables/unlocks/useUnlockTexts'
 
 // Each icon picture → its unlock. Every player picture is an <img> with one of these urls (usePlayerIcons).
 const unlockBySrc = new Map<string, UnlockId>()
@@ -60,7 +60,7 @@ function hide() {
 async function show(img: HTMLImageElement, id: UnlockId) {
   anchor = img
   void loadUnlockTexts()
-  lore.value = { id, number: unlockNumber(id), label: unlockLabel(id), how: unlockHow(id) ?? '' }
+  lore.value = { id, number: unlockNumber(id), label: unlockLabel(id), how: unlockHow(id) }
   position.value = { visibility: 'hidden' }
   await nextTick()
   place()

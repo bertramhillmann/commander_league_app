@@ -1,4 +1,4 @@
-import { isUnlockFound } from '~/composables/useUnlocks'
+import { isUnlockFound } from '~/composables/unlocks/useUnlocks'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { leagueTimeOf } from '~/utils/timeZone'
 
@@ -7,7 +7,7 @@ import { leagueTimeOf } from '~/utils/timeZone'
  * (`NIGHT_FROM` to `NIGHT_TO`, German time), 1 in `CARD_CHANCE` times /players' carousel
  * (components/players/PlayerCarousel) holds one card more, at a random place: Herobrine, every
  * value "???". Clicking it tells the server and closes the tab; the next time the app opens
- * (composables/useHerobrine `useHerobrineReturn`, app.vue) the unlock follows.
+ * (composables/unlocks/useHerobrine `useHerobrineReturn`, app.vue) the unlock follows.
  */
 
 const NIGHT_FROM = '22:00'

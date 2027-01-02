@@ -4,10 +4,19 @@ import { SAMARA } from '~/utils/samara'
 import { COW_KING } from '~/utils/cowLevel'
 import { DEADPOOL } from '~/utils/deadpool'
 import { VLAD } from '~/utils/vlad'
-import { solRingKey } from '~/composables/useSolRingState'
-import { isForgottenKing } from '~/composables/useForgottenKing'
-import { deathAngelKey } from '~/composables/useQuietState'
+import { solRingKey } from '~/composables/unlocks/useSolRingState'
+import { isForgottenKing } from '~/composables/unlocks/useForgottenKing'
+import { deathAngelKey } from '~/composables/unlocks/useQuietState'
 import { UNLOCKS, isUnlockId, type UnlockId } from '~/utils/unlocks'
+
+/** Who is no player but has a picture of their own: their unlock's icon. */
+const OWN_ICONS: Record<string, UnlockId> = {
+  [TOM.key]: 'tom',
+  [SAMARA.key]: 'samara',
+  [COW_KING.key]: 'cowking',
+  [DEADPOOL.key]: 'deadpool',
+  [VLAD.key]: 'dracula',
+}
 
 /**
  * Player pictures: the portrait in assets/img/<name>.webp, or the unlocked icon the player
@@ -74,17 +83,15 @@ export function usePlayerIcons() {
 
   /** The picture shown for a player (internal name): their chosen icon, else their portrait. Tom and Samara have their own. */
   function portraitOf(name: string | null | undefined): string | null {
-    if (normalizeDeckIdentityKey(name ?? '') === TOM.key) return iconUrl('tom')
-    if (normalizeDeckIdentityKey(name ?? '') === SAMARA.key) return iconUrl('samara')
-    if (normalizeDeckIdentityKey(name ?? '') === COW_KING.key) return iconUrl('cowking')
-    if (normalizeDeckIdentityKey(name ?? '') === DEADPOOL.key) return iconUrl('deadpool')
-    if (normalizeDeckIdentityKey(name ?? '') === VLAD.key) return iconUrl('dracula')
-    // THE FORGOTTEN KING (composables/useForgottenKing).
+    const key = normalizeDeckIdentityKey(name ?? '')
+    const own = OWN_ICONS[key]
+    if (own) return iconUrl(own)
+    // THE FORGOTTEN KING (composables/unlocks/useForgottenKing).
     if (isForgottenKing(name)) return iconUrl('king')
-    // THE QUIET PLACE (composables/useQuiet).
-    if (deathAngelKey.value && normalizeDeckIdentityKey(name ?? '') === deathAngelKey.value) return iconUrl('quiet')
-    // FIRST TURN SOL RING (composables/useSolRing): your own picture, in your browser, for a while.
-    if (solRingKey.value && normalizeDeckIdentityKey(name ?? '') === solRingKey.value) return iconUrl('solring')
+    // THE QUIET PLACE (composables/unlocks/useQuiet).
+    if (deathAngelKey.value && key === deathAngelKey.value) return iconUrl('quiet')
+    // FIRST TURN SOL RING (composables/unlocks/useSolRing): your own picture, in your browser, for a while.
+    if (solRingKey.value && key === solRingKey.value) return iconUrl('solring')
     const icon = iconOf(name)
     return (icon && iconUrl(icon)) || ownPortraitOf(name)
   }

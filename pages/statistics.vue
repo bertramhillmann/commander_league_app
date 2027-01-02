@@ -900,7 +900,7 @@ import type { LoosterPurchaseRecord } from '~/utils/loosterPurchases'
 import { formatEuro } from '~/utils/prizePoolDebt'
 import { contributedEuroByPlayer, contributorLabel, type PrizePoolItemRecord } from '~/utils/prizePoolItems'
 import { prizePoolItemLabel } from '~/utils/prizePoolProducts'
-import { claimForgottenKing } from '~/composables/useForgottenKing'
+import { claimForgottenKing } from '~/composables/unlocks/useForgottenKing'
 
 const { displayName, trueName, withKnownDisplayNames } = usePlayerNames()
 

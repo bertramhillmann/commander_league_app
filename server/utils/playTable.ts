@@ -187,6 +187,16 @@ function logCount(table: PlayTable, by: Seat, kind: string, render: (count: numb
   entry.parts = [render(entry.count)]
 }
 
+// A card as the log names it: a face-down card keeps its name out.
+function namedInLog(card: Pick<LiveCard, 'name' | 'image' | 'backImage' | 'faceDown'>): LogPart {
+  return card.faceDown ? 'a face-down card' : cardPart(card)
+}
+
+// A seat still in the game (not conceded).
+function stillInGame(table: PlayTable, key: string) {
+  return table.players.some(player => player.key === key && !player.conceded)
+}
+
 function cardPart(card: Pick<LiveCard, 'name' | 'image' | 'backImage'>): LogPart {
   return { card: card.name, ...(card.image ? { image: card.image } : {}), ...(card.backImage ? { backImage: card.backImage } : {}) }
 }
@@ -252,7 +262,7 @@ function destination(table: PlayTable, actor: Seat, card: LiveCard, zone: PlayZo
 // or sorcery), library order, cards taken from the library and cards put into it.
 function logMove(table: PlayTable, actor: Seat, card: LiveCard, from: PlayZone, zone: PlayZone, bottom: boolean, fromTop: boolean) {
   const dest = destination(table, actor, card, zone, bottom)
-  const named = card.faceDown ? 'a face-down card' : cardPart(card)
+  const named = namedInLog(card)
   if (from === 'look') {
     const entry = latestLook(table, actor)
     if (!entry?.look || zone === 'look') return
@@ -726,10 +736,9 @@ function tidyReveals(table: PlayTable) {
     if (table.cards.get(id)?.zone !== 'hand') delete table.marks![id]
   }
   if (!table.reveals?.length) return
-  const playing = (key: string) => table.players.some(player => player.key === key && !player.conceded)
   table.reveals = table.reveals.flatMap((reveal) => {
     const cards = reveal.cards.filter(id => inHandOf(table, id, reveal.by))
-    return cards.length && playing(reveal.by) && playing(reveal.to) ? [{ ...reveal, cards }] : []
+    return cards.length && stillInGame(table, reveal.by) && stillInGame(table, reveal.to) ? [{ ...reveal, cards }] : []
   })
 }
 
@@ -1117,9 +1126,8 @@ export function openEndStep(table: PlayTable, actorKey: string, online: Set<stri
 export function updateEndStep(table: PlayTable, online: Set<string>, now = Date.now()): 'asking' | 'holding' | 'over' | undefined {
   const step = table.endStep
   if (!step) return undefined
-  const playing = (key: string) => table.players.some(player => player.key === key && !player.conceded)
-  step.responding = step.responding.filter(playing)
-  const open = step.asked.filter(key => !step.answered.includes(key) && playing(key) && online.has(key))
+  step.responding = step.responding.filter(key => stillInGame(table, key))
+  const open = step.asked.filter(key => !step.answered.includes(key) && stillInGame(table, key) && online.has(key))
   if (step.open && open.length && now < step.endsAt) return 'asking'
   step.open = false
   return step.responding.length ? 'holding' : 'over'
@@ -1139,10 +1147,9 @@ export function finishEndStep(table: PlayTable) {
 // player it attacked, or either player is out of the game.
 function pruneAttacks(table: PlayTable) {
   if (!table.attacks) return
-  const playing = (key: string) => table.players.some(player => player.key === key && !player.conceded)
   for (const [id, target] of Object.entries(table.attacks)) {
     const card = table.cards.get(id)
-    if (!card || card.zone !== 'battlefield' || card.controller === target || !playing(target) || !playing(card.controller)) delete table.attacks[id]
+    if (!card || card.zone !== 'battlefield' || card.controller === target || !stillInGame(table, target) || !stillInGame(table, card.controller)) delete table.attacks[id]
   }
   if (!Object.keys(table.attacks).length) table.attacks = undefined
 }
@@ -1440,7 +1447,7 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
         table.cards.set(entry.id, entry)
       }
       const where = to === stack.length - 1 ? ' to the top of the stack' : to === 0 ? ' to the bottom of the stack' : to > from ? ' up the stack' : ' down the stack'
-      addLog(table, seat, ['moved ', card.faceDown ? 'a face-down card' : cardPart(card), where])
+      addLog(table, seat, ['moved ', namedInLog(card), where])
       return true
     }
     case 'discardRandom': {
@@ -1561,7 +1568,7 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
     case 'attack': {
       const target = table.players.find(player => player.key === action.target)
       if (!target || target.key === seat.key || target.conceded || !Array.isArray(action.ids)) return false
-      const attacks = table.attacks ??= {}
+      const attacks = table.attacks ?? {}
       const fresh = action.ids.slice(0, MAX_BATCH).flatMap((id) => {
         const card = typeof id === 'string' ? table.cards.get(id) : undefined
         if (!card || card.zone !== 'battlefield' || card.controller !== seat.key || card.ability || attacks[card.id] === target.key) return []
@@ -1569,9 +1576,10 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
         return [card]
       })
       if (!fresh.length) return false
+      table.attacks = attacks
       // A Vehicle among them: THE RACE (handed out at once, server/utils/immediateUnlocks).
       if (fresh.some(isVehicle)) noteTableUnlock(table, 'anakin', seat)
-      addLog(table, seat, [`attacks ${shown(target.name)} with `, ...joinParts(fresh.map(card => [card.faceDown ? 'a face-down card' : cardPart(card)]))])
+      addLog(table, seat, [`attacks ${shown(target.name)} with `, ...joinParts(fresh.map(card => [namedInLog(card)]))])
       return true
     }
     // Takes your creatures out of combat: those given, or all of them.
@@ -1737,7 +1745,7 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
   }
   if (action.type === 'pt' && card.zone === 'battlefield' && typeof action.power === 'string' && typeof action.toughness === 'string') {
     // A face-down card keeps its name out of the log.
-    const named = card.faceDown ? 'a face-down card' : cardPart(card)
+    const named = namedInLog(card)
     const power = action.power.trim().toUpperCase()
     const toughness = action.toughness.trim().toUpperCase()
     if (!power && !toughness) {

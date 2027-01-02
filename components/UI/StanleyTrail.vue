@@ -1,5 +1,5 @@
 <template>
-  <!-- THE STANLEY PARABLE (composables/useStanley): a yellow line through the cards of the player's own
+  <!-- THE STANLEY PARABLE (composables/unlocks/useStanley): a yellow line through the cards of the player's own
        cardpool, from the ringed card to the starred one. Drawn over the page, it takes no clicks. -->
   <svg v-if="points.length" class="stanley-trail" aria-hidden="true">
     <polyline v-if="done.length > 1" class="stanley-trail__done" :points="line(done)" />
@@ -12,7 +12,7 @@
 </template>
 
 <script setup lang="ts">
-import { stanleyFollowed, stanleyStrayed, stanleyTrail } from '~/composables/useStanley'
+import { stanleyFollowed, stanleyStrayed, stanleyTrail } from '~/composables/unlocks/useStanley'
 import { trailPath, type TrailTile } from '~/utils/stanley'
 
 type Point = { x: number, y: number }

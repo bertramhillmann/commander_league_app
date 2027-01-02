@@ -767,7 +767,7 @@ export function clearAllOfBox<T extends { id: string, x: number, y: number }>(sp
 // What an area's name does to the power of a creature lying in it: "+1/+1", "+2/0" or "-1/-1"
 // change it (a sign on either half makes it a change), "1/1 cowards" sets its base power.
 // Several in one name all count; of several base values the last one wins.
-export function areaPowerEffect(text: string): { base?: number, delta: number } {
+function areaPowerEffect(text: string): { base?: number, delta: number } {
   let base: number | undefined
   let delta = 0
   for (const [, powerSign = '', power = '', toughnessSign = ''] of text.replace(/−/g, '-').matchAll(/(?<![\w/])([+-]?)(\d{1,3})\s*\/\s*([+-]?)\d{1,3}(?![\w/])/g)) {

@@ -1,12 +1,12 @@
 <template>
-  <!-- THE QUIET PLACE (composables/useQuiet): it was let in. -->
+  <!-- THE QUIET PLACE (composables/unlocks/useQuiet): it was let in. -->
   <Transition name="quiet-dark">
     <div v-if="quietDark" class="quiet-dark" aria-hidden="true" />
   </Transition>
 </template>
 
 <script setup lang="ts">
-import { quietDark } from '~/composables/useQuiet'
+import { quietDark } from '~/composables/unlocks/useQuiet'
 </script>
 
 <style lang="scss" scoped>

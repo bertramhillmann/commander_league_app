@@ -2,7 +2,7 @@ import { unlockOffers } from './unlockOffers'
 
 /**
  * THE GREAT DISTORTION (unlock 'kozilek'): 1 app load in 100 asks here (GET, notes the offer); then
- * letters go missing (composables/useKozilek) and "kozilek" typed into the black box claims it (POST),
+ * letters go missing (composables/unlocks/useKozilek) and "kozilek" typed into the black box claims it (POST),
  * within an hour.
  */
 const offers = unlockOffers('kozilek')

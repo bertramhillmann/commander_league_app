@@ -98,7 +98,7 @@ import {
 
 // Readable without signing in, like the rules (middleware/auth.global.ts).
 definePageMeta({ public: true })
-// Now and then a riddle as a missive: RIDDLES IN THE DARK (composables/useRiddle).
+// Now and then a riddle as a missive: RIDDLES IN THE DARK (composables/unlocks/useRiddle).
 useRiddle()
 useHead({ title: `Bannliste & Game Changer · LCL ${BANNED_LIST.season}` })
 

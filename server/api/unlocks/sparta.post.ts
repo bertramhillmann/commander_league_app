@@ -1,6 +1,6 @@
 import { Unlock } from '../../models/Unlock'
 import { noStore, requirePlayerSession } from '../../utils/playerAuth'
-import { ensureUnlockDocument, grantUnlock, unlockPlayerOf } from '../../utils/unlocks'
+import { ensureUnlockDocument, grantUnlock, isStateKey, unlockPlayerOf } from '../../utils/unlocks'
 
 /** Cards scanned in total, over every save. */
 const SPARTA_CARDS = 300
@@ -21,7 +21,7 @@ export default defineEventHandler(async (event) => {
   const body = await readBody<{ count?: unknown }>(event).catch(() => null)
   const count = Math.min(MAX_PER_SAVE, Math.max(0, Math.floor(Number(body?.count) || 0)))
   const playerKey = session.userKey
-  if (settled || !count || !playerKey || /[.$]/.test(playerKey)) return { ok: true, unlocked: false }
+  if (settled || !count || !isStateKey(playerKey)) return { ok: true, unlocked: false }
   await ensureUnlockDocument('sparta')
   const path = `state.scanned.${playerKey}`
   const current = await Unlock.findOneAndUpdate({ key: 'sparta', ownerKey: null }, { $inc: { [path]: count } }, { new: true }).select(path).lean()

@@ -365,7 +365,7 @@ import {
   type CardpoolSortKey,
   type CardpoolTypeFilter,
 } from '~/utils/cardpool'
-import { isUnlockFound } from '~/composables/useUnlocks'
+import { isUnlockFound } from '~/composables/unlocks/useUnlocks'
 
 const props = withDefaults(defineProps<{
   query: string

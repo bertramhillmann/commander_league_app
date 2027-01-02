@@ -1,5 +1,5 @@
 import knockSound from '~/assets/audio/knock.mp3'
-import { isUnlockFound } from '~/composables/useUnlocks'
+import { isUnlockFound } from '~/composables/unlocks/useUnlocks'
 import { BABADOOK_CHANCE, BABADOOK_FIELDS, BABADOOK_IGNORE_MS, BABADOOK_VERSES, oneLine } from '~/utils/babadook'
 
 /**

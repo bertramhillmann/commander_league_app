@@ -123,12 +123,12 @@
 import { buildLeagueSeasonRanges, hasActiveSeasons } from '~/utils/leagueSettings'
 import { initialSetWindowOpen, type InitialSetSummary } from '~/utils/cardSourceOptions'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
-import { isUnlockFound } from '~/composables/useUnlocks'
+import { isUnlockFound } from '~/composables/unlocks/useUnlocks'
 
 const { standings, games } = useLeagueState()
 const { settings } = useLeagueSettings()
 const { user, isAdmin } = useAuth()
-// ↑ ↑ ↓ ↓ ← → ← → B A within a minute: THE KONAMI CODE (composables/useKonami).
+// ↑ ↑ ↓ ↓ ← → ← → B A within a minute: THE KONAMI CODE (composables/unlocks/useKonami).
 useKonami()
 const { displayName } = usePlayerNames()
 const { openCardImport, completed } = useCardImport()

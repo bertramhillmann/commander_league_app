@@ -17,7 +17,7 @@
 
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { deadpoolTerminal } from '~/composables/useDeadpool'
+import { deadpoolTerminal } from '~/composables/unlocks/useDeadpool'
 import { endDeadpool } from '~/composables/useChat'
 import { TERMINAL_LINES } from '~/utils/deadpool'
 

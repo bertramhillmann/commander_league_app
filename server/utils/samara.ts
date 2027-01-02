@@ -1,10 +1,10 @@
 import { Unlock } from '../models/Unlock'
 import { onlinePlayers, type OnlinePlayer } from './onlinePlayers'
-import { ensureUnlockDocument, grantUnlock } from './unlocks'
+import { ensureUnlockDocument, grantUnlock, isStateKey } from './unlocks'
 import { leagueTimeOf } from '~/utils/timeZone'
 
 /**
- * YOU ARE DEAD ('samara'). The browser plays it (composables/useSamara, components/UI/SamaraCurse);
+ * YOU ARE DEAD ('samara'). The browser plays it (composables/unlocks/useSamara, components/UI/SamaraCurse);
  * every step is asked here, and only the last one hands out the unlock.
  * 1. `tape`: on a page change, 1 in 100 (rolled by the browser), late at night (`NIGHT_FROM` to
  *    `NIGHT_TO`, German time) with at least `OTHERS_ONLINE` other players online: one of them,
@@ -34,7 +34,6 @@ const offers = new Map<string, number>()
 // Once someone owns it, nothing more to do.
 let settled = false
 
-const safeKey = (key: string) => Boolean(key) && !/[.$]/.test(key)
 const curseFilter = (key: string, stage?: CurseStage) => ({
   key: 'samara', ownerKey: null,
   ...(stage ? { [`state.curses.${key}.stage`]: stage } : { [`state.curses.${key}`]: { $exists: false } }),
@@ -54,7 +53,7 @@ async function curseOf(key: string): Promise<{ owned: boolean, curse: Curse | nu
 
 /** What the browser shows on entering the app. `dueInMs` counts down to the second tape. */
 export async function curseStatus(key: string, now = Date.now()) {
-  if (settled || !safeKey(key)) return { stage: null }
+  if (settled || !isStateKey(key)) return { stage: null }
   const { owned, curse } = await curseOf(key)
   if (owned) {
     settled = true
@@ -66,7 +65,7 @@ export async function curseStatus(key: string, now = Date.now()) {
 
 /** Step 1: whether a tape arrives now, and from whom. */
 export async function offerTape(player: OnlinePlayer, now = Date.now()): Promise<{ from: string } | null> {
-  if (settled || !safeKey(player.key) || !isNightNow(now)) return null
+  if (settled || !isStateKey(player.key) || !isNightNow(now)) return null
   const others = onlinePlayers().filter(other => other.key !== player.key)
   if (others.length < OTHERS_ONLINE) return null
   const { owned, curse } = await curseOf(player.key)
@@ -78,7 +77,7 @@ export async function offerTape(player: OnlinePlayer, now = Date.now()): Promise
 
 /** Steps 2 to 4: the next stage, only from the stage before it. True if it moved on. */
 export async function advanceCurse(key: string, step: 'watch' | 'answer' | 'finale', now = Date.now()) {
-  if (settled || !safeKey(key)) return false
+  if (settled || !isStateKey(key)) return false
   await ensureUnlockDocument('samara')
   if (step === 'watch') {
     const offered = offers.get(key)
@@ -100,7 +99,7 @@ async function setCurse(key: string, from: CurseStage | undefined, next: Curse) 
 
 /** Step 5: the second tape is over. */
 export async function claimCurse(player: { name: string, nameKey: string }) {
-  if (settled || !safeKey(player.nameKey)) return false
+  if (settled || !isStateKey(player.nameKey)) return false
   const unlocked = await grantUnlock('samara', player, { [`state.curses.${player.nameKey}.stage`]: 'finale' })
   if (unlocked) settled = true
   return unlocked

@@ -6,7 +6,7 @@ let settled = false
 
 /**
  * THE KONAMI CODE ('konami'): ↑ ↑ ↓ ↓ ← → ← → B A typed on the dashboard within a minute
- * (composables/useKonami). Only the browser sees the keys, so the server can only grant.
+ * (composables/unlocks/useKonami). Only the browser sees the keys, so the server can only grant.
  */
 export default defineEventHandler(async (event) => {
   noStore(event)

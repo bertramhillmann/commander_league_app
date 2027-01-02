@@ -120,9 +120,7 @@ function noteTitle(event: PointerEvent) {
     :class="{
       'table-card--tapped': card.tapped,
       'table-card--tapped-left': card.tapped && tapLeft,
-      'table-card--back': card.faceDown,
       'table-card--sleeved': Boolean(sleeve),
-      'table-card--plate': !card.faceDown && !face,
       'table-card--commander': card.commander,
       'table-card--turned': turned,
       'table-card--pt': Boolean(card.pt),

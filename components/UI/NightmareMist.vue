@@ -1,6 +1,6 @@
 <template>
   <Teleport to="body">
-    <!-- NIGHTMARE WEAVER (composables/useNightmare): black mist over everything for MIST_MS, clicks held. -->
+    <!-- NIGHTMARE WEAVER (composables/unlocks/useNightmare): black mist over everything for MIST_MS, clicks held. -->
     <div class="nightmare-mist" aria-hidden="true" @pointerdown.prevent.stop @click.prevent.stop>
       <span
         v-for="(wisp, index) in wisps"

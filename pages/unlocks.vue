@@ -62,7 +62,7 @@ import { FINDABLE_IDS, unlockNumber, type FoundUnlock } from '~/utils/unlocks'
 import { LEAGUE_TIME_ZONE } from '~/utils/timeZone'
 import { formatPlayerName } from '~/utils/playerNames'
 import { iconUrl } from '~/composables/usePlayerIcons'
-import { loadUnlockTexts, unlockHow, unlockLabel } from '~/composables/useUnlockTexts'
+import { loadUnlockTexts, unlockHow, unlockLabel } from '~/composables/unlocks/useUnlockTexts'
 
 useHead({ title: 'Unlocks' })
 // Titles and subtitles as edited on /admin/unlocks.

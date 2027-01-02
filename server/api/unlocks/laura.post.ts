@@ -1,13 +1,13 @@
 import { Unlock } from '../../models/Unlock'
 import { noStore, requirePlayerSession } from '../../utils/playerAuth'
-import { ensureUnlockDocument, grantUnlock, unlockPlayerOf } from '../../utils/unlocks'
+import { ensureUnlockDocument, grantUnlock, isStateKey, unlockPlayerOf } from '../../utils/unlocks'
 import { isSubPage, SUB_PAGES } from '~/utils/subPages'
 
 // Once it was handed out (here or before this process started), nothing more to do.
 let settled = false
 
 /**
- * SUB PAGE RAIDER: a page the player opened (composables/useSubPageRaider). The pages each
+ * SUB PAGE RAIDER: a page the player opened (composables/unlocks/useSubPageRaider). The pages each
  * player has seen are kept on the unlock itself (state.visits.<nameKey>) until someone has
  * seen them all.
  */
@@ -17,7 +17,7 @@ export default defineEventHandler(async (event) => {
   const body = await readBody<{ page?: unknown }>(event).catch(() => null)
   if (!isSubPage(body?.page)) throw createError({ statusCode: 400, statusMessage: 'Not a page of the app.' })
   const playerKey = session.userKey
-  if (settled || !playerKey || /[.$]/.test(playerKey)) return { ok: true, unlocked: false }
+  if (settled || !isStateKey(playerKey)) return { ok: true, unlocked: false }
   await ensureUnlockDocument('laura')
   const path = `state.visits.${playerKey}`
   const added = await Unlock.updateOne({ key: 'laura', ownerKey: null }, { $addToSet: { [path]: body.page } })

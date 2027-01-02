@@ -1,10 +1,10 @@
 import { Unlock } from '../../models/Unlock'
 import { noStore, requirePlayerSession } from '../../utils/playerAuth'
-import { ensureUnlockDocument, grantUnlock, unlockPlayerOf } from '../../utils/unlocks'
+import { ensureUnlockDocument, grantUnlock, isStateKey, unlockPlayerOf } from '../../utils/unlocks'
 import { leagueTimeOf } from '~/utils/timeZone'
 
 /**
- * THE MISSING PLAYER ('herobrine'), two steps (composables/useHerobrine, components/players/PlayerCarousel):
+ * THE MISSING PLAYER ('herobrine'), two steps (composables/unlocks/useHerobrine, components/players/PlayerCarousel):
  * - `vanish`: the extra card in /players' carousel (1 in 50 there, at night) was clicked, and the
  *   tab closes. Only between `NIGHT_FROM` and `NIGHT_TO`, German time. Kept on the unlock's
  *   document, `state.vanished.<nameKey>` = then.
@@ -22,7 +22,7 @@ export default defineEventHandler(async (event) => {
   const body = await readBody<{ step?: unknown }>(event).catch(() => null)
   const key = session.userKey
   if (body?.step !== 'vanish' && body?.step !== 'return') throw createError({ statusCode: 400, statusMessage: 'Unknown step.' })
-  if (settled || !key || /[.$]/.test(key)) return { ok: false }
+  if (settled || !isStateKey(key)) return { ok: false }
   const path = `state.vanished.${key}`
   const now = Date.now()
 

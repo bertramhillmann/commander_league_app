@@ -57,7 +57,7 @@
 <script setup lang="ts">
 import { FINDABLE_IDS, unlockNumber, type UnlockId } from '~/utils/unlocks'
 import { iconUrl, ownPortraitOf } from '~/composables/usePlayerIcons'
-import { loadUnlockTexts, unlockLabel } from '~/composables/useUnlockTexts'
+import { loadUnlockTexts, unlockLabel } from '~/composables/unlocks/useUnlockTexts'
 
 const props = defineProps<{ loginName: string }>()
 

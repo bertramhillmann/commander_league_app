@@ -1,5 +1,6 @@
 import { noteTableUnlock, type TableUnlockNote } from './tableUnlocks'
 import { isBasicLandCard, type TableCard } from '~/utils/play'
+import { hasCreatureType } from '~/utils/typeLine'
 import type { UnlockId } from '~/utils/unlocks'
 
 /**
@@ -58,10 +59,12 @@ const NONCREATURE_TOKENS = new Set([
 export type BoardCard = Pick<TableCard, 'owner' | 'controller' | 'zone' | 'token' | 'ability' | 'typeLine' | 'name' | 'faceDown' | 'transformed' | 'set' | 'commander' | 'colorIdentity' | 'foil' | 'manaCost' | 'power' | 'toughness' | 'pt' | 'counters'>
 type BoardSeat = { key: string, name: string, life: number, library: readonly unknown[], conceded?: boolean }
 
-function shownFace(card: BoardCard) {
+function shownFace(card: Pick<BoardCard, 'typeLine' | 'transformed'>) {
   const faces = card.typeLine!.split(' // ')
   return (card.transformed ? faces[1] : undefined) ?? faces[0]!
 }
+/** The type line of the face a card shows: '' face down or without one. */
+export const shownTypeLine = (card: Pick<BoardCard, 'typeLine' | 'transformed' | 'faceDown'>) => (card.faceDown || !card.typeLine ? '' : shownFace(card))
 const tokenName = (card: BoardCard) => card.name?.trim().toLowerCase() ?? ''
 
 export function isCreature(card: BoardCard) {
@@ -91,8 +94,7 @@ export const isElk = (card: BoardCard) => isCreatureOfType(card, 'Elk')
 /** A Unicorn creature (tokens too; a name-only token named Unicorn): SCHMENDRICK, THE WIZARD, for its controller. */
 export const isUnicorn = (card: BoardCard) => isCreatureOfType(card, 'Unicorn')
 /** WELCOME TO THE FAMILY: a commander card whose front face is a Vampire creature, wherever it is. */
-export const isVampireCommanderCard = (card: BoardCard) => Boolean(card.commander) && !card.token && Boolean(card.typeLine)
-  && /\bCreature\b/i.test(card.typeLine!.split(' // ')[0]!) && /\bVampire\b/i.test(card.typeLine!.split(' // ')[0]!.split(/\s+[—-]\s+/)[1] ?? '')
+const isVampireCommanderCard = (card: BoardCard) => Boolean(card.commander) && !card.token && hasCreatureType(card.typeLine ?? '', ['Vampire'])
 
 /** SOVEREIGN OF THE SEAS: a Kraken, a Leviathan and a Serpent, three different creatures (tokens too; name-only tokens by name). */
 export const SEA_TYPES = ['Kraken', 'Leviathan', 'Serpent'] as const
@@ -155,18 +157,14 @@ const WHOLE_NUMBER = /^[+-]?\d+$/
  * table, else the printed one (a face-down card is a 2/2; a back face's is not known), plus its
  * +1/+1 counters and minus its -1/-1 counters. "*" and X count as unknown.
  */
-export function creaturePower(card: BoardCard) {
-  if (!isCreature(card)) return null
-  const base = card.pt?.power ?? (card.faceDown ? '2' : card.transformed ? undefined : card.power)
-  if (!base || !WHOLE_NUMBER.test(base.trim())) return null
-  const counter = (name: string) => (card.counters ?? []).filter(entry => entry.name === name).reduce((sum, entry) => sum + entry.value, 0)
-  return Number(base.trim()) + counter('+1/+1') - counter('-1/-1')
-}
+export const creaturePower = (card: BoardCard) => creatureStat(card, 'power')
 
 /** A creature's toughness, as creaturePower: the base set at the table, else the printed one (`TableCard.toughness`), with counters. */
-export function creatureToughness(card: BoardCard) {
+export const creatureToughness = (card: BoardCard) => creatureStat(card, 'toughness')
+
+function creatureStat(card: BoardCard, stat: 'power' | 'toughness') {
   if (!isCreature(card)) return null
-  const base = card.pt?.toughness ?? (card.faceDown ? '2' : card.transformed ? undefined : card.toughness)
+  const base = card.pt?.[stat] ?? (card.faceDown ? '2' : card.transformed ? undefined : card[stat])
   if (!base || !WHOLE_NUMBER.test(base.trim())) return null
   const counter = (name: string) => (card.counters ?? []).filter(entry => entry.name === name).reduce((sum, entry) => sum + entry.value, 0)
   return Number(base.trim()) + counter('+1/+1') - counter('-1/-1')

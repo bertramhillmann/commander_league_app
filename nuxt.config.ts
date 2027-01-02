@@ -37,6 +37,11 @@ export default defineNuxtConfig({
 
   css: ['~/assets/styles/main.scss'],
 
+  // The unlocks' own composables live in composables/unlocks (auto-imported like the top level).
+  imports: {
+    dirs: ['composables/unlocks'],
+  },
+
   hooks: {
     // Nuxt would have every page prefetch all pictures the app's entry refers to (portraits,
     // rank badges), about 1 MB. They load where they are shown instead.

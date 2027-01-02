@@ -14,7 +14,7 @@ import {
  * (utils/unlocks: label, how, missive) and of the test checklist (server/utils/unlockTestNotes), kept
  * in UnlockText. Read through here wherever a text is shown: the missive when an unlock is granted
  * (server/utils/unlocks grantUnlock), the titles and subtitles in the browser (GET /api/unlock-texts,
- * composables/useUnlockTexts). Cached in memory, renewed on every save.
+ * composables/unlocks/useUnlockTexts). Cached in memory, renewed on every save.
  */
 
 let cache: Map<UnlockId, IUnlockText> | undefined

@@ -38,7 +38,7 @@ export function noteUnlockFound(unlock: UnlockId, name?: string) {
   }
 }
 
-/** THE FORGOTTEN KING (composables/useForgottenKing): who the app has forgotten now (realtime `king.changed`). */
+/** THE FORGOTTEN KING (composables/unlocks/useForgottenKing): who the app has forgotten now (realtime `king.changed`). */
 export function noteForgottenKing(name: string | null) {
   status.value = { ...status.value, forgottenKing: name }
 }

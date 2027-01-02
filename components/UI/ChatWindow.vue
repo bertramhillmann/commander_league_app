@@ -21,7 +21,7 @@
         <PlayersPlayerPortrait v-else :name="name" :size="34" :muted="presence === 'offline'" alt="" />
       </span>
       <div class="chat__who">
-        <!-- LET THE RIGHT ONE IN (composables/useVlad): his name leads to his profile, like a player's would. -->
+        <!-- LET THE RIGHT ONE IN (composables/unlocks/useVlad): his name leads to his profile, like a player's would. -->
         <NuxtLink v-if="key === VLAD.key && vladHere" :to="VLAD_PATH" class="chat__name chat__name--link">{{ shownName }}</NuxtLink>
         <strong v-else class="chat__name" :class="{ 'chat__pull': pullable }" :title="pullTitle" @pointerdown="pull">{{ shownName }}</strong>
         <small v-if="channel" class="chat__presence">{{ channel.about.value }}</small>
@@ -88,14 +88,12 @@ import { splitCardReferences } from '~/utils/cardpool'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { FBLTHP } from '~/utils/fblthp'
 import { TOM } from '~/utils/tom'
-import { SAMARA } from '~/utils/samara'
-import { DEADPOOL } from '~/utils/deadpool'
 import { NARRATOR } from '~/utils/stanley'
 import { INVITE_VLAD, VLAD, VLAD_PATH } from '~/utils/vlad'
-import { letVladIn, vladHere } from '~/composables/useVlad'
+import { letVladIn, vladHere } from '~/composables/unlocks/useVlad'
 import { withQuickTradeCard, startsQuickTrade } from '~/utils/quickTrade'
-import { isChannelKey, laughWithFblthp, type ChannelMessage, type StoredChatMessage } from '~/composables/useChat'
-import { isUnlockFound } from '~/composables/useUnlocks'
+import { isAlwaysOnlinePartner, isChannelKey, laughWithFblthp, type ChannelMessage, type StoredChatMessage } from '~/composables/useChat'
+import { isUnlockFound } from '~/composables/unlocks/useUnlocks'
 
 // place: the name its dragged position is remembered under: the play table keeps one of its own.
 // chatKey (and chatName, as the tab had it): the one chat this window shows, not the chat window's.
@@ -143,7 +141,7 @@ const shownName = computed(() => channel.value?.name ?? displayName(name.value))
 const { tom } = useUnlocks()
 // Fblthp is always there; Tom while he waits for the player tonight, or as their friend.
 const presence = computed(() => {
-  if (key.value === FBLTHP.key || key.value === SAMARA.key || key.value === DEADPOOL.key || key.value === NARRATOR.key || key.value === VLAD.key) return 'online'
+  if (isAlwaysOnlinePartner(key.value)) return 'online'
   if (key.value === TOM.key) return tom.value ? 'online' : 'offline'
   return presenceOf(name.value)
 })
@@ -218,7 +216,7 @@ function run(text: string) {
     if (!isUnlockFound('theoden')) void $fetch('/api/unlocks/theoden', { method: 'POST' }).catch(() => undefined)
     return true
   }
-  // LET THE RIGHT ONE IN (composables/useVlad): no command of the app, only his way in. In any chat while he is there.
+  // LET THE RIGHT ONE IN (composables/unlocks/useVlad): no command of the app, only his way in. In any chat while he is there.
   if (vladHere.value && INVITE_VLAD.test(text)) {
     draft.value = ''
     letVladIn()

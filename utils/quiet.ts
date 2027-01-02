@@ -1,5 +1,5 @@
 /**
- * THE QUIET PLACE (unlock 'quiet', composables/useQuiet): what "the other player" writes, seemingly,
+ * THE QUIET PLACE (unlock 'quiet', composables/unlocks/useQuiet): what "the other player" writes, seemingly,
  * in this browser only. Each line waits `after` ms before the next; `yellow` stands out.
  */
 

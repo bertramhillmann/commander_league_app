@@ -1,4 +1,4 @@
-import { isUnlockFound } from '~/composables/useUnlocks'
+import { isUnlockFound } from '~/composables/unlocks/useUnlocks'
 import { DISTORTED_LETTERS, DISTORTION_GRACE, KOZILEK_CHANCE } from '~/utils/kozilek'
 
 /**

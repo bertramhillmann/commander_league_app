@@ -33,7 +33,6 @@
         class="notice"
         :class="[`notice--${tone(item)}`, {
           'notice--link': MISSIVE_PAGES[item.type] || item.type === 'unlock.riddle',
-          'notice--riddle': item.type === 'unlock.riddle',
           'notice--clippy': item.unlock === 'clippy',
           'notice--unlock': isRelic(item),
           'notice--first': index === 0,

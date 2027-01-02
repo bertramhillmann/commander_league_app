@@ -5,9 +5,8 @@ import type { UnlockId } from '~/utils/unlocks'
 /**
  * For unlocks the browser shows by chance (a roll) and the player then claims (a click): showing
  * asks `offer` first, which notes when; `claim` grants only within `ms` of that offer. Offers live
- * in memory. Used by THE FORGOTTEN GOD, THE IMPOSTER, THE FOURTH WALL, LLANOWAR ELVES, HORNET QUEEN,
- * NIGHTMARE WEAVER, THE STANLEY PARABLE. `minMs`: a claim sooner than that after the offer is refused
- * (the offer stays).
+ * in memory (grep `unlockOffers(` for the unlocks using it). `minMs`: a claim sooner than that after
+ * the offer is refused (the offer stays).
  */
 export function unlockOffers(unlock: UnlockId, ms = 60 * 60_000, minMs = 0) {
   const offers = new Map<string, number>()
@@ -21,6 +20,10 @@ export function unlockOffers(unlock: UnlockId, ms = 60 * 60_000, minMs = 0) {
       }
       offers.set(player.nameKey, now)
       return true
+    },
+    /** Drops this player's offer: this time there is nothing to find. */
+    forget(player: { nameKey: string }) {
+      offers.delete(player.nameKey)
     },
     /** Grants it, if this player's offer is recent. */
     async claim(player: { name: string, nameKey: string }, now = Date.now()) {

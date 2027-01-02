@@ -6,16 +6,16 @@ import { adminTaskKey, type AdminTask } from '~/utils/adminTasks'
 import type { ChatNote } from '~/utils/chatNotes'
 import { FBLTHP, FBLTHP_LOL, fblthpGreeting, fblthpLaugh, fblthpReply } from '~/utils/fblthp'
 import { TOM, TOM_DECLINED, TOM_GONE, TOM_REQUEST_LINES, TOM_THANKS, tomGreeting, tomReply } from '~/utils/tom'
-import { befriendTom, isUnlockFound, tomState } from '~/composables/useUnlocks'
+import { befriendTom, isUnlockFound, tomState } from '~/composables/unlocks/useUnlocks'
 import { SAMARA, TAPE_TEXT } from '~/utils/samara'
 import { COW_LEVEL_WORDS } from '~/utils/cowLevel'
 import { enterCowLevel } from '~/composables/useReadyPod'
 import { DEADPOOL, DEADPOOL_APP, DEADPOOL_CHANCE, DEADPOOL_DONE, DEADPOOL_HELLO, deadpoolCommentary } from '~/utils/deadpool'
-import { deadpoolTerminal } from '~/composables/useDeadpool'
+import { deadpoolTerminal } from '~/composables/unlocks/useDeadpool'
 import { NARRATOR } from '~/utils/stanley'
 import { VLAD } from '~/utils/vlad'
-import { vladHeard } from '~/composables/useVlad'
-import { quietHeard, quietPartnerKey } from '~/composables/useQuiet'
+import { vladHeard } from '~/composables/unlocks/useVlad'
+import { quietHeard, quietPartnerKey } from '~/composables/unlocks/useQuiet'
 
 /**
  * Chats with other players. The server only passes messages on (server/utils/chat): what was
@@ -127,7 +127,10 @@ const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).sli
 
 /** Who is no player but writes in the browser: Fblthp (utils/fblthp), Tom (utils/tom), Samara (utils/samara), Deadpool, the Narrator (utils/stanley) and Vlad (utils/vlad). */
 type Partner = { key: string, name: string }
-const isPartner = (key: string) => key === FBLTHP.key || key === TOM.key || key === SAMARA.key || key === DEADPOOL.key || key === NARRATOR.key || key === VLAD.key
+/** Those of them who are always there, shown online (Tom only while he waits or as a friend). */
+const ALWAYS_ONLINE = new Set([FBLTHP.key, SAMARA.key, DEADPOOL.key, NARRATOR.key, VLAD.key])
+export const isAlwaysOnlinePartner = (key: string) => ALWAYS_ONLINE.has(key)
+const isPartner = (key: string) => key === TOM.key || ALWAYS_ONLINE.has(key)
 
 /** Writes a message of such a partner's into their chat. A greeting takes the place of one nobody answered. */
 function partnerSays(partner: Partner, text: string, greeting = false, extra: Partial<StoredChatMessage> = {}) {
@@ -184,7 +187,7 @@ export const tomSays = (text: string, greeting = false) => partnerSays(TOM, text
 export const samaraSays = (text: string) => partnerSays(SAMARA, text)
 
 /**
- * YOU ARE DEAD (composables/useSamara): the tape, seemingly sent by `fromName` (internal name), who
+ * YOU ARE DEAD (composables/unlocks/useSamara): the tape, seemingly sent by `fromName` (internal name), who
  * is online. Only this browser has it, nothing goes to the server or to them. Opens their chat
  * and pings like a message that arrived.
  */
@@ -222,31 +225,34 @@ export function endDeadpool() {
 }
 
 /**
- * THE STANLEY PARABLE (composables/useStanley): a line of the Narrator's (utils/stanley). His chat
+ * THE STANLEY PARABLE (composables/unlocks/useStanley): a line of the Narrator's (utils/stanley). His chat
  * opens with it and comes to the front, also after the player closed the window.
  */
 export function narratorSays(text: string) {
   if (!owner) return
   partnerSays(NARRATOR, text)
-  addTab(NARRATOR.key, NARRATOR.name)
-  activate(NARRATOR.key)
+  bringPartnerChat(NARRATOR)
+}
+
+/** A partner's chat comes to the front, the window open. */
+function bringPartnerChat(partner: Partner) {
+  addTab(partner.key, partner.name)
+  activate(partner.key)
   chat.open.value = true
 }
 
-/** The Narrator is gone: his chat closes and what he said is forgotten. */
-export function endNarrator() {
+/** The Narrator (utils/stanley) or Vlad (utils/vlad) is gone: their chat closes and what they wrote is forgotten. */
+export function endPartnerChat(partner: Partner) {
   if (!owner) return
-  closeChatWith(NARRATOR.key)
-  if (chat.conversations.value[NARRATOR.key]?.length) update(NARRATOR.key, () => [])
+  closeChatWith(partner.key)
+  if (chat.conversations.value[partner.key]?.length) update(partner.key, () => [])
 }
 
-/** LET THE RIGHT ONE IN (composables/useVlad): Vlad's chat opens, empty. */
+/** LET THE RIGHT ONE IN (composables/unlocks/useVlad): Vlad's chat opens, empty. */
 export function openVladChat() {
   if (!owner) return
   update(VLAD.key, () => [])
-  addTab(VLAD.key, VLAD.name)
-  activate(VLAD.key)
-  chat.open.value = true
+  bringPartnerChat(VLAD)
   playPingSound()
 }
 
@@ -254,20 +260,11 @@ export function openVladChat() {
 export function vladSays(text: string, door?: true) {
   if (!owner) return
   partnerSays(VLAD, text, false, door ? { door } : {})
-  addTab(VLAD.key, VLAD.name)
-  activate(VLAD.key)
-  chat.open.value = true
-}
-
-/** Vlad is gone: his chat closes and what he wrote is forgotten. */
-export function endVladChat() {
-  if (!owner) return
-  closeChatWith(VLAD.key)
-  if (chat.conversations.value[VLAD.key]?.length) update(VLAD.key, () => [])
+  bringPartnerChat(VLAD)
 }
 
 /**
- * THE QUIET PLACE (composables/useQuiet): a line seemingly from `fromName` (internal name), in this
+ * THE QUIET PLACE (composables/unlocks/useQuiet): a line seemingly from `fromName` (internal name), in this
  * browser only (`ghost`: dropped at the next app load, `dropGhostMessages`). Arrives like a message
  * of theirs; `toFront` opens their chat and shows it.
  */
@@ -685,13 +682,13 @@ export function useChat() {
     }
     // Nobody answers the Narrator (the chat window has no field for him).
     if (to === NARRATOR.key) return true
-    // THE QUIET PLACE (composables/useQuiet): the answer it waited for never reaches the real player.
+    // THE QUIET PLACE (composables/unlocks/useQuiet): the answer it waited for never reaches the real player.
     if (quietPartnerKey.value && to === quietPartnerKey.value) {
       update(to, list => [...list, { ...message, ghost: true }])
       quietHeard()
       return true
     }
-    // Vlad answers something that fits anything (composables/useVlad).
+    // Vlad answers something that fits anything (composables/unlocks/useVlad).
     if (to === VLAD.key) {
       update(to, list => [...list, message])
       vladHeard()

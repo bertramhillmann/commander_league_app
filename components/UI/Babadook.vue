@@ -1,5 +1,5 @@
 <template>
-  <!-- WHY CAN'T YOU BE NORMAL?! (composables/useBabadook): he stands at the bottom of the screen. Don't click him. -->
+  <!-- WHY CAN'T YOU BE NORMAL?! (composables/unlocks/useBabadook): he stands at the bottom of the screen. Don't click him. -->
   <Transition name="babadook">
     <img
       v-if="babadookPhase === 'here'"
@@ -15,7 +15,7 @@
 
 <script setup lang="ts">
 import babadookImage from '~/assets/img/player_icons/babadook.png'
-import { babadookPhase, babadookSpot, clickedBabadook } from '~/composables/useBabadook'
+import { babadookPhase, babadookSpot, clickedBabadook } from '~/composables/unlocks/useBabadook'
 </script>
 
 <style lang="scss" scoped>

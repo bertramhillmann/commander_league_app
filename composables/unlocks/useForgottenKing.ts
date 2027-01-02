@@ -1,6 +1,6 @@
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { formatPlayerName } from '~/utils/playerNames'
-import { forgottenKingName, isUnlockFound } from '~/composables/useUnlocks'
+import { forgottenKingName, isUnlockFound } from '~/composables/unlocks/useUnlocks'
 
 /**
  * THE FORGOTTEN KING (unlock 'king', server/utils/forgottenKing): while the server has forgotten a

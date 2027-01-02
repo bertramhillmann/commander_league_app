@@ -1,7 +1,7 @@
 import { Player } from '../../models/Player'
 import { Unlock } from '../../models/Unlock'
 import { noStore, requirePlayerSession } from '../../utils/playerAuth'
-import { ensureUnlockDocument, grantUnlock, unlockPlayerOf } from '../../utils/unlocks'
+import { ensureUnlockDocument, grantUnlock, isStateKey, unlockPlayerOf } from '../../utils/unlocks'
 
 // Once it was handed out (here or before this process started), nothing more to do.
 let settled = false
@@ -9,7 +9,7 @@ let settled = false
 const SAME_VISIT_MS = 60_000
 
 /**
- * THE EYE UPON YOU: a profile (pages/players/[playerId], composables/useSauron) the player opened.
+ * THE EYE UPON YOU: a profile (pages/players/[playerId], composables/unlocks/useSauron) the player opened.
  * The profiles each player has opened are kept on the unlock itself (state.viewed.<nameKey>),
  * across visits, until someone has opened every other league member's (dormant players left out,
  * as for ALWAYS WATCHING; a member who joins later has to be opened too).
@@ -20,7 +20,7 @@ export default defineEventHandler(async (event) => {
   const body = await readBody<{ player?: unknown }>(event).catch(() => null)
   const viewed = typeof body?.player === 'string' ? body.player.trim().slice(0, 100) : ''
   const playerKey = session.userKey
-  if (settled || !playerKey || !viewed || viewed === playerKey || /[.$]/.test(playerKey)) return { ok: true, unlocked: false }
+  if (settled || !playerKey || !viewed || viewed === playerKey || !isStateKey(playerKey)) return { ok: true, unlocked: false }
   await ensureUnlockDocument('spotted')
   const members = await Player.find({ dormant: { $ne: true } }).select('nameKey').lean()
   const others = members.map(member => member.nameKey).filter((key): key is string => Boolean(key) && key !== playerKey)

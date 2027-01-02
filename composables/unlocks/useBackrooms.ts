@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import { isUnlockFound } from '~/composables/useUnlocks'
+import { isUnlockFound } from '~/composables/unlocks/useUnlocks'
 import { MISSIVE_PAGES } from '~/utils/missives'
 
 /**

@@ -784,8 +784,8 @@
 </template>
 
 <script setup lang="ts">
-import { rollForgottenKing } from '~/composables/useForgottenKing'
-import { letVladIn, outwitVlad, vladHere } from '~/composables/useVlad'
+import { rollForgottenKing } from '~/composables/unlocks/useForgottenKing'
+import { letVladIn, outwitVlad, vladHere } from '~/composables/unlocks/useVlad'
 import { VLAD, VLAD_COMMANDER_NAMES, VLAD_COMMANDERS, VLAD_ESTATE, VLAD_HENRIKA, VLAD_RATING, VLAD_THIRST, vladCardpool, vladImage, vladPurchases, vladRecords, vladState } from '~/utils/vlad'
 import { cardNameKey } from '~/utils/cardpool'
 import { RATING_FACTOR_COLORS } from '~/utils/ratingFactorColors'
@@ -826,7 +826,7 @@ const leagueSettings = computed(() => getResolvedLeagueSettings())
 const { settings: reactiveLeagueSettings } = useLeagueSettings()
 const leagueSeasons = computed(() => buildLeagueSeasonRanges(reactiveLeagueSettings.value.seasons))
 const playerId = computed(() => route.params.playerId as string)
-// Every other player's profile in one session (unlock ALWAYS WATCHING, composables/useSauron).
+// Every other player's profile in one session (unlock ALWAYS WATCHING, composables/unlocks/useSauron).
 useSauron(() => playerId.value)
 // The internal name from the URL: the key for every request on this page.
 const displayPlayerName = computed(() => formatPlayerName(playerId.value))
@@ -860,7 +860,7 @@ const isOwnProfile = computed(() =>
 )
 const canEditCommanderSlots = computed(() => isOwnProfile.value || isAdmin.value)
 
-// THE FORGOTTEN KING (composables/useForgottenKing): opening your own profile, 1 in 100, the app
+// THE FORGOTTEN KING (composables/unlocks/useForgottenKing): opening your own profile, 1 in 100, the app
 // forgets you. Once per profile visit; the server decides (league games, nobody else forgotten).
 let kingRolled = false
 watch(isOwnProfile, (own) => {
@@ -869,7 +869,7 @@ watch(isOwnProfile, (own) => {
   rollForgottenKing()
 }, { immediate: true })
 
-// LET THE RIGHT ONE IN (composables/useVlad): while Vlad writes, /players/Vlad is his made-up profile
+// LET THE RIGHT ONE IN (composables/unlocks/useVlad): while Vlad writes, /players/Vlad is his made-up profile
 // (utils/vlad): never in the league, only on this page. Gone with him.
 const VLAD_FAKE = { state: vladState(), records: vladRecords(), cardpool: vladCardpool(), purchases: vladPurchases() }
 const vladProfile = computed(() => vladHere.value && normalizeDeckIdentityKey(playerId.value) === VLAD.key)

@@ -4,7 +4,7 @@ import { searchUnlocks } from '../../utils/cardSearch'
 
 /**
  * LAVA AXE and THE IDIOT SANDWICH (server/utils/cardSearch): a search typed into a cardpool's text
- * search (composables/useCardSearchUnlocks). Only the browser sees it, so the server checks the words
+ * search (composables/unlocks/useCardSearchUnlocks). Only the browser sees it, so the server checks the words
  * and can only grant; one search brings at most one of them (rule 3).
  */
 export default defineEventHandler(async (event) => {

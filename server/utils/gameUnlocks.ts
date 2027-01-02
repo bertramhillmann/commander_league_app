@@ -10,6 +10,7 @@ import type { UnlockId } from '~/utils/unlocks'
 import { buildPlayerColorCoverage, commanderColorKey } from '~/utils/commanderColors'
 import { buildLeagueSeasonRanges, getResolvedLeagueSettings, hasActiveSeasons } from '~/utils/leagueSettings'
 import { leagueDayOf } from '~/utils/timeZone'
+import { hasCreatureType } from '~/utils/typeLine'
 
 /**
  * Every unlock a game can bring is handed out here, once the game is recorded, and only then
@@ -98,11 +99,6 @@ const soleWinner = <T extends { placement: number }>(players: readonly T[]) => {
 /** The single cards a league commander stands for: "Atraxa (2)" is Atraxa, partners are both. */
 const commanderCards = (commander: string) => splitCommanderNames(commanderIdentityName(commander))
 /** Whether a type line's front face is a creature of one of the creature types asked for. */
-export const hasCreatureType = (typeLine: string, types: readonly string[]) => {
-  const [front = ''] = typeLine.split(' // ')
-  const subtypes = front.split(/\s+[—-]\s+/)[1] ?? ''
-  return /\bCreature\b/i.test(front) && types.some(type => new RegExp(`\\b${type}\\b`, 'i').test(subtypes))
-}
 
 export const RULES = {
   GIMLI_PLAYERS: 4,
@@ -153,11 +149,24 @@ export const RULES = {
 
 type Rule = (context: GameContext) => Array<{ name: string }>
 
+type PlayStats = NonNullable<RawPlayer['playStats']>
+type TallyField = { [K in keyof PlayStats]-?: NonNullable<PlayStats[K]> extends number ? K : never }[keyof PlayStats]
+
+/** This player's entry in a saved game. */
+const entryOf = (game: RawGame, name: string) => game.players?.find(entry => key(entry.name) === key(name))
+
 /** One saved table count of this player, summed over the league's games. */
-function leagueTally(rawHistory: readonly RawGame[], name: string, field: 'swampsTapped' | 'tokensDeleted' | 'turnsTaken' | 'searches') {
+function leagueTally(rawHistory: readonly RawGame[], name: string, field: TallyField) {
   let total = 0
-  for (const past of rawHistory) total += past.players?.find(entry => key(entry.name) === key(name))?.playStats?.[field] ?? 0
+  for (const past of rawHistory) total += entryOf(past, name)?.playStats?.[field] ?? 0
   return total
+}
+
+/** The sole winner of this game, if `won` holds for them. */
+function soleWinnerIf(raw: RawGame, won: (winner: RawPlayer, players: RawPlayer[]) => unknown) {
+  const players = raw.players ?? []
+  const winner = soleWinner(players)
+  return winner && won(winner, players) ? [winner] : []
 }
 
 /** Who qualifies with this game, per unlock. Each returns players of this game. */
@@ -219,14 +228,7 @@ export const GAME_RULES: Partial<Record<UnlockId, Rule>> = {
 
   // POT OF GREED: 1000 cards drawn from the library over the player's league table games, this one
   // included (the per-game `cardsDrawn`: opening hands and mulligans not counted).
-  greed: ({ raw, rawHistory }) => (raw.players ?? []).filter((player) => {
-    let drawn = 0
-    for (const past of rawHistory) {
-      const own = past.players?.find(entry => key(entry.name) === key(player.name))
-      drawn += own?.playStats?.cardsDrawn ?? 0
-    }
-    return drawn >= RULES.GREED_DRAWN
-  }),
+  greed: ({ raw, rawHistory }) => (raw.players ?? []).filter(player => leagueTally(rawHistory, player.name, 'cardsDrawn') >= RULES.GREED_DRAWN),
 
   // FOR THE HORDE!: a player whose commanders' color identity includes red eliminated one whose
   // includes blue (`eliminatedBy`; partners count together). Several such players in one game:
@@ -336,46 +338,29 @@ export const GAME_RULES: Partial<Record<UnlockId, Rule>> = {
   }),
 
   // Homer: a sole table win, none of the winner's commanders ever on the battlefield (zoneMs null: tracked only partly).
-  homer: ({ raw }) => {
-    const winner = soleWinner(raw.players ?? [])
-    const commanders = winner?.playStats?.commanders ?? []
-    return winner && commanders.length && commanders.every(commander => commander.zoneMs != null && (commander.zoneMs.battlefield ?? 0) === 0) ? [winner] : []
-  },
+  homer: ({ raw }) => soleWinnerIf(raw, (winner) => {
+    const commanders = winner.playStats?.commanders ?? []
+    return commanders.length && commanders.every(commander => commander.zoneMs != null && (commander.zoneMs.battlefield ?? 0) === 0)
+  }),
 
   // THIS IS FINE: a sole table win after being down to 1 life or below.
-  thisisfine: ({ raw }) => {
-    const winner = soleWinner(raw.players ?? [])
-    const lowest = winner?.playStats?.lowestLife
-    return winner && typeof lowest === 'number' && lowest <= 1 ? [winner] : []
-  },
+  thisisfine: ({ raw }) => soleWinnerIf(raw, (winner) => {
+    const lowest = winner.playStats?.lowestLife
+    return typeof lowest === 'number' && lowest <= 1
+  }),
 
   // WHAT COULD POSSIBLY GO WRONG?: a sole table win after 3 mulligans or more (`mulligans`, the opening hands
   // the winner threw back before keeping; a restart starts over). Games entered by hand have none.
-  tibalt: ({ raw }) => {
-    const winner = soleWinner(raw.players ?? [])
-    const mulligans = winner?.playStats?.mulligans
-    return winner && typeof mulligans === 'number' && mulligans >= RULES.TIBALT_MULLIGANS ? [winner] : []
-  },
+  tibalt: ({ raw }) => soleWinnerIf(raw, winner => (winner.playStats?.mulligans ?? 0) >= RULES.TIBALT_MULLIGANS),
 
   // A WIZARD IS NEVER LATE: a sole table win, the commander first on the battlefield in the winner's 11th turn or later.
-  gandalf: ({ raw }) => {
-    const winner = soleWinner(raw.players ?? [])
-    const turn = winner?.playStats?.commanderTurn
-    return winner && typeof turn === 'number' && turn >= RULES.WIZARD_TURN ? [winner] : []
-  },
+  gandalf: ({ raw }) => soleWinnerIf(raw, winner => (winner.playStats?.commanderTurn ?? 0) >= RULES.WIZARD_TURN),
 
   // JACE BELEREN: 42 cards drawn from the library in this table game (opening hands and mulligans not counted; null: tracked only partly).
   jace: ({ raw }) => (raw.players ?? []).filter(player => (player.playStats?.cardsDrawn ?? 0) >= RULES.JACE_DRAWN),
 
   // NISSA REVANE: 111 lands tapped over the league's table games, this one included.
-  nissa: ({ raw, rawHistory }) => (raw.players ?? []).filter((player) => {
-    let tapped = 0
-    for (const past of rawHistory) {
-      const own = past.players?.find(entry => key(entry.name) === key(player.name))
-      tapped += own?.playStats?.landsTapped ?? 0
-    }
-    return tapped >= RULES.NISSA_TAPPED
-  }),
+  nissa: ({ raw, rawHistory }) => (raw.players ?? []).filter(player => leagueTally(rawHistory, player.name, 'landsTapped') >= RULES.NISSA_TAPPED),
 
   // DARK RITUAL: 400 basic Swamps tapped over the league's table games, this one included.
   darkritual: ({ raw, rawHistory }) => (raw.players ?? []).filter(player => leagueTally(rawHistory, player.name, 'swampsTapped') >= RULES.RITUAL_SWAMPS),
@@ -394,11 +379,11 @@ export const GAME_RULES: Partial<Record<UnlockId, Rule>> = {
   phage: ({ raw }) => (raw.players ?? []).filter(player => player.playStats?.lifeLockedFirst === 1
     && (player.playStats.lifeLost ?? 0) >= RULES.UNTOUCHABLE_LOST),
 
-  // MAZE OF ITH: 500 turns taken (`turnsTaken`, turns ended) over the league's table games, this one included.
   // OPPOSITION AGENT: 41 library searches (`searches`, fetching a basic land included) over the league's table games,
   // this one included. Read live by server/utils/tallyUnlocks; this is the fallback at recording.
   opposition: ({ raw, rawHistory }) => (raw.players ?? []).filter(player => leagueTally(rawHistory, player.name, 'searches') >= RULES.OPPOSITION_SEARCHES),
 
+  // MAZE OF ITH: 500 turns taken (`turnsTaken`, turns ended) over the league's table games, this one included.
   maze: ({ raw, rawHistory }) => (raw.players ?? []).filter(player => leagueTally(rawHistory, player.name, 'turnsTaken') >= RULES.MAZE_TURNS),
 
   // A NEW POWER IS RISING: three ranks or more up within one league day (worked out in awardRecordedGame: `risingPlayers`).
@@ -406,50 +391,29 @@ export const GAME_RULES: Partial<Record<UnlockId, Rule>> = {
 
   // THE NEVERENDING STORY: a sole table win in a game that reached its 20th round (`playStats.turns`: the
   // table's round, raised each time play passes the first seat again; games entered by hand have none).
-  fuchur: ({ raw }) => {
-    const winner = soleWinner(raw.players ?? [])
-    return winner && (raw.playStats?.turns ?? 0) >= RULES.NEVERENDING_ROUNDS ? [winner] : []
-  },
+  fuchur: ({ raw }) => soleWinnerIf(raw, () => (raw.playStats?.turns ?? 0) >= RULES.NEVERENDING_ROUNDS),
 
   // NO SECRET INGREDIENT: a sole table win without a rare or mythic of the winner's, or under their control, ever
   // on the stack or the battlefield (`raresPlayed` 0; games saved before it was counted have none).
-  panda: ({ raw }) => {
-    const winner = soleWinner(raw.players ?? [])
-    return winner && winner.playStats?.raresPlayed === 0 ? [winner] : []
-  },
+  panda: ({ raw }) => soleWinnerIf(raw, winner => winner.playStats?.raresPlayed === 0),
 
   // NOW WE SHALL HAVE PEACE: a sole win of a four-player table game by a player who attacked the other three in
   // three of their turns in a row, one each turn (`peaceMarch`, server/utils/napoleon).
-  napoleon: ({ raw }) => {
-    const players = raw.players ?? []
-    const winner = soleWinner(players)
-    return winner && players.length === 4 && winner.playStats?.peaceMarch === 1 ? [winner] : []
-  },
+  napoleon: ({ raw }) => soleWinnerIf(raw, (winner, players) => players.length === 4 && winner.playStats?.peaceMarch === 1),
 
   // PEACE WAS NEVER AN OPTION: a sole win of a four-player table game that ended in the turn in which the winner
   // attacked all three others (`warMarch`, server/utils/napoleon).
-  goose: ({ raw }) => {
-    const players = raw.players ?? []
-    const winner = soleWinner(players)
-    return winner && players.length === 4 && winner.playStats?.warMarch === 1 ? [winner] : []
-  },
+  goose: ({ raw }) => soleWinnerIf(raw, (winner, players) => players.length === 4 && winner.playStats?.warMarch === 1),
 
   // SALTY AS FUCK: the sole winner's own comment on the game says "ez" ("gg ez" too; any case, as a word).
   // Comments are saved with the game: written when finishing at the table, or with a game entered by hand.
-  tergrid: ({ raw }) => {
-    const winner = soleWinner(raw.players ?? [])
-    return winner && (raw.comments ?? []).some(comment => key(comment.author ?? '') === key(winner.name) && SALTY.test(comment.text ?? '')) ? [winner] : []
-  },
+  tergrid: ({ raw }) => soleWinnerIf(raw, winner => (raw.comments ?? []).some(comment => key(comment.author ?? '') === key(winner.name) && SALTY.test(comment.text ?? ''))),
 
   // SKULLCLAMP: 444 creature tokens removed from the battlefield (deleted or moved off it) over the league's table games, this one included.
   skullclamp: ({ raw, rawHistory }) => (raw.players ?? []).filter(player => leagueTally(rawHistory, player.name, 'tokensDeleted') >= RULES.CLAMP_TOKENS),
 
   // GIDEON JURA: a sole table win after losing more than 60 life over the game (life gained back does not undo it; commander damage counts).
-  gideon: ({ raw }) => {
-    const winner = soleWinner(raw.players ?? [])
-    const lost = winner?.playStats?.lifeLost
-    return winner && typeof lost === 'number' && lost > RULES.GIDEON_LOST ? [winner] : []
-  },
+  gideon: ({ raw }) => soleWinnerIf(raw, winner => (winner.playStats?.lifeLost ?? 0) > RULES.GIDEON_LOST),
 
   // AJANI GOLDMANE: more than 100 life gained in this table game, won or not.
   ajani: ({ raw }) => (raw.players ?? []).filter(player => (player.playStats?.lifeGained ?? 0) > RULES.AJANI_GAINED),
@@ -482,7 +446,7 @@ export const GAME_RULES: Partial<Record<UnlockId, Rule>> = {
     const playing = new Set((player.playStats?.commanders ?? []).map(commander => key(commander.name ?? '')).filter(Boolean))
     const dealt = new Map<string, number>()
     for (const past of rawHistory) {
-      const own = past.players?.find(entry => key(entry.name) === key(player.name))
+      const own = entryOf(past, player.name)
       for (const commander of own?.playStats?.commanders ?? []) {
         const name = key(commander.name ?? '')
         if (playing.has(name)) dealt.set(name, (dealt.get(name) ?? 0) + (commander.damageDealt ?? 0))
@@ -524,7 +488,7 @@ export const GAME_RULES: Partial<Record<UnlockId, Rule>> = {
     if (!others.size || !commander) return false
     const victims = new Set<string>()
     for (const past of rawHistory) {
-      const killer = past.players?.find(entry => key(entry.name) === key(player.name))
+      const killer = entryOf(past, player.name)
       if (!killer || key(killer.commander ?? '') !== commander) continue
       for (const entry of past.players ?? []) {
         if (entry.eliminatedBy && key(entry.eliminatedBy) === key(player.name)) victims.add(key(entry.name))
@@ -537,35 +501,14 @@ export const GAME_RULES: Partial<Record<UnlockId, Rule>> = {
   krenko: ({ raw }) => (raw.players ?? []).filter(player => (player.playStats?.tokensCreated ?? 0) >= RULES.KRENKO_TOKENS),
 
   // THE IMMORTAL: the player's commanders (any of them) went back to the command zone 101 times over the league's table games, this one included.
-  squee: ({ raw, rawHistory }) => (raw.players ?? []).filter((player) => {
-    let returns = 0
-    for (const past of rawHistory) {
-      const own = past.players?.find(entry => key(entry.name) === key(player.name))
-      returns += own?.playStats?.commanderReturns ?? 0
-    }
-    return returns >= RULES.SQUEE_RETURNS
-  }),
+  squee: ({ raw, rawHistory }) => (raw.players ?? []).filter(player => leagueTally(rawHistory, player.name, 'commanderReturns') >= RULES.SQUEE_RETURNS),
 
   // LORD OF TERROR: 666 of the player's own cards put into their graveyard over the league's table games, this one included.
-  diablo: ({ raw, rawHistory }) => (raw.players ?? []).filter((player) => {
-    let cards = 0
-    for (const past of rawHistory) {
-      const own = past.players?.find(entry => key(entry.name) === key(player.name))
-      cards += own?.playStats?.graveyardCards ?? 0
-    }
-    return cards >= RULES.DIABLO_CARDS
-  }),
+  diablo: ({ raw, rawHistory }) => (raw.players ?? []).filter(player => leagueTally(rawHistory, player.name, 'graveyardCards') >= RULES.DIABLO_CARDS),
 
   // THE DARK WANDERER: the player's cards dragged across their own battlefield, in pixels on their
   // own screen, over their league table games up to this one (server/utils/wanderer).
-  wanderer: ({ raw, rawHistory }) => (raw.players ?? []).filter((player) => {
-    let px = 0
-    for (const past of rawHistory) {
-      const own = past.players?.find(entry => key(entry.name) === key(player.name))
-      px += own?.playStats?.fieldDragPx ?? 0
-    }
-    return px >= RULES.WANDERER_PIXELS
-  }),
+  wanderer: ({ raw, rawHistory }) => (raw.players ?? []).filter(player => leagueTally(rawHistory, player.name, 'fieldDragPx') >= RULES.WANDERER_PIXELS),
 
   // BLOOMBURROW: the sole winner's commander (one of them, with partners) is a Raccoon, Rat, Otter,
   // Mouse, Bird, Bat or Frog creature: the front face's creature types, as the card catalog has them.
@@ -627,7 +570,7 @@ export const GAME_RULES: Partial<Record<UnlockId, Rule>> = {
   broken: ({ raw, rawHistory }) => (raw.players ?? []).filter((player) => {
     let times = 0
     for (const past of rawHistory) {
-      const by = past.players?.find(entry => key(entry.name) === key(player.name))?.eliminatedBy
+      const by = entryOf(past, player.name)?.eliminatedBy
       if (by && key(by) !== key(player.name)) times++
     }
     return times >= RULES.BROKEN_ELIMINATIONS

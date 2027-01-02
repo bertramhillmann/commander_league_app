@@ -306,7 +306,7 @@ const props = withDefaults(defineProps<{
   adminRawGame?: GameDocument | null
   allPlayerOptions?: string[]
   allCommanderOptions?: string[]
-  /** NIGHTMARE WEAVER (composables/useNightmare): Ashiok's picture instead of the winning commander's art. */
+  /** NIGHTMARE WEAVER (composables/unlocks/useNightmare): Ashiok's picture instead of the winning commander's art. */
   nightmare?: boolean
 }>(), {
   highlightPlayer: null,

@@ -216,7 +216,7 @@ function openGameSidebar(gameId: string, event: MouseEvent) {
   selectedGameId.value = gameId
 }
 
-// NIGHTMARE WEAVER (composables/useNightmare): at night, now and then one game shows Ashiok as its
+// NIGHTMARE WEAVER (composables/unlocks/useNightmare): at night, now and then one game shows Ashiok as its
 // winner; clicking it brings the mist instead of the game.
 const { nightmareGameId, misting, rollNightmare, enterNightmare } = useNightmare()
 

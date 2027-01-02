@@ -77,7 +77,7 @@ function firstWithPartners(trades: readonly TradeSides[], gave: (trade: TradeSid
 
 /** OUR cards: who first received cards from TRADE_PARTNERS players. Trades in the order they closed. */
 export function firstCardCollector(trades: readonly TradeSides[]) {
-  return firstWithPartners(trades, (trade, side) => (side === 'owner' ? trade.requestedCards : trade.offeredCards)?.length ? true : false, 'receiver')
+  return firstWithPartners(trades, (trade, side) => Boolean((side === 'owner' ? trade.requestedCards : trade.offeredCards)?.length), 'receiver')
 }
 
 /** Exactly one L-Point (they carry three decimals). */

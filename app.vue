@@ -18,21 +18,21 @@
       <UICardpoolShortcut />
       <!-- Alt over an unlocked player icon: how it was found. -->
       <UIUnlockLore />
-      <!-- A tape, a phone call, and seven days (unlock YOU ARE DEAD, composables/useSamara). -->
+      <!-- A tape, a phone call, and seven days (unlock YOU ARE DEAD, composables/unlocks/useSamara). -->
       <UISamaraCurse v-if="user" />
       <!-- Deadpool unlocks himself (unlock THE FOURTH WALL, utils/deadpool). -->
       <UIDeadpoolTerminal v-if="user" />
       <!-- One hornet, then four, then more (unlock HORNET QUEEN, server/utils/hornet). -->
       <UIHornetSwarm v-if="user" />
-      <!-- The Narrator's yellow line through the cardpool (unlock THE STANLEY PARABLE, composables/useStanley). -->
+      <!-- The Narrator's yellow line through the cardpool (unlock THE STANLEY PARABLE, composables/unlocks/useStanley). -->
       <UIStanleyTrail v-if="user" />
-      <!-- Blood, once Vlad was let in (unlock LET THE RIGHT ONE IN, composables/useVlad). -->
+      <!-- Blood, once Vlad was let in (unlock LET THE RIGHT ONE IN, composables/unlocks/useVlad). -->
       <UIVladBlood v-if="user" />
-      <!-- Letters of KOZILEK go missing (unlock THE GREAT DISTORTION, composables/useKozilek). -->
+      <!-- Letters of KOZILEK go missing (unlock THE GREAT DISTORTION, composables/unlocks/useKozilek). -->
       <UIKozilekDistortion v-if="user" />
-      <!-- His verses in the text fields, and then him (unlock WHY CAN'T YOU BE NORMAL?!, composables/useBabadook). -->
+      <!-- His verses in the text fields, and then him (unlock WHY CAN'T YOU BE NORMAL?!, composables/unlocks/useBabadook). -->
       <UIBabadook v-if="user" />
-      <!-- The screen goes black once it was answered (unlock THE QUIET PLACE, composables/useQuiet). -->
+      <!-- The screen goes black once it was answered (unlock THE QUIET PLACE, composables/unlocks/useQuiet). -->
       <UIQuietDark v-if="user" />
     </ClientOnly>
 
@@ -94,14 +94,11 @@ useQuiet()
 // no bars, footer or chat, signed in or not.
 const standalone = computed(() => route.meta.standalone === true)
 
-function usesLeagueShell(path: string) {
-  return !standalone.value && !path.startsWith('/admin') && path !== '/login' && !path.startsWith('/play/table/')
-}
 
 const { locked: starterLocked } = useStarterStatus()
 const showStarterBar = computed(() => !standalone.value && Boolean(user.value) && starterLocked.value && isOpenWhileStarting(route.path))
 const showPublicBar = computed(() => !standalone.value && !user.value && route.meta.public === true)
-const showTopMenu = computed(() => usesLeagueShell(route.path) && !showStarterBar.value && !showPublicBar.value)
+const showTopMenu = computed(() => usesLeagueShell(route) && !showStarterBar.value && !showPublicBar.value)
 // League data is computed in the browser, so protected pages start behind this
 // overlay. It is part of the server render too, which avoids a flash of empty pages
 // and keeps server and client markup identical during hydration.
@@ -113,7 +110,7 @@ const showBootOverlay = computed(() =>
 )
 
 // On the server this only loads the league settings (see useLeagueState().init).
-if (import.meta.server && usesLeagueShell(route.path)) {
+if (import.meta.server && usesLeagueShell(route)) {
   await init()
 }
 
@@ -124,9 +121,9 @@ if (import.meta.client) {
   onMounted(startPushNotifications)
   watch(
     () => route.path,
-    (path) => {
+    () => {
       // Signed out on a public page: no league to compute.
-      if (usesLeagueShell(path) && !showPublicBar.value) void init()
+      if (usesLeagueShell(route) && !showPublicBar.value) void init()
     },
     { immediate: true },
   )

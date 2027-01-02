@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { attackDamage, type TableArea, type TableCard, type TablePlayer } from '~/utils/play'
+import { cardPercentIn } from '~/utils/playSpot'
 
 const { displayName } = usePlayerNames()
 
@@ -18,7 +19,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ attack: [target: string], cancel: [] }>()
 
-type Arrow = { id: string, target: string, you: boolean, x1: number, y1: number, x2: number, y2: number, bx: number, by: number, damage: number | null }
+type Arrow = { id: string, you: boolean, x1: number, y1: number, x2: number, y2: number, bx: number, by: number, damage: number | null }
 type Total = { target: string, name: string, you: boolean, x: number, y: number, damage: number, unknown: boolean }
 type Aim = { id: string, x1: number, y1: number, x2: number, y2: number }
 type Layout = { width: number, height: number, r: number, arrows: Arrow[], totals: Total[], aims: Aim[], aimBox?: { x: number, y: number, w: number, h: number } }
@@ -75,15 +76,13 @@ function measure() {
   const r = 15 * clamp(1 / scale, 0.8, 2.2)
   const cardsById = new Map(props.cards.map(card => [card.id, card]))
 
-  // A card's size on its battlefield in percent, as the seat measures it, for the areas it lies in.
-  const sizes = new Map<string, { w: number, h: number } | undefined>()
-  const sizeOn = (key: string) => {
-    if (!sizes.has(key)) {
-      const area = areaOf(key)
-      const probe = area?.querySelector<HTMLElement>('.seat__probe')
-      sizes.set(key, area?.offsetWidth && area.offsetHeight && probe ? { w: probe.offsetWidth / area.offsetWidth * 100, h: probe.offsetHeight / area.offsetHeight * 100 } : undefined)
-    }
-    return sizes.get(key)
+  // Per controller: their areas, and a card's size on their battlefield in percent as the seat
+  // measures it, for the areas a card lies in.
+  const fields = new Map<string, { areas: TableArea[], size: ReturnType<typeof cardPercentIn> }>()
+  const fieldOf = (key: string) => {
+    let field = fields.get(key)
+    if (!field) fields.set(key, field = { areas: props.areas.filter(area => area.owner === key), size: cardPercentIn(areaOf(key)) })
+    return field
   }
 
   const groups = new Map<string, { field: Box, across: boolean, items: Array<{ id: string, card: Box, x: number, y: number, damage: number | null }> }>()
@@ -106,7 +105,7 @@ function measure() {
       id, card: box,
       x: group.across ? clamp(box.cx, field.left + r * 2, field.right - r * 2) : edgeX,
       y: group.across ? edgeY : clamp(box.cy, field.top + r * 2, field.bottom - r * 2),
-      damage: attackDamage(card, props.areas.filter(area => area.owner === card.controller), sizeOn(card.controller)),
+      damage: attackDamage(card, fieldOf(card.controller).areas, fieldOf(card.controller).size),
     })
   }
 
@@ -132,7 +131,7 @@ function measure() {
       // The arrow stops short of the number at its tip.
       const stop = numbersHidden.value ? 0 : r + 3
       arrows.push({
-        id: item.id, target, you: mine,
+        id: item.id, you: mine,
         x1: round(start.x), y1: round(start.y),
         x2: round(item.x - dx / length * stop), y2: round(item.y - dy / length * stop),
         bx: round(item.x), by: round(item.y), damage: item.damage,
@@ -245,9 +244,9 @@ function totalTitle(total: Total) {
 
 <template>
   <svg
-    ref="root" class="attack-layer" :class="{ 'attack-layer--aiming': aiming?.length }"
+    ref="root" class="attack-layer"
     :viewBox="layout ? `0 0 ${layout.width} ${layout.height}` : undefined"
-    :style="{ '--r': `${layout?.r ?? 15}px` }" aria-hidden="true"
+    aria-hidden="true"
   >
     <defs>
       <marker id="attack-head" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse">

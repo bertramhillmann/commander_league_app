@@ -10,7 +10,7 @@ import type { FeaturedPlayerSignal } from '~/utils/featuredPlayer'
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { winRatePercent } from '~/utils/winRate'
 import { iconUrl } from '~/composables/usePlayerIcons'
-import { rollHerobrine, vanishWithHerobrine } from '~/composables/useHerobrine'
+import { rollHerobrine, vanishWithHerobrine } from '~/composables/unlocks/useHerobrine'
 
 const props = defineProps<{
   /** Ordered by rank. */
@@ -51,7 +51,7 @@ const hasSignals = computed(() => props.entries.some(entry => entry.signal || en
 
 const STATUS_LABELS = { you: 'You', ...PRESENCE_LABELS }
 
-// THE MISSING PLAYER (composables/useHerobrine): now and then at night, one card more.
+// THE MISSING PLAYER (composables/unlocks/useHerobrine): now and then at night, one card more.
 const { user } = useAuth()
 const herobrineAt = ref<number | null>(null)
 const herobrineShown = computed(() => (herobrineAt.value !== null && !isUnlockFound('herobrine') ? herobrineAt.value : null))

@@ -1,5 +1,5 @@
 <template>
-  <!-- YOU ARE DEAD (composables/useSamara): the tape, a message that reads like a link. -->
+  <!-- YOU ARE DEAD (composables/unlocks/useSamara): the tape, a message that reads like a link. -->
   <button type="button" class="chat-tape" @click="watchTape">
     <svg class="chat-tape__icon" viewBox="0 0 32 20" aria-hidden="true">
       <rect x="1" y="1" width="30" height="18" rx="2" fill="#1b1916" stroke="currentColor" stroke-width="1.4" />
@@ -13,7 +13,7 @@
 </template>
 
 <script setup lang="ts">
-import { watchTape } from '~/composables/useSamara'
+import { watchTape } from '~/composables/unlocks/useSamara'
 
 defineProps<{ text: string }>()
 </script>

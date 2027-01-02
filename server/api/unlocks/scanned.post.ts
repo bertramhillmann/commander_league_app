@@ -7,6 +7,7 @@ import { noStore, requirePlayerSession } from '../../utils/playerAuth'
 import { grantFirstUnlocks, unlockPlayerOf, type UnlockCandidate } from '../../utils/unlocks'
 import { distinctPoolNames } from '../../utils/urza'
 import { cardNameKey } from '~/utils/cardpool'
+import { hasCreatureType, isLegendaryCreature } from '~/utils/typeLine'
 
 /** THE ONE RING: over this, in cents (Cardmarket's trend as Scryfall has it, the printing's non-foil price). */
 const RING_CENTS = 5000
@@ -39,21 +40,12 @@ async function ownsCard(playerNameKey: string, name: string) {
   return distinctPoolNames(pool?.cards).some(entry => cardNameKey(entry) === cardNameKey(name))
 }
 
-/** The front face is a legendary creature. */
-const isLegendaryCreature = (typeLine: string) => {
-  const [front = ''] = typeLine.split(' // ')
-  return /\bLegendary\b/i.test(front) && /\bCreature\b/i.test(front)
-}
 /** The printing was released before 2010 (unknown: no). */
 async function isMuseumPiece(printing: { id: string, set: string, name: string }) {
   const released = await findPrintingReleased(await cardCatalogDatabase(), { id: printing.id || undefined, set: printing.set, name: printing.name })
   return /^\d{4}-\d{2}-\d{2}$/.test(released) && released < MUSEUM_BEFORE
 }
-/** The front face is a Cat creature. */
-const isCatCreature = (typeLine: string) => {
-  const [front = ''] = typeLine.split(' // ')
-  return /\bCreature\b/i.test(front) && /\bCat\b/i.test(front.split(/\s+[—-]\s+/)[1] ?? '')
-}
+
 export default defineEventHandler(async (event) => {
   noStore(event)
   const session = requirePlayerSession(event)
@@ -77,7 +69,7 @@ export default defineEventHandler(async (event) => {
     ...(rarity === 'mythic' ? [{ id: 'lotus' as const, player }] : []),
     ...(isLegendaryCreature(card?.type_line ?? '') ? [{ id: 'sisay' as const, player }] : []),
     ...(owned ? [{ id: 'spiderman' as const, player }] : []),
-    ...(isCatCreature(card?.type_line ?? '') ? [{ id: 'kitten_2' as const, player }] : []),
+    ...(hasCreatureType(card?.type_line ?? '', ['Cat']) ? [{ id: 'kitten_2' as const, player }] : []),
     ...(card && await isMuseumPiece({ id, set, name }) ? [{ id: 'indy' as const, player }] : []),
   ]
   if (!candidates.length) return { ok: true, done: false }

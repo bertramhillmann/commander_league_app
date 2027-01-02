@@ -1845,7 +1845,6 @@ function fitTable() {
   camera.y = (board.room - tableLayout.value.height * camera.zoom) / 2
   fitMode.value = 'table'
 }
-const resetZoom = fitTable
 
 // The table and all portraits exactly on screen, centred, on the whole board: the HUD floats
 // over the table's foot. Measured in table pixels from the seat grid and the portraits.
@@ -4045,7 +4044,7 @@ function onKey(event: KeyboardEvent) {
   }
   else if (key === 'd') act({ type: 'draw' })
   else if (key === 'u') act({ type: 'untap' })
-  else if (key === '0') resetZoom()
+  else if (key === '0') fitTable()
   else if (key === 'c') anchorTable()
   else if (key === 'a') attackKey(event.shiftKey, card)
   else if (key === 's' && event.shiftKey) sortField()

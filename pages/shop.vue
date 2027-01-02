@@ -845,7 +845,7 @@ import { awaitsWitness } from '~/utils/loosterWitness'
 import { cardNameKey, type CardpoolResponse } from '~/utils/cardpool'
 import { formatValueCents } from '~/utils/cardValue'
 import { MIMIC_IMAGE, MIMIC_QUESTION, MIMIC_TYPE, TRAP_MS } from '~/utils/mimic'
-import { isUnlockFound } from '~/composables/useUnlocks'
+import { isUnlockFound } from '~/composables/unlocks/useUnlocks'
 
 const { displayName } = usePlayerNames()
 

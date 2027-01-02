@@ -3,6 +3,7 @@ import { resolveCatalogCards } from './cardCatalog'
 import { Unlock } from '../models/Unlock'
 import { grantFirstUnlocks, type UnlockCandidate } from './unlocks'
 import { cardNameKey } from '~/utils/cardpool'
+import { hasCreatureType, isLegendaryCreature } from '~/utils/typeLine'
 
 /**
  * MASTER ARTIFICER (unlock 'urza', utils/unlocks): the first player with more than
@@ -85,14 +86,10 @@ const hasSetOfCopies = (copies: PoolCopy[]) => {
 }
 
 /** The front face is a Dragon creature. */
-export const isDragonCreature = (typeLine: string) => {
-  const [front = ''] = typeLine.split(' // ')
-  const [types = '', subtypes = ''] = front.split(/\s+[—-]\s+/)
-  return /\bCreature\b/i.test(types) && /\bDragon\b/i.test(subtypes)
-}
+const isDragonCreature = (typeLine: string) => hasCreatureType(typeLine, ['Dragon'])
 
 /** The front face is a legendary Dragon creature. */
-export const isLegendaryDragon = (typeLine: string) => isDragonCreature(typeLine) && /\bLegendary\b/i.test((typeLine.split(' // ')[0] ?? '').split(/\s+[—-]\s+/)[0] ?? '')
+const isLegendaryDragon = (typeLine: string) => isDragonCreature(typeLine) && isLegendaryCreature(typeLine)
 
 /** Copies in a stored pool with their printing, if any (old pools hold plain names). */
 function poolCopies(cards: unknown) {
@@ -125,13 +122,13 @@ function mythicDragons(copies: PoolCopy[], rarities: ReadonlyArray<string | null
 
 type Player = { name: string, nameKey: string }
 
-/** The front face of the type line is an Artifact. */
 /**
  * THE COLLECTOR (unlock 'ouphe', utils/unlocks), checked at the same moments: the first player with
  * COLLECTOR_NAMES different cards (by name, case-insensitive; any printing, foil or not) in their cardpool.
  */
 export const COLLECTOR_NAMES = 1000
 
+/** The front face of the type line is an Artifact. */
 export const isArtifactTypeLine = (typeLine: string) => /\bArtifact\b/i.test(typeLine.split(' // ')[0] ?? '')
 
 /** Different card names (case-insensitive, by cardNameKey) in a stored pool: old pools hold plain names. */
@@ -160,7 +157,7 @@ async function checkPool(player: Player) {
   const names = distinctPoolNames(pool?.cards)
   const copies = poolCopies(pool?.cards)
   const sevenOfOne = hasSetOfCopies(copies)
-  if (names.length < MOTHER_DRAGONS && !sevenOfOne) return
+  if (names.length < MOTHER_DRAGONS && !sevenOfOne && copies.length < PLANESWALK_SETS) return
   const { cards } = await resolveCatalogCards(names.map(name => ({ name })))
   const typeLines = names.map((_, index) => (cards[index] as { type_line?: string } | null)?.type_line ?? null)
   const candidates: UnlockCandidate[] = []

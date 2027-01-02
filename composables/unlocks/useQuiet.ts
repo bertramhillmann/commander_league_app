@@ -1,8 +1,8 @@
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { formatPlayerName } from '~/utils/playerNames'
-import { isUnlockFound } from '~/composables/useUnlocks'
+import { isUnlockFound } from '~/composables/unlocks/useUnlocks'
 import { dropGhostMessages, quietSays } from '~/composables/useChat'
-import { deathAngelKey } from '~/composables/useQuietState'
+import { deathAngelKey } from '~/composables/unlocks/useQuietState'
 import { QUIET_CHANCE, QUIET_REPLIES, QUIET_SCRIPT, quietPage } from '~/utils/quiet'
 
 /**
@@ -97,7 +97,6 @@ export function useQuiet() {
   const { user } = useAuth()
   const { displayName } = usePlayerNames()
   // Where the chat window shows (app.vue, components/UI/SignedInLayer).
-  const chatShown = () => route.meta.standalone !== true && !route.path.startsWith('/play/table/') && !route.path.startsWith('/admin') && route.path !== '/login'
   let asking = false
 
   where = () => {
@@ -113,13 +112,13 @@ export function useQuiet() {
   }
 
   async function roll() {
-    if (!user.value || quietPartnerKey.value || deathAngelKey.value || asking || !chatShown() || isUnlockFound('quiet')) return
+    if (!user.value || quietPartnerKey.value || deathAngelKey.value || asking || !usesLeagueShell(route) || isUnlockFound('quiet')) return
     if (Math.random() >= QUIET_CHANCE) return
     asking = true
     const who = user.value
     const partner = await $fetch<{ partner: string | null }>('/api/unlocks/quiet').then(answer => answer.partner, () => null)
     asking = false
-    if (partner && user.value === who && !quietPartnerKey.value && chatShown()) begin(partner)
+    if (partner && user.value === who && !quietPartnerKey.value && usesLeagueShell(route)) begin(partner)
   }
 
   // Left over from before a reload: those lines were never kept.

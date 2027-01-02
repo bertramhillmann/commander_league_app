@@ -41,6 +41,24 @@ export function fieldCardPercent(tableId: string, key: string): Size | undefined
   return size?.card ? { w: size.card.w / size.w * 100, h: size.card.h / size.h * 100 } : undefined
 }
 
+/**
+ * While the game runs: every seat still in it, with the cards they control on the battlefield,
+ * the areas on their battlefield and a card's size there (fieldCardPercent). For the board
+ * checks after each action (server/utils/godo, saitama, yargle, vorinclex).
+ */
+export function* liveBattlefields(table: PlayTable) {
+  if (!table.stats || table.stats.endedAt !== undefined) return
+  for (const seat of table.players) {
+    if (seat.conceded) continue
+    yield {
+      seat,
+      cards: [...table.cards.values()].filter(card => card.zone === 'battlefield' && card.controller === seat.key),
+      areas: (table.areas ?? []).filter(area => area.owner === seat.key),
+      size: fieldCardPercent(table.id, seat.key),
+    }
+  }
+}
+
 export function forgetFieldSizes(tableId: string) {
   for (const key of sizes.keys()) if (key.startsWith(tableId + '\n')) sizes.delete(key)
 }

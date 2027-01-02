@@ -1,5 +1,5 @@
 import { iconUrl } from '~/composables/usePlayerIcons'
-import { leagueTimeOf } from '~/utils/timeZone'
+import { isNightmareHour } from '~/utils/ashiok'
 
 /**
  * NIGHTMARE WEAVER (unlock 'ashiok', utils/unlocks): between midnight and 3 am German time, 1 visit
@@ -11,7 +11,6 @@ import { leagueTimeOf } from '~/utils/timeZone'
  * gone as soon as anybody finds it.
  */
 const NIGHTMARE_CHANCE = 1 / 10
-const NIGHTMARE_UNTIL = '03:00'
 export const MIST_MS = 2000
 
 export function useNightmare() {
@@ -27,8 +26,7 @@ export function useNightmare() {
     if (rolled || import.meta.server) return
     rolled = true
     if (!useAuth().user.value || isUnlockFound('ashiok') || !gameIds.length || !iconUrl('ashiok')) return
-    const time = leagueTimeOf(Date.now())
-    if (!time || time >= NIGHTMARE_UNTIL || Math.random() >= NIGHTMARE_CHANCE) return
+    if (!isNightmareHour() || Math.random() >= NIGHTMARE_CHANCE) return
     try {
       const { free } = await $fetch<{ free: boolean }>('/api/unlocks/ashiok')
       if (free) gameId.value = gameIds[Math.floor(Math.random() * gameIds.length)] ?? null

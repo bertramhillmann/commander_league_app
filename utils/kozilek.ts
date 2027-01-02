@@ -1,5 +1,5 @@
 /**
- * THE GREAT DISTORTION (unlock 'kozilek', composables/useKozilek): letters of KOZILEK go missing from
+ * THE GREAT DISTORTION (unlock 'kozilek', composables/unlocks/useKozilek): letters of KOZILEK go missing from
  * the app, one more with every page change.
  */
 

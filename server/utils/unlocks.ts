@@ -11,6 +11,9 @@ import { isUnlockId, UNLOCK_IDS, UNLOCKS, type FoundUnlock, type UnlockId, type 
 /** A duplicate key: here, another request made the unlock's document first. */
 export const isDuplicateKey = (error: unknown) => (error as { code?: number } | null)?.code === 11000
 
+/** A player key usable as a field name in an unlock's `state` (no dots, no dollar signs). */
+export const isStateKey = (key: string | null | undefined): key is string => Boolean(key) && !/[.$]/.test(key!)
+
 let uniqueKeyChecked: Promise<void> | null = null
 
 /**
@@ -56,7 +59,7 @@ export async function unlockPlayerOf(session: { user: string, userKey: string })
   return { name: player?.name ?? session.user, nameKey: session.userKey }
 }
 
-/** Tells a player's open pages to load their unlocks again (composables/useUnlocks). */
+/** Tells a player's open pages to load their unlocks again (composables/unlocks/useUnlocks). */
 export function announceUnlocks(playerKey: string) {
   publishToPlayer(playerKey, { version: 1, type: 'unlocks.changed' })
 }
@@ -113,7 +116,7 @@ export async function grantUnlock(unlock: UnlockId, player: { name: string, name
   ).lean()
   if (!granted) return false
 
-  // Everyone connected: their pages stop offering it (composables/useUnlocks `found`).
+  // Everyone connected: their pages stop offering it (composables/unlocks/useUnlocks `found`).
   publishToAll({ version: 1, type: 'unlock.found', data: { unlock, name: player.name } })
 
   // As the editor worded it on /admin/unlocks, else the registry's (server/utils/unlockTexts).

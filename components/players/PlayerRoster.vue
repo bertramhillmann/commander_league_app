@@ -5,7 +5,7 @@
     <section v-else-if="podium.length" class="podium" aria-label="Top three players">
       <!-- Phones: the row that is swiped. Wider: no box of its own, the cards sit in the podium grid. -->
       <div ref="track" class="podium__track" @scroll.passive="focusCards">
-        <!-- THE IMPOSTER (composables/useImposter): the copy is no link, a click unmasks it. -->
+        <!-- THE IMPOSTER (composables/unlocks/useImposter): the copy is no link, a click unmasks it. -->
         <component
           :is="entry.imposter ? 'div' : NuxtLink"
           v-for="entry in shownPodium"
@@ -121,7 +121,7 @@
                 :tone="rankTone(row.player.rank)"
               />
               <span class="roster__identity">
-                <!-- The true name, even for a forgotten player (THE FORGOTTEN KING, composables/useForgottenKing). -->
+                <!-- The true name, even for a forgotten player (THE FORGOTTEN KING, composables/unlocks/useForgottenKing). -->
                 <NuxtLink class="roster__name" :to="playerRoute(row.player.name)" @click.stop="claimLead(row.player); claimForgottenKing(row.player.name, user)">{{ trueName(row.player.name) }}</NuxtLink>
                 <span v-if="row.signal" class="roster__signal" :title="row.signal.summary">{{ row.signal.title }}</span>
                 <span v-else-if="row.player.provisional" class="roster__signal roster__signal--muted">Provisional</span>
@@ -199,8 +199,8 @@ import { winRatePercent } from '~/utils/winRate'
 import { averageSeasonScore, buildLeagueSeasonRanges, hasActiveSeasons, type LeagueSeasonRange } from '~/utils/leagueSettings'
 import { formatPlayerName } from '~/utils/playerNames'
 import { NuxtLink } from '#components'
-import { claimForgottenKing } from '~/composables/useForgottenKing'
-import { IMPOSTER_GAMES, imposter, rollImposter, unmaskImposter } from '~/composables/useImposter'
+import { claimForgottenKing } from '~/composables/unlocks/useForgottenKing'
+import { IMPOSTER_GAMES, imposter, rollImposter, unmaskImposter } from '~/composables/unlocks/useImposter'
 import { iconUrl } from '~/composables/usePlayerIcons'
 
 const { displayName, trueName } = usePlayerNames()
@@ -314,7 +314,7 @@ const podium = computed(() => {
   return top.length === 3 ? [top[1], top[0], top[2]] : top
 })
 
-// ── THE IMPOSTER (composables/useImposter, server/utils/ditto) ──────────────────
+// ── THE IMPOSTER (composables/unlocks/useImposter, server/utils/ditto) ──────────────────
 // Dashboard only: in the top three, with IMPOSTER_GAMES league games, one roll per visit; the
 // copy takes the place (and the slot's rank, for the layout) of another podium card.
 const ownPodiumEntry = computed(() => ranked.value.slice(0, 3).find(entry => entry.player.name === loggedInPlayerName.value))
