@@ -25,6 +25,13 @@ export const URZA_ARTIFACTS = 100
 export const MOTHER_DRAGONS = 3
 
 /**
+ * FIND YOUR 7 DRAGONBALLS (unlock 'shenlong', utils/unlocks), checked at the same moments: the first
+ * player with SHENLONG_DRAGONS different legendary Dragon creatures (front face) in their cardpool of
+ * which a copy is a mythic rare printing (by printing as for MOTHER OF DRAGONS).
+ */
+export const SHENLONG_DRAGONS = 7
+
+/**
  * SMAUG THE TERRIBLE (unlock 'smaug', utils/unlocks), checked at the same moments: the first player
  * with SMAUG_RARES copies of rare or mythic rare printings in their cardpool (every copy counts, by
  * its own printing as for MOTHER OF DRAGONS).
@@ -84,6 +91,9 @@ export const isDragonCreature = (typeLine: string) => {
   return /\bCreature\b/i.test(types) && /\bDragon\b/i.test(subtypes)
 }
 
+/** The front face is a legendary Dragon creature. */
+export const isLegendaryDragon = (typeLine: string) => isDragonCreature(typeLine) && /\bLegendary\b/i.test((typeLine.split(' // ')[0] ?? '').split(/\s+[—-]\s+/)[0] ?? '')
+
 /** Copies in a stored pool with their printing, if any (old pools hold plain names). */
 function poolCopies(cards: unknown) {
   return (Array.isArray(cards) ? cards : []).flatMap((card) => {
@@ -139,7 +149,7 @@ export function countArtifacts(typeLines: ReadonlyArray<string | null | undefine
   return typeLines.filter(typeLine => typeLine && isArtifactTypeLine(typeLine)).length
 }
 
-const POOL_UNLOCKS = ['urza', 'mother', 'smaug', 'zobel', 'mancer', 'wanderer_2', 'ouphe']
+const POOL_UNLOCKS = ['urza', 'mother', 'smaug', 'zobel', 'mancer', 'wanderer_2', 'ouphe', 'shenlong']
 // Once all are owned, nothing more to watch.
 let settled = false
 // One check per player at a time; a gain during a check runs it once more afterwards.
@@ -159,6 +169,10 @@ async function checkPool(player: Player) {
   const rarities = dragons.size >= MOTHER_DRAGONS || copies.length >= SMAUG_RARES || sevenOfOne ? await copyRarities(copies) : []
   if (dragons.size >= MOTHER_DRAGONS && mythicDragons(copies, rarities, dragons) >= MOTHER_DRAGONS) {
     candidates.push({ id: 'mother', player })
+  }
+  const legendaryDragons = new Set(names.filter((_, index) => isLegendaryDragon(typeLines[index] ?? '')).map(cardNameKey))
+  if (legendaryDragons.size >= SHENLONG_DRAGONS && mythicDragons(copies, rarities, legendaryDragons) >= SHENLONG_DRAGONS) {
+    candidates.push({ id: 'shenlong', player })
   }
   if (rarities.filter(rarity => rarity && SMAUG_RARITIES.has(rarity)).length >= SMAUG_RARES) candidates.push({ id: 'smaug', player })
   if (sevenOfOne && hasUncommonSet(copies, rarities)) candidates.push({ id: 'zobel', player })

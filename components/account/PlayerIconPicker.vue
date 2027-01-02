@@ -42,7 +42,7 @@
       </ul>
       <p class="icon-picker__tally">
         <NuxtLink to="/unlocks" class="icon-picker__tally-link" @click="dialogOpen = false">
-          {{ owned.length }} / {{ UNLOCK_IDS.length }} icons unlocked
+          {{ owned.length }} / {{ FINDABLE_IDS.length }} icons unlocked
         </NuxtLink>
       </p>
       <p v-if="!owned.length" class="admin-dialog__note icon-picker__empty">You have not found any icons yet.</p>
@@ -55,8 +55,9 @@
 </template>
 
 <script setup lang="ts">
-import { UNLOCKS, UNLOCK_IDS, unlockNumber, type UnlockId } from '~/utils/unlocks'
+import { FINDABLE_IDS, unlockNumber, type UnlockId } from '~/utils/unlocks'
 import { iconUrl, ownPortraitOf } from '~/composables/usePlayerIcons'
+import { loadUnlockTexts, unlockLabel } from '~/composables/useUnlockTexts'
 
 const props = defineProps<{ loginName: string }>()
 
@@ -68,7 +69,10 @@ const lockedText = computed(() => (iconLockedUntil.value && iconLockedUntil.valu
   ? `The ring has chosen your icon. It lets go on ${lockFormat.format(new Date(iconLockedUntil.value))}.`
   : ''))
 const { setIcon } = usePlayerIcons()
-onMounted(() => void refresh())
+onMounted(() => {
+  void refresh()
+  void loadUnlockTexts()
+})
 
 const dialogOpen = ref(false)
 const saving = ref(false)
@@ -79,7 +83,7 @@ const error = ref('')
 const options = computed(() => [
   { id: '' as const, number: null as number | null, label: 'Your portrait', url: ownPortraitOf(props.loginName) },
   ...owned.value
-    .map(id => ({ id, number: unlockNumber(id) as number | null, label: UNLOCKS[id].label, url: iconUrl(id) }))
+    .map(id => ({ id, number: unlockNumber(id) as number | null, label: unlockLabel(id), url: iconUrl(id) }))
     .sort((a, b) => a.number! - b.number!),
 ])
 const current = computed(() => options.value.find(option => option.id === icon.value) ?? options.value[0]!)

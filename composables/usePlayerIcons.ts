@@ -3,8 +3,10 @@ import { TOM } from '~/utils/tom'
 import { SAMARA } from '~/utils/samara'
 import { COW_KING } from '~/utils/cowLevel'
 import { DEADPOOL } from '~/utils/deadpool'
+import { VLAD } from '~/utils/vlad'
 import { solRingKey } from '~/composables/useSolRingState'
 import { isForgottenKing } from '~/composables/useForgottenKing'
+import { deathAngelKey } from '~/composables/useQuietState'
 import { UNLOCKS, isUnlockId, type UnlockId } from '~/utils/unlocks'
 
 /**
@@ -76,8 +78,11 @@ export function usePlayerIcons() {
     if (normalizeDeckIdentityKey(name ?? '') === SAMARA.key) return iconUrl('samara')
     if (normalizeDeckIdentityKey(name ?? '') === COW_KING.key) return iconUrl('cowking')
     if (normalizeDeckIdentityKey(name ?? '') === DEADPOOL.key) return iconUrl('deadpool')
+    if (normalizeDeckIdentityKey(name ?? '') === VLAD.key) return iconUrl('dracula')
     // THE FORGOTTEN KING (composables/useForgottenKing).
     if (isForgottenKing(name)) return iconUrl('king')
+    // THE QUIET PLACE (composables/useQuiet).
+    if (deathAngelKey.value && normalizeDeckIdentityKey(name ?? '') === deathAngelKey.value) return iconUrl('quiet')
     // FIRST TURN SOL RING (composables/useSolRing): your own picture, in your browser, for a while.
     if (solRingKey.value && normalizeDeckIdentityKey(name ?? '') === solRingKey.value) return iconUrl('solring')
     const icon = iconOf(name)

@@ -53,7 +53,7 @@ async function loadRuleData(decks: CardpoolDeck[]) {
  * rules (validateDeck, the "Faulty" badge there), checked with the same data.
  * Cards still missing from the catalog get the benefit of the doubt, as there.
  */
-function deckFault(deck: CardpoolDeck, player: PlayerDecks, rules: Map<string, RuleData>) {
+function deckCardData(deck: CardpoolDeck, player: PlayerDecks, rules: Map<string, RuleData>) {
   const cardData = new Map<string, DeckCardData>()
   for (const card of deck.cards) {
     const key = cardNameKey(card.name)
@@ -66,6 +66,11 @@ function deckFault(deck: CardpoolDeck, player: PlayerDecks, rules: Map<string, R
       comboPartners: copy?.comboPartners,
     })
   }
+  return cardData
+}
+
+function deckFault(deck: CardpoolDeck, player: PlayerDecks, rules: Map<string, RuleData>) {
+  const cardData = deckCardData(deck, player, rules)
   const lost = deck.cards.find(card => card.group !== MAYBEBOARD_GROUP && !player.copies.has(cardNameKey(card.name)))
   if (lost) return `${lost.name} is no longer in the cardpool`
   const validation = validateDeck(deck, cardData, player.slots)
@@ -106,6 +111,19 @@ export async function isDeckLegal(playerNameKey: string, commanderNameKey: strin
   return isPlayable(deck, player, await loadRuleData([deck]))
 }
 
+/**
+ * The deck builder's "n / 99" of each of a player's decks, retired ones too: the cards besides the
+ * commanders, the Maybeboard left out (validateDeck's mainCount, with the same data as the Cardpool).
+ * THE DAVINCI CODE (server/utils/davinci).
+ */
+export async function deckMainCounts(playerNameKey: string) {
+  await connectToDatabase()
+  const player = (await loadPlayerDecks([playerNameKey])).get(playerNameKey)
+  if (!player?.decks.length) return []
+  const rules = await loadRuleData(player.decks)
+  return player.decks.map(deck => validateDeck(deck, deckCardData(deck, player, rules), player.slots).mainCount)
+}
+
 export async function importPlayDecks(picks: PodPick[]) {
   await connectToDatabase()
   const players = await loadPlayerDecks(picks.map(pick => normalizeDeckIdentityKey(pick.name)))
@@ -138,6 +156,8 @@ export async function importPlayDecks(picks: PodPick[]) {
         foil: poolCard.foil,
         // The printing the player owns, even when a skin shows another one.
         set: poolCard.printing?.set,
+        // Looked up apart for its rarity when a skin shows another printing.
+        owned: card.skin ? { name: card.name, id: poolCard.printing?.id, setCode: poolCard.printing?.set } : undefined,
       }
     })
     if (!entries.some(entry => entry.commander) || !entries.some(entry => !entry.commander)) {
@@ -169,11 +189,16 @@ export async function importPlayDecks(picks: PodPick[]) {
       .then((loyalty: string) => { loyalties.set(name, loyalty) })
       .catch(() => undefined)))
   }
+  // The rarity of the printing the player owns, for skinned cards (NO SECRET INGREDIENT).
+  const owned = decks.flatMap(deck => deck.entries.flatMap(entry => entry.owned ? [entry.owned] : []))
+  const ownedCards = owned.length ? (await resolveCatalogCards(owned)).cards : []
+  const ownedRarity = new Map(owned.map((identifier, at) => [identifier, (ownedCards[at] as ScryfallCard | null)?.rarity]))
   let index = 0
   return decks.map(deck => {
     const cards: ImportedCard[] = deck.entries.flatMap(entry => {
       const card = (catalog.cards[index] ?? catalog.cards[index + identifiers.length]) as ScryfallCard | null
       index++
+      const rarity = (entry.owned ? ownedRarity.get(entry.owned) : undefined) ?? card?.rarity
       return Array.from({ length: entry.commander ? 1 : entry.quantity }, (_, copy) => ({
         name: entry.identifier.name,
         commander: entry.commander,
@@ -188,6 +213,8 @@ export async function importPlayDecks(picks: PodPick[]) {
         ...(manaCostOf(card) ? { manaCost: manaCostOf(card) } : {}),
         // Catalog entries saved before power was kept have none until the daily bulk refresh.
         ...(card?.power ? { power: card.power } : {}),
+        ...(card?.toughness ? { toughness: card.toughness } : {}),
+        ...(rarity ? { rarity } : {}),
         ...((card?.loyalty || loyalties.get(entry.identifier.name)) ? { loyalty: card?.loyalty || loyalties.get(entry.identifier.name) } : {}),
         // Older catalog entries have no token list; the table looks those up when a card is hovered.
         ...(card?.all_parts ? { tokens: card.all_parts.slice(0, 12) } : {}),

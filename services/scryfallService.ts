@@ -41,6 +41,7 @@ export interface ScryfallCard {
   loyalty?: string
   // Printed power of the front face ("5", "*"), kept by the card catalog (server/utils/scryfallCatalog).
   power?: string
+  toughness?: string
   // The card catalog keeps only the tokens a card makes: { id, name }.
   all_parts?: Array<{ id: string, name: string }>
   colors?: string[]

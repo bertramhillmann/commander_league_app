@@ -4,7 +4,7 @@ import { normalizeChatText, type ChatFailure, type ChatMessage } from '~/utils/c
 import type { QuickTradeStatus } from '~/utils/quickTrade'
 import { adminTaskKey, type AdminTask } from '~/utils/adminTasks'
 import type { ChatNote } from '~/utils/chatNotes'
-import { FBLTHP, fblthpGreeting, fblthpReply } from '~/utils/fblthp'
+import { FBLTHP, FBLTHP_LOL, fblthpGreeting, fblthpLaugh, fblthpReply } from '~/utils/fblthp'
 import { TOM, TOM_DECLINED, TOM_GONE, TOM_REQUEST_LINES, TOM_THANKS, tomGreeting, tomReply } from '~/utils/tom'
 import { befriendTom, isUnlockFound, tomState } from '~/composables/useUnlocks'
 import { SAMARA, TAPE_TEXT } from '~/utils/samara'
@@ -12,6 +12,10 @@ import { COW_LEVEL_WORDS } from '~/utils/cowLevel'
 import { enterCowLevel } from '~/composables/useReadyPod'
 import { DEADPOOL, DEADPOOL_APP, DEADPOOL_CHANCE, DEADPOOL_DONE, DEADPOOL_HELLO, deadpoolCommentary } from '~/utils/deadpool'
 import { deadpoolTerminal } from '~/composables/useDeadpool'
+import { NARRATOR } from '~/utils/stanley'
+import { VLAD } from '~/utils/vlad'
+import { vladHeard } from '~/composables/useVlad'
+import { quietHeard, quietPartnerKey } from '~/composables/useQuiet'
 
 /**
  * Chats with other players. The server only passes messages on (server/utils/chat): what was
@@ -22,7 +26,7 @@ import { deadpoolTerminal } from '~/composables/useDeadpool'
  * state: only on your own messages, until they arrived. lost: there was no connection.
  * note: not a message but the answer to a command, which only this browser has.
  */
-export type StoredChatMessage = ChatMessage & { state?: 'sending' | 'lost' | ChatFailure, note?: ChatNote, friend?: FriendRequest, tape?: true }
+export type StoredChatMessage = ChatMessage & { state?: 'sending' | 'lost' | ChatFailure, note?: ChatNote, friend?: FriendRequest, tape?: true, door?: true, ghost?: true, yellow?: true }
 /** Tom's friend request (utils/tom), a card in his chat. gone: it came too late, he has moved on. */
 export type FriendRequest = { status: 'open' | 'accepted' | 'declined' | 'gone' }
 /** Messages by the other player's key, oldest first. */
@@ -121,9 +125,9 @@ const setState = (key: string, id: string, state: StoredChatMessage['state']) =>
 
 const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`
 
-/** Who is no player but writes in the browser: Fblthp (utils/fblthp), Tom (utils/tom) and Samara (utils/samara). */
+/** Who is no player but writes in the browser: Fblthp (utils/fblthp), Tom (utils/tom), Samara (utils/samara), Deadpool, the Narrator (utils/stanley) and Vlad (utils/vlad). */
 type Partner = { key: string, name: string }
-const isPartner = (key: string) => key === FBLTHP.key || key === TOM.key || key === SAMARA.key || key === DEADPOOL.key
+const isPartner = (key: string) => key === FBLTHP.key || key === TOM.key || key === SAMARA.key || key === DEADPOOL.key || key === NARRATOR.key || key === VLAD.key
 
 /** Writes a message of such a partner's into their chat. A greeting takes the place of one nobody answered. */
 function partnerSays(partner: Partner, text: string, greeting = false, extra: Partial<StoredChatMessage> = {}) {
@@ -135,6 +139,44 @@ function partnerSays(partner: Partner, text: string, greeting = false, extra: Pa
 
 /** Writes a message of Fblthp's (utils/fblthp) into his chat. */
 export const fblthpSays = (text: string, greeting = false) => partnerSays(FBLTHP, text, greeting)
+/**
+ * THE KILLING JOKE (unlock 'joker'): "@lol" and "@rofl" written in Fblthp's chat (components/UI/ChatWindow
+ * `run`): the player's message, then "haha" for @lol; for @rofl he laughs once every `ROFL_MS`,
+ * `ROFL_LAUGHS` times, as long as the chat window stays open on his chat (closed, or another chat
+ * shown: he stops). The `JOKER_LAUGHS`th laugh claims it (server/api/unlocks/joker.post.ts, which saw
+ * @rofl start and wants the time it takes).
+ */
+const ROFL_MS = 1000
+const ROFL_LAUGHS = 12
+const JOKER_LAUGHS = 10
+let rofl: ReturnType<typeof setInterval> | undefined
+const stopRofl = () => {
+  clearInterval(rofl)
+  rofl = undefined
+}
+export function laughWithFblthp(kind: 'lol' | 'rofl', text: string) {
+  if (!owner) return
+  update(FBLTHP.key, list => [...list, { id: newId(), from: owner, to: FBLTHP.key, fromName: ownName, text, sentAt: new Date().toISOString() }])
+  const player = owner
+  if (kind === 'lol') {
+    setTimeout(() => { if (owner === player) fblthpSays(FBLTHP_LOL) }, FBLTHP_REPLY_MS)
+    return
+  }
+  stopRofl()
+  const joking = !isUnlockFound('joker')
+  if (joking) void $fetch('/api/unlocks/joker', { method: 'POST', body: { step: 'start' } }).catch(() => {})
+  let laughs = 0
+  let last: string | undefined
+  rofl = setInterval(() => {
+    if (owner !== player || !chat.open.value || chat.active.value !== FBLTHP.key) return stopRofl()
+    last = fblthpLaugh(last)
+    fblthpSays(last)
+    laughs++
+    if (laughs === JOKER_LAUGHS && joking && !isUnlockFound('joker')) void $fetch('/api/unlocks/joker', { method: 'POST', body: { step: 'claim' } }).catch(() => {})
+    if (laughs >= ROFL_LAUGHS) stopRofl()
+  }, ROFL_MS)
+}
+
 /** Writes a message of Tom's (utils/tom) into his chat. */
 export const tomSays = (text: string, greeting = false) => partnerSays(TOM, text, greeting)
 
@@ -177,6 +219,79 @@ const DEADPOOL_REPLY_MS = 1400
 export function endDeadpool() {
   deadpoolHere = false
   closeChatWith(DEADPOOL.key)
+}
+
+/**
+ * THE STANLEY PARABLE (composables/useStanley): a line of the Narrator's (utils/stanley). His chat
+ * opens with it and comes to the front, also after the player closed the window.
+ */
+export function narratorSays(text: string) {
+  if (!owner) return
+  partnerSays(NARRATOR, text)
+  addTab(NARRATOR.key, NARRATOR.name)
+  activate(NARRATOR.key)
+  chat.open.value = true
+}
+
+/** The Narrator is gone: his chat closes and what he said is forgotten. */
+export function endNarrator() {
+  if (!owner) return
+  closeChatWith(NARRATOR.key)
+  if (chat.conversations.value[NARRATOR.key]?.length) update(NARRATOR.key, () => [])
+}
+
+/** LET THE RIGHT ONE IN (composables/useVlad): Vlad's chat opens, empty. */
+export function openVladChat() {
+  if (!owner) return
+  update(VLAD.key, () => [])
+  addTab(VLAD.key, VLAD.name)
+  activate(VLAD.key)
+  chat.open.value = true
+  playPingSound()
+}
+
+/** A line of Vlad's (utils/vlad); `door` shows his door to click. His chat comes to the front. */
+export function vladSays(text: string, door?: true) {
+  if (!owner) return
+  partnerSays(VLAD, text, false, door ? { door } : {})
+  addTab(VLAD.key, VLAD.name)
+  activate(VLAD.key)
+  chat.open.value = true
+}
+
+/** Vlad is gone: his chat closes and what he wrote is forgotten. */
+export function endVladChat() {
+  if (!owner) return
+  closeChatWith(VLAD.key)
+  if (chat.conversations.value[VLAD.key]?.length) update(VLAD.key, () => [])
+}
+
+/**
+ * THE QUIET PLACE (composables/useQuiet): a line seemingly from `fromName` (internal name), in this
+ * browser only (`ghost`: dropped at the next app load, `dropGhostMessages`). Arrives like a message
+ * of theirs; `toFront` opens their chat and shows it.
+ */
+export function quietSays(fromName: string, text: string, extra: Partial<StoredChatMessage> = {}, toFront = false) {
+  const from = normalizeDeckIdentityKey(fromName)
+  if (!owner || !from || from === owner) return
+  update(from, list => [...list, { id: `ghost-${newId()}`, from, to: owner, fromName, text, sentAt: new Date().toISOString(), ghost: true, ...extra }])
+  if (isPinned(from)) return playPingSound()
+  addTab(from, fromName)
+  if (toFront || !chat.open.value) {
+    chat.open.value = true
+    activate(from)
+  } else if (chat.active.value !== from) {
+    chat.unread.value = { ...chat.unread.value, [from]: (chat.unread.value[from] ?? 0) + 1 }
+  }
+  if (chat.active.value !== from || !document.hasFocus()) playPingSound()
+}
+
+/** What THE QUIET PLACE wrote in this browser (and what was answered to it) is gone. */
+export function dropGhostMessages() {
+  if (!owner) return
+  for (const [key, messages] of Object.entries(chat.conversations.value)) {
+    if (messages.some(message => message.ghost)) update(key, list => list.filter(message => !message.ghost))
+  }
 }
 
 /** Opens the chat with Samara (utils/samara). */
@@ -566,6 +681,20 @@ export function useChat() {
         // He does it himself (components/UI/DeadpoolTerminal).
         if (answers === 3) setTimeout(() => (deadpoolTerminal.value = true), 1200)
       }, DEADPOOL_REPLY_MS)
+      return true
+    }
+    // Nobody answers the Narrator (the chat window has no field for him).
+    if (to === NARRATOR.key) return true
+    // THE QUIET PLACE (composables/useQuiet): the answer it waited for never reaches the real player.
+    if (quietPartnerKey.value && to === quietPartnerKey.value) {
+      update(to, list => [...list, { ...message, ghost: true }])
+      quietHeard()
+      return true
+    }
+    // Vlad answers something that fits anything (composables/useVlad).
+    if (to === VLAD.key) {
+      update(to, list => [...list, message])
+      vladHeard()
       return true
     }
     if (to === SAMARA.key) {

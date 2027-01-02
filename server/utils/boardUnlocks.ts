@@ -24,6 +24,9 @@ import type { UnlockId } from '~/utils/unlocks'
  * - MY LITTLE PONY ('pony'): a Horse creature on the battlefield, tokens included (a name-only token counts when its name
  *   says Horse): goes to its owner (who cast it or made it), whoever controls it.
  * - LIFE FINDS A WAY ('jeff'): a Dinosaur creature card (no token) on the battlefield: goes to its owner, whoever controls it.
+ * - SHELOB ('shelob'): a Spider creature card (no token) on the battlefield: goes to its owner, whoever controls it.
+ * - ROAR OF THE WORLD ('arahbo'): one of the player's commanders (no token) on the battlefield as a Cat creature (the face
+ *   it shows): goes to its owner, whoever controls it.
  * - FULLMOON ('fullmoon'): a Werewolf creature on the battlefield, tokens included: goes to its owner, whoever controls it.
  * - THE GITROG MONSTER ('gitrog'): 18 of the player's land cards in their graveyard at once (front face a Land, land creatures too).
  * - GRAY MERCHANT OF ASPHODEL ('gray'): devotion to black of 10 or more: black mana symbols in the mana costs of the
@@ -43,7 +46,7 @@ import type { UnlockId } from '~/utils/unlocks'
  * usual noncreature tokens.
  */
 
-export const BOARD = { DEVOTION: 10, TOKEN_ARMY: 17, SWAMPS: 10, ARTIFACTS: 21, KEANU: { life: 69, hand: 7, library: 42 }, GRAVEYARD: 70, ZOMBIES: 14, GRAVEYARD_LANDS: 18, LANDS: 16, LIBRARY_LEFT: 5, HUGE_POWER: 5, HUGE_CREATURES: 10 }
+export const BOARD = { DEVOTION: 10, TOKEN_ARMY: 17, SWAMPS: 10, ARTIFACTS: 21, KEANU: { life: 69, hand: 7, library: 42 }, GRAVEYARD: 70, ZOMBIES: 14, RATS: 20, ANGELS: 7, GRAVEYARD_LANDS: 18, LANDS: 16, LIBRARY_LEFT: 5, HUGE_POWER: 5, HUGE_CREATURES: 10 }
 const SULTAI = new Set(['U', 'B', 'G'])
 
 const ARTIFACT_TOKENS = new Set(['treasure', 'clue', 'food', 'blood', 'gold', 'map', 'powerstone', 'incubator', 'junk', 'shard', 'lander', 'mutagen'])
@@ -52,7 +55,7 @@ const NONCREATURE_TOKENS = new Set([
   'day', 'night', 'energy', 'poison', 'experience',
 ])
 
-export type BoardCard = Pick<TableCard, 'owner' | 'controller' | 'zone' | 'token' | 'ability' | 'typeLine' | 'name' | 'faceDown' | 'transformed' | 'set' | 'commander' | 'colorIdentity' | 'foil' | 'manaCost' | 'power' | 'pt' | 'counters'>
+export type BoardCard = Pick<TableCard, 'owner' | 'controller' | 'zone' | 'token' | 'ability' | 'typeLine' | 'name' | 'faceDown' | 'transformed' | 'set' | 'commander' | 'colorIdentity' | 'foil' | 'manaCost' | 'power' | 'toughness' | 'pt' | 'counters'>
 type BoardSeat = { key: string, name: string, life: number, library: readonly unknown[], conceded?: boolean }
 
 function shownFace(card: BoardCard) {
@@ -75,8 +78,33 @@ function isCreatureOfType(card: BoardCard, type: string) {
   return word.test(card.name ?? '')
 }
 export const isZombie = (card: BoardCard) => isCreatureOfType(card, 'Zombie')
+/** LORD SKITTER: a Rat creature (tokens too; a name-only token named Rat). */
+export const isRat = (card: BoardCard) => isCreatureOfType(card, 'Rat')
+/** THE RACE: a Vehicle (the shown face's subtypes; face down it is none). Crewed or not: the table doesn't know. */
+export const isVehicle = (card: BoardCard) => !card.faceDown && Boolean(card.typeLine) && /\bVehicle\b/i.test(shownFace(card).split(/\s+[—-]\s+/)[1] ?? '')
+/** HEAVEN IS A PLACE ON EARTH: an Angel creature (tokens too; a name-only token named Angel). */
+export const isAngel = (card: BoardCard) => isCreatureOfType(card, 'Angel')
 export const isHorse = (card: BoardCard) => isCreatureOfType(card, 'Horse')
 export const isWerewolf = (card: BoardCard) => isCreatureOfType(card, 'Werewolf')
+/** An Elk creature (tokens too; a name-only token named Elk): OKO, THIEF OF CROWNS, for its controller. */
+export const isElk = (card: BoardCard) => isCreatureOfType(card, 'Elk')
+/** A Unicorn creature (tokens too; a name-only token named Unicorn): SCHMENDRICK, THE WIZARD, for its controller. */
+export const isUnicorn = (card: BoardCard) => isCreatureOfType(card, 'Unicorn')
+/** WELCOME TO THE FAMILY: a commander card whose front face is a Vampire creature, wherever it is. */
+export const isVampireCommanderCard = (card: BoardCard) => Boolean(card.commander) && !card.token && Boolean(card.typeLine)
+  && /\bCreature\b/i.test(card.typeLine!.split(' // ')[0]!) && /\bVampire\b/i.test(card.typeLine!.split(' // ')[0]!.split(/\s+[—-]\s+/)[1] ?? '')
+
+/** SOVEREIGN OF THE SEAS: a Kraken, a Leviathan and a Serpent, three different creatures (tokens too; name-only tokens by name). */
+export const SEA_TYPES = ['Kraken', 'Leviathan', 'Serpent'] as const
+export const seaTypesOf = (card: BoardCard) => SEA_TYPES.filter(type => isCreatureOfType(card, type))
+/** Whether these creatures' sea types (one list per creature) cover all three with a different creature each. */
+export function coversSeas(creatures: ReadonlyArray<readonly string[]>) {
+  const fill = (at: number, used: ReadonlySet<number>): boolean => at === SEA_TYPES.length
+    || creatures.some((types, index) => !used.has(index) && types.includes(SEA_TYPES[at]!) && fill(at + 1, new Set([...used, index])))
+  return fill(0, new Set())
+}
+/** SHELOB: a Spider creature card (the shown face's subtypes); tokens do not count. */
+export const isSpiderCard = (card: BoardCard) => !card.token && isCreatureOfType(card, 'Spider')
 /** A Dinosaur creature card: tokens do not count. */
 export const isDinosaurCard = (card: BoardCard) => !card.token && isCreatureOfType(card, 'Dinosaur')
 
@@ -109,6 +137,8 @@ export function blackDevotion(card: BoardCard) {
 const isTrek = (card: BoardCard) => !card.token && card.set?.trim().toLowerCase() === 'trk'
 const isVampireCommander = (card: BoardCard) => Boolean(card.commander) && !card.token && !card.faceDown && Boolean(card.typeLine)
   && /\bCreature\b/i.test(shownFace(card)) && /\bVampire\b/i.test(shownFace(card).split(/\s+[—-]\s+/)[1] ?? '')
+/** ROAR OF THE WORLD: a commander card (no token) whose shown face is a Cat creature. */
+export const isCatCommander = (card: BoardCard) => Boolean(card.commander) && !card.token && Boolean(card.typeLine) && isCreatureOfType(card, 'Cat')
 /** A Food token: Food among its subtypes, or a name-only token called Food. Copies of a Food count: they are made too. */
 export const isFoodToken = (card: BoardCard) => Boolean(card.token) && !card.faceDown
   && (card.typeLine ? /\bFood\b/i.test(shownFace(card).split(/\s+[—-]\s+/)[1] ?? '') : tokenName(card) === 'food')
@@ -133,9 +163,18 @@ export function creaturePower(card: BoardCard) {
   return Number(base.trim()) + counter('+1/+1') - counter('-1/-1')
 }
 
+/** A creature's toughness, as creaturePower: the base set at the table, else the printed one (`TableCard.toughness`), with counters. */
+export function creatureToughness(card: BoardCard) {
+  if (!isCreature(card)) return null
+  const base = card.pt?.toughness ?? (card.faceDown ? '2' : card.transformed ? undefined : card.toughness)
+  if (!base || !WHOLE_NUMBER.test(base.trim())) return null
+  const counter = (name: string) => (card.counters ?? []).filter(entry => entry.name === name).reduce((sum, entry) => sum + entry.value, 0)
+  return Number(base.trim()) + counter('+1/+1') - counter('-1/-1')
+}
+
 /** What each player has on the battlefield, by controller. */
 function countBoard(cards: Iterable<BoardCard>) {
-  const board = new Map<string, { tokenCreatures: number, realCreatures: number, swamps: number, artifacts: number, zombies: number, devotion: number, lands: number, huge: number }>()
+  const board = new Map<string, { tokenCreatures: number, realCreatures: number, swamps: number, artifacts: number, zombies: number, rats: number, angels: number, devotion: number, lands: number, huge: number }>()
   const trekOwners = new Set<string>()
   const moonOwners = new Set<string>()
   const vampireOwners = new Set<string>()
@@ -143,10 +182,19 @@ function countBoard(cards: Iterable<BoardCard>) {
   const foilOwners = new Set<string>()
   const horseOwners = new Set<string>()
   const dinosaurOwners = new Set<string>()
+  const spiderOwners = new Set<string>()
+  const catCommanderOwners = new Set<string>()
   const werewolfOwners = new Set<string>()
+  const elkControllers = new Set<string>()
+  const unicornControllers = new Set<string>()
+  // WELCOME TO THE FAMILY: players controlling a Vampire creature someone else owns.
+  const vampireThieves = new Set<string>()
+  const seaCreatures = new Map<string, string[][]>()
+  // GONTI, LORD OF LUXURY: whose cards (no tokens) each player controls on the battlefield.
+  const takenFrom = new Map<string, Set<string>>()
   for (const card of cards) {
     if (card.zone !== 'battlefield' || card.ability) continue
-    const entry = board.get(card.controller) ?? { tokenCreatures: 0, realCreatures: 0, swamps: 0, artifacts: 0, zombies: 0, devotion: 0, lands: 0, huge: 0 }
+    const entry = board.get(card.controller) ?? { tokenCreatures: 0, realCreatures: 0, swamps: 0, artifacts: 0, zombies: 0, rats: 0, angels: 0, devotion: 0, lands: 0, huge: 0 }
     if (isCreature(card)) {
       if (card.token) entry.tokenCreatures++
       else entry.realCreatures++
@@ -156,6 +204,8 @@ function countBoard(cards: Iterable<BoardCard>) {
     if ((creaturePower(card) ?? 0) >= BOARD.HUGE_POWER) entry.huge++
     if (isArtifact(card)) entry.artifacts++
     if (isZombie(card)) entry.zombies++
+    if (isRat(card)) entry.rats++
+    if (isAngel(card)) entry.angels++
     entry.devotion += blackDevotion(card)
     if (isTrek(card)) trekOwners.add(card.owner)
     if (isImprisonedInTheMoon(card)) moonOwners.add(card.owner)
@@ -164,24 +214,38 @@ function countBoard(cards: Iterable<BoardCard>) {
     if (isFoilCreature(card)) foilOwners.add(card.owner)
     if (isHorse(card)) horseOwners.add(card.owner)
     if (isDinosaurCard(card)) dinosaurOwners.add(card.owner)
+    if (isSpiderCard(card)) spiderOwners.add(card.owner)
+    if (isCatCommander(card)) catCommanderOwners.add(card.owner)
     if (isWerewolf(card)) werewolfOwners.add(card.owner)
+    if (isElk(card)) elkControllers.add(card.controller)
+    if (isUnicorn(card)) unicornControllers.add(card.controller)
+    if (card.owner !== card.controller && isCreatureOfType(card, 'Vampire')) vampireThieves.add(card.controller)
+    const seas = seaTypesOf(card)
+    if (seas.length) seaCreatures.set(card.controller, [...seaCreatures.get(card.controller) ?? [], seas])
+    if (!card.token && card.owner !== card.controller) {
+      const owners = takenFrom.get(card.controller) ?? new Set<string>()
+      takenFrom.set(card.controller, owners.add(card.owner))
+    }
     board.set(card.controller, entry)
   }
-  return { board, trekOwners, moonOwners, vampireOwners, foodOwners, foilOwners, horseOwners, dinosaurOwners, werewolfOwners }
+  return { board, trekOwners, moonOwners, vampireOwners, foodOwners, foilOwners, horseOwners, dinosaurOwners, spiderOwners, catCommanderOwners, werewolfOwners, elkControllers, unicornControllers, vampireThieves, seaCreatures, takenFrom }
 }
 
 /** Which board unlocks each seat qualifies for right now, in seat order. */
 export function boardUnlocksOf(table: { cards: Map<string, BoardCard>, players: readonly BoardSeat[] }) {
   const playing = table.players.filter(player => !player.conceded)
   if (playing.length < 2) return []
-  const { board, trekOwners, moonOwners, vampireOwners, foodOwners, foilOwners, horseOwners, dinosaurOwners, werewolfOwners } = countBoard(table.cards.values())
+  const { board, trekOwners, moonOwners, vampireOwners, foodOwners, foilOwners, horseOwners, dinosaurOwners, spiderOwners, catCommanderOwners, werewolfOwners, elkControllers, unicornControllers, vampireThieves, seaCreatures, takenFrom } = countBoard(table.cards.values())
   const hands = new Map<string, number>()
   const graveyards = new Map<string, number>()
   const graveyardLands = new Map<string, number>()
   // Own cards outside the library (no tokens): with the library, how big the deck is.
   const ownCards = new Map<string, number>()
   const identities = new Map<string, Set<string>>()
+  // Players whose commander is a Vampire creature (WELCOME TO THE FAMILY).
+  const vampireLeaders = new Set<string>()
   for (const card of table.cards.values()) {
+    if (isVampireCommanderCard(card)) vampireLeaders.add(card.owner)
     if (card.zone === 'hand') hands.set(card.owner, (hands.get(card.owner) ?? 0) + 1)
     if (!card.token) ownCards.set(card.owner, (ownCards.get(card.owner) ?? 0) + 1)
     if (card.zone === 'graveyard') graveyards.set(card.owner, (graveyards.get(card.owner) ?? 0) + 1)
@@ -202,6 +266,8 @@ export function boardUnlocksOf(table: { cards: Map<string, BoardCard>, players: 
     if (own && own.swamps >= BOARD.SWAMPS) found.push({ id: 'shrek', player })
     if (own && own.artifacts >= BOARD.ARTIFACTS) found.push({ id: 'rick_2', player })
     if (own && own.zombies >= BOARD.ZOMBIES) found.push({ id: 'gisa', player })
+    if (own && own.rats >= BOARD.RATS) found.push({ id: 'skitter', player })
+    if (own && own.angels >= BOARD.ANGELS) found.push({ id: 'serra', player })
     if (own && own.devotion >= BOARD.DEVOTION) found.push({ id: 'gray', player })
     if (own && own.lands >= BOARD.LANDS) found.push({ id: 'taty', player })
     if (own && own.huge >= BOARD.HUGE_CREATURES) found.push({ id: 'crater', player })
@@ -212,7 +278,17 @@ export function boardUnlocksOf(table: { cards: Map<string, BoardCard>, players: 
     if (foilOwners.has(player.key)) found.push({ id: 'sparkles', player })
     if (horseOwners.has(player.key)) found.push({ id: 'pony', player })
     if (dinosaurOwners.has(player.key)) found.push({ id: 'jeff', player })
+    if (spiderOwners.has(player.key)) found.push({ id: 'shelob', player })
+    if (catCommanderOwners.has(player.key)) found.push({ id: 'arahbo', player })
     if (werewolfOwners.has(player.key)) found.push({ id: 'fullmoon', player })
+    if (elkControllers.has(player.key)) found.push({ id: 'oko', player })
+    if (unicornControllers.has(player.key)) found.push({ id: 'schmendrick', player })
+    if (vampireThieves.has(player.key) && vampireLeaders.has(player.key)) found.push({ id: 'olivia', player })
+    if (coversSeas(seaCreatures.get(player.key) ?? [])) found.push({ id: 'kiora', player })
+    // A card of each of the three others, at a four-player table (conceded ones count too).
+    if (table.players.length === 4 && table.players.every(other => other.key === player.key || takenFrom.get(player.key)?.has(other.key))) {
+      found.push({ id: 'gonti', player })
+    }
     if ((graveyardLands.get(player.key) ?? 0) >= BOARD.GRAVEYARD_LANDS) found.push({ id: 'gitrog', player })
     if (moonOwners.has(player.key)) found.push({ id: 'emrakul', player })
     if (vampireOwners.has(player.key)) found.push({ id: 'edgar', player })

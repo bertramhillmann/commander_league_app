@@ -128,6 +128,8 @@ import { isUnlockFound } from '~/composables/useUnlocks'
 const { standings, games } = useLeagueState()
 const { settings } = useLeagueSettings()
 const { user, isAdmin } = useAuth()
+// ↑ ↑ ↓ ↓ ← → ← → B A within a minute: THE KONAMI CODE (composables/useKonami).
+useKonami()
 const { displayName } = usePlayerNames()
 const { openCardImport, completed } = useCardImport()
 const { access: cameraAccess, requesting: cameraRequesting, hint: cameraHint } = useCameraAccess()

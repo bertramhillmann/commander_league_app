@@ -10,7 +10,11 @@
  * To add one: see .claude/skills/unlocks/SKILL.md.
  */
 
-export type UnlockId = 'rhystic' | 'sniper' | 'gimli' | 'vegeta' | 'fuuu' | 'krabs' | 'bond' | 'trek_2' | 'data' | 'time' | 'brute' | 'ash' | 'mirror' | 'gollum' | 'forrest' | 'bugsbunny' | 'robinhood' | 'homer' | 'thisisfine' | 'gandalf' | 'spongebob' | 'rick' | 'shrek' | 'keanu' | 'rick_2' | 'jace' | 'liliana' | 'chandra' | 'nissa' | 'clippy' | 'gideon' | 'ajani' | 'teferi' | 'nicol' | 'emrakul' | 'garruk' | 'edgar' | 'sorin' | 'karn' | 'aminatou' | 'atraxa' | 'fortytwo' | 'elesh' | 'krenko' | 'squee' | 'sidisi' | 'gisa' | 'bria' | 'ygra' | 'sparkles' | 'pony' | 'jeff' | 'fullmoon' | 'gitrog' | 'colossal' | 'leo' | 'travolta' | 'chrome' | 'hackerman' | 'nedry' | 'glados' | 'sauron' | 'jackson' | 'leo_2' | 'el' | 'laura' | 'mellon' | 'diablo' | 'beetlejuice' | 'grievous' | 'starshiptroopers' | 'arbiter' | 'hearthstone' | 'batman' | 'offer' | 'wilson' | 'gremlin' | 'stillhere' | 'gangban' | 'fblthp' | 'thanos' | 'dovin' | 'urza' | 'sheoldred' | 'wanderer' | 'ragavan' | 'norin' | 'pennywise' | 'hans' | 'cat' | 'tom' | 'trek_1' | 'demonic' | 'demonic_2' | 'gavin' | 'vampiric' | 'leeroy' | 'sylvanas' | 'wrynn' | 'greed' | 'ring' | 'money' | 'peon' | 'ragnaros' | 'sparta' | 'tamiyo' | 'frodo' | 'lotus' | 'sisay' | 'spiderman' | 'mother' | 'geralt' | 'masterpiece' | 'illidan' | 'navi' | 'tinybones' | 'smaug' | 'gray' | 'richard' | 'yugi' | 'samara' | 'herobrine' | 'khajiit' | 'samwise' | 'nazgul' | 'cowking' | 'mimic' | 'zobel' | 'maritlage' | 'ditto' | 'king' | 'backrooms' | 'deadpool' | 'solring' | 'manacrypt' | 'elves' | 'hornet' | 'mancer' | 'taty' | 'sadrobot' | 'thassa' | 'wanderer_2' | 'urdragon' | 'bloodartist' | 'counterspell' | 'witness' | 'darkritual' | 'skullclamp' | 'kitten' | 'godo' | 'sphinx' | 'crater' | 'joff' | 'sliver' | 'ouphe' | 'phage' | 'maniac' | 'maze' | 'balrog' | 'theoden' | 'nothing' | 'break' | 'denethor' | 'saruman' | 'begins' | 'draw' | 'fuchur' | 'sylvanas_2' | 'wololo'
+export type UnlockId = 'rhystic' | 'sniper' | 'gimli' | 'vegeta' | 'fuuu' | 'krabs' | 'bond' | 'trek_2' | 'data' | 'time' | 'brute' | 'ash' | 'mirror' | 'gollum' | 'forrest' | 'bugsbunny' | 'robinhood' | 'homer' | 'thisisfine' | 'gandalf' | 'spongebob' | 'rick' | 'shrek' | 'keanu' | 'rick_2' | 'jace' | 'liliana' | 'chandra' | 'nissa' | 'clippy' | 'gideon' | 'ajani' | 'teferi' | 'nicol' | 'emrakul' | 'garruk' | 'edgar' | 'sorin' | 'karn' | 'aminatou' | 'atraxa' | 'fortytwo' | 'elesh' | 'krenko' | 'squee' | 'sidisi' | 'gisa' | 'bria' | 'ygra' | 'sparkles' | 'pony' | 'jeff' | 'fullmoon' | 'gitrog' | 'colossal' | 'leo' | 'travolta' | 'chrome' | 'hackerman' | 'nedry' | 'glados' | 'sauron' | 'jackson' | 'leo_2' | 'el' | 'laura' | 'mellon' | 'diablo' | 'beetlejuice' | 'grievous' | 'starshiptroopers' | 'arbiter' | 'hearthstone' | 'batman' | 'offer' | 'wilson' | 'gremlin' | 'stillhere' | 'gangban' | 'fblthp' | 'thanos' | 'dovin' | 'urza' | 'sheoldred' | 'wanderer' | 'ragavan' | 'norin' | 'pennywise' | 'hans' | 'cat' | 'tom' | 'trek_1' | 'demonic' | 'demonic_2' | 'gavin' | 'vampiric' | 'leeroy' | 'sylvanas' | 'wrynn' | 'greed' | 'ring' | 'money' | 'peon' | 'ragnaros' | 'sparta' | 'tamiyo' | 'frodo' | 'lotus' | 'sisay' | 'spiderman' | 'mother' | 'geralt' | 'masterpiece' | 'illidan' | 'navi' | 'tinybones' | 'smaug' | 'gray' | 'richard' | 'yugi' | 'samara' | 'herobrine' | 'khajiit' | 'samwise' | 'nazgul' | 'cowking' | 'mimic' | 'zobel' | 'maritlage' | 'ditto' | 'king' | 'backrooms' | 'deadpool' | 'solring' | 'manacrypt' | 'elves' | 'hornet' | 'mancer' | 'taty' | 'sadrobot' | 'thassa' | 'wanderer_2' | 'urdragon' | 'bloodartist' | 'counterspell' | 'witness' | 'darkritual' | 'skullclamp' | 'kitten' | 'godo' | 'sphinx' | 'crater' | 'joff' | 'sliver' | 'ouphe' | 'phage' | 'maniac' | 'maze' | 'balrog' | 'theoden' | 'nothing' | 'break' | 'denethor' | 'saruman' | 'begins' | 'draw' | 'fuchur' | 'sylvanas_2' | 'wololo' | 'mary' | 'tergrid' | 'shenlong' | 'kenny' | 'panda' | 'patrick' | 'napoleon' | 'goose' | 'dummy' | 'saitama' | 'oko' | 'kiora' | 'zarek' | 'gonti' | 'dnd' | 'schmendrick' | 'redbull' | 'narset' | 'olivia' | 'skitter'
+  | 'broken' | 'shelob' | 'kitten_2' | 'arahbo' | 'spotted' | 'ugin' | 'ashiok' | 'tibalt' | 'yargle' | 'vorinclex' | 'serra' | 'muldrotha'
+  | 'clevergirl' | 'goku' | 'indy' | 'anakin' | 'bean'
+  | 'davinci' | 'konami' | 'missingno' | 'walle' | 'riddles'
+  | 'lava' | 'joker' | 'opposition' | 'idiot' | 'stanley' | 'squidward' | 'dracula' | 'kozilek' | 'babadook' | 'quiet'
 
 export interface UnlockDefinition {
   id: UnlockId
@@ -22,7 +26,12 @@ export interface UnlockDefinition {
   how: string
   /** The missive the finder gets. Players stay unaware of the mechanic until then. */
   missive: { title: string, message: string }
+  /** A number held free for an unlock to come (see PLACEHOLDER below): nobody can find it, nothing counts or shows it. */
+  placeholder?: true
 }
+
+/** A number held free for an unlock to come: an entry nobody can find (`placeholder`), left out of every count and list. */
+const PLACEHOLDER = (id: UnlockId): UnlockDefinition => ({ id, label: '', file: '', how: '', missive: { title: '', message: '' }, placeholder: true })
 
 export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
   // DO YOU PAY THE ONE: received exactly 1 L-Point in a completed trade (server/utils/tradeUnlocks).
@@ -2034,9 +2043,641 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
       message: 'Their own commander, converted to your side, and turned against them. Wololo. The icon is yours alone. Choose it on your account page.',
     },
   },
+  // BLOODY MARY!: "bloody mary" three times in a mirror match's public table chat, in one message or
+  // the writer's messages in a row (server/utils/bloodyMary, from the play socket; handed out when
+  // the game is recorded).
+  mary: {
+    id: 'mary',
+    label: 'BLOODY MARY!',
+    file: 'mary.webp',
+    how: 'First to say "Bloody Mary" three times in a game\'s public chat while another player plays the same commander.',
+    missive: {
+      title: 'Unlocked: BLOODY MARY!',
+      message: 'Facing your own commander across the table, you said her name three times. Bloody Mary answered. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // SALTY AS FUCK: the sole winner writes "ez" / "gg ez" in their comment on the game (GAME_RULES in
+  // server/utils/gameUnlocks; handed out when the game is recorded).
+  tergrid: {
+    id: 'tergrid',
+    label: 'SALTY AS FUCK',
+    file: 'tergrid.webp',
+    how: 'First to win a game alone and write "gg ez" (or just "ez") in its comment.',
+    missive: {
+      title: 'Unlocked: SALTY AS FUCK',
+      message: 'You won, and then you wrote "ez" in the comment. Everyone at that table felt it. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // FIND YOUR 7 DRAGONBALLS: 7 different legendary Dragon creatures in the cardpool, each with a mythic
+  // copy (server/utils/urza checkPool, whenever the pool gains cards).
+  shenlong: {
+    id: 'shenlong',
+    label: 'FIND YOUR 7 DRAGONBALLS',
+    file: 'shenlong.webp',
+    how: 'First to own 7 different legendary Dragons as mythic rares.',
+    missive: {
+      title: 'Unlocked: FIND YOUR 7 DRAGONBALLS',
+      message: 'Seven legendary Dragons, all mythic, all yours. The sky goes dark and Shenlong rises to grant your wish: this icon, yours alone. Choose it on your account page.',
+    },
+  },
+  // OH MY GOD THEY KILLED KENNY: eliminated in five league games in a row, by five different players
+  // (GAME_RULES in server/utils/gameUnlocks; handed out when the game is recorded).
+  kenny: {
+    id: 'kenny',
+    label: 'OH MY GOD THEY KILLED KENNY',
+    file: 'kenny.webp',
+    how: 'First to be eliminated in five games in a row, each time by a different player.',
+    missive: {
+      title: 'Unlocked: OH MY GOD THEY KILLED KENNY',
+      message: 'Five games, five different killers. You bastards! At least you came back every time. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // NO SECRET INGREDIENT: a sole table win without a rare or mythic ever on the stack or battlefield
+  // (GAME_RULES in server/utils/gameUnlocks, from the `raresPlayed` tally; handed out when the game is recorded).
+  panda: {
+    id: 'panda',
+    label: 'NO SECRET INGREDIENT',
+    file: 'panda.webp',
+    how: 'First to win a table game without ever playing a rare or mythic card.',
+    missive: {
+      title: 'Unlocked: NO SECRET INGREDIENT',
+      message: 'Not one rare, not one mythic, and you still won. There is no secret ingredient. It\'s just you. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // IS MAYONNAISE AN INSTRUMENT?: three turns passed in a row having done nothing but draw (server/utils/mayonnaise,
+  // from playTable applyTableAction; handed out at once).
+  patrick: {
+    id: 'patrick',
+    label: 'IS MAYONNAISE AN INSTRUMENT?',
+    file: 'patrick.webp',
+    how: 'First to pass three turns in a row at the table having done nothing but draw cards.',
+    missive: {
+      title: 'Unlocked: IS MAYONNAISE AN INSTRUMENT?',
+      message: 'Three turns. You drew, you passed, you drew, you passed. No, Patrick, mayonnaise is not an instrument. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // NOW WE SHALL HAVE PEACE: in a four-player table game, attack each of the three others in three of your
+  // turns in a row, one per turn, and win alone (server/utils/napoleon marks the tally; GAME_RULES in
+  // server/utils/gameUnlocks hands it out when the game is recorded).
+  napoleon: {
+    id: 'napoleon',
+    label: 'NOW WE SHALL HAVE PEACE',
+    file: 'napoleon.webp',
+    how: 'First to attack each of the other three players of a four-player game in three turns in a row, one per turn, and win it.',
+    missive: {
+      title: 'Unlocked: NOW WE SHALL HAVE PEACE',
+      message: 'One campaign a turn, three opponents, three turns, and the whole table conquered. Now you shall have peace. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // PEACE WAS NEVER AN OPTION: in a four-player table game, attack all three others in one turn and win alone
+  // before that turn is passed (server/utils/napoleon marks the tally; GAME_RULES in server/utils/gameUnlocks).
+  goose: {
+    id: 'goose',
+    label: 'PEACE WAS NEVER AN OPTION',
+    file: 'goose.webp',
+    how: 'First to attack all three other players of a four-player game in one turn and win the game in that same turn.',
+    missive: {
+      title: 'Unlocked: PEACE WAS NEVER AN OPTION',
+      message: 'Everyone at once, in one turn, and nobody got another. Honk. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // TRAININGS DUMMY: at a four-player table, attacked by each of the three others (and only you) in their turns
+  // between two of yours (server/utils/dummy, from playTally; handed out at once).
+  dummy: {
+    id: 'dummy',
+    label: 'TRAININGS DUMMY',
+    file: 'dummy.webp',
+    how: 'First to be attacked by each of the three other players of a four-player game, one after another, in one round, and by nobody else.',
+    missive: {
+      title: 'Unlocked: TRAININGS DUMMY',
+      message: 'One round, three opponents, and every single one of them came for you alone. You took it like a true dummy. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // ONE PUNCH MEN: a creature with 40 power on the battlefield, counters, piled Equipment and areas
+  // included (server/utils/saitama, after every table action; handed out at once).
+  saitama: {
+    id: 'saitama',
+    label: 'ONE PUNCH MEN',
+    file: 'saitama.webp',
+    how: 'First to have a creature with 40 power on the battlefield.',
+    missive: {
+      title: 'Unlocked: ONE PUNCH MEN',
+      message: 'Forty power. One punch is all it takes. OK. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // OKO, THIEF OF CROWNS: control an Elk creature on the battlefield, tokens included (server/utils/boardUnlocks,
+  // noted at the table, handed out when the game is recorded).
+  oko: {
+    id: 'oko',
+    label: 'OKO, THIEF OF CROWNS',
+    file: 'oko.webp',
+    how: 'First to control an Elk creature on the battlefield, tokens included.',
+    missive: {
+      title: 'Unlocked: OKO, THIEF OF CROWNS',
+      message: 'Whatever it was before, it is an Elk now, and it is yours. Oko would be proud. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // SOVEREIGN OF THE SEAS: a Kraken, a Leviathan and a Serpent creature on your battlefield at once
+  // (server/utils/boardUnlocks `coversSeas`; handed out at once).
+  kiora: {
+    id: 'kiora',
+    label: 'SOVEREIGN OF THE SEAS',
+    file: 'kiora.webp',
+    how: 'First to control a Kraken, a Leviathan and a Serpent creature on the battlefield at the same time.',
+    missive: {
+      title: 'Unlocked: SOVEREIGN OF THE SEAS',
+      message: 'Kraken, Leviathan and Serpent, all answering to you at once. The seas are yours to command. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // STATISTICALLY IMPROBABLE: five coin flips in a row at the table with the same result, within an hour
+  // (server/utils/improbable, from the `roll` action; handed out at once).
+  zarek: {
+    id: 'zarek',
+    label: 'STATISTICALLY IMPROBABLE',
+    file: 'zarek.webp',
+    how: 'First to flip a coin at the table five times in a row within an hour and get the same result every time.',
+    missive: {
+      title: 'Unlocked: STATISTICALLY IMPROBABLE',
+      message: 'Five flips, five times the same side. One in sixteen, and it happened to you. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // GONTI, LORD OF LUXURY: at a four-player table, a card of each of the three others on your battlefield under
+  // your control (server/utils/boardUnlocks; noted at the table, handed out when the game is recorded).
+  gonti: {
+    id: 'gonti',
+    label: 'GONTI, LORD OF LUXURY',
+    file: 'gonti.webp',
+    how: 'First to control a permanent card of each of the three other players of a four-player game at the same time.',
+    missive: {
+      title: 'Unlocked: GONTI, LORD OF LUXURY',
+      message: 'Something from every one of them, all on your side of the table. Gonti approves of your taste. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // DUNGEONS AND DRAGONS: the first d20 rolled at a table while the game runs (server/utils/manacrypt, from the
+  // `roll` action; handed out at once).
+  dnd: {
+    id: 'dnd',
+    label: 'DUNGEONS AND DRAGONS',
+    file: 'dnd.webp',
+    how: 'First to roll a d20 at the table during a game.',
+    missive: {
+      title: 'Unlocked: DUNGEONS AND DRAGONS',
+      message: 'You rolled the d20 before anyone else did. Roll for initiative! The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // SCHMENDRICK, THE WIZARD: control a Unicorn creature on the battlefield, tokens included (server/utils/boardUnlocks,
+  // noted at the table, handed out when the game is recorded).
+  schmendrick: {
+    id: 'schmendrick',
+    label: 'SCHMENDRICK, THE WIZARD',
+    file: 'schmendrick.webp',
+    how: 'First to control a Unicorn creature on the battlefield, tokens included.',
+    missive: {
+      title: 'Unlocked: SCHMENDRICK, THE WIZARD',
+      message: 'A unicorn, on your battlefield, under your control. Most magicians never even see one. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // RED BULL: finish last in a game won by a player with a Unicorn commander (GAME_RULES in server/utils/gameUnlocks;
+  // handed out when the game is recorded).
+  redbull: {
+    id: 'redbull',
+    label: 'RED BULL',
+    file: 'redbull.webp',
+    how: 'First to finish last in a game won by a player whose commander is a Unicorn.',
+    missive: {
+      title: 'Unlocked: RED BULL',
+      message: 'A unicorn won, and you came in last. The Red Bull got you. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // NARSET, ENLIGHTENED MASTER: 15 different instant or sorcery cards put onto the stack in one table game
+  // (server/utils/narset, from moveCard; handed out at once).
+  narset: {
+    id: 'narset',
+    label: 'NARSET, ENLIGHTENED MASTER',
+    file: 'narset.webp',
+    how: 'First to put 15 different instant or sorcery cards onto the stack in one game.',
+    missive: {
+      title: 'Unlocked: NARSET, ENLIGHTENED MASTER',
+      message: 'Fifteen instants and sorceries on the stack in a single game. Enlightenment comes one spell at a time. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // WELCOME TO THE FAMILY: control another player's Vampire creature while your commander is a Vampire creature
+  // (server/utils/boardUnlocks; noted at the table, handed out when the game is recorded).
+  olivia: {
+    id: 'olivia',
+    label: 'WELCOME TO THE FAMILY',
+    file: 'olivia.webp',
+    how: 'First to control another player\'s Vampire creature while playing a Vampire commander.',
+    missive: {
+      title: 'Unlocked: WELCOME TO THE FAMILY',
+      message: 'One of their Vampires now answers to yours. Blood is thicker than loyalty. Welcome to the family. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // LORD SKITTER: 20 Rat creatures on your battlefield at once, tokens included (server/utils/boardUnlocks;
+  // noted at the table, handed out when the game is recorded).
+  skitter: {
+    id: 'skitter',
+    label: 'LORD SKITTER',
+    file: 'skitter.webp',
+    how: 'First to control 20 Rat creatures on the battlefield at the same time, tokens included.',
+    missive: {
+      title: 'Unlocked: LORD SKITTER',
+      message: 'Twenty rats and counting, all of them yours. The sewers have a new lord. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // Numbers 188 to 195 were held free on the user's word so YARGLE AND MUTANI is 196; 188 to 192 are filled now.
+  // YOUR BODY IS BROKEN (number 188, was placeholder slot_188): eliminated by another player 60 times over the
+  // league's games (server/utils/gameUnlocks, handed out when the game is recorded).
+  broken: {
+    id: 'broken',
+    label: 'YOUR BODY IS BROKEN',
+    file: 'broken.webp',
+    how: 'First to be eliminated by an opponent 60 times.',
+    missive: {
+      title: 'Unlocked: YOUR BODY IS BROKEN',
+      message: 'Sixty times knocked out by someone else, and you still sit down for the next game. Your body is broken, your spirit is not. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // SHELOB (number 189, was placeholder slot_189): a Spider creature card (no token) on the battlefield, for its
+  // owner (server/utils/boardUnlocks; handed out at once).
+  shelob: {
+    id: 'shelob',
+    label: 'SHELOB',
+    file: 'shelob.webp',
+    how: 'First to put a Spider creature card onto the battlefield.',
+    missive: {
+      title: 'Unlocked: SHELOB',
+      message: 'Eight legs, many eyes, and it is yours. Something old and hungry has crawled out of the dark onto your battlefield. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // HARMLESS OFFERING (number 190, was placeholder slot_190): the card scanner is sure of a card whose front face
+  // is a Cat creature (server/api/unlocks/scanned.post.ts).
+  kitten_2: {
+    id: 'kitten_2',
+    label: 'HARMLESS OFFERING',
+    file: 'kitten_2.webp',
+    how: 'First to scan a Cat creature card with the card scanner.',
+    missive: {
+      title: 'Unlocked: HARMLESS OFFERING',
+      message: 'You scanned a cat. It looked harmless. It always does. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // ROAR OF THE WORLD (number 191, was placeholder slot_191): one of the player's own commanders on the
+  // battlefield as a Cat creature (server/utils/boardUnlocks; noted at the table, handed out when the game is recorded).
+  arahbo: {
+    id: 'arahbo',
+    label: 'ROAR OF THE WORLD',
+    file: 'ahrabo.webp',
+    how: 'First to put a Cat commander onto the battlefield.',
+    missive: {
+      title: 'Unlocked: ROAR OF THE WORLD',
+      message: 'Your Cat commander stepped onto the battlefield and the whole table heard it roar. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // THE EYE UPON YOU (number 192, was placeholder slot_192): the profile of every other active player opened,
+  // across visits (composables/useSauron → server/api/unlocks/spotted.post.ts, kept in state.viewed.<nameKey>).
+  spotted: {
+    id: 'spotted',
+    label: 'THE EYE UPON YOU',
+    file: 'spotted.webp',
+    how: 'First to have looked at the profile of every other active player.',
+    missive: {
+      title: 'Unlocked: THE EYE UPON YOU',
+      message: 'You have looked at every one of them, one profile at a time. They never noticed. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // THE SPIRIT DRAGON (number 193, was placeholder slot_193): a sole win with a colorless commander against
+  // opponents whose commanders together hold all five colours (server/utils/gameUnlocks, at recording).
+  ugin: {
+    id: 'ugin',
+    label: 'THE SPIRIT DRAGON',
+    file: 'ugin.webp',
+    how: 'First to win with a colorless commander against opponents whose commanders hold all five colors together.',
+    missive: {
+      title: 'Unlocked: THE SPIRIT DRAGON',
+      message: 'All five colours stood against you, and your colorless commander won anyway. Ugin sees no colour, only power. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // NIGHTMARE WEAVER (number 194, was placeholder slot_194): at night, now and then one game of the game list shows
+  // Ashiok instead of its winning commander; clicking it (composables/useNightmare, server/utils/ashiok).
+  ashiok: {
+    id: 'ashiok',
+    label: 'NIGHTMARE WEAVER',
+    file: 'ashiok.webp',
+    how: 'First to open a game whose winner wore a stranger\'s face in the middle of the night.',
+    missive: {
+      title: 'Unlocked: NIGHTMARE WEAVER',
+      message: 'You looked closer at a face that did not belong there, and the dark looked back. Sweet dreams. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // WHAT COULD POSSIBLY GO WRONG? (number 195, was placeholder slot_195, the last one): a sole table win after
+  // 3 mulligans or more (server/utils/gameUnlocks, the saved `mulligans`; handed out when the game is recorded).
+  tibalt: {
+    id: 'tibalt',
+    label: 'WHAT COULD POSSIBLY GO WRONG?',
+    file: 'tibalt.webp',
+    how: 'First to win a game after taking three mulligans.',
+    missive: {
+      title: 'Unlocked: WHAT COULD POSSIBLY GO WRONG?',
+      message: 'Three mulligans, four shuffled hands, and you won anyway. Tibalt is grinning. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // YARGLE AND MUTANI (number 196): a creature you control at exactly 19/6 (base, counters, areas; server/utils/yargle,
+  // after every table action; noted at the table, handed out when the game is recorded).
+  yargle: {
+    id: 'yargle',
+    label: 'YARGLE AND MUTANI',
+    file: 'yargl.webp',
+    how: 'First to control a creature that is exactly 19/6.',
+    missive: {
+      title: 'Unlocked: YARGLE AND MUTANI',
+      message: 'Exactly 19/6. Not 20, not 18. Yargle would be proud of you, and Mutani too. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // SURVIVAL OF THE FITTEST (number 197, at the end: no placeholder left): creatures you control with 100 power
+  // together (base, counters, areas; server/utils/vorinclex, after every table action; noted at the table, handed
+  // out when the game is recorded).
+  vorinclex: {
+    id: 'vorinclex',
+    label: 'SURVIVAL OF THE FITTEST',
+    file: 'vorinclex.webp',
+    how: 'First to control creatures with a total power of 100.',
+    missive: {
+      title: 'Unlocked: SURVIVAL OF THE FITTEST',
+      message: 'A hundred power on your side of the table at once. Only the strongest survive, and right now that is you. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // HEAVEN IS A PLACE ON EARTH (number 198): 7 Angel creatures on your battlefield at once, tokens included
+  // (server/utils/boardUnlocks; handed out at once).
+  serra: {
+    id: 'serra',
+    label: 'HEAVEN IS A PLACE ON EARTH',
+    file: 'serra.webp',
+    how: 'First to control 7 Angel creatures at the same time.',
+    missive: {
+      title: 'Unlocked: HEAVEN IS A PLACE ON EARTH',
+      message: 'Seven angels on your side of the table at once. Heaven has come down to earth, and it answers to you. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // NOTHING GOES TO WASTE (number 199): a creature, an artifact, an enchantment and a land card brought from your own
+  // graveyard onto the battlefield in one table game (server/utils/muldrotha, from moveCard; handed out at once).
+  muldrotha: {
+    id: 'muldrotha',
+    label: 'NOTHING GOES TO WASTE',
+    file: 'muldrotha.webp',
+    how: 'First to bring a creature, an artifact, an enchantment and a land from their graveyard onto the battlefield in one game.',
+    missive: {
+      title: 'Unlocked: NOTHING GOES TO WASTE',
+      message: 'A creature, an artifact, an enchantment and a land, all back from your graveyard in one game. Muldrotha would be proud. The icon is yours alone. Choose it on your account page.',
+    },
+  },  // CLEVER GIRL (number 200): eliminate a player whose commander is a Human creature while your commander is a
+  // Dinosaur creature (server/utils/gameUnlocks, at recording).
+  clevergirl: {
+    id: 'clevergirl',
+    label: 'CLEVER GIRL',
+    file: 'clevergirl.webp',
+    how: 'First to eliminate a player with a Human commander while playing a Dinosaur commander.',
+    missive: {
+      title: 'Unlocked: CLEVER GIRL',
+      message: 'They never saw it coming from the side. Your Dinosaur hunted down their Human. Clever girl. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // THIS ISN'T EVEN MY FINAL FORM (number 201): your own commander cast from the command zone for the sixth time in
+  // one table game (server/utils/goku, from moveCard; noted at the table, handed out when the game is recorded).
+  goku: {
+    id: 'goku',
+    label: 'THIS ISN\'T EVEN MY FINAL FORM',
+    file: 'goku.webp',
+    how: 'First to cast their commander from the command zone for the sixth time in one game.',
+    missive: {
+      title: 'Unlocked: THIS ISN\'T EVEN MY FINAL FORM',
+      message: 'Six times out of the command zone in one game, and it keeps coming back stronger. This isn\'t even its final form. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // IT BELONGS IN A MUSEUM (number 202): the card scanner is sure of a printing released before 2010
+  // (server/api/unlocks/scanned.post.ts).
+  indy: {
+    id: 'indy',
+    label: 'IT BELONGS IN A MUSEUM',
+    file: 'indy.webp',
+    how: 'First to scan a card printed before 2010 with the card scanner.',
+    missive: {
+      title: 'Unlocked: IT BELONGS IN A MUSEUM',
+      message: 'You dug up a card older than 2010 and put it under the scanner. That belongs in a museum. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // THE RACE (number 203): a Vehicle among the cards you attack an opponent with (the attack action, A;
+  // server/utils/playTable; handed out at once).
+  anakin: {
+    id: 'anakin',
+    label: 'THE RACE',
+    file: 'anakin.webp',
+    how: 'First to attack an opponent with a Vehicle.',
+    missive: {
+      title: 'Unlocked: THE RACE',
+      message: 'You climbed into a Vehicle and went straight for an opponent. Now this is podracing. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // TASK FAILED SUCCESSFULLY (number 204): a sole table win with the fewest cards drawn, lands played and life
+  // gained of the game, ties included (server/utils/gameUnlocks, at recording).
+  bean: {
+    id: 'bean',
+    label: 'TASK FAILED SUCCESSFULLY',
+    file: 'bean.webp',
+    how: 'First to win a game having drawn the fewest cards, played the fewest lands and gained the least life.',
+    missive: {
+      title: 'Unlocked: TASK FAILED SUCCESSFULLY',
+      message: 'Fewest cards drawn, fewest lands played, least life gained, and somehow you won. Task failed successfully. The icon is yours alone. Choose it on your account page.',
+    },
+  },  // THE DAVINCI CODE (number 205): decks in your cardpool with 1, 2, 3, 4, 5, 8, 13, 21 and 34 cards besides the
+  // commanders (the deck builder's "n / 99"), checked when a deck is saved (server/utils/davinci).
+  davinci: {
+    id: 'davinci',
+    label: 'THE DAVINCI CODE',
+    file: 'fibonacci.webp',
+    how: 'First to have decks with 1, 2, 3, 4, 5, 8, 13, 21 and 34 cards of 99 in their cardpool.',
+    missive: {
+      title: 'Unlocked: THE DAVINCI CODE',
+      message: 'One, two, three … thirty-four. Your decks spell out a code only the chosen few can read. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // THE KONAMI CODE (number 206): up up down down left right left right B A typed on the dashboard within a minute
+  // (composables/useKonami → server/api/unlocks/konami.post.ts).
+  konami: {
+    id: 'konami',
+    label: 'THE KONAMI CODE',
+    file: 'contra.webp',
+    how: 'First to enter an old, secret code on the dashboard.',
+    missive: {
+      title: 'Unlocked: THE KONAMI CODE',
+      message: 'Up, up, down, down, left, right, left, right, B, A. Thirty extra lives granted. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // CORRUPTED DATA (number 207): /cardpool scrolled to the bottom and back to the top, unfiltered, while the league's
+  // cards number 600 different ones or more (pages/cardpool → server/api/unlocks/missingno.post.ts).
+  missingno: {
+    id: 'missingno',
+    label: 'CORRUPTED DATA',
+    file: 'missingno.webp',
+    how: 'First to scroll all the way through the league\'s cards and back, once there are 600 different ones.',
+    missive: {
+      title: 'Unlocked: CORRUPTED DATA',
+      message: 'Down to the last card and all the way back up. Somewhere in between, something glitched into your collection. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // DIRECTIVE? (number 208): filters on your own cardpool that leave no card (components/players/CardpoolPanel →
+  // server/api/unlocks/walle.post.ts).
+  walle: {
+    id: 'walle',
+    label: 'DIRECTIVE?',
+    file: 'walle.webp',
+    how: 'First to filter their own cardpool down to nothing.',
+    missive: {
+      title: 'Unlocked: DIRECTIVE?',
+      message: 'You searched your cardpool and found nothing at all. An empty world, waiting for a little robot to clean it up. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // RIDDLES IN THE DARK (number 209): a riddle missive, now and then on the rules pages; clicking it, the answer
+  // typed in (composables/useRiddle, components/UI/Notifications → server/utils/riddles).
+  riddles: {
+    id: 'riddles',
+    label: 'RIDDLES IN THE DARK',
+    file: 'riddles.webp',
+    how: 'First to answer the riddle in the dark.',
+    missive: {
+      title: 'Unlocked: RIDDLES IN THE DARK',
+      message: 'Teeth! Of course. You answered the riddle in the dark, and you keep your precious. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // LAVA AXE (number 210): "lava axe" searched in your own cardpool (composables/useCardSearchUnlocks →
+  // server/api/unlocks/cardsearch.post.ts).
+  lava: {
+    id: 'lava',
+    label: 'LAVA AXE',
+    file: 'lava.webp',
+    how: 'First to search their own cardpool for the most famous five damage in the game.',
+    missive: {
+      title: 'Unlocked: LAVA AXE',
+      message: 'Five damage to the face, the good old way. You went looking for a Lava Axe in your own cardpool. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // THE KILLING JOKE (number 211): @rofl in Fblthp's chat, the chat kept open through 10 of his laughs
+  // (composables/useChat `laughWithFblthp` → server/api/unlocks/joker.post.ts).
+  joker: {
+    id: 'joker',
+    label: 'THE KILLING JOKE',
+    file: 'joker.webp',
+    how: 'First to make Fblthp laugh until he can\'t stop.',
+    missive: {
+      title: 'Unlocked: THE KILLING JOKE',
+      message: 'You told Fblthp a joke and stayed while he laughed and laughed. Why so serious? The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // OPPOSITION AGENT (number 212): 41 library searches over the league's table games (server/utils/tallyUnlocks,
+  // read live; the game rule in server/utils/gameUnlocks as the fallback; handed out at once).
+  opposition: {
+    id: 'opposition',
+    label: 'OPPOSITION AGENT',
+    file: 'opposition.webp',
+    how: 'First to search their library 41 times over the league\'s games.',
+    missive: {
+      title: 'Unlocked: OPPOSITION AGENT',
+      message: 'Forty-one times through your library. By now you know every card in there, and so does the Opposition Agent. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // THE IDIOT SANDWICH (number 213): "toast" or "bread" searched in a cardpool (composables/useCardSearchUnlocks →
+  // server/api/unlocks/cardsearch.post.ts).
+  idiot: {
+    id: 'idiot',
+    label: 'THE IDIOT SANDWICH',
+    file: 'idiot.webp',
+    how: 'First to look for something to eat in the cardpool.',
+    missive: {
+      title: 'Unlocked: THE IDIOT SANDWICH',
+      message: 'You searched a cardpool for bread. What are you? An idiot sandwich. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // THE STANLEY PARABLE (number 214): 1 in 100 app loads, the Narrator's chat leads the player to the statistics,
+  // their profile and their cardpool, where a yellow line through the cards has to be followed
+  // (composables/useStanley, components/UI/StanleyTrail → server/utils/stanley).
+  stanley: {
+    id: 'stanley',
+    label: 'THE STANLEY PARABLE',
+    file: 'stanley.webp',
+    how: 'First to do exactly what the Narrator said, all the way to the end of the line.',
+    missive: {
+      title: 'Unlocked: THE STANLEY PARABLE',
+      message: 'You went where you were told, admired yourself and followed the line without a single wrong step. The Narrator is almost proud of you. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // MUST BE NICE (number 215): every other active player owns an unlock, this player none; checked after
+  // every unlock handed out (server/utils/unlocks `checkSquidward`).
+  squidward: {
+    id: 'squidward',
+    label: 'MUST BE NICE',
+    file: 'squidward.webp',
+    how: 'The last player without an unlock, once everyone else has one.',
+    missive: {
+      title: 'Unlocked: MUST BE NICE',
+      message: 'Everybody else found something. Everybody. Must be nice. Well, now you have one too, and nobody else ever will. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // LET THE RIGHT ONE IN (number 216): at night Vlad asks for an invitation in the chat; on his fake profile,
+  // Thirst for Discovery in his cardpool (composables/useVlad, utils/vlad → server/utils/vlad).
+  dracula: {
+    id: 'dracula',
+    label: 'LET THE RIGHT ONE IN',
+    file: 'dracula.webp',
+    how: 'First to check out the new player before letting him in.',
+    missive: {
+      title: 'Unlocked: LET THE RIGHT ONE IN',
+      message: 'A new player at night, asking to be invited? You looked him up first, found what he thirsts for and kept the door shut. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // THE GREAT DISTORTION (number 217): 1 app load in 100, letters of KOZILEK go missing from the app, one more
+  // per page change; "kozilek" typed into the black box (composables/useKozilek, components/UI/KozilekDistortion
+  // → server/utils/kozilek).
+  kozilek: {
+    id: 'kozilek',
+    label: 'THE GREAT DISTORTION',
+    file: 'kozilek.webp',
+    how: 'First to name what was eating the letters.',
+    missive: {
+      title: 'Unlocked: THE GREAT DISTORTION',
+      message: 'Letter after letter vanished, and you spoke the name of what took them. Reality is whole again. Mostly. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // WHY CAN'T YOU BE NORMAL?! (number 218): 1 app load in 100, his verses fill text fields; focusing one brings
+  // him, and three minutes of not clicking him claim it (composables/useBabadook, components/UI/Babadook →
+  // server/utils/babadook).
+  babadook: {
+    id: 'babadook',
+    label: 'WHY CAN\'T YOU BE NORMAL?!',
+    file: 'babadook.webp',
+    how: 'First to let the Babadook follow them around without giving in.',
+    missive: {
+      title: 'Unlocked: WHY CAN\'T YOU BE NORMAL?!',
+      message: 'He knocked, he followed, he waited for you to look at him. You did not. The more you deny, the stronger... well, not this time. The icon is yours alone. Choose it on your account page.',
+    },
+  },
+  // THE QUIET PLACE (number 219): 1 in 100 on an app load or page change with another player online, their chat
+  // seemingly asks not to be answered, then begs for an answer; none at all claims it (composables/useQuiet →
+  // server/utils/quiet).
+  quiet: {
+    id: 'quiet',
+    label: 'THE QUIET PLACE',
+    file: 'quiet.webp',
+    how: 'First to keep quiet when it mattered.',
+    missive: {
+      title: 'Unlocked: THE QUIET PLACE',
+      message: 'It asked, it begged, it wanted a single dot. You did not make a sound. Whatever it was, it is still out there. The icon is yours alone. Choose it on your account page.',
+    },
+  },
 }
 
 export const UNLOCK_IDS = Object.keys(UNLOCKS) as UnlockId[]
+/** Every unlock that can be found: the registry without its placeholders. For counts and lists (picker, /unlocks). */
+export const FINDABLE_IDS = UNLOCK_IDS.filter(id => !UNLOCKS[id].placeholder)
 
 /**
  * Unlocks with a number of their own (the user's choice), though they keep their place in the
@@ -2059,6 +2700,40 @@ export function unlockNumber(id: UnlockId) {
 export function isUnlockId(value: unknown): value is UnlockId {
   return typeof value === 'string' && Object.hasOwn(UNLOCKS, value)
 }
+
+/** The one login that may open /admin/unlocks and edit the unlocks' texts (the user's choice). */
+export const UNLOCK_EDITOR = 'birt'
+export const isUnlockEditor = (user: string | null | undefined) => (user ?? '').trim().toLowerCase() === UNLOCK_EDITOR
+
+/** The texts of an unlock the editor can change on /admin/unlocks (stored as overrides of the registry, server/utils/unlockTexts). */
+export const UNLOCK_TEXT_FIELDS = ['label', 'how', 'missiveTitle', 'missiveMessage', 'testNote'] as const
+export type UnlockTextField = typeof UNLOCK_TEXT_FIELDS[number]
+export type UnlockTexts = Record<UnlockTextField, string>
+/** Longest text each field takes. */
+export const UNLOCK_TEXT_MAX: Record<UnlockTextField, number> = { label: 80, how: 300, missiveTitle: 120, missiveMessage: 1000, testNote: 2000 }
+
+/**
+ * One unlock on /admin/unlocks (GET /api/admin/unlocks; PUT /api/admin/unlocks/:id answers with it too).
+ * The texts as they are now (edited, or the registry's), `defaults` as the registry has them; `testNote`
+ * is the German test description (server/utils/unlockTestNotes), `group` its area (a key of `groups`).
+ */
+export interface AdminUnlockEntry extends UnlockTexts {
+  id: UnlockId
+  number: number
+  file: string
+  group: string
+  /** Quick to test (from the test list). */
+  quick: boolean
+  /** Ticked as tested by the editor. */
+  tested: boolean
+  defaults: UnlockTexts
+  /** Who found it (internal name) and when (ISO); null while nobody has. */
+  ownerName: string | null
+  unlockedAt: string | null
+}
+export interface AdminUnlockList { groups: Record<string, string>, entries: AdminUnlockEntry[] }
+/** PUT /api/admin/unlocks/:id: the fields to change; an empty text (or the default) goes back to the registry's. */
+export type AdminUnlockUpdate = Partial<UnlockTexts> & { tested?: boolean }
 
 /** An unlock somebody found (GET /api/unlocks/found, the /unlocks page). Unfound ones are never sent. */
 export interface FoundUnlock {

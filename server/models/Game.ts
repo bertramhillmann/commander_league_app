@@ -57,6 +57,12 @@ export interface IGamePlayerPlayStats {
   tokensDeleted?: number | null
   /** 1: the player locked their life before any other player changed it (THE UNTOUCHABLE). */
   lifeLockedFirst?: number | null
+  /** Rare and mythic cards the player had on the stack or battlefield (NO SECRET INGREDIENT); null before it was kept. */
+  raresPlayed?: number | null
+  /** 1: attacked three different players in three turns in a row, one each turn (NOW WE SHALL HAVE PEACE). */
+  peaceMarch?: number | null
+  /** 1: attacked all three others in the turn the game ended in (PEACE WAS NEVER AN OPTION). */
+  warMarch?: number | null
   /** Times one of the player's commanders went back to the command zone. */
   commanderReturns?: number | null
   /** The player's own cards (no tokens) put into their graveyard. */
@@ -142,7 +148,7 @@ const CommanderStatsSchema = new Schema<IGameCommanderStats>(
 const TALLY_FIELDS = [
   'mulligans', 'turnsTaken', 'turnMs', 'longestTurnMs', 'lifeLost', 'lifeGained', 'biggestHit', 'lowestLife',
   'spellsCast', 'landsPlayed', 'tokensCreated', 'cardsLooked', 'searches', 'commanderRemovals',
-  'commanderTurn', 'landsTapped', 'commanderReturns', 'graveyardCards', 'fieldDragPx', 'swampsTapped', 'tokensDeleted', 'lifeLockedFirst',
+  'commanderTurn', 'landsTapped', 'commanderReturns', 'graveyardCards', 'fieldDragPx', 'swampsTapped', 'tokensDeleted', 'lifeLockedFirst', 'raresPlayed', 'peaceMarch', 'warMarch',
 ] as const
 
 const PlayerPlayStatsSchema = new Schema<IGamePlayerPlayStats>(

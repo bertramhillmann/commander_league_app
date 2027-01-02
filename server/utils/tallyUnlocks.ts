@@ -17,6 +17,7 @@ import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
  * - DARK RITUAL ('darkritual'): RULES.RITUAL_SWAMPS basic Swamps tapped (`swampsTapped`), counted the same way.
  * - SKULLCLAMP ('skullclamp'): RULES.CLAMP_TOKENS creature tokens removed from the battlefield
  *   (`tokensDeleted`: deleted, or moved off it by the player), counted the same way.
+ * - OPPOSITION AGENT ('opposition'): RULES.OPPOSITION_SEARCHES library searches (`searches`), counted the same way.
  * Not for a table whose counting began mid-game, as its counts are not saved either. The game
  * rules stay: what is missed here is still handed out when the game is recorded.
  */
@@ -28,6 +29,7 @@ const LEAGUE_COUNTS = [
   { field: 'landsTapped', id: 'nissa', goal: RULES.NISSA_TAPPED },
   { field: 'swampsTapped', id: 'darkritual', goal: RULES.RITUAL_SWAMPS },
   { field: 'tokensDeleted', id: 'skullclamp', goal: RULES.CLAMP_TOKENS },
+  { field: 'searches', id: 'opposition', goal: RULES.OPPOSITION_SEARCHES },
 ] as const
 type LeagueField = typeof LEAGUE_COUNTS[number]['field']
 

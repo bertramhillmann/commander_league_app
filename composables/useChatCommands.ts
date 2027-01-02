@@ -102,8 +102,17 @@ export function useChatCommands() {
       }
       case 'stakes':
         return await stakesAnswer()
-      default:
-        return { title: 'Commands', groups: helpGroups(isAdmin.value, Boolean(tablePod.value)) }
+      default: {
+        const groups = helpGroups(isAdmin.value, Boolean(tablePod.value))
+        // THE KILLING JOKE (composables/useChat laughWithFblthp): only in his chat, while nobody has it.
+        if (normalizeDeckIdentityKey(other) === FBLTHP.key && !isUnlockFound('joker')) {
+          groups.push({ title: 'Only with Fblthp', full: true, entries: [
+            { text: '@lol\nMake him laugh', insert: '@lol' },
+            { text: '@rofl\nMake him laugh until he cannot stop', insert: '@rofl' },
+          ] })
+        }
+        return { title: 'Commands', groups }
+      }
     }
   }
 

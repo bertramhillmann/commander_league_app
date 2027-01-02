@@ -39,6 +39,20 @@ export function fblthpReply(last?: string) {
   return choices[Math.floor(Math.random() * choices.length)]!
 }
 
+/**
+ * THE KILLING JOKE (unlock 'joker', composables/useChat `laughWithFblthp`): his laugh for @rofl,
+ * never the same twice in a row: one of the written ones, or a fresh one in random case.
+ */
+const LAUGHS = ['HAHAHAH', 'ahAHAhAhAHAha', 'hAhahahAHA', 'HAHAHAHAHA', 'hahahaHAHAHA', 'AHAHAHAHAHAHA', 'hehehHAHAHA', 'HAHA HA HAAA']
+export function fblthpLaugh(last?: string) {
+  const fresh = Array.from({ length: 4 + Math.floor(Math.random() * 6) }, () => 'ha')
+    .join('').split('').map(letter => (Math.random() < 0.5 ? letter.toUpperCase() : letter)).join('')
+  const choices = [...LAUGHS, fresh].filter(line => line !== last)
+  return choices[Math.floor(Math.random() * choices.length)]!
+}
+/** @lol: his answer. */
+export const FBLTHP_LOL = 'haha'
+
 /** What he says to the commands that need a real player on the other side. */
 export const FBLTHP_REFUSALS: Partial<Record<ChatCommandName, string>> = {
   trade: 'I have no cards. I lost them. I lost everything',

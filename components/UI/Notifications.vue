@@ -32,13 +32,14 @@
         :key="item.id"
         class="notice"
         :class="[`notice--${tone(item)}`, {
-          'notice--link': MISSIVE_PAGES[item.type],
+          'notice--link': MISSIVE_PAGES[item.type] || item.type === 'unlock.riddle',
+          'notice--riddle': item.type === 'unlock.riddle',
           'notice--clippy': item.unlock === 'clippy',
           'notice--unlock': isRelic(item),
           'notice--first': index === 0,
           'notice--last': index === Math.min(notifications.length, MAX_SHOWN) - 1,
         }]"
-        @click="openPage(item)"
+        @click="item.type === 'unlock.riddle' ? openRiddle(item) : openPage(item)"
         @pointermove="isRelic(item) && trackShine($event)"
       >
         <!-- An unlock glows gold, with sparks rising through it. -->
@@ -50,7 +51,24 @@
             {{ withDisplayNames(item.title, item.players) }}
             <time class="notice__time" :datetime="item.createdAt">{{ timeAgo(item.createdAt) }}</time>
           </p>
-          <p class="notice__message">{{ withDisplayNames(item.message, item.players) }}</p>
+          <p class="notice__message" :class="{ 'notice__message--verse': item.type === 'unlock.riddle' }">{{ withDisplayNames(item.message, item.players) }}</p>
+          <!-- RIDDLES IN THE DARK (server/utils/riddles): clicking the riddle opens a field for the answer. -->
+          <form v-if="item.type === 'unlock.riddle' && riddleOpen === item.id" class="notice__riddle" @click.stop @submit.prevent="answerRiddle(item)">
+            <input
+              ref="riddleField"
+              v-model="riddleText"
+              type="text"
+              class="notice__riddle-field"
+              maxlength="100"
+              autocomplete="off"
+              spellcheck="false"
+              aria-label="Your answer"
+              placeholder="What is it?"
+              :disabled="riddleBusy"
+            >
+            <button type="submit" class="notice__open notice__riddle-answer" :disabled="riddleBusy || !riddleText.trim()">Answer</button>
+            <p v-if="riddleHint" class="notice__riddle-hint" role="status">{{ riddleHint }}</p>
+          </form>
           <button v-if="item.tradeId && isCrossTrade(item)" type="button" class="notice__open" @click.stop="openCrossTrade(item.tradeId)">
             <UITradeCardsIcon />
             Open cross trade
@@ -123,6 +141,43 @@ async function openPage(item: AppNotification) {
   await navigateTo(page.path)
 }
 
+// RIDDLES IN THE DARK (server/utils/riddles): the riddle's missive opens a field; the right answer unlocks.
+const riddleOpen = ref<string | null>(null)
+const riddleText = ref('')
+const riddleHint = ref('')
+const riddleBusy = ref(false)
+const riddleField = ref<HTMLInputElement[]>([])
+function openRiddle(item: AppNotification) {
+  if (riddleOpen.value === item.id) return
+  riddleOpen.value = item.id
+  riddleText.value = ''
+  riddleHint.value = ''
+  void nextTick(() => riddleField.value[0]?.focus())
+}
+async function answerRiddle(item: AppNotification) {
+  if (riddleBusy.value || !riddleText.value.trim()) return
+  riddleBusy.value = true
+  riddleHint.value = ''
+  try {
+    const answer = await $fetch<{ solved: boolean, unlocked: boolean }>('/api/unlocks/riddles', { method: 'POST', body: { step: 'answer', answer: riddleText.value } })
+    if (!answer.solved) {
+      riddleHint.value = 'No. Guess again.'
+      return
+    }
+    if (!answer.unlocked) {
+      riddleHint.value = 'Right, but someone else answered it first.'
+      setTimeout(() => void dismissNotification(item.id), 3000)
+      return
+    }
+    riddleOpen.value = null
+    void dismissNotification(item.id)
+  } catch {
+    riddleHint.value = 'The answer got lost in the dark. Try again.'
+  } finally {
+    riddleBusy.value = false
+  }
+}
+
 async function dismissAll() {
   error.value = ''
   const ids = notifications.value.map((item) => item.id)
@@ -156,6 +211,7 @@ function tone(item: AppNotification) {
   if (item.type === 'wantlist.gained') return 'done'
   if (item.type === 'unlock.gained') return 'done'
   if (item.type === 'play.open-lobby') return 'announcement'
+  if (item.type === 'unlock.riddle') return 'muted'
   if (/completed/i.test(item.title)) return 'done'
   if (/cancelled|taken out|withdrawn/i.test(item.title)) return 'muted'
   return 'trade'
@@ -198,6 +254,7 @@ function icon(item: AppNotification) {
   if (item.type === 'wantlist.gained') return '★'
   if (item.type === 'unlock.gained') return '✧'
   if (item.type === 'play.open-lobby') return '⚔\uFE0E'
+  if (item.type === 'unlock.riddle') return '?'
   if (/comment/i.test(item.title)) return '❝'
   if (/completed|confirmed|accepted/i.test(item.title)) return '✓'
   return '⇄'
@@ -490,6 +547,45 @@ $done-color: #8fbf73;
   line-height: 1.4;
   color: $color-text-muted;
   overflow-wrap: anywhere;
+}
+
+.notice__message--verse {
+  white-space: pre-line;
+  font-style: italic;
+}
+
+.notice__riddle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $spacing-2;
+  margin-top: $spacing-2;
+}
+
+.notice__riddle-field {
+  flex: 1 1 8rem;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid $border-color-strong;
+  background: rgba(0, 0, 0, 0.45);
+  color: $color-text;
+  font: inherit;
+  font-size: $font-size-sm;
+
+  &:focus-visible {
+    outline: none;
+    border-color: rgba($color-accent, 0.6);
+  }
+}
+
+.notice__riddle .notice__riddle-answer {
+  margin-top: 0;
+}
+
+.notice__riddle-hint {
+  flex-basis: 100%;
+  font-size: 0.72rem;
+  color: $color-text-muted;
 }
 
 .notice__open {

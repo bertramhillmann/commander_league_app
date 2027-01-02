@@ -26,6 +26,7 @@ import { forgetSpectators, noteSpectatorJoined, noteSpectatorLeft } from '../uti
 import { notePresenceTick } from '../utils/stillHere'
 import { catchFblthp } from '../utils/fblthp'
 import { noteTomatoThrown } from '../utils/joff'
+import { forgetBloodyMary, noteBloodyMary } from '../utils/bloodyMary'
 import { forgetBreaks, noteBackFromBreak, noteTableHidden } from '../utils/takingBreak'
 import { forgetFieldSizes, noteFieldSize } from '../utils/wanderer'
 import { forgetCommanderTrips } from '../utils/norin'
@@ -336,6 +337,8 @@ function postTableChat(id: string, message: TableChatMessage) {
   if (kept.length > TABLE_CHAT_KEPT) kept.splice(0, kept.length - TABLE_CHAT_KEPT)
   tableChats.set(id, kept)
   sendToTable(id, { type: 'tableChat', message })
+  // "Bloody Mary" three times in a mirror match (BLOODY MARY!, server/utils/bloodyMary).
+  noteBloodyMary(tables.get(id), message)
 }
 
 // A message in the public chat, from a player, or from a spectator while a player lets them.
@@ -367,6 +370,7 @@ function setSpectatorChat(state: PlayPeer, table: PlayTable, on: unknown) {
 function forgetTableChat(id: string) {
   tableChats.delete(id)
   spectatorChats.delete(id)
+  forgetBloodyMary(id)
 }
 
 function hideCursor(state: PlayPeer) {

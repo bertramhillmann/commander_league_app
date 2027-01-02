@@ -1,3 +1,4 @@
+import { unlockTexts } from './unlockTexts'
 import { Notification } from '../models/Notification'
 import { forgottenKing } from './forgottenKing'
 import { Player } from '../models/Player'
@@ -97,6 +98,8 @@ export async function grantFirstUnlocks(candidates: readonly UnlockCandidate[]) 
  * gets the `unlock.gained` missive, and every connected player hears that it is gone.
  */
 export async function grantUnlock(unlock: UnlockId, player: { name: string, nameKey: string }, where: Record<string, unknown> = {}) {
+  // A number held free for an unlock to come (utils/unlocks PLACEHOLDER): nothing to find.
+  if (UNLOCKS[unlock].placeholder) return false
   // Never made from `where`: that would let the conditions pass by writing them.
   if (Object.keys(where).length === 0) await ensureUnlockDocument(unlock)
   else {
@@ -113,21 +116,51 @@ export async function grantUnlock(unlock: UnlockId, player: { name: string, name
   // Everyone connected: their pages stop offering it (composables/useUnlocks `found`).
   publishToAll({ version: 1, type: 'unlock.found', data: { unlock, name: player.name } })
 
-  const { missive } = UNLOCKS[unlock]
+  // As the editor worded it on /admin/unlocks, else the registry's (server/utils/unlockTexts).
+  const texts = await unlockTexts(unlock)
   // The notifications plugin pushes it to the player's open sockets and phones.
   await Notification.create({
     recipientKey: player.nameKey,
     sourceEventId: `unlock:${unlock}`,
     type: 'unlock.gained',
     unlock,
-    title: missive.title,
-    message: missive.message,
+    title: texts.missiveTitle,
+    message: texts.missiveMessage,
   }).catch((error) => {
     // Already told (only after a database restore): the unlock still counts.
     if (!isDuplicateKey(error)) throw error
   })
   announceUnlocks(player.nameKey)
+  if (unlock !== 'squidward') void checkSquidward().catch(error => console.error('[unlocks] MUST BE NICE check failed', error))
   return true
+}
+
+// MUST BE NICE, once handed out (here or before this process started): nothing more to check.
+let squidwardSettled = false
+
+/**
+ * MUST BE NICE (unlock 'squidward'): after every unlock handed out, if every active (not dormant)
+ * player but one owns an unlock, that one gets it. Two players at least. Not checked when a player
+ * turns dormant or joins: the next unlock handed out does it.
+ */
+export async function checkSquidward() {
+  if (squidwardSettled) return false
+  await connectToDatabase()
+  if (await Unlock.exists({ key: 'squidward', ownerKey: { $ne: null } })) {
+    squidwardSettled = true
+    return false
+  }
+  const [members, owners] = await Promise.all([
+    Player.find({ dormant: { $ne: true } }).select('name nameKey').lean(),
+    Unlock.distinct('ownerKey', { ownerKey: { $ne: null } }),
+  ])
+  const owning = new Set(owners)
+  const without = members.filter(member => member.nameKey && !owning.has(member.nameKey))
+  if (members.length < 2 || without.length !== 1) return false
+  const [last] = without
+  const granted = await grantUnlock('squidward', { name: last!.name, nameKey: last!.nameKey })
+  if (granted) squidwardSettled = true
+  return granted
 }
 
 /** What the signed-in player has unlocked and shows, and which unlocks anybody has found. */

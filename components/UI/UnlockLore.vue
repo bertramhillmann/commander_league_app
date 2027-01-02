@@ -14,8 +14,9 @@
 </template>
 
 <script setup lang="ts">
-import { UNLOCKS, UNLOCK_IDS, unlockNumber, type UnlockId } from '~/utils/unlocks'
+import { UNLOCK_IDS, unlockNumber, type UnlockId } from '~/utils/unlocks'
 import { iconUrl } from '~/composables/usePlayerIcons'
+import { loadUnlockTexts, unlockHow, unlockLabel } from '~/composables/useUnlockTexts'
 
 // Each icon picture → its unlock. Every player picture is an <img> with one of these urls (usePlayerIcons).
 const unlockBySrc = new Map<string, UnlockId>()
@@ -58,7 +59,8 @@ function hide() {
 
 async function show(img: HTMLImageElement, id: UnlockId) {
   anchor = img
-  lore.value = { id, number: unlockNumber(id), label: UNLOCKS[id].label, how: UNLOCKS[id].how ?? '' }
+  void loadUnlockTexts()
+  lore.value = { id, number: unlockNumber(id), label: unlockLabel(id), how: unlockHow(id) ?? '' }
   position.value = { visibility: 'hidden' }
   await nextTick()
   place()
@@ -110,6 +112,8 @@ function onKeyup(event: KeyboardEvent) {
 watch(() => route.fullPath, hide)
 
 onMounted(() => {
+  // Edited titles and subtitles (/admin/unlocks); again on the first hover if signed in only later.
+  void loadUnlockTexts()
   window.addEventListener('pointermove', onPointerMove, { passive: true })
   window.addEventListener('keydown', onKeydown)
   window.addEventListener('keyup', onKeyup)

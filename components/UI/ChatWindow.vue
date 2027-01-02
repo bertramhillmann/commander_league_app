@@ -16,10 +16,14 @@
             <circle cx="17" cy="9" r="2.6" /><path d="M16.2 13.6c2.8-.2 4.8 1.9 4.8 4.9" />
           </svg>
         </span>
+        <!-- The Narrator (THE STANLEY PARABLE) has no face. -->
+        <span v-else-if="key === NARRATOR.key" class="chat__faceless" aria-hidden="true" />
         <PlayersPlayerPortrait v-else :name="name" :size="34" :muted="presence === 'offline'" alt="" />
       </span>
       <div class="chat__who">
-        <strong class="chat__name" :class="{ 'chat__pull': pullable }" :title="pullTitle" @pointerdown="pull">{{ shownName }}</strong>
+        <!-- LET THE RIGHT ONE IN (composables/useVlad): his name leads to his profile, like a player's would. -->
+        <NuxtLink v-if="key === VLAD.key && vladHere" :to="VLAD_PATH" class="chat__name chat__name--link">{{ shownName }}</NuxtLink>
+        <strong v-else class="chat__name" :class="{ 'chat__pull': pullable }" :title="pullTitle" @pointerdown="pull">{{ shownName }}</strong>
         <small v-if="channel" class="chat__presence">{{ channel.about.value }}</small>
         <small v-else class="chat__presence" :class="`chat__presence--${presence}`">{{ PRESENCE_LABELS[presence] }}</small>
       </div>
@@ -53,6 +57,8 @@
           <UIChatTrade v-else-if="message.trade" :message="message" :own="isOwn(message)" :other-name="shownName" />
           <UIChatOffer v-else-if="message.deck || message.reminders" :message="message" :own="isOwn(message)" :other-name="shownName" />
           <p v-else-if="message.tape" class="chat__text"><UIChatTape :text="message.text" /></p>
+          <p v-else-if="message.door" class="chat__text"><UIChatDoor :text="message.text" /></p>
+          <p v-else-if="message.yellow" class="chat__text chat__text--yellow"><GamesGameCommentText :text="message.text" /></p>
           <p v-else class="chat__text"><GamesGameCommentText :text="message.text" /></p>
           <p class="chat__meta">
             <span v-if="message.state && message.state !== 'sending'" class="chat__failed">{{ failureText(message.state) }}</span>
@@ -66,6 +72,7 @@
 
     <p v-if="commandError" class="chat__error" role="alert">{{ commandError }}</p>
     <p v-if="channel?.writable.value" class="chat__closed">{{ channel.writable.value }}</p>
+    <p v-else-if="key === NARRATOR.key" class="chat__closed">The Narrator does not take questions.</p>
     <form v-else class="chat__form" @submit.prevent="submit">
       <UIChatField ref="field" v-model="draft" :other="channel ? '' : name" :other-name="channel ? 'the table' : shownName" :plain="Boolean(channel)" @submit="submit" />
       <button type="submit" class="chat__send" :disabled="!draft.trim() || busy">{{ sendLabel }}</button>
@@ -83,8 +90,11 @@ import { FBLTHP } from '~/utils/fblthp'
 import { TOM } from '~/utils/tom'
 import { SAMARA } from '~/utils/samara'
 import { DEADPOOL } from '~/utils/deadpool'
+import { NARRATOR } from '~/utils/stanley'
+import { INVITE_VLAD, VLAD, VLAD_PATH } from '~/utils/vlad'
+import { letVladIn, vladHere } from '~/composables/useVlad'
 import { withQuickTradeCard, startsQuickTrade } from '~/utils/quickTrade'
-import { isChannelKey, type ChannelMessage, type StoredChatMessage } from '~/composables/useChat'
+import { isChannelKey, laughWithFblthp, type ChannelMessage, type StoredChatMessage } from '~/composables/useChat'
 import { isUnlockFound } from '~/composables/useUnlocks'
 
 // place: the name its dragged position is remembered under: the play table keeps one of its own.
@@ -133,7 +143,7 @@ const shownName = computed(() => channel.value?.name ?? displayName(name.value))
 const { tom } = useUnlocks()
 // Fblthp is always there; Tom while he waits for the player tonight, or as their friend.
 const presence = computed(() => {
-  if (key.value === FBLTHP.key || key.value === SAMARA.key || key.value === DEADPOOL.key) return 'online'
+  if (key.value === FBLTHP.key || key.value === SAMARA.key || key.value === DEADPOOL.key || key.value === NARRATOR.key || key.value === VLAD.key) return 'online'
   if (key.value === TOM.key) return tom.value ? 'online' : 'offline'
   return presenceOf(name.value)
 })
@@ -197,6 +207,8 @@ watch([draft, key], () => { commandError.value = '' })
 const noteElementId = (command: string) => `chat-note-${command}`
 
 const SUDO = /^\s*@sudo\b/i
+// THE KILLING JOKE (composables/useChat laughWithFblthp): no commands, only in Fblthp's chat.
+const LAUGH = /^\s*@(lol|rofl)\s*$/i
 
 /** Runs `text` when it is a command, or looks like one; false for a message. */
 function run(text: string) {
@@ -204,6 +216,19 @@ function run(text: string) {
   if (SUDO.test(text)) {
     commandError.value = 'You have no power here.'
     if (!isUnlockFound('theoden')) void $fetch('/api/unlocks/theoden', { method: 'POST' }).catch(() => undefined)
+    return true
+  }
+  // LET THE RIGHT ONE IN (composables/useVlad): no command of the app, only his way in. In any chat while he is there.
+  if (vladHere.value && INVITE_VLAD.test(text)) {
+    draft.value = ''
+    letVladIn()
+    return true
+  }
+  const laugh = key.value === FBLTHP.key ? LAUGH.exec(text) : null
+  if (laugh) {
+    laughWithFblthp(laugh[1]!.toLowerCase() as 'lol' | 'rofl', text.trim())
+    draft.value = ''
+    following = true
     return true
   }
   const command = parseChatCommand(text)
@@ -422,6 +447,27 @@ $online-color: #8fbf73;
 }
 
 // In place of the text field when you may not write.
+.chat__name--link {
+  color: inherit;
+  text-decoration: none;
+
+  &:hover,
+  &:focus-visible {
+    text-decoration: underline;
+  }
+}
+
+.chat__text--yellow {
+  color: #f5d90a;
+  font-weight: 700;
+}
+
+.chat__faceless {
+  display: block;
+  width: 34px;
+  height: 34px;
+}
+
 .chat__closed {
   flex: none;
   padding: $spacing-3;

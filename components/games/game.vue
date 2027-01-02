@@ -3,8 +3,8 @@
     <!-- Winner art drawn faintly behind the body, like the commander rows -->
     <div class="game-card__backdrop" aria-hidden="true">
       <img
-        v-if="artUrls.get(winnerCommander)"
-        :src="artUrls.get(winnerCommander)"
+        v-if="winnerArt"
+        :src="winnerArt"
         alt=""
         class="game-card__backdrop-art"
         loading="lazy"
@@ -15,9 +15,9 @@
     <div class="game-card__art">
       <div class="game-card__art-winner">
         <img
-          v-if="artUrls.get(winnerCommander)"
-          :src="artUrls.get(winnerCommander)"
-          :alt="winnerCommander"
+          v-if="winnerArt"
+          :src="winnerArt"
+          :alt="nightmare ? '' : winnerCommander"
           class="game-card__art-img"
           loading="lazy"
           decoding="async"
@@ -294,6 +294,7 @@ import { formatGameLength, type EditableGamePlayer, type GameDocument } from '~/
 import { TIER_META, type Tier } from '~/utils/tiers'
 import { getCommanderTierFromMMR } from '~/composables/useCommanderMMR'
 import { formatPlayerName } from '~/utils/playerNames'
+import { iconUrl } from '~/composables/usePlayerIcons'
 import { LEAGUE_TIME_ZONE, leagueDayOf, leagueTimeOf } from '~/utils/timeZone'
 
 const { displayName } = usePlayerNames()
@@ -305,12 +306,15 @@ const props = withDefaults(defineProps<{
   adminRawGame?: GameDocument | null
   allPlayerOptions?: string[]
   allCommanderOptions?: string[]
+  /** NIGHTMARE WEAVER (composables/useNightmare): Ashiok's picture instead of the winning commander's art. */
+  nightmare?: boolean
 }>(), {
   highlightPlayer: null,
   highlight: false,
   adminRawGame: null,
   allPlayerOptions: () => [],
   allCommanderOptions: () => [],
+  nightmare: false,
 })
 
 const emit = defineEmits<{
@@ -422,6 +426,7 @@ const otherCommanders = computed(() => {
 })
 
 const artUrls = ref(new Map<string, string>())
+const winnerArt = computed(() => (props.nightmare ? iconUrl('ashiok') : artUrls.value.get(winnerCommander.value)) || '')
 
 watch(
   () => [winnerCommander.value, ...otherCommanders.value],

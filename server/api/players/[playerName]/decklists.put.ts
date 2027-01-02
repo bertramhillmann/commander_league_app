@@ -4,6 +4,7 @@ import { Decklist } from '../../../models/Decklist'
 import { ensurePlayerExists } from '../../../utils/playerData'
 import { getPlayerSession } from '../../../utils/playerAuth'
 import { noteDeckSaved } from '../../../utils/hans'
+import { noteDecksCounted } from '../../../utils/davinci'
 import { unlockPlayerOf } from '../../../utils/unlocks'
 import {
   countCardpoolCopies,
@@ -83,6 +84,8 @@ export default defineEventHandler(async (event) => {
   ).lean()
   // A game changer new in the deck: ARE WE THE BADDIES? (server/utils/hans).
   noteDeckSaved(() => unlockPlayerOf(session), existing?.cards ?? [], cards)
+  // Decks of 1, 2, 3, 4, 5, 8, 13, 21 and 34 cards: THE DAVINCI CODE (server/utils/davinci).
+  noteDecksCounted(() => unlockPlayerOf(session), player.nameKey)
 
   return { ok: true, deck: formatCardpoolDeck(deck) }
 })

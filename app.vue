@@ -24,6 +24,16 @@
       <UIDeadpoolTerminal v-if="user" />
       <!-- One hornet, then four, then more (unlock HORNET QUEEN, server/utils/hornet). -->
       <UIHornetSwarm v-if="user" />
+      <!-- The Narrator's yellow line through the cardpool (unlock THE STANLEY PARABLE, composables/useStanley). -->
+      <UIStanleyTrail v-if="user" />
+      <!-- Blood, once Vlad was let in (unlock LET THE RIGHT ONE IN, composables/useVlad). -->
+      <UIVladBlood v-if="user" />
+      <!-- Letters of KOZILEK go missing (unlock THE GREAT DISTORTION, composables/useKozilek). -->
+      <UIKozilekDistortion v-if="user" />
+      <!-- His verses in the text fields, and then him (unlock WHY CAN'T YOU BE NORMAL?!, composables/useBabadook). -->
+      <UIBabadook v-if="user" />
+      <!-- The screen goes black once it was answered (unlock THE QUIET PLACE, composables/useQuiet). -->
+      <UIQuietDark v-if="user" />
     </ClientOnly>
 
     <Transition name="app-boot">
@@ -69,6 +79,16 @@ useHerobrineReturn()
 useBackrooms()
 // The day's first visit may bring a Sol Ring in place of your picture (unlock FIRST TURN SOL RING).
 useSolRing()
+// Now and then the Narrator tells the player where to go (unlock THE STANLEY PARABLE).
+useStanley()
+// Vlad, new in the league, wants an invitation (unlock LET THE RIGHT ONE IN).
+useVlad()
+// Now and then the app starts to lose letters (unlock THE GREAT DISTORTION).
+useKozilek()
+// Now and then the Babadook knocks (unlock WHY CAN'T YOU BE NORMAL?!).
+useBabadook()
+// Now and then another player seems to write, and must not be answered (unlock THE QUIET PLACE).
+useQuiet()
 
 // Pages with `definePageMeta({ standalone: true })` (the introduction) fill the screen on their own:
 // no bars, footer or chat, signed in or not.

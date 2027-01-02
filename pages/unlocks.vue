@@ -6,7 +6,7 @@
       <header class="unlocks__head">
         <h2 id="unlocks-title" class="unlocks__title">
           Player icons
-          <span class="unlocks__count">{{ foundCount }} / {{ UNLOCK_IDS.length }}</span>
+          <span class="unlocks__count">{{ foundCount }} / {{ FINDABLE_IDS.length }}</span>
         </h2>
         <div class="unlocks__toggle" role="group" aria-label="Show">
           <button
@@ -58,12 +58,15 @@
 </template>
 
 <script setup lang="ts">
-import { UNLOCKS, UNLOCK_IDS, type FoundUnlock } from '~/utils/unlocks'
+import { FINDABLE_IDS, unlockNumber, type FoundUnlock } from '~/utils/unlocks'
 import { LEAGUE_TIME_ZONE } from '~/utils/timeZone'
 import { formatPlayerName } from '~/utils/playerNames'
 import { iconUrl } from '~/composables/usePlayerIcons'
+import { loadUnlockTexts, unlockHow, unlockLabel } from '~/composables/useUnlockTexts'
 
 useHead({ title: 'Unlocks' })
+// Titles and subtitles as edited on /admin/unlocks.
+onMounted(() => void loadUnlockTexts())
 
 // Every unlock, in number order (its place in the registry, from 1). Only the found ones are
 // named: the server never sends who or what for the others, and the page shows them as ???.
@@ -85,16 +88,18 @@ watch(() => foundIds.value.length, () => void refresh())
 
 const byId = computed(() => new Map((data.value ?? []).map(entry => [entry.id, entry])))
 
-const entries = computed(() => UNLOCK_IDS.map((id, index) => {
+// By their number (utils/unlocks `unlockNumber`, as in the picker): fixed numbers (0, 301) in their place,
+// placeholders left out.
+const entries = computed(() => [...FINDABLE_IDS].sort((a, b) => unlockNumber(a) - unlockNumber(b)).map((id) => {
   const found = byId.value.get(id)
-  if (!found) return { id, number: index + 1, found: false as const, mine: false }
+  if (!found) return { id, number: unlockNumber(id), found: false as const, mine: false }
   return {
     id,
-    number: index + 1,
+    number: unlockNumber(id),
     found: true as const,
     mine: owned.value.includes(id),
-    label: UNLOCKS[id].label,
-    how: UNLOCKS[id].how,
+    label: unlockLabel(id),
+    how: unlockHow(id),
     url: iconUrl(id),
     ownerName: found.ownerName,
     unlockedAt: found.unlockedAt,
@@ -107,7 +112,7 @@ const shown = computed(() => entries.value.filter(entry =>
 
 const subtitle = computed(() => {
   const mine = owned.value.length
-  return `${foundCount.value} of ${UNLOCK_IDS.length} icons found in the league. ${mine ? `${mine} of them ${mine === 1 ? 'is' : 'are'} yours.` : 'None of them is yours yet.'}`
+  return `${foundCount.value} of ${FINDABLE_IDS.length} icons found in the league. ${mine ? `${mine} of them ${mine === 1 ? 'is' : 'are'} yours.` : 'None of them is yours yet.'}`
 })
 
 const momentFormat = new Intl.DateTimeFormat('en-GB', {

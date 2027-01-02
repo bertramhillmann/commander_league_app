@@ -882,9 +882,9 @@ function noteUnreadCard(boxes: SweepBox[]) {
 }
 
 // THE ONE RING (worth more than 50 €), ORANGE IS THE NEW GOLD (a mythic rare), A LEGEND IS BORN
-// (a legendary creature) and DEJA VU (a rare you own already), all server/api/unlocks/scanned.post.ts: a printing the scanner is sure of; the server looks up its
+// (a legendary creature), DEJA VU (a rare you own already), HARMLESS OFFERING (a Cat creature) and IT BELONGS IN A MUSEUM (printed before 2010), all server/api/unlocks/scanned.post.ts: a printing the scanner is sure of; the server looks up its
 // price and rarity. Each printing asked about once.
-const SCAN_UNLOCKS = ['ring', 'lotus', 'sisay', 'spiderman'] as const
+const SCAN_UNLOCKS = ['ring', 'lotus', 'sisay', 'spiderman', 'kitten_2', 'indy'] as const
 const scanAsked = new Set<string>()
 let scanDone = false
 function noteScannedPrinting(result: { name: string, printing: { set: string, id?: string }, exact: boolean }) {

@@ -14,16 +14,21 @@
 </template>
 
 <script setup lang="ts">
+import { isUnlockEditor } from '~/utils/unlocks'
+
 const route = useRoute()
 // "Admin Options" in the top menu opens League Settings; the others are a tab away.
-const links = [
+const { user } = useAuth()
+const links = computed(() => [
   { to: '/admin/settings', label: 'League Settings' },
   { to: '/admin/dates', label: 'Dates' },
   { to: '/admin/shop', label: 'Shop' },
   { to: '/admin/players', label: 'Players & Passwords' },
   { to: '/admin/log', label: 'Cardpool Log' },
   { to: '/admin/returns', label: 'Returns' },
-]
+  // Only the unlock editor sees this one.
+  ...(isUnlockEditor(user.value) ? [{ to: '/admin/unlocks', label: 'Unlocks' }] : []),
+])
 </script>
 
 <style lang="scss" scoped>

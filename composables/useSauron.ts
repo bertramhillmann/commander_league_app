@@ -7,6 +7,11 @@ import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
  * counts it). The profiles seen are kept for the tab (sessionStorage: a reload keeps them,
  * closing the tab does not) and forgotten as soon as the app goes into the background. Each new
  * profile is sent to server/api/unlocks/sauron.post.ts, which compares them with the roster.
+ *
+ * THE EYE UPON YOU (unlock 'spotted'): every profile opened (another player's, app visible) is
+ * also sent to server/api/unlocks/spotted.post.ts, which keeps them across visits and unlocks
+ * once the player has opened every other active player's. Sent after ALWAYS WATCHING's answer,
+ * so the server can tell when one visit brought that one already (one unlock per event).
  */
 
 const STORE = 'unlock:sauron:visited'
@@ -33,17 +38,25 @@ function forgetWhenAway() {
 export function useSauron(playerName: () => string | undefined) {
   const { user } = useAuth()
 
-  function visit() {
-    if (isUnlockFound('sauron')) return // somebody has it already
-    if (!user.value || document.visibilityState !== 'visible') return
+  /** ALWAYS WATCHING: the profiles of this session, sent when this one is new among them. */
+  function watchSession(key: string): Promise<unknown> {
+    if (isUnlockFound('sauron')) return Promise.resolve() // somebody has it already
     forgetWhenAway()
-    const key = normalizeDeckIdentityKey(playerName() ?? '')
-    if (!key || key === normalizeDeckIdentityKey(user.value)) return
     const visited = seen()
-    if (visited.includes(key)) return
+    if (visited.includes(key)) return Promise.resolve()
     visited.push(key)
     sessionStorage.setItem(STORE, JSON.stringify(visited))
-    void $fetch('/api/unlocks/sauron', { method: 'POST', body: { visited } }).catch(() => {})
+    return $fetch('/api/unlocks/sauron', { method: 'POST', body: { visited } }).catch(() => {})
+  }
+
+  function visit() {
+    if (!user.value || document.visibilityState !== 'visible') return
+    const key = normalizeDeckIdentityKey(playerName() ?? '')
+    if (!key || key === normalizeDeckIdentityKey(user.value)) return
+    void watchSession(key).then(() => {
+      if (isUnlockFound('spotted')) return
+      return $fetch('/api/unlocks/spotted', { method: 'POST', body: { player: key } })
+    }).catch(() => {})
   }
 
   onMounted(visit)

@@ -1,6 +1,8 @@
 import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
 import { replacePlayerNames } from '~/utils/displayNames'
 import { isForgottenKing, REDACTED } from '~/composables/useForgottenKing'
+import { deathAngelKey } from '~/composables/useQuietState'
+import { QUIET_NAME } from '~/utils/quiet'
 
 type PlayerNameEntry = { name: string, displayName: string }
 
@@ -41,6 +43,8 @@ export function usePlayerNames() {
   function displayName(name: string | null | undefined): string {
     // THE FORGOTTEN KING (composables/useForgottenKing).
     if (isForgottenKing(name)) return REDACTED
+    // THE QUIET PLACE (composables/useQuiet).
+    if (deathAngelKey.value && normalizeDeckIdentityKey(name ?? '') === deathAngelKey.value) return QUIET_NAME
     return trueName(name)
   }
 

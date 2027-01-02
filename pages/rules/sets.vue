@@ -96,6 +96,8 @@ import type { BannedSetLineage } from '~/utils/leagueSettings'
 
 // Readable without signing in, like the rules (middleware/auth.global.ts).
 definePageMeta({ public: true })
+// Now and then a riddle as a missive: RIDDLES IN THE DARK (composables/useRiddle).
+useRiddle()
 useHead({ title: 'Erlaubte Sets · LCL 2027' })
 
 type Kind = 'all' | 'core' | 'expansion'

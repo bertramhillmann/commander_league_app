@@ -1,6 +1,7 @@
 import { Cardpool } from '../../models/Cardpool'
 import { Unlock } from '../../models/Unlock'
-import { resolveCatalogCards } from '../../utils/cardCatalog'
+import { cardCatalogDatabase, resolveCatalogCards } from '../../utils/cardCatalog'
+import { findPrintingReleased } from '../../utils/scryfallCatalog.mjs'
 import { cardPricesInCents } from '../../utils/cardPrices'
 import { noStore, requirePlayerSession } from '../../utils/playerAuth'
 import { grantFirstUnlocks, unlockPlayerOf, type UnlockCandidate } from '../../utils/unlocks'
@@ -9,7 +10,9 @@ import { cardNameKey } from '~/utils/cardpool'
 
 /** THE ONE RING: over this, in cents (Cardmarket's trend as Scryfall has it, the printing's non-foil price). */
 const RING_CENTS = 5000
-const SCAN_UNLOCKS = ['ring', 'lotus', 'sisay', 'spiderman'] as const
+const SCAN_UNLOCKS = ['ring', 'lotus', 'sisay', 'spiderman', 'kitten_2', 'indy'] as const
+/** IT BELONGS IN A MUSEUM: printed before this day. */
+const MUSEUM_BEFORE = '2010-01-01'
 /** DEJA VU: rare or higher (Scryfall's rarities above uncommon). */
 const RARE_OR_HIGHER = new Set(['rare', 'mythic', 'special', 'bonus'])
 
@@ -26,6 +29,8 @@ let settled = false
  * - A LEGEND IS BORN ('sisay'): a legendary creature (the front face's type line).
  * - DEJA VU ('spiderman'): a rare or higher printing of a card already in the player's cardpool
  *   (any printing; scanned cards only go in when the scanner saves them, after this).
+ * - HARMLESS OFFERING ('kitten_2'): a Cat creature (the front face's type line, Cat among its subtypes).
+ * - IT BELONGS IN A MUSEUM ('indy'): a printing released before 2010 (the catalog's released_at of that printing).
  */
 
 /** Whether the player's cardpool holds the card already (by name, any printing). */
@@ -38,6 +43,16 @@ async function ownsCard(playerNameKey: string, name: string) {
 const isLegendaryCreature = (typeLine: string) => {
   const [front = ''] = typeLine.split(' // ')
   return /\bLegendary\b/i.test(front) && /\bCreature\b/i.test(front)
+}
+/** The printing was released before 2010 (unknown: no). */
+async function isMuseumPiece(printing: { id: string, set: string, name: string }) {
+  const released = await findPrintingReleased(await cardCatalogDatabase(), { id: printing.id || undefined, set: printing.set, name: printing.name })
+  return /^\d{4}-\d{2}-\d{2}$/.test(released) && released < MUSEUM_BEFORE
+}
+/** The front face is a Cat creature. */
+const isCatCreature = (typeLine: string) => {
+  const [front = ''] = typeLine.split(' // ')
+  return /\bCreature\b/i.test(front) && /\bCat\b/i.test(front.split(/\s+[—-]\s+/)[1] ?? '')
 }
 export default defineEventHandler(async (event) => {
   noStore(event)
@@ -62,6 +77,8 @@ export default defineEventHandler(async (event) => {
     ...(rarity === 'mythic' ? [{ id: 'lotus' as const, player }] : []),
     ...(isLegendaryCreature(card?.type_line ?? '') ? [{ id: 'sisay' as const, player }] : []),
     ...(owned ? [{ id: 'spiderman' as const, player }] : []),
+    ...(isCatCreature(card?.type_line ?? '') ? [{ id: 'kitten_2' as const, player }] : []),
+    ...(card && await isMuseumPiece({ id, set, name }) ? [{ id: 'indy' as const, player }] : []),
   ]
   if (!candidates.length) return { ok: true, done: false }
   await grantFirstUnlocks(candidates)

@@ -100,6 +100,8 @@ import { BANNED_LIST, COMMANDER_BANNED_CARDS, GAME_CHANGER_LIST, germanDate } fr
 
 // Readable without signing in (middleware/auth.global.ts).
 definePageMeta({ public: true })
+// Now and then a riddle as a missive: RIDDLES IN THE DARK (composables/useRiddle).
+useRiddle()
 
 type RuleSection = { title: string; body: string }
 type LeagueRules = { title: string; subtitle: string; sections: RuleSection[] }

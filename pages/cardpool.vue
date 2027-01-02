@@ -423,6 +423,30 @@ const filteredEntries = computed(() =>
 )
 const visibleCards = computed(() => sortCardpool(filteredEntries.value, sortKey.value))
 
+// THE IDIOT SANDWICH (composables/useCardSearchUnlocks): searched here too; nobody's own cardpool.
+useCardSearchUnlocks(query, () => 'other')
+
+// CORRUPTED DATA (server/api/unlocks/missingno): the whole list (no filter, no player picked, 600
+// different cards or more; the server counts again) scrolled down to the bottom, then back to the top.
+const MISSINGNO_CARDS = 600
+let reachedBottom = false
+let corrupted = false
+const wholeList = computed(() => !pending.value && !selectedPlayers.value.size
+  && allEntries.value.length >= MISSINGNO_CARDS && filteredEntries.value.length === allEntries.value.length)
+watch(wholeList, (whole) => { if (!whole) reachedBottom = false })
+function checkCorruption() {
+  if (corrupted || !user.value || !wholeList.value || isUnlockFound('missingno')) return
+  if (!reachedBottom) {
+    if (window.scrollY > 0 && window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4) reachedBottom = true
+    return
+  }
+  if (window.scrollY > 0) return
+  corrupted = true
+  void $fetch('/api/unlocks/missingno', { method: 'POST' }).catch(() => { corrupted = false })
+}
+onMounted(() => window.addEventListener('scroll', checkCorruption, { passive: true }))
+onBeforeUnmount(() => window.removeEventListener('scroll', checkCorruption))
+
 // The same view and card size as on a player's cardpool, kept in this browser.
 const VIEW_STORAGE_KEY = 'cardpool:view:v1'
 const CARD_SCALE_STORAGE_KEY = 'cardpool:card-scale:v1'

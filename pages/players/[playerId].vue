@@ -1,5 +1,5 @@
 <template>
-  <div class="page page--player" @contextmenu="onPageContextMenu">
+  <div class="page page--player" @contextmenu="onPageContextMenu" @click.capture="onVladCardClick">
     <template v-if="player">
       <!-- ── Hero (full viewport width) ──────────────────────── -->
       <header class="player-hero">
@@ -549,9 +549,9 @@
         v-else-if="activeTab === 'cardpool'"
         role="tabpanel"
         :player-name="displayPlayerName"
-        :data="playerCardpoolData"
+        :data="vladProfile ? VLAD_FAKE.cardpool : playerCardpoolData"
         :commander-names="isOwnProfile ? cardpoolCommanderNames : []"
-        :loading="playerCardpoolPending"
+        :loading="!vladProfile && playerCardpoolPending"
         :deck-saved="onDeckSaved"
         @refresh="refreshPlayerCardpool"
       />
@@ -785,6 +785,9 @@
 
 <script setup lang="ts">
 import { rollForgottenKing } from '~/composables/useForgottenKing'
+import { letVladIn, outwitVlad, vladHere } from '~/composables/useVlad'
+import { VLAD, VLAD_COMMANDER_NAMES, VLAD_COMMANDERS, VLAD_ESTATE, VLAD_HENRIKA, VLAD_RATING, VLAD_THIRST, vladCardpool, vladImage, vladPurchases, vladRecords, vladState } from '~/utils/vlad'
+import { cardNameKey } from '~/utils/cardpool'
 import { RATING_FACTOR_COLORS } from '~/utils/ratingFactorColors'
 import { podDiffSummary, POD_DIFF_TITLE, ratingFactorPoints } from '~/utils/ratingFactorPoints'
 import { groupCommanderRecords, summarizeCommanderRecords } from '~/utils/league/engine'
@@ -866,7 +869,22 @@ watch(isOwnProfile, (own) => {
   rollForgottenKing()
 }, { immediate: true })
 
-const player = computed(() => players.value[playerId.value] ?? null)
+// LET THE RIGHT ONE IN (composables/useVlad): while Vlad writes, /players/Vlad is his made-up profile
+// (utils/vlad): never in the league, only on this page. Gone with him.
+const VLAD_FAKE = { state: vladState(), records: vladRecords(), cardpool: vladCardpool(), purchases: vladPurchases() }
+const vladProfile = computed(() => vladHere.value && normalizeDeckIdentityKey(playerId.value) === VLAD.key)
+/** In his cardpool: Henrika lets him in, Thirst for Discovery finds him out. Nothing else happens there. */
+function onVladCardClick(event: MouseEvent) {
+  if (!vladProfile.value) return
+  const key = (event.target as Element | null)?.closest?.('[data-card-key]')?.getAttribute('data-card-key')
+  if (!key) return
+  event.stopPropagation()
+  event.preventDefault()
+  if (key === cardNameKey(VLAD_THIRST.name)) void outwitVlad()
+  else if (key === cardNameKey(VLAD_HENRIKA.name)) letVladIn()
+}
+
+const player = computed(() => (vladProfile.value ? VLAD_FAKE.state : players.value[playerId.value] ?? null))
 
 // ── Right-click: a trade with this player, with nothing in it yet ────────────
 // E.g. to give them L-Points alone. Wherever right-click does nothing else on the page.
@@ -885,7 +903,7 @@ function rightClickTaken(event: MouseEvent) {
 }
 
 function onPageContextMenu(event: MouseEvent) {
-  if (!user.value || isOwnProfile.value || !player.value || rightClickTaken(event)) return
+  if (!user.value || isOwnProfile.value || !player.value || vladProfile.value || rightClickTaken(event)) return
   event.preventDefault()
   tradeMenu.x = event.clientX
   tradeMenu.y = event.clientY
@@ -912,7 +930,7 @@ function commanderAnchorId(commanderName: string) {
 
 // A dormant player's profile stays reachable from their old games, with their rating but no rank.
 const playerIsDormant = computed(() => isDormant(playerId.value))
-const playerStanding = computed(() => allStandings.value.find((entry) => entry.name === playerId.value) ?? null)
+const playerStanding = computed(() => (vladProfile.value ? null : allStandings.value.find((entry) => entry.name === playerId.value) ?? null))
 const chronologicalGames = computed(() => [...games.value].sort(compareGamesChronological))
 const leagueTimeline = computed(() =>
   buildPlayerLeagueTimeline(chronologicalGames.value, gameRecords.value, leagueSnapshots.value, playerId.value),
@@ -988,9 +1006,9 @@ const playerAverageRatingComparison = computed(() => {
 
   return leagueAverageAtGames(allPlayerRatingDetails.value, playerHistory)
 })
-const currentLeagueRank = computed(() =>
-  standings.value.find((entry) => entry.name === playerId.value)?.rank ?? standings.value.length,
-)
+const currentLeagueRank = computed(() => (vladProfile.value
+  ? 1
+  : standings.value.find((entry) => entry.name === playerId.value)?.rank ?? standings.value.length))
 const activePlayerChart = ref<'league' | 'rating' | 'commanderMmr'>('league')
 const playerChartOptions = [
   { key: 'league', label: 'Placement' },
@@ -1035,6 +1053,7 @@ const prognosis = computed(() => placementPrognosis.value.prognosis)
 // ── Player-level stats ────────────────────────────────────────────────────────
 
 const totalScore = computed(() => {
+  if (vladProfile.value) return VLAD_RATING
   return playerStanding.value?.totalScore ?? 0
 })
 
@@ -1055,7 +1074,7 @@ const averageCommanderMmrTitle = computed(() => {
   return insight.fallbackSlots > 0 ? `${base} (projected with fallback slots)` : base
 })
 
-const allRecords = computed(() => Object.values(gameRecords.value[playerId.value] ?? {}))
+const allRecords = computed(() => (vladProfile.value ? VLAD_FAKE.records : Object.values(gameRecords.value[playerId.value] ?? {})))
 const showAverageCommanderMmrHighlight = computed(() => true)
 
 type CommanderAverageMmrInsight = {
@@ -1347,9 +1366,9 @@ const playerPurchases = ref<Array<LoosterPurchaseRecord & { cardPrintings?: Loos
 // Forwards the session cookie during SSR, so the purchases route sees the signed-in user.
 const purchaseFetch = import.meta.server ? useRequestFetch() : $fetch
 // Shop history tab: this player's purchases, newest first (the endpoint already sorts them).
-const playerShopHistory = computed(() =>
-  playerPurchases.value.filter((purchase) => purchase.playerName === displayPlayerName.value),
-)
+const playerShopHistory = computed(() => (vladProfile.value
+  ? VLAD_FAKE.purchases
+  : playerPurchases.value.filter((purchase) => purchase.playerName === displayPlayerName.value)))
 // Stat strip: bought Loosters only, the shop also sells commander slots.
 const playerLoosters = computed(() => playerShopHistory.value.filter((purchase) => purchase.type === 'looster'))
 // Purchases come newest first, so on a tie the most recently bought set wins.
@@ -1666,9 +1685,11 @@ const previewUrls = ref(new Map<string, string>())
 const signatureCommander = computed(() =>
   [...commanderRows.value].sort((left, right) => right.plays - left.plays || right.mmr - left.mmr)[0] ?? null,
 )
-const heroArtUrl = computed(() =>
-  signatureCommander.value ? artUrls.value.get(signatureCommander.value.name) ?? '' : '',
-)
+const heroArtUrl = computed(() => {
+  // Vlad: his estate, not a commander.
+  if (vladProfile.value) return vladImage(VLAD_ESTATE, 'art_crop')
+  return signatureCommander.value ? artUrls.value.get(signatureCommander.value.name) ?? '' : ''
+})
 
 const playerTabs = computed(() => [
   {
@@ -1694,6 +1715,12 @@ const playerTabs = computed(() => [
 watch(
   commanderRows,
   async (rows) => {
+    // Vlad's commanders: their printings, straight from Scryfall.
+    if (vladProfile.value) {
+      artUrls.value = new Map(VLAD_COMMANDERS.map((card, index) => [VLAD_COMMANDER_NAMES[index]!, vladImage(card, 'art_crop')]))
+      previewUrls.value = new Map(VLAD_COMMANDERS.map((card, index) => [VLAD_COMMANDER_NAMES[index]!, vladImage(card)]))
+      return
+    }
     const names = rows.map((row) => row.name)
     await preloadCommanderImages(names, ['art_crop', 'normal'])
 
@@ -1856,7 +1883,7 @@ const {
     .catch(() => null),
   { watch: [displayPlayerName] },
 )
-const playerCardpoolCount = computed(() => playerCardpoolData.value?.cards.filter((card) => card.quantity > 0).length ?? 0)
+const playerCardpoolCount = computed(() => (vladProfile.value ? VLAD_FAKE.cardpool : playerCardpoolData.value)?.cards.filter((card) => card.quantity > 0).length ?? 0)
 
 // Cards change hands live: a completed trade (or an import, a looster …) pushes
 // a cardpool change over the realtime socket, and an open cardpool reloads.

@@ -9,11 +9,19 @@ import {
 import { commanderIdentityName } from '../../utils/deckLinks'
 import { normalizeGameComment } from '../../utils/gameComments'
 import { formatPlayerName } from '../../utils/playerNames'
-import { beforeAction, finalTally, tallyAction, tallyChanges, tallyCommanderEntry, tallyCommanderRemoval, tallyCommanderReturn, tallyGraveyardCard, tallyLandTap, tallyTokenDeleted, isCreatureToken, tallyLifeLock, tallyLifeTouched, type PlayerTally, type TallyState } from './playTally'
+import { noteMayonnaise } from './mayonnaise'
+import { noteSaitama } from './saitama'
+import { noteYargle } from './yargle'
+import { noteVorinclex } from './vorinclex'
+import { noteImprobableFlip } from './improbable'
+import { noteStackSpell } from './narset'
+import { noteGraveReturn } from './muldrotha'
+import { noteFinalForm } from './goku'
+import { beforeAction, finalTally, tallyAction, tallyChanges, tallyCommanderEntry, tallyCommanderRemoval, tallyCommanderReturn, tallyGraveyardCard, tallyLandTap, tallyRarePlayed, tallyTokenDeleted, isCreatureToken, tallyLifeLock, tallyLifeTouched, type PlayerTally, type TallyState } from './playTally'
 import { knownTokenFace } from './playTokens'
 import { noteOwnCommanderDamage } from './brute'
 import { noteCommanderDamage } from './sniper'
-import { isCreature, noteBoard } from './boardUnlocks'
+import { isCreature, isVehicle, noteBoard } from './boardUnlocks'
 import { noteLeeroy } from './leeroy'
 import { noteTallyUnlocks } from './tallyUnlocks'
 import { noteCommanderMove } from './rick'
@@ -29,13 +37,13 @@ import { noteConvertedCommander } from './wololo'
 import { noteBlink } from './kitten'
 import { noteWhiteCommander } from './wrynn'
 import { noteScried } from './aminatou'
-import type { TableUnlockNote } from './tableUnlocks'
+import { noteTableUnlock, type TableUnlockNote } from './tableUnlocks'
 import { noteDiscardedHand } from './tinybones'
-import { noteCoinFlip } from './manacrypt'
+import { noteCoinFlip, noteD20Roll } from './manacrypt'
 import { dropRing, maybeDrawRing, viewRingEvent } from './oneRing'
 
 export type TablePrefs = { playmat: string, tapLeft: boolean, manualLands: boolean, sleeve?: TableSleeve }
-export type ImportedCard = Pick<TableCard, 'name' | 'image' | 'backImage' | 'text' | 'typeLine' | 'tokens' | 'commander' | 'foil' | 'loyalty' | 'set' | 'colorIdentity' | 'manaCost' | 'power'> & { name: string }
+export type ImportedCard = Pick<TableCard, 'name' | 'image' | 'backImage' | 'text' | 'typeLine' | 'tokens' | 'commander' | 'foil' | 'loyalty' | 'set' | 'colorIdentity' | 'manaCost' | 'power' | 'toughness' | 'rarity'> & { name: string }
 // Where a card in the highlight zone was taken from, and how it lay there. Until the card lands
 // somewhere it still counts as being there (log, statistics, commander tax), and H puts it back.
 // index: its place in the library, counted from the top. Players never see any of it.
@@ -969,10 +977,18 @@ function moveCard(table: PlayTable, actor: Seat, card: LiveCard, action: Record<
     noteWhiteCommander(table, actor, card, from, zone)
     // One card from the battlefield into exile and back, the third time: DISPLACER KITTEN (server/utils/kitten).
     noteBlink(table, actor, card, from, zone)
+    // Instants and sorceries put onto the stack, 15 different ones: NARSET, ENLIGHTENED MASTER (server/utils/narset).
+    noteStackSpell(table, actor, card, from, zone)
+    // A creature, an artifact, an enchantment and a land back from your own graveyard: NOTHING GOES TO WASTE (server/utils/muldrotha).
+    noteGraveReturn(table, actor, card, from, zone)
+    // Your own commander cast from the command zone for the sixth time: THIS ISN'T EVEN MY FINAL FORM (server/utils/goku).
+    noteFinalForm(table, actor, card, from, zone, castsBefore)
     // Counted for THE IMMORTAL, saved with the game (server/utils/gameUnlocks).
     if (zone === 'command' && from !== 'command' && card.commander && !card.token) tallyCommanderReturn(table, card.owner)
     // Counted for LORD OF TERROR, saved with the game (server/utils/gameUnlocks).
     if (zone === 'graveyard' && from !== 'graveyard') tallyGraveyardCard(table, card)
+    // A rare or mythic onto the stack or the battlefield: NO SECRET INGREDIENT, saved with the game (server/utils/gameUnlocks).
+    if ((zone === 'stack' || zone === 'battlefield') && from !== zone) tallyRarePlayed(table, card)
     // One of your own basic Islands from your battlefield into your graveyard: CAST AWAY (server/utils/castAway).
     noteIslandDiscarded(table, actor, card, before, zone)
     if (zone === 'look' && from !== 'look') {
@@ -1142,6 +1158,8 @@ export function applyTableAction(table: PlayTable, actorKey: string, payload: un
     trackStats(table)
     // Counted for the game's statistics while it runs (server/utils/playTally).
     if (seat && before && table.stats?.endedAt === undefined) tallyAction(table, seat, payload, before)
+    // Three turns passed having only drawn: IS MAYONNAISE AN INSTRUMENT? (server/utils/mayonnaise).
+    if (seat && before) noteMayonnaise(table, seat, payload, before)
     // What is on the board may bring unlocks, most of them at once (server/utils/boardUnlocks).
     noteBoard(table)
     // Cards drawn, tokens made, lands and Swamps tapped, tokens removed: JACE BELEREN, MOB BOSS, NISSA REVANE, DARK RITUAL, SKULLCLAMP (server/utils/tallyUnlocks).
@@ -1150,6 +1168,12 @@ export function applyTableAction(table: PlayTable, actorKey: string, payload: un
     noteLeeroy(table)
     // A creature card and three Equipment in one pile: GODO, BANDIT WARLORD (server/utils/godo).
     noteGodo(table)
+    // A creature with 40 power, Equipment and areas included: ONE PUNCH MEN (server/utils/saitama).
+    noteSaitama(table)
+    // A creature at exactly 19/6: YARGLE AND MUTANI (server/utils/yargle).
+    noteYargle(table)
+    // Creatures with 100 power together: SURVIVAL OF THE FITTEST (server/utils/vorinclex).
+    noteVorinclex(table)
   }
   return applied
 }
@@ -1334,11 +1358,18 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
     case 'roll': {
       const sides = action.sides
       if (typeof sides !== 'number' || !Number.isInteger(sides) || sides < 2 || sides > MAX_DIE_SIDES) return false
+      const heads = sides === 2 && randomInt(2) === 1
       logSetting(table, seat, sides === 2
-        ? `flipped a coin: ${randomInt(2) ? 'heads' : 'tails'}`
+        ? `flipped a coin: ${heads ? 'heads' : 'tails'}`
         : `rolled a d${sides}: ${randomInt(sides) + 1}`)
-      // The first coin flip ever (MANACRYPT: server/utils/manacrypt, right away).
-      if (sides === 2) noteCoinFlip(table, seat)
+      if (sides === 2) {
+        // The first coin flip ever (MANACRYPT: server/utils/manacrypt, right away).
+        noteCoinFlip(table, seat)
+        // Five the same in a row within an hour: STATISTICALLY IMPROBABLE (server/utils/improbable, right away).
+        noteImprobableFlip(table, seat, heads)
+      }
+      // The first d20 ever: DUNGEONS AND DRAGONS (server/utils/manacrypt, right away).
+      if (sides === 20) noteD20Roll(table, seat)
       return true
     }
     case 'rollStart': {
@@ -1470,7 +1501,7 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
       const token = makeCard(seat.key, {
         name, ...(image ? { image } : {}),
         ...(face?.typeLine ? { typeLine: face.typeLine } : {}), ...(face?.loyalty ? { loyalty: face.loyalty } : {}),
-        ...(face?.power ? { power: face.power } : {}),
+        ...(face?.power ? { power: face.power } : {}), ...(face?.toughness ? { toughness: face.toughness } : {}),
       }, 'battlefield')
       token.token = true
       token.note = typeof action.note === 'string' ? action.note.trim().slice(0, 500) : ''
@@ -1497,9 +1528,9 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
       // the stack, as a copied spell does.
       const source = table.cards.get(typeof action.id === 'string' ? action.id : '')
       if (!source || !visibleTo(source, seat.key) || tokenCount(table, seat) >= MAX_TOKENS) return false
-      const { name, image, backImage, text, typeLine, tokens, ability, loyalty, manaCost, power } = source
+      const { name, image, backImage, text, typeLine, tokens, ability, loyalty, manaCost, power, toughness } = source
       const onStack = action.zone === 'stack'
-      const copy = makeCard(seat.key, { name, image, backImage, text, typeLine, tokens, loyalty, manaCost, power }, onStack ? 'stack' : 'battlefield')
+      const copy = makeCard(seat.key, { name, image, backImage, text, typeLine, tokens, loyalty, manaCost, power, toughness }, onStack ? 'stack' : 'battlefield')
       copy.token = true
       copy.copy = true
       copy.transformed = Boolean(source.transformed && backImage)
@@ -1538,6 +1569,8 @@ function applyAction(table: PlayTable, actorKey: string, payload: unknown, onlin
         return [card]
       })
       if (!fresh.length) return false
+      // A Vehicle among them: THE RACE (handed out at once, server/utils/immediateUnlocks).
+      if (fresh.some(isVehicle)) noteTableUnlock(table, 'anakin', seat)
       addLog(table, seat, [`attacks ${shown(target.name)} with `, ...joinParts(fresh.map(card => [card.faceDown ? 'a face-down card' : cardPart(card)]))])
       return true
     }

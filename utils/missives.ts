@@ -72,6 +72,7 @@ export const PUSH_CATEGORY_OF: Record<MissiveType, PushCategory> = {
   'cross-trade.updated': 'trades',
   'play.open-lobby': 'openLobbies',
   'unlock.gained': 'unlocks',
+  'unlock.riddle': 'unlocks',
 }
 
 /** The stored choices, with the default for every category the player has not touched. */

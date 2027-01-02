@@ -2860,6 +2860,21 @@ const filterMatchCount = computed(() => {
   return filteredEntries.value.length
 })
 
+// LAVA AXE and THE IDIOT SANDWICH (composables/useCardSearchUnlocks): the text search, not the wantlist's.
+useCardSearchUnlocks(query, () => (wantlistOpen.value ? null : isOwner.value ? 'own' : 'other'))
+
+// DIRECTIVE? (server/api/unlocks/walle): the player's own cardpool (not a deck, the builder or the
+// wantlist) filtered down to no card at all, with at least one filter set.
+let directiveSent = false
+const filtersSet = computed(() => Boolean(query.value.trim()) || activeColors.value.size > 0 || activeManaValues.value.size > 0
+  || rarity.value !== 'all' || cardType.value !== 'all' || wantedByOthersOn.value)
+watch(() => isOwner.value && !wantlistOpen.value && !selectedDeck.value && !building.value
+  && allEntries.value.length > 0 && filtersSet.value && filteredEntries.value.length === 0, (empty) => {
+  if (!empty || directiveSent || isUnlockFound('walle')) return
+  directiveSent = true
+  void $fetch('/api/unlocks/walle', { method: 'POST' }).catch(() => { directiveSent = false })
+})
+
 function decorateBuildCard(card: CardpoolEntry): CardTileDecor {
   const base = decorateDeckCard(card)
   const inDeck = buildingDeckCards.value.get(card.id)

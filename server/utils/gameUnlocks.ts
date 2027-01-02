@@ -33,10 +33,15 @@ type RawPlayer = {
   eliminatedBy?: string | null
   playStats?: {
     cardsDrawn?: number | null
+    landsPlayed?: number | null
     landsTapped?: number | null
     swampsTapped?: number | null
     tokensDeleted?: number | null
+    searches?: number | null
     lifeLockedFirst?: number | null
+    raresPlayed?: number | null
+    peaceMarch?: number | null
+    warMarch?: number | null
     turnsTaken?: number | null
     lifeLost?: number | null
     lifeGained?: number | null
@@ -46,11 +51,12 @@ type RawPlayer = {
     graveyardCards?: number | null
     fieldDragPx?: number | null
     lowestLife?: number | null
+    mulligans?: number | null
     commanderTurn?: number | null
     commanders?: ReadonlyArray<{ name?: string, damageDealt?: number | null, zoneMs?: { battlefield?: number } | null }>
   } | null
 }
-type RawGame = { gameId: string, date: string | Date, players?: RawPlayer[], playStats?: Parameters<typeof onlineGameLengthMs>[0] | null }
+type RawGame = { gameId: string, date: string | Date, players?: RawPlayer[], playStats?: Parameters<typeof onlineGameLengthMs>[0] | null, comments?: ReadonlyArray<{ author?: string, text?: string }> | null }
 type LeaguePlayer = { name: string, commander: string, placement: number }
 type LeagueGame = { gameId: string, hidden?: boolean, players: LeaguePlayer[] }
 type Standing = { name: string, playerRating?: number, provisional?: boolean }
@@ -67,9 +73,12 @@ export type GameContext = {
   standings: Standing[]
   /** The league's members (the roster, dormant players left out). */
   members?: string[]
-  /** Type lines of the sole winner's commanders (catalog cards), by lowercased card name ('' when unknown). */
+  /** Type lines of the sole winner's commanders and of everyone in an elimination (catalog cards), by lowercased card name ('' when unknown). */
   commanderTypes?: Map<string, string>
-  /** Color identities ('W', 'U', 'B', 'R', 'G') of the commanders of players in an elimination, by lowercased card name. */
+  /**
+   * Color identities ('W', 'U', 'B', 'R', 'G') of commanders, by lowercased card name: of players in an elimination,
+   * and of every player when the game has a sole winner (THE SPIRIT DRAGON). A card the catalog cannot find is missing.
+   */
   commanderColors?: Map<string, string[]>
   /** THE UR-DRAGON: players of this game (nameKey) whose commanders now cover all five colours under the colour rule. */
   fiveColors?: Set<string>
@@ -80,6 +89,8 @@ export type GameContext = {
 }
 
 const key = (name: string) => normalizeDeckIdentityKey(name)
+/** SALTY AS FUCK: "ez" as a word of its own, "gg ez" included. */
+const SALTY = /\bez\b/i
 const soleWinner = <T extends { placement: number }>(players: readonly T[]) => {
   const first = players.filter(player => player.placement === 1)
   return first.length === 1 ? first[0]! : null
@@ -119,10 +130,16 @@ export const RULES = {
   // 1,000,000 CSS pixels: about 265 meters (96 px to the inch).
   WANDERER_PIXELS: 1_000_000,
   BOND_STREAK: 7,
+  // OH MY GOD THEY KILLED KENNY: eliminated in this many of the player's games in a row, each by someone else.
+  KENNY_STREAK: 5,
+  // YOUR BODY IS BROKEN: eliminated by someone else this many times over the league's games.
+  BROKEN_ELIMINATIONS: 60,
   GREED_DRAWN: 1000,
   SOLEMN_LAST: 30,
   BLOOD_ELIMINATION: 111,
   RITUAL_SWAMPS: 400,
+  // OPPOSITION AGENT: library searches over the league's table games.
+  OPPOSITION_SEARCHES: 41,
   CLAMP_TOKENS: 444,
   SPHINX_PLAYERS: 4,
   UNTOUCHABLE_LOST: 20,
@@ -130,12 +147,14 @@ export const RULES = {
   RISING_RANKS: 3,
   RISING_GAMES: 50,
   NEVERENDING_ROUNDS: 20,
+  // WHAT COULD POSSIBLY GO WRONG?: mulligans taken before the winner kept.
+  TIBALT_MULLIGANS: 3,
 }
 
 type Rule = (context: GameContext) => Array<{ name: string }>
 
 /** One saved table count of this player, summed over the league's games. */
-function leagueTally(rawHistory: readonly RawGame[], name: string, field: 'swampsTapped' | 'tokensDeleted' | 'turnsTaken') {
+function leagueTally(rawHistory: readonly RawGame[], name: string, field: 'swampsTapped' | 'tokensDeleted' | 'turnsTaken' | 'searches') {
   let total = 0
   for (const past of rawHistory) total += past.players?.find(entry => key(entry.name) === key(name))?.playStats?.[field] ?? 0
   return total
@@ -258,6 +277,21 @@ export const GAME_RULES: Partial<Record<UnlockId, Rule>> = {
     })
   },
 
+  // OH MY GOD THEY KILLED KENNY: eliminated (`eliminatedBy`, not by themselves) in each of the player's last
+  // five league games, this one included, by five different players. A game saved without eliminations breaks it.
+  kenny: ({ game, history, rawHistory }) => {
+    const saved = new Map(rawHistory.map(past => [past.gameId, past]))
+    return game.players.filter((player) => {
+      const own = history.filter(past => past.players.some(entry => key(entry.name) === key(player.name))).slice(-RULES.KENNY_STREAK)
+      if (own.length < RULES.KENNY_STREAK || own.at(-1)?.gameId !== game.gameId) return false
+      const killers = own.map((past) => {
+        const by = saved.get(past.gameId)?.players?.find(entry => key(entry.name) === key(player.name))?.eliminatedBy
+        return by && key(by) !== key(player.name) ? key(by) : ''
+      })
+      return killers.every(Boolean) && new Set(killers).size === RULES.KENNY_STREAK
+    })
+  },
+
   // FOLLOW THE WHITE RABBIT: 33 hours of play time at the Commander table, this game included.
   time: ({ raw, rawHistory }) => (raw.players ?? []).filter((player) => {
     let total = 0
@@ -315,6 +349,14 @@ export const GAME_RULES: Partial<Record<UnlockId, Rule>> = {
     return winner && typeof lowest === 'number' && lowest <= 1 ? [winner] : []
   },
 
+  // WHAT COULD POSSIBLY GO WRONG?: a sole table win after 3 mulligans or more (`mulligans`, the opening hands
+  // the winner threw back before keeping; a restart starts over). Games entered by hand have none.
+  tibalt: ({ raw }) => {
+    const winner = soleWinner(raw.players ?? [])
+    const mulligans = winner?.playStats?.mulligans
+    return winner && typeof mulligans === 'number' && mulligans >= RULES.TIBALT_MULLIGANS ? [winner] : []
+  },
+
   // A WIZARD IS NEVER LATE: a sole table win, the commander first on the battlefield in the winner's 11th turn or later.
   gandalf: ({ raw }) => {
     const winner = soleWinner(raw.players ?? [])
@@ -353,6 +395,10 @@ export const GAME_RULES: Partial<Record<UnlockId, Rule>> = {
     && (player.playStats.lifeLost ?? 0) >= RULES.UNTOUCHABLE_LOST),
 
   // MAZE OF ITH: 500 turns taken (`turnsTaken`, turns ended) over the league's table games, this one included.
+  // OPPOSITION AGENT: 41 library searches (`searches`, fetching a basic land included) over the league's table games,
+  // this one included. Read live by server/utils/tallyUnlocks; this is the fallback at recording.
+  opposition: ({ raw, rawHistory }) => (raw.players ?? []).filter(player => leagueTally(rawHistory, player.name, 'searches') >= RULES.OPPOSITION_SEARCHES),
+
   maze: ({ raw, rawHistory }) => (raw.players ?? []).filter(player => leagueTally(rawHistory, player.name, 'turnsTaken') >= RULES.MAZE_TURNS),
 
   // A NEW POWER IS RISING: three ranks or more up within one league day (worked out in awardRecordedGame: `risingPlayers`).
@@ -363,6 +409,36 @@ export const GAME_RULES: Partial<Record<UnlockId, Rule>> = {
   fuchur: ({ raw }) => {
     const winner = soleWinner(raw.players ?? [])
     return winner && (raw.playStats?.turns ?? 0) >= RULES.NEVERENDING_ROUNDS ? [winner] : []
+  },
+
+  // NO SECRET INGREDIENT: a sole table win without a rare or mythic of the winner's, or under their control, ever
+  // on the stack or the battlefield (`raresPlayed` 0; games saved before it was counted have none).
+  panda: ({ raw }) => {
+    const winner = soleWinner(raw.players ?? [])
+    return winner && winner.playStats?.raresPlayed === 0 ? [winner] : []
+  },
+
+  // NOW WE SHALL HAVE PEACE: a sole win of a four-player table game by a player who attacked the other three in
+  // three of their turns in a row, one each turn (`peaceMarch`, server/utils/napoleon).
+  napoleon: ({ raw }) => {
+    const players = raw.players ?? []
+    const winner = soleWinner(players)
+    return winner && players.length === 4 && winner.playStats?.peaceMarch === 1 ? [winner] : []
+  },
+
+  // PEACE WAS NEVER AN OPTION: a sole win of a four-player table game that ended in the turn in which the winner
+  // attacked all three others (`warMarch`, server/utils/napoleon).
+  goose: ({ raw }) => {
+    const players = raw.players ?? []
+    const winner = soleWinner(players)
+    return winner && players.length === 4 && winner.playStats?.warMarch === 1 ? [winner] : []
+  },
+
+  // SALTY AS FUCK: the sole winner's own comment on the game says "ez" ("gg ez" too; any case, as a word).
+  // Comments are saved with the game: written when finishing at the table, or with a game entered by hand.
+  tergrid: ({ raw }) => {
+    const winner = soleWinner(raw.players ?? [])
+    return winner && (raw.comments ?? []).some(comment => key(comment.author ?? '') === key(winner.name) && SALTY.test(comment.text ?? '')) ? [winner] : []
   },
 
   // SKULLCLAMP: 444 creature tokens removed from the battlefield (deleted or moved off it) over the league's table games, this one included.
@@ -500,6 +576,63 @@ export const GAME_RULES: Partial<Record<UnlockId, Rule>> = {
       .some(name => hasCreatureType(commanderTypes.get(name.toLowerCase()) ?? '', RULES.BLOOMBURROW_TYPES)) ? [winner] : []
   },
 
+  // RED BULL: last place (a shared one too) in a game won alone by a player whose commander (front face;
+  // one of partners) is a Unicorn creature, by the card catalog's type line (`commanderTypes`, as for bria).
+  redbull: ({ game, commanderTypes }) => {
+    const winner = soleWinner(game.players)
+    if (!winner || !commanderTypes) return []
+    if (!commanderCards(winner.commander).some(name => hasCreatureType(commanderTypes.get(name.toLowerCase()) ?? '', ['Unicorn']))) return []
+    const last = Math.max(...game.players.map(player => player.placement))
+    return last > 1 ? game.players.filter(player => player.placement === last) : []
+  },
+
+  // THE SPIRIT DRAGON: a sole win with a colorless commander (partners together; every card known to the
+  // catalog) against opponents whose commanders' colour identities together hold all five colours.
+  ugin: ({ game, commanderColors }) => {
+    const winner = soleWinner(game.players)
+    if (!winner || !commanderColors || game.players.length < 2) return []
+    const own = commanderCards(winner.commander)
+    if (!own.length || !own.every(card => commanderColors.get(card.toLowerCase())?.length === 0)) return []
+    const opposed = new Set(game.players
+      .filter(player => player !== winner)
+      .flatMap(player => commanderCards(player.commander).flatMap(card => commanderColors.get(card.toLowerCase()) ?? [])))
+    return ['W', 'U', 'B', 'R', 'G'].every(color => opposed.has(color)) ? [winner] : []
+  },
+
+  // CLEVER GIRL: eliminated (`eliminatedBy`) a player whose commander (front face; one of partners) is a Human
+  // creature, with a commander that is a Dinosaur creature (catalog type lines, `commanderTypes`).
+  clevergirl: ({ raw, game, commanderTypes }) => {
+    if (!commanderTypes) return []
+    const isOf = (name: string, type: string) => commanderCards(game.players.find(player => key(player.name) === key(name))?.commander ?? '')
+      .some(card => hasCreatureType(commanderTypes.get(card.toLowerCase()) ?? '', [type]))
+    const hunters = new Set((raw.players ?? [])
+      .filter(prey => prey.eliminatedBy && key(prey.eliminatedBy) !== key(prey.name) && isOf(prey.name, 'Human') && isOf(prey.eliminatedBy, 'Dinosaur'))
+      .map(prey => key(prey.eliminatedBy!)))
+    return game.players.filter(player => hunters.has(key(player.name)))
+  },
+
+  // TASK FAILED SUCCESSFULLY: a sole table win with the fewest cards drawn, lands played and life gained of all
+  // players, each (a tie counts as fewest). Every player's three counts must be known (games entered by hand: none).
+  bean: ({ raw }) => {
+    const players = raw.players ?? []
+    const winner = soleWinner(players)
+    if (!winner || players.length < 2) return []
+    const counts = (['cardsDrawn', 'landsPlayed', 'lifeGained'] as const).map(field => players.map(player => player.playStats?.[field]))
+    if (counts.some(values => values.some(value => typeof value !== 'number'))) return []
+    const at = players.indexOf(winner)
+    return counts.every(values => (values as number[]).every(value => values[at]! <= value)) ? [winner] : []
+  },
+
+  // YOUR BODY IS BROKEN: eliminated (`eliminatedBy`, not by themselves) in 60 of the league's games, this one included.
+  broken: ({ raw, rawHistory }) => (raw.players ?? []).filter((player) => {
+    let times = 0
+    for (const past of rawHistory) {
+      const by = past.players?.find(entry => key(entry.name) === key(player.name))?.eliminatedBy
+      if (by && key(by) !== key(player.name)) times++
+    }
+    return times >= RULES.BROKEN_ELIMINATIONS
+  }),
+
   // FINALLY: a sole win with a commander that the same player had finished second with 8 times or
   // more in the league's earlier games ("Atraxa (2)" is Atraxa). Earlier wins with it do not matter.
   leo: ({ game, history }) => {
@@ -516,10 +649,16 @@ export const GAME_RULES: Partial<Record<UnlockId, Rule>> = {
   },
 }
 
-/** Type lines of the sole winner's commanders, by lowercased card name. A card the catalog cannot find is ''. */
-async function winnerCommanderTypes(game: LeagueGame) {
+/**
+ * Type lines of commanders, by lowercased card name: the sole winner's (BLOOMBURROW, RED BULL) and
+ * those of everyone in one of the game's eliminations (CLEVER GIRL). A card the catalog cannot find is ''.
+ */
+async function gameCommanderTypes(raw: RawGame, game: LeagueGame) {
   const winner = soleWinner(game.players)
-  const names = winner ? commanderCards(winner.commander) : []
+  const involved = new Set((raw.players ?? []).flatMap(player => player.eliminatedBy ? [key(player.name), key(player.eliminatedBy)] : []))
+  const names = [...new Set(game.players
+    .filter(player => player === winner || involved.has(key(player.name)))
+    .flatMap(player => commanderCards(player.commander)))]
   if (!names.length) return new Map<string, string>()
   try {
     const { cards } = await resolveCatalogCards(names.map(name => ({ name })), true)
@@ -530,16 +669,23 @@ async function winnerCommanderTypes(game: LeagueGame) {
   }
 }
 
-/** Color identities of the commanders of everyone in one of the game's eliminations (FOR THE HORDE!). */
-async function eliminationCommanderColors(raw: RawGame, game: LeagueGame) {
+/**
+ * Color identities of the commanders of everyone in one of the game's eliminations (FOR THE HORDE!,
+ * BY FIRE BE PURGED!), and of every player when the game has a sole winner (THE SPIRIT DRAGON).
+ * A card the catalog cannot find is left out, so it is never taken for colorless.
+ */
+async function gameCommanderColors(raw: RawGame, game: LeagueGame) {
   const involved = new Set((raw.players ?? []).flatMap(player => player.eliminatedBy ? [key(player.name), key(player.eliminatedBy)] : []))
-  const names = [...new Set(game.players.filter(player => involved.has(key(player.name))).flatMap(player => commanderCards(player.commander)))]
+  const everyone = Boolean(soleWinner(game.players))
+  const names = [...new Set(game.players.filter(player => everyone || involved.has(key(player.name))).flatMap(player => commanderCards(player.commander)))]
   if (!names.length) return new Map<string, string[]>()
   try {
     const { cards } = await resolveCatalogCards(names.map(name => ({ name })), true)
-    return new Map(names.map((name, index) => {
-      const colors = (cards[index] as { color_identity?: unknown } | null)?.color_identity
-      return [name.toLowerCase(), Array.isArray(colors) ? colors.map(String) : []]
+    return new Map(names.flatMap((name, index) => {
+      const card = cards[index] as { color_identity?: unknown } | null
+      if (!card) return []
+      const colors = card.color_identity
+      return [[name.toLowerCase(), Array.isArray(colors) ? colors.map(String) : []] as [string, string[]]]
     }))
   } catch (error) {
     console.error('[unlocks] Commander colors for game', game.gameId, 'could not be looked up', error)
@@ -665,8 +811,8 @@ export function awardRecordedGame(gameId: string, tableNotes: readonly TableUnlo
     const history = leagueGames.filter(entry => !entry.hidden && ids.has(entry.gameId))
 
     const members = players.filter(player => !player.dormant).map(player => player.name)
-    const commanderTypes = await winnerCommanderTypes(game)
-    const commanderColors = await eliminationCommanderColors(rawGames[at]!, game)
+    const commanderTypes = await gameCommanderTypes(rawGames[at]!, game)
+    const commanderColors = await gameCommanderColors(rawGames[at]!, game)
     const minimumGames = getResolvedLeagueSettings(input.rawSettings).playerRating.minimumGamesForAverageCommanderMmr
     const fiveColors = await fiveColorPlayers(game, history, minimumGames)
     const risers = await risingPlayers(input, players, rawGames, at, game)

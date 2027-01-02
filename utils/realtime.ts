@@ -25,13 +25,14 @@ export interface AppNotification {
    * cross-trade.updated: a cross trade involving the player changed.
    * play.open-lobby: someone opened a lobby anyone can join; only to players who allow it (see server/utils/openLobbyAlerts).
    * unlock.gained: the player found a hidden unlock, a player icon only they can have (see server/utils/unlocks grantUnlock).
+   * unlock.riddle: a riddle, now and then on the rules pages; answering it in the missive unlocks RIDDLES IN THE DARK (see server/utils/riddles).
    */
   type: 'trade.created' | 'trade.updated' | 'announcement' | 'admin.log' | 'cardpool.reviewed' | 'date.reminder' | 'season.started'
     | 'prize-pool.reminder' | 'shop.return-requested' | 'shop.return-reviewed'
     | 'looster.witness-requested' | 'looster.witness-reviewed' | 'foil.proof-requested' | 'placement.changed' | 'discord.invited'
     | 'game.submitted' | 'game.reviewed' | 'game-night.reminder' | 'game-night.registered'
     | 'wantlist.gained' | 'cross-trade.created' | 'cross-trade.updated' | 'play.open-lobby'
-    | 'unlock.gained'
+    | 'unlock.gained' | 'unlock.riddle'
   title: string
   message: string
   createdAt: string

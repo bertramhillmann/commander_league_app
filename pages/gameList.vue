@@ -212,8 +212,13 @@ const gameSidebarOpen = computed({
 function openGameSidebar(gameId: string, event: MouseEvent) {
   const target = event.target as HTMLElement | null
   if (target?.closest('button, a, input, select, textarea, label, [role="button"], [contenteditable="true"], .game-card--editing')) return
+  if (enterNightmare(gameId)) return
   selectedGameId.value = gameId
 }
+
+// NIGHTMARE WEAVER (composables/useNightmare): at night, now and then one game shows Ashiok as its
+// winner; clicking it brings the mist instead of the game.
+const { nightmareGameId, misting, rollNightmare, enterNightmare } = useNightmare()
 
 const pageError = computed(() =>
   error.value || (isAdmin.value ? hiddenGamesError.value?.message ?? null : null),
@@ -222,6 +227,10 @@ const pageError = computed(() =>
 // Only the first league load shows the loader; revisiting the page renders
 // straight from the already computed league state.
 const pageLoading = computed(() => !pageError.value && (loading.value || !loaded.value))
+// NIGHTMARE WEAVER: rolled once the list is there, among the games it shows first.
+watch(() => [pageLoading.value, pageError.value] as const, ([isLoading, failed]) => {
+  if (!isLoading && !failed) void rollNightmare(renderedGames.value.filter(game => !game.hidden).map(game => game.gameId))
+}, { immediate: true })
 
 const progressPercent = computed(() => {
   if (progress.value.total <= 0) return 8
@@ -523,6 +532,7 @@ function sampleGames<T>(items: T[], count: number) {
               :game="game"
               :highlight-player="selectedPlayer"
               :highlight="highlightGameId === game.gameId"
+              :nightmare="nightmareGameId === game.gameId"
               :admin-raw-game="isAdmin ? adminRawGameById.get(game.gameId) ?? null : null"
               :all-player-options="isAdmin ? (allPlayers ?? []) : []"
               :all-commander-options="isAdmin ? (allCommanders ?? []) : []"
@@ -544,6 +554,7 @@ function sampleGames<T>(items: T[], count: number) {
     <GamesAddGamePopup v-if="user" :open="addGameOpen" @close="addGameOpen = false" @saved="onGameEntered" />
     <!-- WE ALL FLOAT DOWN HERE (server/utils/pennywise): only at the end of the whole list, 30 games or more. -->
     <GamesGameListBalloon v-if="balloonShown" />
+    <UINightmareMist v-if="misting" />
   </div>
 </template>
 

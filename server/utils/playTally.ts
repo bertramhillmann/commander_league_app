@@ -1,6 +1,8 @@
 import { isLandCard, type PlayZone } from '../../utils/play'
 import type { PlayTable } from './playTable'
 import { noteTurnEnded } from './forrest'
+import { notePeaceAttack, notePeaceTurnEnded } from './napoleon'
+import { noteDummy } from './dummy'
 import { isBasicSwamp, isCreature, type BoardCard } from './boardUnlocks'
 
 // What the online table counts for each player during a game, saved with the result
@@ -47,6 +49,16 @@ export type PlayerTally = {
   graveyardCards?: number
   /** Pixels the player dragged cards across their own battlefield, on their own screen ("THE DARK WANDERER", server/utils/wanderer). */
   fieldDragPx?: number
+  /**
+   * Rare and mythic cards (no tokens) that went onto the stack or the battlefield, the player's own or
+   * under their control there ("NO SECRET INGREDIENT", server/utils/gameUnlocks). 0 from the start of a
+   * tally, so a saved 0 means none; tallies begun before it have none.
+   */
+  raresPlayed?: number
+  /** 1 once the player attacked three different players in three of their turns in a row, one each turn ("NOW WE SHALL HAVE PEACE", server/utils/napoleon). */
+  peaceMarch?: number
+  /** 1 while the player attacked all three others in their current turn, kept if the game ends in it ("PEACE WAS NEVER AN OPTION", server/utils/napoleon). */
+  warMarch?: number
 }
 
 export type TallyState = {
@@ -71,6 +83,15 @@ export type TallyState = {
   blinks?: Record<string, number>
   /** Players whose life (or commander damage) another player has changed ("THE UNTOUCHABLE", server/utils/gameUnlocks). */
   lifeTouched?: string[]
+  /** Each player's turns passed in a row having only drawn; -1 once they did something this turn ("IS MAYONNAISE AN INSTRUMENT?", server/utils/mayonnaise). */
+  idlePasses?: Record<string, number>
+  /** The different instant and sorcery cards each player put onto the stack, up to 15 ("NARSET, ENLIGHTENED MASTER", server/utils/narset). */
+  stackSpells?: Record<string, string[]>
+  /** Own cards each player cast from their graveyard, still on the stack; and the permanent types of the cards each brought from their graveyard onto the battlefield, by card id ("NOTHING GOES TO WASTE", server/utils/muldrotha). */
+  graveCast?: string[]
+  wasteTypes?: Record<string, Record<string, string[]>>
+  /** The players attacked in this turn by the player on turn, each player's run of turns with one attacked, and whether this turn set their mark ("NOW WE SHALL HAVE PEACE", server/utils/napoleon). */
+  peace?: { targets: string[], runs: Record<string, string[]>, marked?: boolean, war?: boolean, turns?: Array<{ key: string, targets: string[] }> }
 }
 
 type Seat = PlayTable['players'][number]
@@ -81,7 +102,7 @@ export type ActionBefore = { zones: Map<string, PlayZone>, library: number, sear
 function emptyTally(life: number): PlayerTally {
   return {
     turnsTaken: 0, turnMs: 0, longestTurnMs: 0, lifeLost: 0, lifeGained: 0, biggestHit: 0, lowestLife: life,
-    spellsCast: 0, landsPlayed: 0, tokensCreated: 0, cardsLooked: 0, searches: 0, commanderRemovals: 0,
+    spellsCast: 0, landsPlayed: 0, tokensCreated: 0, cardsLooked: 0, searches: 0, commanderRemovals: 0, raresPlayed: 0,
   }
 }
 
@@ -130,8 +151,11 @@ export function tallyChanges(table: PlayTable, running: boolean) {
     tally.turnMs += ms
     tally.longestTurnMs = Math.max(tally.longestTurnMs, ms)
     noteTurnEnded(table, state, table.players.find(player => player.key === state.turn!.key), ms)
+    notePeaceTurnEnded(state, state.turn.key, running, tally)
   }
   state.turn = current ? { key: current, since: playedMs } : undefined
+  // Attacked by each of the three others, one after another, and back on turn: TRAININGS DUMMY (server/utils/dummy).
+  if (current) noteDummy(table, state, current)
 }
 
 /** A commander left the battlefield for another zone (its clock moved on, see trackStats). */
@@ -188,6 +212,21 @@ export function tallyGraveyardCard(table: PlayTable, card: { owner: string, toke
   tally.graveyardCards = (tally.graveyardCards ?? 0) + 1
 }
 
+const RARE = new Set(['rare', 'mythic'])
+
+/**
+ * A card just went onto the stack or the battlefield, while the game runs: a rare or mythic (no token)
+ * counts for its owner and for whoever controls it there. A tally begun before the count was kept stays without it.
+ */
+export function tallyRarePlayed(table: PlayTable, card: { owner: string, controller: string, token?: boolean, rarity?: string }) {
+  if (card.token || !card.rarity || !RARE.has(card.rarity) || !table.stats || table.stats.endedAt !== undefined) return
+  const state = tallyState(table)
+  for (const key of new Set([card.owner, card.controller])) {
+    const tally = tallyOf(state, key)
+    if (tally.raresPlayed !== undefined) tally.raresPlayed++
+  }
+}
+
 /** A player dragged a card across their own battlefield, this many pixels, while the game runs. */
 export function tallyFieldDrag(table: PlayTable, key: string, px: number) {
   if (!table.stats || table.stats.endedAt !== undefined) return
@@ -236,6 +275,10 @@ export function tallyAction(table: PlayTable, seat: Seat, payload: unknown, befo
       return
     case 'clone':
       if (action.zone !== 'stack') tally.tokensCreated++
+      return
+    case 'attack':
+      // Only in the attacker's own turn.
+      if (typeof action.target === 'string' && table.players[table.turnIndex]?.key === seat.key) notePeaceAttack(tallyState(table), seat.key, action.target, tally)
       return
     case 'move':
     case 'moveMany':

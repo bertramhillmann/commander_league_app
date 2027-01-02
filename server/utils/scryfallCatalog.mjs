@@ -27,13 +27,19 @@ function compactCard(card) {
   const all_parts = tokenParts(card)
   const loyalty = loyaltyOf(card)
   const power = powerOf(card)
-  return Object.fromEntries(Object.entries({ id, name, cmc, mana_cost, image_uris, type_line, oracle_text, colors, color_identity, set, set_name, rarity, scryfall_uri, collector_number, layout, card_faces, all_parts, loyalty, power }).filter(([, value]) => value !== undefined))
+  const toughness = toughnessOf(card)
+  return Object.fromEntries(Object.entries({ id, name, cmc, mana_cost, image_uris, type_line, oracle_text, colors, color_identity, set, set_name, rarity, scryfall_uri, collector_number, layout, card_faces, all_parts, loyalty, power, toughness }).filter(([, value]) => value !== undefined))
 }
 
 // A creature's printed power, as Scryfall gives it ("10", "*", "1+*"): its front face's on a
 // double-faced card. Undefined for cards without one.
 function powerOf(card) {
   return card.power ?? card.card_faces?.[0]?.power
+}
+
+// Its printed toughness, as for power. Catalog entries saved before it was kept get it with the daily bulk refresh.
+function toughnessOf(card) {
+  return card.toughness ?? card.card_faces?.[0]?.toughness
 }
 
 // A card's printed power ('' for none). Catalog entries saved before power was kept are asked of
@@ -73,11 +79,11 @@ export async function findCardLoyalty(db, name) {
 // and remembered apart.
 export async function findTokenFace(db, id) {
   const tokens = db.collection('scryfalltokens')
-  // Faces saved before power was kept are asked of Scryfall once more.
-  const known = await tokens.findOne({ _id: id, power: { $exists: true } }, { projection: { type_line: 1, loyalty: 1, power: 1 } })
-  if (known) return { type_line: known.type_line, loyalty: known.loyalty, power: known.power }
+  // Faces saved before toughness was kept are asked of Scryfall once more.
+  const known = await tokens.findOne({ _id: id, toughness: { $exists: true } }, { projection: { type_line: 1, loyalty: 1, power: 1, toughness: 1 } })
+  if (known) return { type_line: known.type_line, loyalty: known.loyalty, power: known.power, toughness: known.toughness }
   const card = await upstream(db, '/cards/' + encodeURIComponent(id), undefined, true)
-  const face = { type_line: card?.type_line ?? '', loyalty: card ? loyaltyOf(card) ?? '' : '', power: card ? powerOf(card) ?? '' : '' }
+  const face = { type_line: card?.type_line ?? '', loyalty: card ? loyaltyOf(card) ?? '' : '', power: card ? powerOf(card) ?? '' : '', toughness: card ? toughnessOf(card) ?? '' : '' }
   if (card) await tokens.updateOne({ _id: id }, { $set: face }, { upsert: true })
   return face
 }
@@ -185,6 +191,13 @@ export async function requestCards(db, identifiers) {
   const cards = await lookupCards(db, identifiers)
   const pending = await queueMissingCards(db, identifiers, cards)
   return { cards, pending: identifiers.map(item => pending.has(cardKey(item))) }
+}
+
+/** A printing's release date (Scryfall's released_at, 'YYYY-MM-DD'): by its id, else by set and name; '' when unknown. */
+export async function findPrintingReleased(db, { id, set, name }) {
+  const filter = id ? { _id: normalize(id) } : { names: normalize(name), 'card.set': normalize(set) }
+  const found = await db.collection('scryfallcards').findOne(filter, { projection: { released: 1 }, sort: { released: 1 } })
+  return typeof found?.released === 'string' ? found.released : ''
 }
 
 export async function findPrintings(db, name) {

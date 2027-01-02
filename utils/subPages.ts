@@ -19,6 +19,7 @@ export const SUB_PAGES_LEFT_OUT = [
   // THE BACKROOMS: nobody goes there on purpose.
   'level-0',
   'admin-createPlayer', 'admin-dates', 'admin-log', 'admin-login', 'admin-players', 'admin-returns', 'admin-settings', 'admin-shop',
+  'admin-unlocks',
 ] as const
 
 export type SubPage = typeof SUB_PAGES[number]

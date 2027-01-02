@@ -132,6 +132,11 @@ export type TableCard = {
   // Printed power of the front face ("5", "*", "1+*"), from Scryfall (server/utils/playDecks; a
   // token's from its face, server/utils/playTokens). For CRATERHOOF BEHEMOTH (server/utils/boardUnlocks).
   power?: string
+  // Printed toughness of the front face, as `power` (server/utils/playDecks, playTokens). For YARGLE AND MUTANI (server/utils/yargle).
+  toughness?: string
+  // Rarity of the printing the player owns ('common' … 'mythic'), from Scryfall (server/utils/playDecks;
+  // tokens and copies have none). For NO SECRET INGREDIENT (server/utils/playTally tallyRarePlayed).
+  rarity?: string
   // Base power and toughness set at the table ("3", "*", "X"…), shown over the printed box.
   // Gone once the card leaves the battlefield.
   pt?: { power: string, toughness: string }
