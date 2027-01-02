@@ -9,9 +9,8 @@ import { normalizeDeckIdentityKey } from '~/utils/deckLinks'
  * profile is sent to server/api/unlocks/sauron.post.ts, which compares them with the roster.
  *
  * THE EYE UPON YOU (unlock 'spotted'): every profile opened (another player's, app visible) is
- * also sent to server/api/unlocks/spotted.post.ts, which keeps them across visits and unlocks
- * once the player has opened every other active player's. Sent after ALWAYS WATCHING's answer,
- * so the server can tell when one visit brought that one already (one unlock per event).
+ * also sent to server/api/unlocks/spotted.post.ts, which notes who looked at whose profile across
+ * visits and unlocks it for the profile's owner once every other active player has opened it.
  */
 
 const STORE = 'unlock:sauron:visited'
@@ -53,10 +52,8 @@ export function useSauron(playerName: () => string | undefined) {
     if (!user.value || document.visibilityState !== 'visible') return
     const key = normalizeDeckIdentityKey(playerName() ?? '')
     if (!key || key === normalizeDeckIdentityKey(user.value)) return
-    void watchSession(key).then(() => {
-      if (isUnlockFound('spotted')) return
-      return $fetch('/api/unlocks/spotted', { method: 'POST', body: { player: key } })
-    }).catch(() => {})
+    void watchSession(key)
+    if (!isUnlockFound('spotted')) $fetch('/api/unlocks/spotted', { method: 'POST', body: { player: key } }).catch(() => {})
   }
 
   onMounted(visit)

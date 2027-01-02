@@ -1,20 +1,23 @@
+import { tallyState } from './playTally'
 import type { LiveCard, PlayTable } from './playTable'
 import { noteTableUnlock } from './tableUnlocks'
 import type { PlayZone } from '~/utils/play'
 
 /**
- * THIS ISN'T EVEN MY FINAL FORM (unlock 'goku', utils/unlocks): the first player to cast their own
- * commander (no token) from the command zone for the sixth time in one table game: moved by them from
- * the command zone onto the stack or the battlefield with GOKU_CASTS_BEFORE (5) casts already on it
- * (`TableCard.casts`, the table's tax count: raised by each such move, and by hand at the table). A
- * countered cast still counts: it was played. Called from moveCard (server/utils/playTable); noted on
- * the table, handed out when the game is recorded.
+ * THIS ISN'T EVEN MY FINAL FORM (unlock 'goku', utils/unlocks): the first player whose commander
+ * (the card, no token) arrives on the battlefield for the sixth time in one table game, from any zone
+ * (command zone, stack, graveyard, exile, hand, library …; moved within the battlefield doesn't count,
+ * a cast that never lands neither). Counted per card id, whoever moved it; goes to the commander's
+ * owner. Called from moveCard (server/utils/playTable); kept in the table's tally (`commanderArrivals`),
+ * so it survives a server restart; noted on the table, handed out when the game is recorded.
  */
 
-export const GOKU_CASTS_BEFORE = 5
+export const GOKU_ARRIVALS = 6
 
-export function noteFinalForm(table: PlayTable, actor: { key: string, name: string }, card: LiveCard, from: PlayZone, zone: PlayZone, castsBefore: number) {
-  if (!card.commander || card.token || from !== 'command' || (zone !== 'stack' && zone !== 'battlefield')) return
-  if (actor.key !== card.owner || castsBefore < GOKU_CASTS_BEFORE) return
-  noteTableUnlock(table, 'goku', actor)
+export function noteFinalForm(table: PlayTable, owner: { key: string, name: string }, card: LiveCard, from: PlayZone, zone: PlayZone) {
+  if (!card.commander || card.token || zone !== 'battlefield' || from === 'battlefield') return
+  if (!table.stats || table.stats.endedAt !== undefined) return
+  const arrivals = tallyState(table).commanderArrivals ??= {}
+  arrivals[card.id] = (arrivals[card.id] ?? 0) + 1
+  if (arrivals[card.id]! >= GOKU_ARRIVALS) noteTableUnlock(table, 'goku', owner)
 }

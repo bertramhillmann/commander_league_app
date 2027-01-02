@@ -81,6 +81,8 @@ export type TallyState = {
   /** Cards gone from the battlefield into exile and not out again; and how often each came back onto the battlefield ("DISPLACER KITTEN", server/utils/kitten). */
   blinking?: string[]
   blinks?: Record<string, number>
+  /** How often each commander card (by card id) arrived on the battlefield from another zone ("THIS ISN'T EVEN MY FINAL FORM", server/utils/goku). */
+  commanderArrivals?: Record<string, number>
   /** Players whose life (or commander damage) another player has changed ("THE UNTOUCHABLE", server/utils/gameUnlocks). */
   lifeTouched?: string[]
   /** Each player's turns passed in a row having only drawn; -1 once they did something this turn ("IS MAYONNAISE AN INSTRUMENT?", server/utils/mayonnaise). */

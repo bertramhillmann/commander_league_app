@@ -990,8 +990,8 @@ function moveCard(table: PlayTable, actor: Seat, card: LiveCard, action: Record<
     noteStackSpell(table, actor, card, from, zone)
     // A creature, an artifact, an enchantment and a land back from your own graveyard: NOTHING GOES TO WASTE (server/utils/muldrotha).
     noteGraveReturn(table, actor, card, from, zone)
-    // Your own commander cast from the command zone for the sixth time: THIS ISN'T EVEN MY FINAL FORM (server/utils/goku).
-    noteFinalForm(table, actor, card, from, zone, castsBefore)
+    // A commander onto the battlefield for the sixth time, from anywhere: THIS ISN'T EVEN MY FINAL FORM (server/utils/goku).
+    noteFinalForm(table, owner, card, from, zone)
     // Counted for THE IMMORTAL, saved with the game (server/utils/gameUnlocks).
     if (zone === 'command' && from !== 'command' && card.commander && !card.token) tallyCommanderReturn(table, card.owner)
     // Counted for LORD OF TERROR, saved with the game (server/utils/gameUnlocks).

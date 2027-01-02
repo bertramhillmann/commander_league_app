@@ -2334,16 +2334,17 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
       message: 'Your Cat commander stepped onto the battlefield and the whole table heard it roar. The icon is yours alone. Choose it on your account page.',
     },
   },
-  // THE EYE UPON YOU (number 192, was placeholder slot_192): the profile of every other active player opened,
-  // across visits (composables/unlocks/useSauron → server/api/unlocks/spotted.post.ts, kept in state.viewed.<nameKey>).
+  // THE EYE UPON YOU (number 192, was placeholder slot_192): the player's profile opened by every other active
+  // player, across visits; goes to the profile's owner (composables/unlocks/useSauron → server/api/unlocks/spotted.post.ts,
+  // kept in state.viewedBy.<profile's nameKey>).
   spotted: {
     id: 'spotted',
     label: 'THE EYE UPON YOU',
     file: 'spotted.webp',
-    how: 'First to have looked at the profile of every other active player.',
+    how: 'First whose profile every other active player has looked at.',
     missive: {
       title: 'Unlocked: THE EYE UPON YOU',
-      message: 'You have looked at every one of them, one profile at a time. They never noticed. The icon is yours alone. Choose it on your account page.',
+      message: 'Every single one of them has come by to look at your profile. You felt their eyes, one after another. The icon is yours alone. Choose it on your account page.',
     },
   },
   // THE SPIRIT DRAGON (number 193, was placeholder slot_193): a sole win with a colorless commander against
@@ -2442,16 +2443,16 @@ export const UNLOCKS: Record<UnlockId, UnlockDefinition> = {
       message: 'They never saw it coming from the side. Your Dinosaur hunted down their Human. Clever girl. The icon is yours alone. Choose it on your account page.',
     },
   },
-  // THIS ISN'T EVEN MY FINAL FORM (number 201): your own commander cast from the command zone for the sixth time in
-  // one table game (server/utils/goku, from moveCard; noted at the table, handed out when the game is recorded).
+  // THIS ISN'T EVEN MY FINAL FORM (number 201): your commander arriving on the battlefield for the sixth time in one
+  // table game, from any zone (server/utils/goku, from moveCard; noted at the table, handed out when the game is recorded).
   goku: {
     id: 'goku',
     label: 'THIS ISN\'T EVEN MY FINAL FORM',
     file: 'goku.webp',
-    how: 'First to cast their commander from the command zone for the sixth time in one game.',
+    how: 'First to see their commander enter the battlefield for the sixth time in one game.',
     missive: {
       title: 'Unlocked: THIS ISN\'T EVEN MY FINAL FORM',
-      message: 'Six times out of the command zone in one game, and it keeps coming back stronger. This isn\'t even its final form. The icon is yours alone. Choose it on your account page.',
+      message: 'Six times onto the battlefield in one game, and it keeps coming back stronger. This isn\'t even its final form. The icon is yours alone. Choose it on your account page.',
     },
   },
   // IT BELONGS IN A MUSEUM (number 202): the card scanner is sure of a printing released before 2010
