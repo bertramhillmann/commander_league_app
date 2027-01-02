@@ -1,6 +1,6 @@
 <template>
   <IntroductionChapter
-    eyebrow="Die Grundidee"
+    eyebrow="Die Idee"
     title="Limited heißt: kein Net-Deck"
     lead="Schluss mit den immer gleichen Decks voller teurer Staples. Dein Kartenpool startet klein und wächst langsam. Besser wird dein Deck durch Spielen und Traden, wie damals in der großen Pause."
   >
@@ -63,7 +63,7 @@
     </div>
     <template #notes>
       <ul class="idea-notes">
-        <li><strong>Nur Sets, die mal Standard-legal waren.</strong> Nicht alles voller Modern Staples, Evergreens & Powerhouses.</li>
+        <li><strong>Nur Core & Expansion Sets.</strong> Nicht alles voller Modern Staples, Evergreens & Powerhouses.</li>
         <li><strong>Geld baut hier kein Deck.</strong> Niemand kauft sich teure Einzelkarten dazu.</li>
         <li><strong>Jede Karte zählt.</strong> Was du öffnest, erspielst und ertauschst, macht dein Deck Stück für Stück besser.</li>
       </ul>

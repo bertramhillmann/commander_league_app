@@ -3,7 +3,7 @@
     layout="flip"
     eyebrow="Karten scannen"
     title="Vom Booster direkt in deinen Pool"
-    lead="Booster auf -> Karten direkt einscannen -> fertig! Die App erkennt jede Karte und legt sie in deinen digitalen Pool. Erst was erfasst wurde, darfst du spielen und traden."
+    lead="Booster auf &rarr; Karten direkt einscannen &rarr; Fertig! Die App erkennt jede Karte und legt sie in deinen digitalen Pool. Erst was erfasst wurde, darfst du spielen und traden."
   >
     <!-- The app's scanner, played back: card after card is held up, read, and counted. -->
     <div class="scan" role="img" aria-label="Der Kartenscanner der Liga-App erkennt eine Karte nach der anderen und zählt sie zum Booster.">
